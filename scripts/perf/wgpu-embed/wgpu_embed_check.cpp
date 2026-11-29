@@ -69,6 +69,12 @@
 #define GL_BGRA 0x80E1
 #endif
 
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+#include <cstring>
+#include <wayland-client.h>
+#include "presentation-time-client-protocol.h"
+#endif
+
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>
 
@@ -117,6 +123,7 @@ public:
     QRect inkDirty;
     QRect overlayDirty;
     qint64 oldestInputNs = 0;
+    qint64 newestInputNs = 0;
 
     void resize(const QSize &logical, qreal dpr)
     {
@@ -137,6 +144,7 @@ public:
     {
         const qint64 now = nowNs();
         logLine("input,%lld,%s,%.1f,%.1f", now, kind, position.x(), position.y());
+        newestInputNs = now;
         if (!oldestInputNs) {
             oldestInputNs = now;
         }
@@ -219,6 +227,98 @@ public:
     virtual void runDemo() = 0;
 };
 
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+// Wayland presentation feedback: the time the compositor showed each frame
+// (wp_presentation, from the page flip). It runs on its own event queue of
+// Qt's connection, so Qt's own event handling is untouched. Each frame writes
+//   commit,<time_ns>,<frame>,<newest drawn input ns>
+//   presented,<frame>,<time_ns>,<refresh_ns>,<flags> or discarded,<frame>
+// to REFERENCE_LOG, the format of scripts/perf/pen-latency/presentation_check.py.
+class PresentationFeedback
+{
+public:
+    static PresentationFeedback *instance()
+    {
+        static PresentationFeedback feedback;
+        return feedback.m_presentation ? &feedback : nullptr;
+    }
+
+    // Requests the display time of the next commit of the surface.
+    int request(wl_surface *surface)
+    {
+        const int frame = ++m_frame;
+        struct wp_presentation_feedback *feedback = wp_presentation_feedback(m_presentation, surface);
+        wp_presentation_feedback_add_listener(feedback, &k_listener, reinterpret_cast<void *>(intptr_t(frame)));
+        return frame;
+    }
+
+    void commit(int frame, qint64 inputNs)
+    {
+        logLine("commit,%lld,%d,%lld", nowNs(), frame, inputNs);
+        dispatch();
+    }
+
+    void dispatch() { wl_display_dispatch_queue_pending(m_display, m_queue); }
+
+private:
+    PresentationFeedback()
+    {
+        if (QGuiApplication::platformName() != QLatin1String("wayland")) {
+            return;
+        }
+        m_display = qApp->nativeInterface<QNativeInterface::QWaylandApplication>()->display();
+        m_queue = wl_display_create_queue(m_display);
+        auto *wrapper = static_cast<wl_display *>(wl_proxy_create_wrapper(m_display));
+        wl_proxy_set_queue(reinterpret_cast<wl_proxy *>(wrapper), m_queue);
+        wl_registry *registry = wl_display_get_registry(wrapper);
+        wl_proxy_wrapper_destroy(wrapper);
+        wl_registry_add_listener(registry, &k_registryListener, this);
+        wl_display_roundtrip_queue(m_display, m_queue);
+        wl_registry_destroy(registry);
+        logLine("info,presentation feedback %s", m_presentation ? "on" : "unavailable");
+        // Feedback events arrive through Qt's reading of the connection.
+        auto *timer = new QTimer(qApp);
+        QObject::connect(timer, &QTimer::timeout, [this] { dispatch(); });
+        timer->start(5);
+    }
+
+    static void global(void *data, wl_registry *registry, uint32_t name, const char *interface, uint32_t)
+    {
+        if (strcmp(interface, wp_presentation_interface.name) == 0) {
+            static_cast<PresentationFeedback *>(data)->m_presentation = static_cast<wp_presentation *>(
+                wl_registry_bind(registry, name, &wp_presentation_interface, 1));
+        }
+    }
+    static void globalRemove(void *, wl_registry *, uint32_t) {}
+    static void syncOutput(void *, struct wp_presentation_feedback *, wl_output *) {}
+    static void presented(void *data, struct wp_presentation_feedback *feedback, uint32_t secHi, uint32_t secLo,
+                          uint32_t nsec, uint32_t refresh, uint32_t, uint32_t, uint32_t flags)
+    {
+        const qint64 when = ((qint64(secHi) << 32) | secLo) * 1000000000 + nsec;
+        logLine("presented,%d,%lld,%u,%u", int(intptr_t(data)), when, refresh, flags);
+        wp_presentation_feedback_destroy(feedback);
+    }
+    static void discarded(void *data, struct wp_presentation_feedback *feedback)
+    {
+        logLine("discarded,%d", int(intptr_t(data)));
+        wp_presentation_feedback_destroy(feedback);
+    }
+
+    static constexpr wl_registry_listener k_registryListener = {global, globalRemove};
+    static constexpr wp_presentation_feedback_listener k_listener = {syncOutput, presented, discarded};
+    wl_display *m_display = nullptr;
+    wl_event_queue *m_queue = nullptr;
+    wp_presentation *m_presentation = nullptr;
+    int m_frame = 0;
+};
+
+wl_surface *waylandSurface(QWindow *window)
+{
+    return static_cast<wl_surface *>(
+        QGuiApplication::platformNativeInterface()->nativeResourceForWindow("surface", window));
+}
+#endif
+
 // Pointer and tablet handling shared by both canvases.
 template<typename Base>
 class InputCanvas : public Base, public DemoCanvas
@@ -288,6 +388,14 @@ public:
     {
         connect(this, &QOpenGLWidget::frameSwapped, this, [this] {
             logLine("frame,%lld,%lld", nowNs(), m_paintedInputNs);
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+            // Qt composes this widget into the top-level surface and commits
+            // that surface after the swap.
+            if (m_feedbackFrame) {
+                PresentationFeedback::instance()->commit(m_feedbackFrame, m_paintedNewestInputNs);
+                m_feedbackFrame = 0;
+            }
+#endif
             m_paintedInputNs = 0;
         });
     }
@@ -331,6 +439,12 @@ protected:
         upload(m_textures[0], m_scene.ink, m_scene.inkDirty);
         upload(m_textures[1], m_scene.overlay, m_scene.overlayDirty);
         m_paintedInputNs = m_scene.oldestInputNs;
+        m_paintedNewestInputNs = m_scene.newestInputNs;
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+        if (PresentationFeedback *feedback = PresentationFeedback::instance()) {
+            m_feedbackFrame = feedback->request(waylandSurface(window()->windowHandle()));
+        }
+#endif
         m_scene.takeDirty();
 
         static const GLfloat quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
@@ -368,6 +482,8 @@ private:
     QOpenGLShaderProgram m_program;
     GLuint m_textures[2] = {0, 0};
     qint64 m_paintedInputNs = 0;
+    qint64 m_paintedNewestInputNs = 0;
+    int m_feedbackFrame = 0;
 };
 
 WGPUStringView view(const char *text)
@@ -674,6 +790,7 @@ private:
         upload(m_textures[0], m_scene.ink, m_scene.inkDirty);
         upload(m_textures[1], m_scene.overlay, m_scene.overlayDirty);
         const qint64 shownInputNs = m_scene.oldestInputNs;
+        const qint64 newestInputNs = m_scene.newestInputNs;
         m_scene.takeDirty();
 
         WGPUTextureView target = wgpuTextureCreateView(current.texture, nullptr);
@@ -694,8 +811,17 @@ private:
         wgpuRenderPassEncoderRelease(encoderPass);
         WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
         wgpuQueueSubmit(m_queue, 1, &commands);
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+        PresentationFeedback *feedback = PresentationFeedback::instance();
+        const int feedbackFrame = feedback ? feedback->request(waylandSurface(windowHandle())) : 0;
+#endif
         wgpuSurfacePresent(m_surface);
         logLine("frame,%lld,%lld", nowNs(), shownInputNs);
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+        if (feedback) {
+            feedback->commit(feedbackFrame, newestInputNs);
+        }
+#endif
         wgpuCommandBufferRelease(commands);
         wgpuCommandEncoderRelease(encoder);
         wgpuTextureViewRelease(target);

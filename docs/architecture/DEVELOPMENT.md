@@ -1005,6 +1005,9 @@ scripts/perf/wgpu-embed/build-windows.sh
 `hover/first-frame.png`では、インク、ホバーの印、装飾の円、`--overlay-widgets`の2つの
 ウィジェットの見え方を確かめる。遅れは`scripts/perf/run.py`の対象に起動スクリプトを書いて測る。
 `before`にOpenGLのキャンバスの対象を書くと交互に測った差の95%信頼区間で判定される。
+Waylandでは、キャンバスの面にWaylandの表示時刻の通知を付け、各フレームを渡した時刻と表示された時刻を
+`reference.log`に書く。`scripts/perf/pen-latency/presentation_check.py`に計測の回のフォルダーを渡すと、
+入力から画像を渡すまで、画像を渡してから表示されるまで、表示から取り込みまでに分けて集計される。
 
 ```json
 {"name": "embed-gl-wayland", "capture_dense": 12,

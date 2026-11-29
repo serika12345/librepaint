@@ -27,6 +27,8 @@ pkgs.mkShell {
   ] ++ lib.optionals linux [
     qt.qtwayland
     pkgs.wayland
+    pkgs.wayland-protocols
+    pkgs.wayland-scanner
     pkgs.libx11
   ];
   WGPU_NATIVE_INCLUDE = "${pkgs.wgpu-native.dev}/include";
