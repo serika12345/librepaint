@@ -78,10 +78,13 @@
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>
 
+#include <chrono>
 #include <cstdarg>
+#include <thread>
 #include <cstdio>
 #include <ctime>
 #include <memory>
+#include <mutex>
 
 #ifdef Q_OS_MACOS
 void *wgpuEmbedMetalLayer(void *nsView); // metal_layer.mm
@@ -104,6 +107,9 @@ void logLine(const char *format, ...)
     if (!s_log) {
         return;
     }
+    // The wgpu poll thread writes too.
+    static std::mutex mutex;
+    std::lock_guard<std::mutex> lock(mutex);
     va_list args;
     va_start(args, format);
     vfprintf(s_log, format, args);
@@ -651,6 +657,15 @@ private:
             wgpuInstanceProcessEvents(m_instance);
         }
         m_queue = wgpuDeviceGetQueue(m_device);
+        // Polls the device so that work-done callbacks fire close to the
+        // time the GPU finishes, without waiting for the next frame.
+        std::thread([device = m_device] {
+            for (;;) {
+                if (wgpuDevicePoll(device, true, nullptr)) {
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                }
+            }
+        }).detach();
 
         WGPUSurfaceCapabilities capabilities = WGPU_SURFACE_CAPABILITIES_INIT;
         wgpuSurfaceGetCapabilities(m_surface, m_adapter, &capabilities);
@@ -764,6 +779,7 @@ private:
     void render()
     {
         m_framePending = false;
+        const qint64 startNs = nowNs();
         if (m_scene.ink.isNull() || !ensureDevice()) {
             return;
         }
@@ -772,6 +788,7 @@ private:
         }
         WGPUSurfaceTexture current = WGPU_SURFACE_TEXTURE_INIT;
         wgpuSurfaceGetCurrentTexture(m_surface, &current);
+        const qint64 acquiredNs = nowNs();
         if (current.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
             && current.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) {
             logLine("info,surface texture status %d", int(current.status));
@@ -811,12 +828,27 @@ private:
         wgpuRenderPassEncoderRelease(encoderPass);
         WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
         wgpuQueueSubmit(m_queue, 1, &commands);
+        const qint64 submittedNs = nowNs();
 #ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
         PresentationFeedback *feedback = PresentationFeedback::instance();
         const int feedbackFrame = feedback ? feedback->request(waylandSurface(windowHandle())) : 0;
+#else
+        const int feedbackFrame = 0;
 #endif
+        // gpudone,<frame>,<time_ns>: when the GPU finished this frame's
+        // commands; the poll thread fires the callback.
+        WGPUQueueWorkDoneCallbackInfo done = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+        done.mode = WGPUCallbackMode_AllowSpontaneous;
+        done.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void *frame, void *) {
+            logLine("gpudone,%d,%lld", int(intptr_t(frame)), nowNs());
+        };
+        done.userdata1 = reinterpret_cast<void *>(intptr_t(feedbackFrame));
+        wgpuQueueOnSubmittedWorkDone(m_queue, done);
         wgpuSurfacePresent(m_surface);
-        logLine("frame,%lld,%lld", nowNs(), shownInputNs);
+        const qint64 presentedNs = nowNs();
+        logLine("frame,%lld,%lld", presentedNs, shownInputNs);
+        // render,<frame>,<start>,<acquired>,<submitted>,<present returned>
+        logLine("render,%d,%lld,%lld,%lld,%lld", feedbackFrame, startNs, acquiredNs, submittedNs, presentedNs);
 #ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
         if (feedback) {
             feedback->commit(feedbackFrame, newestInputNs);
