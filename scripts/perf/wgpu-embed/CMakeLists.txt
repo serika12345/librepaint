@@ -44,4 +44,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_include_directories(wgpu_embed_check PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(wgpu_embed_check PRIVATE PkgConfig::WAYLAND_CLIENT)
     target_compile_definitions(wgpu_embed_check PRIVATE WGPU_EMBED_PRESENTATION_FEEDBACK)
+
+    # The vulkan and rhi canvases: Vulkan without wgpu, and QRhiWidget on
+    # Vulkan. Both use the compose shaders that qsb compiles to SPIR-V only;
+    # the fragment shader's texelFetch has no GLSL ES 1.00 form.
+    find_package(Qt6 REQUIRED COMPONENTS ShaderTools)
+    find_package(Vulkan REQUIRED)
+    qt_add_shaders(wgpu_embed_check "compose_shaders" PREFIX "/" NOGLSL NOHLSL NOMSL
+        FILES compose.vert compose.frag)
+    target_link_libraries(wgpu_embed_check PRIVATE Vulkan::Vulkan)
+    target_compile_definitions(wgpu_embed_check PRIVATE WGPU_EMBED_VULKAN)
 endif()

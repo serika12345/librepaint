@@ -10,7 +10,11 @@
 // 3. The pen-to-display delay of the wgpu canvas is shorter than that of the
 //    QOpenGLWidget canvas the product uses today.
 //
-// Both canvases do the same work, the way the product keeps its pixels on
+// On Linux two more canvases compare the display path without wgpu: a
+// native child widget with its own Vulkan swapchain, and a QRhiWidget on
+// Vulkan that Qt composes into the window as it does a QOpenGLWidget.
+//
+// All canvases do the same work, the way the product keeps its pixels on
 // the CPU: the ink is drawn into a CPU image, the hover mark and the tool
 // decoration into a second CPU image, and only the changed rectangles are
 // uploaded to two GPU textures that one draw composes. The marks match the
@@ -21,7 +25,12 @@
 //
 //   --canvas gl          QOpenGLWidget, composed by Qt into the window
 //   --canvas wgpu        native child widget with its own wgpu surface
-//   --present MODE       wgpu present mode: fifo (default), mailbox, immediate
+//   --canvas vulkan      native child widget with its own Vulkan swapchain,
+//                        without wgpu (Linux, Wayland only)
+//   --canvas rhi         QRhiWidget on Vulkan, composed by Qt into the window
+//                        (Linux only)
+//   --present MODE       present mode of the wgpu and vulkan canvases: fifo
+//                        (default), mailbox, immediate
 //   --demo               draw a stroke and a hover mark at start, for
 //                        snapshots without pointer input
 //   --overlay-widgets    show a child widget of the canvas and a sibling
@@ -42,6 +51,13 @@
 // canvas path).
 //
 // Build and run: build.sh, then the launcher it writes.
+
+// Before any Qt header: Qt's Vulkan headers include vulkan.h with
+// VK_NO_PROTOTYPES, and the vulkan canvas calls the loader's functions.
+#ifdef WGPU_EMBED_VULKAN
+#define VK_USE_PLATFORM_WAYLAND_KHR
+#include <vulkan/vulkan.h>
+#endif
 
 #include <QApplication>
 #include <QFrame>
@@ -73,6 +89,14 @@
 #include <cstring>
 #include <wayland-client.h>
 #include "presentation-time-client-protocol.h"
+#endif
+
+#ifdef WGPU_EMBED_VULKAN
+#include <QFile>
+#include <QRhiWidget>
+#include <rhi/qrhi.h>
+#include <rhi/qshader.h>
+#include <vector>
 #endif
 
 #include <webgpu/webgpu.h>
@@ -877,6 +901,936 @@ private:
     bool m_framePending = false;
 };
 
+#ifdef WGPU_EMBED_VULKAN
+#define VK_CHECK(call)                                                                                                 \
+    do {                                                                                                               \
+        const VkResult result_ = (call);                                                                               \
+        if (result_ != VK_SUCCESS) {                                                                                   \
+            qFatal("%s failed: %d", #call, int(result_));                                                              \
+        }                                                                                                              \
+    } while (0)
+
+// The compose shaders (compose.vert, compose.frag), compiled by qt_add_shaders.
+QShader composeShader(const QString &name)
+{
+    QFile file(QStringLiteral(":/") + name + QStringLiteral(".qsb"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        qFatal("no shader %s", qPrintable(name));
+    }
+    return QShader::fromSerialized(file.readAll());
+}
+
+QByteArray spirv(const QString &name)
+{
+    const QByteArray code = composeShader(name).shader(QShaderKey(QShader::SpirvShader, QShaderVersion(100))).shader();
+    if (code.isEmpty()) {
+        qFatal("no SPIR-V in %s", qPrintable(name));
+    }
+    return code;
+}
+
+// A native child widget whose Wayland surface the application presents to
+// with its own Vulkan swapchain, without wgpu in between. The work per frame
+// is that of the wgpu canvas: the changed rectangles of the two CPU images go
+// through a staging buffer into two textures, and one draw composes them.
+// When the surface supports VK_EXT_present_timing, the driver's time of
+// every present stage the surface reports is written as
+//   vktiming,<frame>,<stage bit>,<time ns>,<time domain>,<complete>
+// to compare with the presented line of wp_presentation; the frame is the
+// present ID.
+class VulkanCanvas : public InputCanvas<QWidget>
+{
+public:
+    VulkanCanvas(QWidget *parent, VkPresentModeKHR presentMode) : InputCanvas(parent), m_presentMode(presentMode)
+    {
+        setAttribute(Qt::WA_NativeWindow);
+        setAttribute(Qt::WA_PaintOnScreen);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setAttribute(Qt::WA_OpaquePaintEvent);
+    }
+
+    QPaintEngine *paintEngine() const override { return nullptr; }
+
+protected:
+    void requestFrame() override
+    {
+        if (m_framePending) {
+            return;
+        }
+        m_framePending = true;
+        QMetaObject::invokeMethod(this, [this] { render(); }, Qt::QueuedConnection);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        m_scene.inkDirty = m_scene.ink.rect();
+        m_scene.overlayDirty = m_scene.overlay.rect();
+        requestFrame();
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        m_scene.resize(size(), devicePixelRatioF());
+        m_configured = false;
+        requestFrame();
+    }
+
+private:
+    static constexpr int k_slots = 2;
+    static constexpr VkFormat k_format = VK_FORMAT_B8G8R8A8_UNORM;
+
+    struct Slot {
+        VkCommandBuffer commands = VK_NULL_HANDLE;
+        VkFence fence = VK_NULL_HANDLE;
+        VkSemaphore acquired = VK_NULL_HANDLE;
+        VkBuffer staging = VK_NULL_HANDLE;
+        VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+        uchar *mapped = nullptr;
+    };
+
+    uint32_t memoryType(uint32_t bits, VkMemoryPropertyFlags flags) const
+    {
+        VkPhysicalDeviceMemoryProperties properties;
+        vkGetPhysicalDeviceMemoryProperties(m_physical, &properties);
+        for (uint32_t i = 0; i < properties.memoryTypeCount; ++i) {
+            if ((bits & (1u << i)) && (properties.memoryTypes[i].propertyFlags & flags) == flags) {
+                return i;
+            }
+        }
+        qFatal("no memory type %x", unsigned(flags));
+    }
+
+    VkDeviceMemory allocate(const VkMemoryRequirements &requirements, VkMemoryPropertyFlags flags) const
+    {
+        VkMemoryAllocateInfo info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        info.allocationSize = requirements.size;
+        info.memoryTypeIndex = memoryType(requirements.memoryTypeBits, flags);
+        VkDeviceMemory memory;
+        VK_CHECK(vkAllocateMemory(m_device, &info, nullptr, &memory));
+        return memory;
+    }
+
+    VkShaderModule shaderModule(const QString &name) const
+    {
+        const QByteArray code = spirv(name);
+        VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        info.codeSize = size_t(code.size());
+        info.pCode = reinterpret_cast<const uint32_t *>(code.constData());
+        VkShaderModule module;
+        VK_CHECK(vkCreateShaderModule(m_device, &info, nullptr, &module));
+        return module;
+    }
+
+    bool ensureDevice()
+    {
+        if (m_device) {
+            return true;
+        }
+        QWindow *window = windowHandle();
+        if (!window || !window->handle()) {
+            return false;
+        }
+        if (QGuiApplication::platformName() != QLatin1String("wayland")) {
+            qFatal("the vulkan canvas supports only the wayland platform");
+        }
+        const char *instanceExtensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,
+                                            VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME};
+        VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+        application.apiVersion = VK_API_VERSION_1_1;
+        VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+        instanceInfo.pApplicationInfo = &application;
+        instanceInfo.enabledExtensionCount = 3;
+        instanceInfo.ppEnabledExtensionNames = instanceExtensions;
+        VK_CHECK(vkCreateInstance(&instanceInfo, nullptr, &m_instance));
+
+        VkWaylandSurfaceCreateInfoKHR surfaceInfo{VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR};
+        surfaceInfo.display = qApp->nativeInterface<QNativeInterface::QWaylandApplication>()->display();
+        surfaceInfo.surface = waylandSurface(window);
+        VK_CHECK(vkCreateWaylandSurfaceKHR(m_instance, &surfaceInfo, nullptr, &m_surface));
+
+        // The integrated GPU that drives the display, as the wgpu canvas
+        // chooses with the low-power preference.
+        uint32_t count = 0;
+        vkEnumeratePhysicalDevices(m_instance, &count, nullptr);
+        std::vector<VkPhysicalDevice> devices(count);
+        vkEnumeratePhysicalDevices(m_instance, &count, devices.data());
+        int bestScore = -1;
+        for (VkPhysicalDevice device : devices) {
+            uint32_t familyCount = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(device, &familyCount, nullptr);
+            std::vector<VkQueueFamilyProperties> families(familyCount);
+            vkGetPhysicalDeviceQueueFamilyProperties(device, &familyCount, families.data());
+            for (uint32_t family = 0; family < familyCount; ++family) {
+                VkBool32 present = VK_FALSE;
+                vkGetPhysicalDeviceSurfaceSupportKHR(device, family, m_surface, &present);
+                if (!present || !(families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
+                    continue;
+                }
+                VkPhysicalDeviceProperties properties;
+                vkGetPhysicalDeviceProperties(device, &properties);
+                const int score = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
+                if (score > bestScore) {
+                    bestScore = score;
+                    m_physical = device;
+                    m_family = family;
+                }
+                break;
+            }
+        }
+        if (!m_physical) {
+            qFatal("no Vulkan device presents to this surface");
+        }
+        VkPhysicalDeviceProperties properties;
+        vkGetPhysicalDeviceProperties(m_physical, &properties);
+
+        vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
+        std::vector<VkExtensionProperties> available(count);
+        vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
+        auto has = [&available](const char *name) {
+            for (const VkExtensionProperties &extension : available) {
+                if (strcmp(extension.extensionName, name) == 0) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        logLine("info,canvas vulkan %s api %u.%u driver %u, present timing extensions:%s%s%s%s", properties.deviceName,
+                VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion),
+                properties.driverVersion, has("VK_GOOGLE_display_timing") ? " VK_GOOGLE_display_timing" : "",
+                has("VK_EXT_present_timing") ? " VK_EXT_present_timing" : "",
+                has("VK_KHR_present_id") ? " VK_KHR_present_id" : "",
+                has("VK_KHR_present_wait") ? " VK_KHR_present_wait" : "");
+        std::vector<const char *> deviceExtensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        // VK_EXT_present_timing needs the surface's support and the
+        // presentTiming and presentId2 features.
+        VkPresentTimingSurfaceCapabilitiesEXT timingCapabilities{
+            VK_STRUCTURE_TYPE_PRESENT_TIMING_SURFACE_CAPABILITIES_EXT};
+        VkSurfaceCapabilities2KHR surfaceCapabilities{VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR};
+        surfaceCapabilities.pNext = &timingCapabilities;
+        VkPhysicalDeviceSurfaceInfo2KHR surfaceQuery{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR};
+        surfaceQuery.surface = m_surface;
+        VkPhysicalDevicePresentTimingFeaturesEXT timingFeatures{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT};
+        VkPhysicalDevicePresentId2FeaturesKHR id2Features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR};
+        timingFeatures.pNext = &id2Features;
+        VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        features.pNext = &timingFeatures;
+        if (has(VK_EXT_PRESENT_TIMING_EXTENSION_NAME) && has(VK_KHR_PRESENT_ID_2_EXTENSION_NAME)) {
+            VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilities2KHR(m_physical, &surfaceQuery, &surfaceCapabilities));
+            vkGetPhysicalDeviceFeatures2(m_physical, &features);
+            logLine("info,vulkan present timing: surface %u absolute %u relative %u stages 0x%x, features "
+                    "timing %u id2 %u",
+                    timingCapabilities.presentTimingSupported, timingCapabilities.presentAtAbsoluteTimeSupported,
+                    timingCapabilities.presentAtRelativeTimeSupported, timingCapabilities.presentStageQueries,
+                    timingFeatures.presentTiming, id2Features.presentId2);
+        }
+        const bool presentTiming = timingCapabilities.presentTimingSupported && timingFeatures.presentTiming
+            && id2Features.presentId2 && timingCapabilities.presentStageQueries;
+        if (presentTiming) {
+            deviceExtensions.push_back(VK_EXT_PRESENT_TIMING_EXTENSION_NAME);
+            deviceExtensions.push_back(VK_KHR_PRESENT_ID_2_EXTENSION_NAME);
+            m_presentStages = timingCapabilities.presentStageQueries;
+            // Only the two features this canvas uses.
+            timingFeatures.presentAtAbsoluteTime = timingFeatures.presentAtRelativeTime = VK_FALSE;
+            id2Features.pNext = nullptr;
+        }
+        const float priority = 1;
+        VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+        queueInfo.queueFamilyIndex = m_family;
+        queueInfo.queueCount = 1;
+        queueInfo.pQueuePriorities = &priority;
+        VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        deviceInfo.queueCreateInfoCount = 1;
+        deviceInfo.pQueueCreateInfos = &queueInfo;
+        deviceInfo.enabledExtensionCount = uint32_t(deviceExtensions.size());
+        deviceInfo.ppEnabledExtensionNames = deviceExtensions.data();
+        if (presentTiming) {
+            features.features = {};
+            deviceInfo.pNext = &features;
+        }
+        VK_CHECK(vkCreateDevice(m_physical, &deviceInfo, nullptr, &m_device));
+        vkGetDeviceQueue(m_device, m_family, 0, &m_queue);
+        if (presentTiming) {
+            m_pastTiming = reinterpret_cast<PFN_vkGetPastPresentationTimingEXT>(
+                vkGetDeviceProcAddr(m_device, "vkGetPastPresentationTimingEXT"));
+            m_setTimingQueueSize = reinterpret_cast<PFN_vkSetSwapchainPresentTimingQueueSizeEXT>(
+                vkGetDeviceProcAddr(m_device, "vkSetSwapchainPresentTimingQueueSizeEXT"));
+            m_timeDomains = reinterpret_cast<PFN_vkGetSwapchainTimeDomainPropertiesEXT>(
+                vkGetDeviceProcAddr(m_device, "vkGetSwapchainTimeDomainPropertiesEXT"));
+        }
+
+        VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        poolInfo.queueFamilyIndex = m_family;
+        VK_CHECK(vkCreateCommandPool(m_device, &poolInfo, nullptr, &m_pool));
+        for (Slot &slot : m_slots) {
+            VkCommandBufferAllocateInfo allocateInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+            allocateInfo.commandPool = m_pool;
+            allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            allocateInfo.commandBufferCount = 1;
+            VK_CHECK(vkAllocateCommandBuffers(m_device, &allocateInfo, &slot.commands));
+            VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+            fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+            VK_CHECK(vkCreateFence(m_device, &fenceInfo, nullptr, &slot.fence));
+            VkSemaphoreCreateInfo semaphoreInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+            VK_CHECK(vkCreateSemaphore(m_device, &semaphoreInfo, nullptr, &slot.acquired));
+        }
+
+        VkSamplerCreateInfo samplerInfo{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        samplerInfo.magFilter = samplerInfo.minFilter = VK_FILTER_NEAREST;
+        samplerInfo.addressModeU = samplerInfo.addressModeV = samplerInfo.addressModeW =
+            VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        VK_CHECK(vkCreateSampler(m_device, &samplerInfo, nullptr, &m_sampler));
+        VkDescriptorSetLayoutBinding bindings[2] = {};
+        for (int i = 0; i < 2; ++i) {
+            bindings[i].binding = uint32_t(i + 1);
+            bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            bindings[i].descriptorCount = 1;
+            bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        VkDescriptorSetLayoutCreateInfo setLayoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        setLayoutInfo.bindingCount = 2;
+        setLayoutInfo.pBindings = bindings;
+        VK_CHECK(vkCreateDescriptorSetLayout(m_device, &setLayoutInfo, nullptr, &m_setLayout));
+        VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};
+        VkDescriptorPoolCreateInfo descriptorPoolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        descriptorPoolInfo.maxSets = 1;
+        descriptorPoolInfo.poolSizeCount = 1;
+        descriptorPoolInfo.pPoolSizes = &poolSize;
+        VK_CHECK(vkCreateDescriptorPool(m_device, &descriptorPoolInfo, nullptr, &m_descriptorPool));
+        VkDescriptorSetAllocateInfo setInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        setInfo.descriptorPool = m_descriptorPool;
+        setInfo.descriptorSetCount = 1;
+        setInfo.pSetLayouts = &m_setLayout;
+        VK_CHECK(vkAllocateDescriptorSets(m_device, &setInfo, &m_set));
+        VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        layoutInfo.setLayoutCount = 1;
+        layoutInfo.pSetLayouts = &m_setLayout;
+        VK_CHECK(vkCreatePipelineLayout(m_device, &layoutInfo, nullptr, &m_pipelineLayout));
+
+        VkAttachmentDescription attachment{};
+        attachment.format = k_format;
+        attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        VkAttachmentReference reference{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        VkSubpassDescription subpass{};
+        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpass.colorAttachmentCount = 1;
+        subpass.pColorAttachments = &reference;
+        // The layout change of the acquired image waits for the acquire
+        // semaphore, which the submit waits for at this stage.
+        VkSubpassDependency dependency{};
+        dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+        dependency.dstSubpass = 0;
+        dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        VkRenderPassCreateInfo renderPassInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+        renderPassInfo.attachmentCount = 1;
+        renderPassInfo.pAttachments = &attachment;
+        renderPassInfo.subpassCount = 1;
+        renderPassInfo.pSubpasses = &subpass;
+        renderPassInfo.dependencyCount = 1;
+        renderPassInfo.pDependencies = &dependency;
+        VK_CHECK(vkCreateRenderPass(m_device, &renderPassInfo, nullptr, &m_renderPass));
+
+        VkShaderModule vertex = shaderModule(QStringLiteral("compose.vert"));
+        VkShaderModule fragment = shaderModule(QStringLiteral("compose.frag"));
+        VkPipelineShaderStageCreateInfo stages[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
+                                                     {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
+        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        stages[0].module = vertex;
+        stages[0].pName = "main";
+        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stages[1].module = fragment;
+        stages[1].pName = "main";
+        VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        viewport.viewportCount = 1;
+        viewport.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        raster.polygonMode = VK_POLYGON_MODE_FILL;
+        raster.cullMode = VK_CULL_MODE_NONE;
+        raster.lineWidth = 1;
+        VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+        multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineColorBlendAttachmentState blendAttachment{};
+        blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+            | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+        blend.attachmentCount = 1;
+        blend.pAttachments = &blendAttachment;
+        const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        dynamic.dynamicStateCount = 2;
+        dynamic.pDynamicStates = dynamicStates;
+        VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = stages;
+        pipelineInfo.pVertexInputState = &vertexInput;
+        pipelineInfo.pInputAssemblyState = &assembly;
+        pipelineInfo.pViewportState = &viewport;
+        pipelineInfo.pRasterizationState = &raster;
+        pipelineInfo.pMultisampleState = &multisample;
+        pipelineInfo.pColorBlendState = &blend;
+        pipelineInfo.pDynamicState = &dynamic;
+        pipelineInfo.layout = m_pipelineLayout;
+        pipelineInfo.renderPass = m_renderPass;
+        VK_CHECK(vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_pipeline));
+        vkDestroyShaderModule(m_device, vertex, nullptr);
+        vkDestroyShaderModule(m_device, fragment, nullptr);
+        return true;
+    }
+
+    void releaseSwapchainResources()
+    {
+        for (VkFramebuffer framebuffer : m_framebuffers) {
+            vkDestroyFramebuffer(m_device, framebuffer, nullptr);
+        }
+        for (VkImageView view : m_imageViews) {
+            vkDestroyImageView(m_device, view, nullptr);
+        }
+        for (VkSemaphore semaphore : m_rendered) {
+            vkDestroySemaphore(m_device, semaphore, nullptr);
+        }
+        m_framebuffers.clear();
+        m_imageViews.clear();
+        m_rendered.clear();
+        for (int i = 0; i < 2; ++i) {
+            if (m_textureViews[i]) {
+                vkDestroyImageView(m_device, m_textureViews[i], nullptr);
+                vkDestroyImage(m_device, m_textures[i], nullptr);
+                vkFreeMemory(m_device, m_textureMemory[i], nullptr);
+                m_textureViews[i] = VK_NULL_HANDLE;
+            }
+        }
+        for (Slot &slot : m_slots) {
+            if (slot.staging) {
+                vkDestroyBuffer(m_device, slot.staging, nullptr);
+                vkFreeMemory(m_device, slot.stagingMemory, nullptr);
+                slot.staging = VK_NULL_HANDLE;
+            }
+        }
+    }
+
+    void configure()
+    {
+        vkDeviceWaitIdle(m_device);
+        releaseSwapchainResources();
+        m_extent = {uint32_t(m_scene.ink.width()), uint32_t(m_scene.ink.height())};
+
+        VkSurfaceCapabilitiesKHR capabilities;
+        VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_physical, m_surface, &capabilities));
+        uint32_t count = 0;
+        vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &count, nullptr);
+        std::vector<VkPresentModeKHR> modes(count);
+        vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &count, modes.data());
+        QByteArray modeList;
+        bool supported = false;
+        for (VkPresentModeKHR mode : modes) {
+            modeList += ' ' + QByteArray::number(int(mode));
+            supported |= mode == m_presentMode;
+        }
+        // The image count of wgpu-hal's Vulkan swapchain with its default
+        // maximum frame latency of 2: three images.
+        uint32_t images = qMax(capabilities.minImageCount, 3u);
+        if (capabilities.maxImageCount) {
+            images = qMin(images, capabilities.maxImageCount);
+        }
+        logLine("info,vulkan present modes%s, chosen %d, images %u (min %u max %u)", modeList.constData(),
+                int(m_presentMode), images, capabilities.minImageCount, capabilities.maxImageCount);
+        if (!supported) {
+            qFatal("present mode %d is not supported by this surface", int(m_presentMode));
+        }
+
+        VkSwapchainCreateInfoKHR swapchainInfo{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+        swapchainInfo.surface = m_surface;
+        swapchainInfo.minImageCount = images;
+        swapchainInfo.imageFormat = k_format;
+        swapchainInfo.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+        swapchainInfo.imageExtent = m_extent;
+        swapchainInfo.imageArrayLayers = 1;
+        swapchainInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        swapchainInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        swapchainInfo.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+        swapchainInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+        swapchainInfo.presentMode = m_presentMode;
+        swapchainInfo.clipped = VK_TRUE;
+        swapchainInfo.oldSwapchain = m_swapchain;
+        if (m_pastTiming) {
+            swapchainInfo.flags = VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR;
+        }
+        VkSwapchainKHR swapchain;
+        VK_CHECK(vkCreateSwapchainKHR(m_device, &swapchainInfo, nullptr, &swapchain));
+        if (m_swapchain) {
+            vkDestroySwapchainKHR(m_device, m_swapchain, nullptr);
+        }
+        m_swapchain = swapchain;
+        if (m_pastTiming) {
+            VK_CHECK(m_setTimingQueueSize(m_device, m_swapchain, 64));
+            // The time domain the stage times come in: CLOCK_MONOTONIC, the
+            // clock of wp_presentation on this compositor, when offered.
+            VkSwapchainTimeDomainPropertiesEXT domains{VK_STRUCTURE_TYPE_SWAPCHAIN_TIME_DOMAIN_PROPERTIES_EXT};
+            uint64_t counter = 0;
+            VK_CHECK(m_timeDomains(m_device, m_swapchain, &domains, &counter));
+            std::vector<VkTimeDomainKHR> kinds(domains.timeDomainCount);
+            std::vector<uint64_t> ids(domains.timeDomainCount);
+            domains.pTimeDomains = kinds.data();
+            domains.pTimeDomainIds = ids.data();
+            VK_CHECK(m_timeDomains(m_device, m_swapchain, &domains, &counter));
+            QByteArray list;
+            m_timeDomainId = ids.empty() ? 0 : ids[0];
+            for (uint32_t i = 0; i < domains.timeDomainCount; ++i) {
+                list += ' ' + QByteArray::number(int(kinds[i])) + '/' + QByteArray::number(qulonglong(ids[i]));
+                if (kinds[i] == VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR) {
+                    m_timeDomainId = ids[i];
+                }
+            }
+            logLine("info,vulkan time domains (kind/id)%s, chosen id %llu", list.constData(),
+                    static_cast<unsigned long long>(m_timeDomainId));
+        }
+
+        vkGetSwapchainImagesKHR(m_device, m_swapchain, &count, nullptr);
+        std::vector<VkImage> swapchainImages(count);
+        vkGetSwapchainImagesKHR(m_device, m_swapchain, &count, swapchainImages.data());
+        for (VkImage image : swapchainImages) {
+            m_imageViews.push_back(imageView(image));
+            VkFramebufferCreateInfo framebufferInfo{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+            framebufferInfo.renderPass = m_renderPass;
+            framebufferInfo.attachmentCount = 1;
+            framebufferInfo.pAttachments = &m_imageViews.back();
+            framebufferInfo.width = m_extent.width;
+            framebufferInfo.height = m_extent.height;
+            framebufferInfo.layers = 1;
+            VkFramebuffer framebuffer;
+            VK_CHECK(vkCreateFramebuffer(m_device, &framebufferInfo, nullptr, &framebuffer));
+            m_framebuffers.push_back(framebuffer);
+            VkSemaphoreCreateInfo semaphoreInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+            VkSemaphore semaphore;
+            VK_CHECK(vkCreateSemaphore(m_device, &semaphoreInfo, nullptr, &semaphore));
+            m_rendered.push_back(semaphore);
+        }
+
+        VkDescriptorImageInfo imageInfos[2];
+        VkWriteDescriptorSet writes[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                          {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        for (int i = 0; i < 2; ++i) {
+            VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            imageInfo.imageType = VK_IMAGE_TYPE_2D;
+            imageInfo.format = k_format;
+            imageInfo.extent = {m_extent.width, m_extent.height, 1};
+            imageInfo.mipLevels = 1;
+            imageInfo.arrayLayers = 1;
+            imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+            imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+            imageInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+            VK_CHECK(vkCreateImage(m_device, &imageInfo, nullptr, &m_textures[i]));
+            VkMemoryRequirements requirements;
+            vkGetImageMemoryRequirements(m_device, m_textures[i], &requirements);
+            m_textureMemory[i] = allocate(requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            VK_CHECK(vkBindImageMemory(m_device, m_textures[i], m_textureMemory[i], 0));
+            m_textureViews[i] = imageView(m_textures[i]);
+            imageInfos[i] = {m_sampler, m_textureViews[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            writes[i].dstSet = m_set;
+            writes[i].dstBinding = uint32_t(i + 1);
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[i].pImageInfo = &imageInfos[i];
+        }
+        vkUpdateDescriptorSets(m_device, 2, writes, 0, nullptr);
+        m_texturesInitialized = false;
+
+        // One staging buffer per frame in flight holds both images, so the
+        // copy of a frame never overwrites data the GPU still reads.
+        m_imageBytes = VkDeviceSize(m_scene.ink.sizeInBytes());
+        for (Slot &slot : m_slots) {
+            VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+            bufferInfo.size = 2 * m_imageBytes;
+            bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+            VK_CHECK(vkCreateBuffer(m_device, &bufferInfo, nullptr, &slot.staging));
+            VkMemoryRequirements requirements;
+            vkGetBufferMemoryRequirements(m_device, slot.staging, &requirements);
+            slot.stagingMemory =
+                allocate(requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            VK_CHECK(vkBindBufferMemory(m_device, slot.staging, slot.stagingMemory, 0));
+            void *mapped = nullptr;
+            VK_CHECK(vkMapMemory(m_device, slot.stagingMemory, 0, VK_WHOLE_SIZE, 0, &mapped));
+            slot.mapped = static_cast<uchar *>(mapped);
+        }
+        m_scene.inkDirty = m_scene.ink.rect();
+        m_scene.overlayDirty = m_scene.overlay.rect();
+        m_configured = true;
+    }
+
+    VkImageView imageView(VkImage image) const
+    {
+        VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        viewInfo.image = image;
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.format = k_format;
+        viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VkImageView view;
+        VK_CHECK(vkCreateImageView(m_device, &viewInfo, nullptr, &view));
+        return view;
+    }
+
+    void barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from, VkImageLayout to,
+                 VkPipelineStageFlags srcStage, VkAccessFlags srcAccess, VkPipelineStageFlags dstStage,
+                 VkAccessFlags dstAccess)
+    {
+        VkImageMemoryBarrier imageBarrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        imageBarrier.srcAccessMask = srcAccess;
+        imageBarrier.dstAccessMask = dstAccess;
+        imageBarrier.oldLayout = from;
+        imageBarrier.newLayout = to;
+        imageBarrier.srcQueueFamilyIndex = imageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        imageBarrier.image = image;
+        imageBarrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(commands, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &imageBarrier);
+    }
+
+    void upload(VkCommandBuffer commands, Slot &slot, int index, const QImage &image, const QRect &dirty)
+    {
+        if (dirty.isEmpty()) {
+            if (!m_texturesInitialized) {
+                barrier(commands, m_textures[index], VK_IMAGE_LAYOUT_UNDEFINED,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+            }
+            return;
+        }
+        const VkDeviceSize base = VkDeviceSize(index) * m_imageBytes;
+        const qsizetype stride = image.bytesPerLine();
+        for (int y = dirty.top(); y <= dirty.bottom(); ++y) {
+            const qsizetype offset = y * stride + dirty.x() * 4;
+            memcpy(slot.mapped + base + offset, image.constScanLine(y) + dirty.x() * 4, size_t(dirty.width()) * 4);
+        }
+        barrier(commands, m_textures[index],
+                m_texturesInitialized ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        VkBufferImageCopy region{};
+        region.bufferOffset = base + VkDeviceSize(dirty.y()) * VkDeviceSize(stride) + VkDeviceSize(dirty.x()) * 4;
+        region.bufferRowLength = uint32_t(stride / 4);
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageOffset = {dirty.x(), dirty.y(), 0};
+        region.imageExtent = {uint32_t(dirty.width()), uint32_t(dirty.height()), 1};
+        vkCmdCopyBufferToImage(commands, slot.staging, m_textures[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                               &region);
+        barrier(commands, m_textures[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+    }
+
+    // Writes the stage times of the presents whose results are complete;
+    // the driver drops them from its queue once they are read.
+    void logPastTimings()
+    {
+        VkPastPresentationTimingInfoEXT info{VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_INFO_EXT};
+        info.swapchain = m_swapchain;
+        VkPastPresentationTimingPropertiesEXT properties{VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_PROPERTIES_EXT};
+        if (m_pastTiming(m_device, &info, &properties) != VK_SUCCESS || !properties.presentationTimingCount) {
+            return;
+        }
+        const uint32_t count = properties.presentationTimingCount;
+        const int stages = qPopulationCount(m_presentStages);
+        std::vector<VkPastPresentationTimingEXT> timings(count, {VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_EXT});
+        std::vector<VkPresentStageTimeEXT> stageTimes(size_t(count) * size_t(stages));
+        for (uint32_t i = 0; i < count; ++i) {
+            timings[i].presentStageCount = uint32_t(stages);
+            timings[i].pPresentStages = stageTimes.data() + size_t(i) * size_t(stages);
+        }
+        properties.pPresentationTimings = timings.data();
+        const VkResult result = m_pastTiming(m_device, &info, &properties);
+        if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
+            logLine("info,vkGetPastPresentationTimingEXT %d", int(result));
+            return;
+        }
+        for (uint32_t i = 0; i < properties.presentationTimingCount; ++i) {
+            const VkPastPresentationTimingEXT &timing = timings[i];
+            for (uint32_t s = 0; s < timing.presentStageCount; ++s) {
+                logLine("vktiming,%llu,%u,%llu,%d,%u", static_cast<unsigned long long>(timing.presentId),
+                        timing.pPresentStages[s].stage,
+                        static_cast<unsigned long long>(timing.pPresentStages[s].time), int(timing.timeDomain),
+                        timing.reportComplete);
+            }
+        }
+    }
+
+    void render()
+    {
+        m_framePending = false;
+        const qint64 startNs = nowNs();
+        if (m_scene.ink.isNull() || !ensureDevice()) {
+            return;
+        }
+        if (!m_configured) {
+            configure();
+        }
+        Slot &slot = m_slots[m_slot];
+        VK_CHECK(vkWaitForFences(m_device, 1, &slot.fence, VK_TRUE, UINT64_MAX));
+        uint32_t index = 0;
+        const VkResult acquire =
+            vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, slot.acquired, VK_NULL_HANDLE, &index);
+        const qint64 acquiredNs = nowNs();
+        if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
+            m_configured = false;
+            requestFrame();
+            return;
+        }
+        if (acquire != VK_SUCCESS && acquire != VK_SUBOPTIMAL_KHR) {
+            qFatal("vkAcquireNextImageKHR failed: %d", int(acquire));
+        }
+        VK_CHECK(vkResetFences(m_device, 1, &slot.fence));
+
+        VkCommandBuffer commands = slot.commands;
+        VK_CHECK(vkResetCommandBuffer(commands, 0));
+        VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        VK_CHECK(vkBeginCommandBuffer(commands, &beginInfo));
+        upload(commands, slot, 0, m_scene.ink, m_scene.inkDirty);
+        upload(commands, slot, 1, m_scene.overlay, m_scene.overlayDirty);
+        m_texturesInitialized = true;
+        const qint64 shownInputNs = m_scene.oldestInputNs;
+        const qint64 newestInputNs = m_scene.newestInputNs;
+        m_scene.takeDirty();
+
+        VkRenderPassBeginInfo passInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        passInfo.renderPass = m_renderPass;
+        passInfo.framebuffer = m_framebuffers[index];
+        passInfo.renderArea = {{0, 0}, m_extent};
+        vkCmdBeginRenderPass(commands, &passInfo, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+        const VkViewport viewport{0, 0, float(m_extent.width), float(m_extent.height), 0, 1};
+        vkCmdSetViewport(commands, 0, 1, &viewport);
+        const VkRect2D scissor{{0, 0}, m_extent};
+        vkCmdSetScissor(commands, 0, 1, &scissor);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &m_set, 0,
+                                nullptr);
+        vkCmdDraw(commands, 3, 1, 0, 0);
+        vkCmdEndRenderPass(commands);
+        VK_CHECK(vkEndCommandBuffer(commands));
+
+        const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submitInfo.waitSemaphoreCount = 1;
+        submitInfo.pWaitSemaphores = &slot.acquired;
+        submitInfo.pWaitDstStageMask = &waitStage;
+        submitInfo.commandBufferCount = 1;
+        submitInfo.pCommandBuffers = &commands;
+        submitInfo.signalSemaphoreCount = 1;
+        submitInfo.pSignalSemaphores = &m_rendered[index];
+        VK_CHECK(vkQueueSubmit(m_queue, 1, &submitInfo, slot.fence));
+        const qint64 submittedNs = nowNs();
+
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+        PresentationFeedback *feedback = PresentationFeedback::instance();
+        const int feedbackFrame = feedback ? feedback->request(waylandSurface(windowHandle())) : 0;
+#else
+        const int feedbackFrame = 0;
+#endif
+        VkPresentInfoKHR presentInfo{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+        presentInfo.waitSemaphoreCount = 1;
+        presentInfo.pWaitSemaphores = &m_rendered[index];
+        presentInfo.swapchainCount = 1;
+        presentInfo.pSwapchains = &m_swapchain;
+        presentInfo.pImageIndices = &index;
+        const uint64_t presentId = uint64_t(feedbackFrame);
+        VkPresentId2KHR id2{VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR};
+        id2.swapchainCount = 1;
+        id2.pPresentIds = &presentId;
+        VkPresentTimingInfoEXT timing{VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT};
+        timing.timeDomainId = m_timeDomainId;
+        timing.presentStageQueries = m_presentStages;
+        VkPresentTimingsInfoEXT timings{VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT};
+        timings.pNext = &id2;
+        timings.swapchainCount = 1;
+        timings.pTimingInfos = &timing;
+        if (m_pastTiming && presentId) {
+            presentInfo.pNext = &timings;
+        }
+        const VkResult present = vkQueuePresentKHR(m_queue, &presentInfo);
+        const qint64 presentedNs = nowNs();
+        if (present == VK_ERROR_OUT_OF_DATE_KHR) {
+            m_configured = false;
+        } else if (present != VK_SUCCESS && present != VK_SUBOPTIMAL_KHR) {
+            qFatal("vkQueuePresentKHR failed: %d", int(present));
+        }
+        logLine("frame,%lld,%lld", presentedNs, shownInputNs);
+        logLine("render,%d,%lld,%lld,%lld,%lld", feedbackFrame, startNs, acquiredNs, submittedNs, presentedNs);
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+        if (feedback) {
+            feedback->commit(feedbackFrame, newestInputNs);
+        }
+#endif
+        if (m_pastTiming) {
+            logPastTimings();
+        }
+        m_slot = (m_slot + 1) % k_slots;
+    }
+
+    VkPresentModeKHR m_presentMode;
+    VkInstance m_instance = VK_NULL_HANDLE;
+    VkSurfaceKHR m_surface = VK_NULL_HANDLE;
+    VkPhysicalDevice m_physical = VK_NULL_HANDLE;
+    uint32_t m_family = 0;
+    VkDevice m_device = VK_NULL_HANDLE;
+    VkQueue m_queue = VK_NULL_HANDLE;
+    PFN_vkGetPastPresentationTimingEXT m_pastTiming = nullptr;
+    PFN_vkSetSwapchainPresentTimingQueueSizeEXT m_setTimingQueueSize = nullptr;
+    PFN_vkGetSwapchainTimeDomainPropertiesEXT m_timeDomains = nullptr;
+    VkPresentStageFlagsEXT m_presentStages = 0;
+    uint64_t m_timeDomainId = 0;
+    VkCommandPool m_pool = VK_NULL_HANDLE;
+    Slot m_slots[k_slots];
+    int m_slot = 0;
+    VkSampler m_sampler = VK_NULL_HANDLE;
+    VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
+    VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
+    VkDescriptorSet m_set = VK_NULL_HANDLE;
+    VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
+    VkRenderPass m_renderPass = VK_NULL_HANDLE;
+    VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
+    VkExtent2D m_extent = {0, 0};
+    std::vector<VkImageView> m_imageViews;
+    std::vector<VkFramebuffer> m_framebuffers;
+    std::vector<VkSemaphore> m_rendered;
+    VkImage m_textures[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkDeviceMemory m_textureMemory[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkImageView m_textureViews[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkDeviceSize m_imageBytes = 0;
+    bool m_texturesInitialized = false;
+    bool m_configured = false;
+    bool m_framePending = false;
+};
+
+// A QRhiWidget on Vulkan: the canvas draws into a texture that Qt composes
+// into the top-level window with the rest of the widgets, as QOpenGLWidget
+// does, and Qt presents the window with its own Vulkan swapchain. Widgets
+// over the canvas need no native window.
+class RhiCanvas : public InputCanvas<QRhiWidget>
+{
+public:
+    explicit RhiCanvas(QWidget *parent) : InputCanvas(parent)
+    {
+        setApi(QRhiWidget::Api::Vulkan);
+        connect(this, &QRhiWidget::frameSubmitted, this, [this] {
+            logLine("frame,%lld,%lld", nowNs(), m_paintedInputNs);
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+            // Qt composes this widget into the top-level surface and
+            // presents that surface before this signal.
+            if (m_feedbackFrame) {
+                PresentationFeedback::instance()->commit(m_feedbackFrame, m_paintedNewestInputNs);
+                m_feedbackFrame = 0;
+            }
+#endif
+            m_paintedInputNs = 0;
+        });
+    }
+
+protected:
+    void requestFrame() override { update(); }
+
+    void initialize(QRhiCommandBuffer *) override
+    {
+        QRhi *r = rhi();
+        if (!m_pipeline) {
+            logLine("info,canvas rhi %s %s", r->backendName(), r->driverInfo().deviceName.constData());
+        }
+        const QSize pixels = colorTexture()->pixelSize();
+        m_scene.resize(size(), devicePixelRatioF());
+        if (m_scene.ink.size() != pixels) {
+            logLine("info,rhi texture %dx%d, scene %dx%d", pixels.width(), pixels.height(), m_scene.ink.width(),
+                    m_scene.ink.height());
+        }
+        for (std::unique_ptr<QRhiTexture> &texture : m_textures) {
+            texture.reset(r->newTexture(QRhiTexture::BGRA8, m_scene.ink.size()));
+            texture->create();
+        }
+        if (!m_sampler) {
+            m_sampler.reset(r->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
+                                          QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+            m_sampler->create();
+        }
+        m_bindings.reset(r->newShaderResourceBindings());
+        m_bindings->setBindings({
+            QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
+                                                      m_textures[0].get(), m_sampler.get()),
+            QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage,
+                                                      m_textures[1].get(), m_sampler.get()),
+        });
+        m_bindings->create();
+        m_pipeline.reset(r->newGraphicsPipeline());
+        m_pipeline->setShaderStages({
+            {QRhiShaderStage::Vertex, composeShader(QStringLiteral("compose.vert"))},
+            {QRhiShaderStage::Fragment, composeShader(QStringLiteral("compose.frag"))},
+        });
+        m_pipeline->setVertexInputLayout({});
+        m_pipeline->setShaderResourceBindings(m_bindings.get());
+        m_pipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+        m_pipeline->create();
+    }
+
+    void render(QRhiCommandBuffer *commands) override
+    {
+        QRhiResourceUpdateBatch *updates = rhi()->nextResourceUpdateBatch();
+        upload(updates, m_textures[0].get(), m_scene.ink, m_scene.inkDirty);
+        upload(updates, m_textures[1].get(), m_scene.overlay, m_scene.overlayDirty);
+        m_paintedInputNs = m_scene.oldestInputNs;
+        m_paintedNewestInputNs = m_scene.newestInputNs;
+#ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
+        if (PresentationFeedback *feedback = PresentationFeedback::instance()) {
+            m_feedbackFrame = feedback->request(waylandSurface(window()->windowHandle()));
+        }
+#endif
+        m_scene.takeDirty();
+        const QSize pixels = colorTexture()->pixelSize();
+        commands->beginPass(renderTarget(), Qt::white, {1.0f, 0}, updates);
+        commands->setGraphicsPipeline(m_pipeline.get());
+        commands->setViewport(QRhiViewport(0, 0, pixels.width(), pixels.height()));
+        commands->setShaderResources();
+        commands->draw(3);
+        commands->endPass();
+    }
+
+private:
+    // The changed rectangle as raw data with the image's row stride: a
+    // QImage source would share the image, and the next stroke would then
+    // copy the whole image when it paints.
+    static void upload(QRhiResourceUpdateBatch *updates, QRhiTexture *texture, const QImage &image,
+                       const QRect &dirty)
+    {
+        if (dirty.isEmpty()) {
+            return;
+        }
+        const qsizetype stride = image.bytesPerLine();
+        const quint32 bytes = quint32((dirty.height() - 1) * stride + dirty.width() * 4);
+        QRhiTextureSubresourceUploadDescription description(image.constScanLine(dirty.y()) + dirty.x() * 4, bytes);
+        description.setDataStride(quint32(stride));
+        description.setSourceSize(dirty.size());
+        description.setDestinationTopLeft(dirty.topLeft());
+        updates->uploadTexture(texture, QRhiTextureUploadDescription({0, 0, description}));
+    }
+
+    std::unique_ptr<QRhiTexture> m_textures[2];
+    std::unique_ptr<QRhiSampler> m_sampler;
+    std::unique_ptr<QRhiShaderResourceBindings> m_bindings;
+    std::unique_ptr<QRhiGraphicsPipeline> m_pipeline;
+    qint64 m_paintedInputNs = 0;
+    qint64 m_paintedNewestInputNs = 0;
+    int m_feedbackFrame = 0;
+};
+#endif
+
 QFrame *overlayWidget(QWidget *parent, const QString &label)
 {
     auto *frame = new QFrame(parent);
@@ -951,13 +1905,24 @@ int main(int argc, char **argv)
         canvas = new WgpuCanvas(&window, presentMode);
     } else if (canvasKind == QLatin1String("gl")) {
         canvas = new GlCanvas(&window);
+#ifdef WGPU_EMBED_VULKAN
+    } else if (canvasKind == QLatin1String("vulkan")) {
+        canvas = new VulkanCanvas(&window, presentName == QLatin1String("mailbox") ? VK_PRESENT_MODE_MAILBOX_KHR
+                                               : presentName == QLatin1String("immediate")
+                                               ? VK_PRESENT_MODE_IMMEDIATE_KHR
+                                               : VK_PRESENT_MODE_FIFO_KHR);
+    } else if (canvasKind == QLatin1String("rhi")) {
+        canvas = new RhiCanvas(&window);
+#endif
     } else {
         qFatal("unknown canvas %s", qPrintable(canvasKind));
     }
     window.setCentralWidget(canvas);
     const QString status = QStringLiteral("platform %1, canvas %2%3")
                                .arg(QGuiApplication::platformName(), canvasKind,
-                                    canvasKind == QLatin1String("wgpu") ? QStringLiteral(" ") + presentName : QString());
+                                    canvasKind == QLatin1String("wgpu") || canvasKind == QLatin1String("vulkan")
+                                        ? QStringLiteral(" ") + presentName
+                                        : QString());
     window.statusBar()->showMessage(status);
     logLine("info,%s", qPrintable(status));
 

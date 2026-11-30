@@ -23,7 +23,7 @@
 # widget shows in place.
 #
 # Usage: check.sh CANVAS PLATFORM OUT [PRESENT [APP_ARGS...]]
-#   CANVAS: gl or wgpu; PLATFORM: wayland or xcb; PRESENT: fifo (default),
+#   CANVAS: gl, wgpu, vulkan or rhi; PLATFORM: wayland or xcb; PRESENT: fifo (default),
 #   mailbox or immediate; APP_ARGS go to wgpu_embed_check. Needs a build from
 #   build.sh and write access to /dev/uinput.
 set -euo pipefail

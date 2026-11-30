@@ -26,6 +26,9 @@ pkgs.mkShell {
     pkgs.wgpu-native.dev
   ] ++ lib.optionals linux [
     qt.qtwayland
+    qt.qtshadertools
+    pkgs.vulkan-headers
+    pkgs.vulkan-loader
     pkgs.wayland
     pkgs.wayland-protocols
     pkgs.wayland-scanner
