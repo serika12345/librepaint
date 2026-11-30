@@ -657,13 +657,15 @@ private:
             wgpuInstanceProcessEvents(m_instance);
         }
         m_queue = wgpuDeviceGetQueue(m_device);
-        // Polls the device so that work-done callbacks fire close to the
-        // time the GPU finishes, without waiting for the next frame.
+        // Polls the device every 0.5 ms so that work-done callbacks fire
+        // close to the time the GPU finishes. The poll does not wait: a
+        // waiting wgpuDevicePoll holds the device's snatch and fence locks
+        // until the GPU finishes, and wgpuSurfacePresent takes both for
+        // writing, so a waiting poll blocks the main thread in present.
         std::thread([device = m_device] {
             for (;;) {
-                if (wgpuDevicePoll(device, true, nullptr)) {
-                    std::this_thread::sleep_for(std::chrono::microseconds(200));
-                }
+                wgpuDevicePoll(device, false, nullptr);
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
             }
         }).detach();
 
