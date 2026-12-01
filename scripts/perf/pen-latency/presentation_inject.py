@@ -25,11 +25,23 @@ The trajectory per row: a hover pass left to right, then a pressed stroke
 left to right on the next line. Rows are spaced over the middle of the
 canvas.
 
+With --librepaint the application is LibrePaint: every run gets a fresh home
+with the kritarc of run-linux.sh (KRITARC overrides it), opens the white
+canvas of canvas.py (its path is appended to COMMAND) and writes probe.csv
+through LIBREPAINT_LATENCY_LOG. The probe's present_* rows
+(KisWaylandPresentationProbe) take the place of the presented lines. A frame
+shows, for hover, the newest qt_tablet_move before its paint, and for ink,
+the newest sample whose stroke_dirty_issued reached a projection_update before
+its paint (the event time in that row, milliseconds since the press, selects
+the sample, as in inapp_latency.py).
+
 Needs write access to /dev/uinput and only the standard library.
 
 Usage: presentation_inject.py --out OUT --name NAME [--runs N] [--rate HZ]
                               [--speed PX_PER_MS] [--rows N] [--settle S]
+                              [--librepaint]
                               -- COMMAND [ARGS...]
+       presentation_inject.py --analyze RUN_DIR...   (LibrePaint runs again)
 """
 
 import argparse
@@ -45,6 +57,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import virtual_tablet as vt  # noqa: E402
 
 PRESSURE = 0.5
+DEFAULT_KRITARC = "newCursorStyle=0\nnewOutlineStyle=2\nfpsLimit=100\n"
+INK_MATCH_MS = 2.5
 
 
 def session_environment():
@@ -94,9 +108,27 @@ class Pen:
         os.close(self.fd)
 
 
-def last_input(log_path, after_ns):
+def read_probe(path):
+    """Return the probe rows (ns, event, x, y, extra); the probe clock is CLOCK_MONOTONIC."""
+    rows = []
+    with open(path) as handle:
+        for line in handle:
+            f = line.strip().split(",")
+            if len(f) < 5 or not f[0].isdigit():
+                continue
+            rows.append((int(f[0]), f[1], float(f[2]), float(f[3]), int(f[4])))
+    return rows
+
+
+def last_input(log_path, after_ns, probe=False):
     """Return (x, y) of the newest input the application logged after after_ns."""
     found = None
+    if probe:
+        if os.path.exists(log_path):
+            for t, event, x, y, _ in read_probe(log_path):
+                if event == "qt_tablet_move" and t > after_ns:
+                    found = (x, y)
+        return found
     with open(log_path) as handle:
         for line in handle:
             f = line.strip().split(",")
@@ -105,7 +137,7 @@ def last_input(log_path, after_ns):
     return found
 
 
-def calibrate(pen, log_path):
+def calibrate(pen, log_path, probe=False):
     """Map screen fractions to canvas coordinates from two hover positions."""
     points = []
     for fx, fy in ((0.40, 0.40), (0.60, 0.60)):
@@ -113,8 +145,9 @@ def calibrate(pen, log_path):
         for step in range(30):
             pen.report(fx + 0.0005 * (step % 2), fy, False)
             time.sleep(0.01)
-        time.sleep(0.3)
-        local = last_input(log_path, start)
+        # The probe writes its rows every 500 ms.
+        time.sleep(1.2 if probe else 0.3)
+        local = last_input(log_path, start, probe)
         if local is None:
             raise SystemExit("the application logged no input at the screen fraction %.2f,%.2f" % (fx, fy))
         points.append(((fx, fy), local))
@@ -202,21 +235,151 @@ def analyze(rows, reference_path):
     return result
 
 
+def read_probe_frames(rows):
+    """Return the probe's frames as (requests, presented, discarded):
+    requests maps the request number to the time of its compose."""
+    requests, presented, discarded = {}, {}, 0
+    for t, event, x, _y, extra in rows:
+        if event == "present_request":
+            requests[int(x)] = t
+        elif event == "present_feedback":
+            presented[int(x)] = extra
+        elif event == "present_discarded":
+            discarded += 1
+    return requests, presented, discarded
+
+
+def analyze_probe(rows, probe_rows):
+    """The analysis of analyze() for LibrePaint's probe.csv (see the module docstring)."""
+    import bisect
+
+    times = [r[0] for r in rows]
+    phases = [r[1] for r in rows]
+    bands = [r[2] for r in rows]
+    press = {}
+    for t, phase, band, _x, _y, touch in rows:
+        if phase == "ink" and touch and band not in press:
+            press[band] = t
+    requests, presented, discarded = read_probe_frames(probe_rows)
+    clocks = sorted({extra for _, e, _, _, extra in probe_rows if e == "present_clock"})
+    result = {"presented": len(presented), "discarded": discarded,
+              "unanswered": len(set(requests) - set(presented)) - discarded, "clock": clocks}
+    paints = [t for t, e, *_ in probe_rows if e == "paintgl_begin"]
+    projections = [t for t, e, *_ in probe_rows if e == "projection_update"]
+    hovers = [(t, int(extra)) for t, e, _, _, extra in probe_rows if e == "qt_tablet_move"]
+    hover_times = [t for t, _ in hovers]
+
+    # Ink: every stroke_dirty_issued names its newest sample; the frames painted
+    # after the first projection_update that follows it show that sample.
+    shown = []  # (time from which a paint shows it, injected row index)
+    for t, e, _, _, extra in probe_rows:
+        if e != "stroke_dirty_issued":
+            continue
+        i = bisect.bisect_right(times, t) - 1
+        if i < 0 or phases[i] != "ink":
+            continue
+        band = bands[i]
+        best, gap = None, INK_MATCH_MS
+        for k in range(i, -1, -1):
+            if bands[k] != band:
+                break
+            g = abs((times[k] - press[band]) / 1e6 - extra)
+            if g <= gap:
+                best, gap = k, g
+        p = bisect.bisect_left(projections, t)
+        if best is not None and p < len(projections):
+            shown.append((projections[p], best))
+    shown.sort()
+    newest_ink, running = [], -1
+    for when, k in shown:
+        running = max(running, k)
+        newest_ink.append((when, running))
+    ink_times = [w for w, _ in newest_ink]
+
+    parts = {p: {"inject_to_presented": [], "inject_to_receive": [], "receive_to_presented": []}
+             for p in ("hover", "ink")}
+    # LibrePaint also repaints without new input (the outline, the status
+    # bar), so only the first presented frame that shows an injected row counts.
+    shown_first = set()
+    for number, when in sorted(presented.items(), key=lambda item: item[1]):
+        compose = requests.get(number)
+        if compose is None:
+            continue
+        g = bisect.bisect_right(paints, compose) - 1
+        if g < 0:
+            continue
+        paint = paints[g]
+        i = bisect.bisect_right(times, paint) - 1
+        if i < 0 or paint - times[i] > 50_000_000:
+            continue
+        if phases[i] == "hover":
+            h = bisect.bisect_right(hover_times, paint) - 1
+            if h < 0 or hovers[h][1] != 0:
+                continue
+            received = hovers[h][0]
+            k = bisect.bisect_right(times, received) - 1
+            if k < 0 or phases[k] != "hover" or received - times[k] > 50_000_000:
+                continue
+            if k in shown_first:
+                continue
+            shown_first.add(k)
+            parts["hover"]["inject_to_presented"].append((when - times[k]) / 1e6)
+            parts["hover"]["inject_to_receive"].append((received - times[k]) / 1e6)
+            parts["hover"]["receive_to_presented"].append((when - received) / 1e6)
+        else:
+            j = bisect.bisect_right(ink_times, paint) - 1
+            if j < 0:
+                continue
+            k = newest_ink[j][1]
+            if bands[k] != bands[i] or k in shown_first:
+                continue
+            shown_first.add(k)
+            parts["ink"]["inject_to_presented"].append((when - times[k]) / 1e6)
+    for phase, values in parts.items():
+        result[phase] = {}
+        for key, v in values.items():
+            v = sorted(v)
+            result[phase][key] = {"n": len(v)} if not v else {
+                "n": len(v), "p50": statistics.median(v), "p95": v[min(len(v) - 1, int(len(v) * 0.95))]}
+    return result
+
+
+def librepaint_environment(env, directory, work):
+    """A fresh home with the kritarc of run-linux.sh, the canvas, and the probe log."""
+    home = os.path.join(work, "home")
+    subprocess.run(["rm", "-rf", home], check=True)
+    os.makedirs(os.path.join(home, "config"))
+    os.makedirs(os.path.join(work, "data"), exist_ok=True)
+    with open(os.path.join(home, "config", "kritarc"), "w") as handle:
+        handle.write(os.environ.get("KRITARC", DEFAULT_KRITARC))
+    canvas = os.path.join(work, "canvas.png")
+    if not os.path.exists(canvas):
+        subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "canvas.py"),
+                        canvas], check=True)
+    return dict(env, HOME=home, XDG_CONFIG_HOME=os.path.join(home, "config"),
+                XDG_DATA_HOME=os.path.join(work, "data"),
+                LIBREPAINT_LATENCY_LOG=os.path.join(directory, "probe.csv")), canvas
+
+
 def run_once(args, command, env, directory):
     os.makedirs(directory, exist_ok=True)
     log_path = os.path.join(directory, "reference.log")
+    if args.librepaint:
+        env, canvas = librepaint_environment(env, directory, os.path.join(args.out, "work"))
+        command = command + [canvas]
+        log_path = env["LIBREPAINT_LATENCY_LOG"]
     pen = Pen()
     app = None
     try:
         time.sleep(1.5)  # the compositor opens the new device, as a plugged-in tablet
-        app_env = dict(env, REFERENCE_LOG=log_path)
+        app_env = dict(env, REFERENCE_LOG=os.path.join(directory, "reference.log"))
         with open(os.path.join(directory, "app.log"), "w") as app_log:
             app = subprocess.Popen(command, env=app_env, stdout=app_log, stderr=subprocess.STDOUT,
                                    stdin=subprocess.DEVNULL, start_new_session=True)
         time.sleep(args.settle)
         if app.poll() is not None:
             raise SystemExit("the application exited before the measurement")
-        mapping = calibrate(pen, log_path)
+        mapping = calibrate(pen, log_path, args.librepaint)
         draw(pen, mapping, args.rows, args.rate, args.speed)
         time.sleep(0.5)
     finally:
@@ -231,7 +394,8 @@ def run_once(args, command, env, directory):
         handle.write("time_ns,phase,band,x,y,pressed\n")
         for t, phase, band, x, y, touch in pen.rows:
             handle.write("%d,%s,%s,%.1f,%.1f,%d\n" % (t, phase, band, x, y, 1 if touch else 0))
-    result = analyze(pen.rows, log_path)
+    # The probe flushes its last rows when the process exits normally.
+    result = analyze_probe(pen.rows, read_probe(log_path)) if args.librepaint else analyze(pen.rows, log_path)
     result.update({"mapping": mapping, "rate": args.rate, "speed": args.speed,
                    "desktop": env.get("XDG_CURRENT_DESKTOP", ""), "command": command})
     with open(os.path.join(directory, "result.json"), "w") as handle:
@@ -239,7 +403,28 @@ def run_once(args, command, env, directory):
     return result
 
 
+def reanalyze(directory):
+    """Recompute result.json of a LibrePaint run from its inject.csv and probe.csv."""
+    with open(os.path.join(directory, "inject.csv")) as handle:
+        next(handle)
+        rows = []
+        for line in handle:
+            t, phase, band, x, y, pressed = line.strip().split(",")
+            rows.append((int(t), phase, band, float(x), float(y), pressed == "1"))
+    with open(os.path.join(directory, "result.json")) as handle:
+        result = json.load(handle)
+    result.update(analyze_probe(rows, read_probe(os.path.join(directory, "probe.csv"))))
+    with open(os.path.join(directory, "result.json"), "w") as handle:
+        json.dump(result, handle, indent=1)
+    return result
+
+
 def main(argv):
+    if argv[:1] == ["--analyze"]:
+        for directory in argv[1:]:
+            r = reanalyze(directory)
+            print("%s hover %s ink %s" % (directory, r["hover"]["inject_to_presented"], r["ink"]["inject_to_presented"]))
+        return 0
     if "--" not in argv:
         raise SystemExit(__doc__)
     split = argv.index("--")
@@ -251,6 +436,7 @@ def main(argv):
     parser.add_argument("--speed", type=float, default=0.5, help="canvas pixels per millisecond")
     parser.add_argument("--rows", type=int, default=6)
     parser.add_argument("--settle", type=float, default=4.0)
+    parser.add_argument("--librepaint", action="store_true", help="LibrePaint with probe.csv (see above)")
     args = parser.parse_args(argv[:split])
     command = argv[split + 1:]
     env = session_environment()
@@ -259,11 +445,15 @@ def main(argv):
         directory = os.path.join(args.out, "%s-%s-%d" % (args.name, stamp, n))
         r = run_once(args, command, env, directory)
         line = ["%s presented=%d discarded=%d" % (directory, r["presented"], r["discarded"])]
+        if args.librepaint:
+            line.append("unanswered=%d clock=%s" % (r["unanswered"], r["clock"]))
         for phase in ("hover", "ink"):
             s = r[phase]["inject_to_presented"]
             if s["n"]:
-                line.append("%s %.1f/%.1f ms (n=%d, receive %.1f)" % (
-                    phase, s["p50"], s["p95"], s["n"], r[phase]["inject_to_receive"]["p50"]))
+                receive = r[phase]["inject_to_receive"]
+                line.append("%s %.1f/%.1f ms (n=%d%s)" % (
+                    phase, s["p50"], s["p95"], s["n"],
+                    ", receive %.1f" % receive["p50"] if receive["n"] else ""))
         print("  ".join(line), flush=True)
     return 0
 

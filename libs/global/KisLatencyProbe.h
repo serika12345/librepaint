@@ -33,7 +33,9 @@ class QCoreApplication;
  * projection_update, canvas_update_dispatch, canvas_busy_defer,
  * canvas_update_issued, outline_state, canvas_outline_doc,
  * canvas_outline_wdg, canvas_paint_event, canvas_initialize_gl,
- * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped.
+ * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped. On Wayland,
+ * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
+ * present_clock, present_request, present_feedback and present_discarded.
  *
  * The canvas update path records where an update stopped before a paint.
  * outline_state (one per outline request) uses extra bit 1 = the tool supports

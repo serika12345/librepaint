@@ -7,6 +7,9 @@
 
 #include <KisLatencyProbe.h>
 #include <KisL1Switches.h>
+#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+#include "opengl/KisWaylandPresentationProbe.h"
+#endif
 #include "KisQStringListFwd.h"
 #include "KisWraparoundAxis.h"
 #include "kis_assert.h"
@@ -154,7 +157,18 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     // The gap from paintgl_end to here is Qt's composition setup; the gap
     // from here to frame_swapped contains the platform swap (SwapBuffers on
     // desktop OpenGL, the ANGLE exchange).
-    connect(this, &QOpenGLWidget::aboutToCompose, this, [] { KisLatencyProbe::mark("canvas_about_to_compose"); });
+    // On Wayland the compose ends with the commit of the surface that shows the
+    // canvas: its own window when the canvas is native, otherwise the
+    // top-level window. The presentation feedback requested here belongs to
+    // that commit.
+    connect(this, &QOpenGLWidget::aboutToCompose, this, [this] {
+        KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, windowHandle() ? 1 : 0);
+#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+        if (KisLatencyProbe::enabled()) {
+            KisWaylandPresentationProbe::requestFeedback(windowHandle() ? windowHandle() : window()->windowHandle());
+        }
+#endif
+    });
 
     connect(d->renderer->openGLImageTextures().data(),
             SIGNAL(sigShowFloatingMessage(QString, int, bool)),

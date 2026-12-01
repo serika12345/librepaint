@@ -2362,6 +2362,33 @@ target_sources(
         ${kritaui_LIB_SRCS}
 )
 
+# The latency probe records the wp_presentation time of the canvas window on
+# Wayland (KisWaylandPresentationProbe.h).
+# kritaapplicationui is defined in libs/application, where the protocol code
+# generated here is not visible, so the probe is an object library.
+if (HAVE_WAYLAND)
+    add_library(kritauiwaylandpresentationobjects OBJECT
+        opengl/KisWaylandPresentationProbe.cpp
+    )
+    qt6_generate_wayland_protocol_client_sources(kritauiwaylandpresentationobjects
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/opengl/protocols/presentation-time.xml
+    )
+    target_link_libraries(kritauiwaylandpresentationobjects
+        PRIVATE
+            Qt::Gui
+            Qt::GuiPrivate
+            Qt::WaylandClient
+            kritaglobal
+    )
+    set_target_properties(kritauiwaylandpresentationobjects PROPERTIES
+        AUTOMOC OFF
+        POSITION_INDEPENDENT_CODE ON
+    )
+    target_sources(kritaapplicationui PRIVATE $<TARGET_OBJECTS:kritauiwaylandpresentationobjects>)
+    target_compile_definitions(kritaapplicationui PRIVATE LIBREPAINT_WAYLAND_PRESENTATION_PROBE)
+    target_link_libraries(kritaapplicationui PRIVATE Qt::WaylandClient)
+endif()
+
 if(IOS)
     # Qt 6 exposes the GLES backend through QT_CONFIG(opengles2), while this
     # renderer still selects its established GLES path with the legacy macro.
