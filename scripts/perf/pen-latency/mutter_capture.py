@@ -18,31 +18,37 @@ have no break.
 - capture-meta.json: canvas rectangle, bands, trajectory options, frame size
 
 All times are CLOCK_MONOTONIC nanoseconds. frame_ns is the time at which
-mutter expected the recorded frame to be presented (the PipeWire buffer
-header, see HeaderPts), so it needs no further correction for the display;
-arrival_ns is when this process received the frame. With DMA-BUF buffers the
-frame time equals the wp_presentation time of the frame; with --memory memfd
-the recorded image appears about 8 ms after it, with spread, so memfd is for
-diagnostics only. Requires PyGObject, GStreamer with the PipeWire plugin, numpy.
+the captured image was presented, so it needs no further correction for the
+display; arrival_ns is when this process received the frame. Requires
+PyGObject, GStreamer with the PipeWire plugin, numpy.
 
-The stream is received as linear DMA-BUF by default. With shared-memory
-buffers (--memory memfd) mutter repaints the monitor into an offscreen
-buffer and reads it back on its main thread, waiting for the GPU; while it
-waits, input events do not reach the application, which lengthens the P95
-of every target (docs/perf/DECISIONS.md, 2026-11-30). With DMA-BUF mutter
-only blits the view on the GPU, and this process waits for the blit when it
-maps the buffer. The blit of the whole monitor still lengthens the
-application's own input-to-presentation time on GNOME 50 with an Intel UHD
-620 by 1.3 to 6.1 ms at the median (docs/perf/DECISIONS.md, 2026-12-01),
-so Linux capture values stay unfit for decisions until that is resolved.
+How the stream is received decides how much the capture disturbs mutter
+(docs/perf/DECISIONS.md, 2026-12-01):
+
+- --stream area (default): the first monitor frame finds the canvas, then a
+  separate ScreenCast session records only the area of the bands, as linear
+  DMA-BUF with max-framerate=0/1. mutter records it on idle after painting,
+  outside the frame it times for its compositing deadline. The header time is
+  the recording time; the frame time is the first vblank after it, read with
+  DRM_IOCTL_WAIT_VBLANK, and it equals the wp_presentation time.
+- --stream monitor: mutter blits the whole view inside every frame, which
+  moved its compositing deadline 2 to 4 ms earlier and lengthened the
+  measured latency. The header time is the expected presentation time.
+- --memory memfd: mutter reads the image back on its main thread and waits
+  for the GPU; input does not reach the application meanwhile. For
+  diagnostics only.
 """
 
 import argparse
 import collections
 import csv
+import fcntl
+import glob
 import json
+import math
 import os
 import re
+import struct
 import sys
 import threading
 import time
@@ -112,11 +118,89 @@ class Mutter:
     def button(self, pressed):
         self.call(RD, self.rd, RD + ".Session", "NotifyPointerButton", GLib.Variant("(ib)", (BTN_LEFT, pressed)))
 
+    def record_area(self, x, y, width, height):
+        """Start a separate ScreenCast session that records one area; return its PipeWire node.
+
+        The area stream records on idle after the stage was painted, outside
+        the frame that mutter times for its dispatch deadline; the monitor
+        stream blits the whole view inside that frame and moved the deadline
+        2 to 4 ms earlier (docs/perf/DECISIONS.md, 2026-12-01).
+        """
+        self.area_sc = self.call(SC, "/org/gnome/Mutter/ScreenCast", SC, "CreateSession",
+                                 GLib.Variant("(a{sv})", ({},)), "(o)")[0]
+        stream = self.call(
+            SC, self.area_sc, SC + ".Session", "RecordArea",
+            GLib.Variant("(iiiia{sv})", (x, y, width, height, {"cursor-mode": GLib.Variant("u", 0)})), "(o)",
+        )[0]
+        node = []
+        loop = GLib.MainLoop()
+
+        def added(_connection, _sender, _path, _iface, _signal, params, _data):
+            node.append(params.unpack()[0])
+            loop.quit()
+
+        self.bus.signal_subscribe(None, SC + ".Stream", "PipeWireStreamAdded", stream, None, 0, added, None)
+        self.call(SC, self.area_sc, SC + ".Session", "Start", None)
+        GLib.timeout_add(5000, loop.quit)
+        loop.run()
+        if not node:
+            raise SystemExit("mutter did not announce the area stream")
+        return node[0]
+
     def stop(self):
-        try:
-            self.call(RD, self.rd, RD + ".Session", "Stop", None)
-        except GLib.Error:
-            pass
+        for dest, path, iface in ((SC, getattr(self, "area_sc", None), SC + ".Session"), (RD, self.rd, RD + ".Session")):
+            if path is None:
+                continue
+            try:
+                self.call(dest, path, iface, "Stop", None)
+            except GLib.Error:
+                pass
+
+
+class VBlank:
+    """Last vblank time of the display, from DRM_IOCTL_WAIT_VBLANK with a relative count of 0.
+
+    The ioctl returns at once with the sequence and CLOCK_MONOTONIC time of the
+    latest vblank of a CRTC pipe; it needs no DRM master. The first card node
+    and pipe that answer are used, which fits a single-display host.
+    """
+
+    REQUEST = (3 << 30) | (24 << 16) | (ord("d") << 8) | 0x3A
+
+    def __init__(self):
+        self.fd = self.pipe = None
+        for path in sorted(glob.glob("/dev/dri/card*")):
+            try:
+                fd = os.open(path, os.O_RDWR)
+            except OSError:
+                continue
+            for pipe in (0, 1):
+                self.fd, self.pipe = fd, pipe
+                try:
+                    self.query()
+                    self.device = "%s pipe %d" % (path, pipe)
+                    return
+                except OSError:
+                    pass
+            os.close(fd)
+        raise SystemExit("no DRM card node answers the vblank query")
+
+    def query(self):
+        """(sequence, time_ns) of the latest vblank."""
+        kind = 0x1 | (0x2 if self.pipe == 1 else 0)
+        buf = bytearray(struct.pack("IIqq", kind, 0, 0, 0))
+        fcntl.ioctl(self.fd, self.REQUEST, buf)
+        _, sequence, sec, usec = struct.unpack("IIqq", buf)
+        return sequence, sec * 1_000_000_000 + usec * 1000
+
+    def period(self):
+        """Refresh period in ns from two vblanks at least 30 refreshes apart."""
+        seq0, t0 = self.query()
+        while True:
+            time.sleep(0.25)
+            seq1, t1 = self.query()
+            if seq1 - seq0 >= 30:
+                return (t1 - t0) / (seq1 - seq0)
 
 
 def save_png(path, frame):
@@ -171,14 +255,14 @@ CAPS = {
 }
 
 
-def pipeline(node, memory, sink):
+def pipeline(node, memory, sink, caps_extra=""):
     """pipewiresrc for the stream node; always-copy only for shared memory, which mutter reuses.
 
     keepalive-time=0: a keepalive buffer repeats the last frame without a new
     PipeWire header, which would break the pairing of HeaderPts.
     """
-    return "pipewiresrc path=%d keepalive-time=0%s ! %s ! %s" % (
-        node, " always-copy=true" if memory == "memfd" else "", CAPS[memory], sink)
+    return "pipewiresrc path=%d keepalive-time=0%s ! %s%s ! %s" % (
+        node, " always-copy=true" if memory == "memfd" else "", CAPS[memory], caps_extra, sink)
 
 
 # capture-meta.json "frame_time": run.py requires capture_offset_ms 0 for it.
@@ -228,10 +312,22 @@ def widest_run(flags):
 
 
 class Capture:
-    def __init__(self, node, memory="dmabuf"):
+    """Receives one stream and records the dark extent of every band per frame.
+
+    origin is the top-left corner of the stream in captured monitor pixels;
+    bands and the rows of capture.csv stay in monitor pixels. With vblank
+    (area streams), the header time is when mutter recorded the area on idle
+    after painting the frame, and the frame time is the first vblank after it:
+    the painted frame is presented at that vblank.
+    """
+
+    def __init__(self, node, memory="dmabuf", origin=(0, 0), vblank=None, caps_extra=""):
         self.headers = HeaderPts()
+        self.origin = origin
+        self.vblank = vblank
+        self.period = vblank.period() if vblank else None
         self.pipe = Gst.parse_launch(pipeline(
-            node, memory, "appsink name=sink emit-signals=true sync=false max-buffers=4 drop=false"))
+            node, memory, "appsink name=sink emit-signals=true sync=false max-buffers=4 drop=false", caps_extra))
         self.sink = self.pipe.get_by_name("sink")
         self.shift = None  # header time minus buffer PTS, from the first buffer
         self.mismatched = 0  # buffers whose header time differs from PTS + shift by more than 0.5 ms
@@ -274,6 +370,10 @@ class Capture:
             if self.shift is None:
                 return Gst.FlowReturn.OK
             frame_ns = buffer.pts + self.shift
+            if self.vblank:
+                _, last = self.vblank.query()
+                frame_ns = last + math.ceil((frame_ns - last) / self.period) * self.period
+                frame_ns = int(round(frame_ns))
             with self.lock:
                 if self.bands is None:
                     self.latest = frame.copy()
@@ -292,6 +392,8 @@ class Capture:
         bit of the three channels; the per-channel comparison took about 25 ms
         per frame for the bands of pen-light, longer than the 16.7 ms refresh.
         """
+        ox, oy = self.origin
+        x0, x1, y0, y1 = x0 - ox, x1 - ox, y0 - oy, y1 - oy
         if self.dark == 128:
             return (pixels[y0:y1, x0:x1] & 0x00808080) == 0
         return np.all(frame[y0:y1, x0:x1, :3] < self.dark, axis=2)
@@ -299,7 +401,8 @@ class Capture:
     def detect(self, frame, frame_ns, arrival, pixels):
         if self.dump is not None and self.bands and len(self.dump) < 4000:
             _, x0, x1, y0, y1 = next((b for b in self.bands if b[0].startswith("stroke")), self.bands[0])
-            self.dump.append((frame_ns, frame[max(0, y0 - 24):y1 + 24, x0:x1].copy()))
+            ox, oy = self.origin
+            self.dump.append((frame_ns, frame[max(0, y0 - oy - 24):y1 - oy + 24, x0 - ox:x1 - ox].copy()))
         for name, x0, x1, y0, y1 in self.bands:
             dark = self.dark_pixels(frame, pixels, x0, x1, y0, y1)
             columns = dark.sum(axis=0)
@@ -324,6 +427,72 @@ class Capture:
         self.pipe.set_state(Gst.State.NULL)
 
 
+def monitor_scale(connector):
+    """Scale of the logical monitor that shows the connector (DisplayConfig)."""
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    state = bus.call_sync(
+        "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
+        "org.gnome.Mutter.DisplayConfig", "GetCurrentState", None, None, Gio.DBusCallFlags.NONE, -1, None,
+    ).unpack()
+    for logical in state[2]:
+        if any(monitor[0] == connector for monitor in logical[5]):
+            return float(logical[2])
+    raise SystemExit("no logical monitor shows %s" % connector)
+
+
+def aligned(pixel, scale, direction):
+    """Logical coordinate next to pixel (down for -1, up for 1) whose physical position is a whole pixel."""
+    value = math.floor(pixel / scale) if direction < 0 else math.ceil(pixel / scale)
+    for _ in range(16):
+        if abs(value * scale - round(value * scale)) < 1e-6:
+            return max(0, value)
+        value += direction
+    raise SystemExit("no whole-pixel logical edge near %d at scale %g" % (pixel, scale))
+
+
+def start_area_capture(mutter, monitor_capture, bands, frame, args):
+    """Stop receiving the monitor stream and start receiving the area of the bands.
+
+    The monitor stream stays in the RemoteDesktop session because the pointer
+    coordinates refer to it; without a consumer mutter does not record it.
+    """
+    monitor_capture.stop()
+    scale = monitor_scale(args.connector_name)
+    # RecordArea takes logical coordinates and delivers physical pixels. Pick
+    # logical edges whose physical position is a whole pixel, so the area
+    # pixels are not resampled against the monitor pixels.
+    left = aligned(min(b[1] for b in bands), scale, -1)
+    top = aligned(min(b[3] for b in bands), scale, -1)
+    right = aligned(min(int(frame.shape[1]), max(b[2] for b in bands)), scale, 1)
+    bottom = aligned(min(int(frame.shape[0]), max(b[4] for b in bands)), scale, 1)
+    x0, y0, x1, y1 = (int(round(v * scale)) for v in (left, top, right, bottom))
+    node = mutter.record_area(left, top, right - left, bottom - top)
+    vblank = VBlank()
+    capture = Capture(node, args.memory, origin=(x0, y0), vblank=vblank, caps_extra=",max-framerate=0/1")
+    capture.dark, capture.dense = args.dark, args.dense
+    capture.start()
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        with capture.lock:
+            first = capture.latest
+        if first is not None:
+            break
+        time.sleep(0.05)
+    else:
+        raise SystemExit("the area stream delivered no frame")
+    if first.shape[:2] != (y1 - y0, x1 - x0):
+        raise SystemExit("area frame %s does not match the area %dx%d in captured pixels; check --input-scale"
+                         % (first.shape[:2], x1 - x0, y1 - y0))
+    meta_path = os.path.join(args.out, "capture-meta.json")
+    with open(meta_path) as handle:
+        meta = json.load(handle)
+    meta.update({"area": [x0, y0, x1 - x0, y1 - y0], "vblank": vblank.device,
+                 "refresh_period_ns": capture.period})
+    with open(meta_path, "w") as handle:
+        json.dump(meta, handle, indent=2)
+    return capture
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True)
@@ -343,6 +512,9 @@ def main(argv):
                         help="diagnostic: save the first stroke band as PNG frames from 100 ms before to 150 ms after "
                              "the end of the first ink stroke (slows the capture; not for measurements)")
     parser.add_argument("--wait", type=float, default=120, help="seconds to wait for the canvas")
+    parser.add_argument("--stream", choices=("area", "monitor"), default="area",
+                        help="area records only the bands after each paint; monitor blits the whole view inside "
+                             "every frame and makes mutter start compositing earlier")
     parser.add_argument("--memory", choices=sorted(CAPS), default="dmabuf",
                         help="buffer type of the stream; memfd makes mutter wait for the GPU on its main thread")
     args = parser.parse_args(argv)
@@ -357,6 +529,7 @@ def main(argv):
             "org.gnome.Mutter.DisplayConfig", "GetCurrentState", None, None, Gio.DBusCallFlags.NONE, -1, None,
         ).unpack()
         connector = state[1][0][0][0]
+    args.connector_name = connector
 
     mutter = Mutter(connector)
     capture = Capture(mutter.node, args.memory)
@@ -403,8 +576,10 @@ def main(argv):
                 "connector": connector, "frame": [int(frame.shape[1]), int(frame.shape[0])],
                 "canvas": [left, top, width, height], "bands": bands, "options": options,
                 "input_scale": args.input_scale, "dark": args.dark, "dense": args.dense,
-                "memory": args.memory, "frame_time": FRAME_TIME,
+                "memory": args.memory, "frame_time": FRAME_TIME, "stream": args.stream,
             }, handle, indent=2)
+        if args.stream == "area":
+            capture = start_area_capture(mutter, capture, bands, frame, args)
         with capture.lock:
             capture.bands = bands
             if args.dump_stop_frames:
