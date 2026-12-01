@@ -222,6 +222,24 @@ def latest_run_dir(run_root, host, target, started):
     return newest
 
 
+def capture_offset(host, path):
+    """capture_offset_ms of the host, checked against the frame times of the run.
+
+    mutter_capture.py writes "frame_time": "presentation" when its frame times
+    already are the presentation times (DEVELOPMENT.md, performance
+    measurement); subtracting the 16 ms of older Linux hosts files would then
+    shorten every value.
+    """
+    offset = float(host.get("capture_offset_ms", 0.0))
+    meta = os.path.join(path, "capture-meta.json")
+    if offset and os.path.exists(meta):
+        with open(meta) as handle:
+            if json.load(handle).get("frame_time") == "presentation":
+                raise SystemExit("host %s: set capture_offset_ms to 0; the frame times of %s already are "
+                                 "presentation times" % (host.get("name"), path))
+    return offset
+
+
 def run_detail(run_root, host, target, started):
     """Return the state and medians of the run that just finished.
 
@@ -232,7 +250,7 @@ def run_detail(run_root, host, target, started):
     if newest is None or not os.path.exists(os.path.join(newest, "capture.csv")):
         return "state=unknown hover=- ink=-"
     result = capture_analyze.analyze_run(newest)
-    offset = float(host.get("capture_offset_ms", 0.0))
+    offset = capture_offset(host, newest)
 
     def median(metric):
         value = (result.get(metric) or {}).get("p50")
@@ -619,6 +637,8 @@ def runner_for(host, target, scenario, run_root):
         command = " ".join(shlex.quote(a) for a in target["command"])
         remote_out = host["remote_out"] + "/" + scenario["name"]
         dense = "CAPTURE_DENSE=%d " % int(target["capture_dense"]) if target.get("capture_dense") else ""
+        if target.get("capture_memory"):
+            dense += "CAPTURE_MEMORY=%s " % shlex.quote(target["capture_memory"])
         script = (
             ("cd %s && LATENCY_PROBE=%s " + dense + "TRAJECTORY_JSON=%s KRITARC=%s scripts/perf/pen-latency/run-linux.sh %s 1 %s %s -- %s")
             % (shlex.quote(host["repo"]), "1" if target.get("probe") else "0", shlex.quote(trajectory),
@@ -1264,7 +1284,7 @@ def run_record(path, host, scenario):
     successful run without capture.csv (the application started but the
     capture did not finish) has no medians.
     """
-    offset = float(host.get("capture_offset_ms", 0.0))
+    offset = capture_offset(host, path)
     if os.path.exists(os.path.join(path, "capture.csv")):
         result = capture_analyze.analyze_run(path)
     else:

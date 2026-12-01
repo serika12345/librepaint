@@ -97,6 +97,33 @@ class SummaryTest(unittest.TestCase):
         self.assertTrue(33.0 <= metric["median"] <= 38.5, metric)
         self.assertAlmostEqual(metric["spread"], 0.0, places=6)
 
+    def test_presentation_frame_times_reject_a_capture_offset(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "h", "T-20261201-120000-1")
+            os.makedirs(path)
+            simulated.simulate(path, 50_000_000)
+            meta = os.path.join(path, "capture-meta.json")
+            data = {}
+            if os.path.exists(meta):
+                with open(meta) as handle:
+                    data = json.load(handle)
+            data["frame_time"] = "presentation"
+            with open(meta, "w") as handle:
+                json.dump(data, handle)
+            host = {"name": "h", "kind": "linux", "capture_offset_ms": 16, "targets": [{"name": "T"}]}
+            with self.assertRaises(SystemExit):
+                run.summarize(root, [host], SCENARIO)
+            host["capture_offset_ms"] = 0
+            metric = run.summarize(root, [host], SCENARIO)["hosts"]["h"]["targets"]["T"]["metrics"]["hover.input_to_capture"]
+        self.assertTrue(49.0 <= metric["median"] <= 54.5, metric)
+
+    def test_linux_target_passes_the_capture_memory(self):
+        host = {"name": "l", "kind": "linux", "ssh": "host", "repo": "/r", "work": "/w", "remote_out": "/o"}
+        target = {"name": "T", "command": ["app"], "capture_memory": "memfd"}
+        with tempfile.TemporaryDirectory() as root:
+            argv, _, _ = run.runner_for(host, target, {"trajectory": {}, "name": "test"}, root)
+        self.assertIn("CAPTURE_MEMORY=memfd ", argv[2])
+
 
 def fake_run(state, hover, ink, presentmon_status="present", excluded=None):
     return {

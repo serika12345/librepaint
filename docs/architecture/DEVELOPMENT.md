@@ -363,7 +363,7 @@ Androidは構築費用が大きいため、この条件に沿って検証する�
 | --- | --- |
 | `trajectory.py` | 全OS共通の軌跡（ホバーの往復、左から右への線）と、キャンバスに対する相対の再生計画。`speed_profiles`で1本の線の中の速さを変えられる |
 | `windows_capture.cpp` | Windows。合成ペン入力（PT_PEN）とDXGI Desktop Duplication。時刻はQueryPerformanceCounter |
-| `mutter_capture.py` | Linux（GNOME）。mutterのRemoteDesktopとScreenCast（PipeWire）。時刻はCLOCK_MONOTONIC |
+| `mutter_capture.py` | Linux（GNOME）。mutterのRemoteDesktopとScreenCast（PipeWire）。時刻はCLOCK_MONOTONIC。映像は既定でリニアのDMA-BUFとして受け、mutterではGPU上のblitだけが行われる。`--memory memfd`で共有メモリーを指定した場合は、mutterのメインスレッドで画面の読み戻しのためにGPUの完了を待つ時間が生じ、その間は入力の事象がアプリへ送られないため、P95が長く出る。hostsのtargetでは`capture_memory`で指定する。フレームの時刻には、mutterがPipeWireのバッファーのヘッダーに書いた表示予定時刻を使う。GStreamerの`basesrc`ではライブのソースの時刻が回ごとに置き直されるため、`pipewiresrc`のLOGの出力からヘッダーの時刻を読んで戻す。`capture-meta.json`の`frame_time`が`presentation`の回に0以外の`capture_offset_ms`を使った場合は、`run.py`が止まる。2026-12-01の計測では、モニター全体をDMA-BUFで受けた場合は、計測される側の入力から表示までの時間が中央値で1.3〜6.1ms延びた。Linuxの値は、この影響を除くまで判断に使わない |
 | `macos_capture.mm` | macOS。Quartzのマウスイベントと ScreenCaptureKit。時刻はmach_absolute_time |
 | `capture_analyze.py` | 取り込み結果から、入力から表示までの時間を集計し、回ごとの中央値のばらつきを出す。速さごとの値と、速さが変わった直後の値も出す |
 | `analyze.py` | WindowsのPresentMonの記録と時刻記録（`LIBREPAINT_LATENCY_LOG`）から、区間ごとの内訳を出す。ストロークの待ち行列から実際に dab を描くまでの時間も出す |
@@ -381,7 +381,7 @@ Androidは構築費用が大きいため、この条件に沿って検証する�
 | OS | 確認方法 | 結果 | 扱い |
 | --- | --- | --- | --- |
 | Windows | 同じ回のPresentMonの表示時刻 | 中央値の差2ms以内。表示方式は取り込み中も変わらない | 補正なし |
-| Linux（GNOME） | `wayland_reference_app.c`のwp_presentationの通知 | 取り込みの時刻が表示より15.8〜16.7ms遅い | 16msを引く |
+| Linux（GNOME） | `presentation_check.py`で、試験アプリ`scripts/perf/wgpu-embed`のwp_presentationの通知と比べる | DMA-BUFで受けたフレームの時刻は表示時刻と一致する | 補正なし。hostsの`capture_offset_ms`は0にする |
 | macOS | `macos_metal_reference_app.m`のpresentedTime | 差+0.5ms | 補正なし |
 
 Windowsでは、計測対象を利用者の画面のセッションで動かすため、スケジュールされたタスクを

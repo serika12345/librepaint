@@ -11,8 +11,9 @@
 #   COMMAND receives the canvas path as its last argument.
 # Environment: KRITARC (default: newCursorStyle=0, newOutlineStyle=2,
 #   fpsLimit=100 in the empty group), SETTLE_SECONDS before the capture tool
-#   starts waiting for the canvas (default 5), TRAJECTORY_JSON, LATENCY_PROBE
-#   (1 = the application writes <run>/probe.csv through LIBREPAINT_LATENCY_LOG). The
+#   starts waiting for the canvas (default 5), TRAJECTORY_JSON, CAPTURE_DENSE and CAPTURE_MEMORY
+#   (mutter_capture.py --dense, --memory), LATENCY_PROBE (1 = the application writes <run>/probe.csv
+#   through LIBREPAINT_LATENCY_LOG). The
 #   application receives REFERENCE_LOG=<run>/reference.log (used by the
 #   reference applications). LibrePaint reads KisConfig and KisImageConfig
 #   from the empty group (the keys before the first [Group] line), so the
@@ -20,7 +21,7 @@
 set -euo pipefail
 
 if [ "$#" -lt 6 ] || [ "$5" != "--" ]; then
-  sed -n '4,18p' "$0" >&2
+  sed -n '4,20p' "$0" >&2
   exit 2
 fi
 name=$1 runs=$2 work=$3 out=$4
@@ -70,7 +71,7 @@ for n in $(seq 1 "$runs"); do
   fi
   status=0
   nix-shell "$here/linux-env.nix" --run \
-    "python3 '$here/mutter_capture.py' --out '$run' --options '$trajectory' ${CAPTURE_DENSE:+--dense $CAPTURE_DENSE}" || status=$?
+    "python3 '$here/mutter_capture.py' --out '$run' --options '$trajectory' ${CAPTURE_DENSE:+--dense $CAPTURE_DENSE} ${CAPTURE_MEMORY:+--memory $CAPTURE_MEMORY}" || status=$?
   kill -TERM -- "-$app" 2> /dev/null || true
   sleep 2
   kill -KILL -- "-$app" 2> /dev/null || true

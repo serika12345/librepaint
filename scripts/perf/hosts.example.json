@@ -41,7 +41,7 @@
       "repo": "<repository path on the host>",
       "work": "<scratch directory on the host>",
       "remote_out": "<run output directory on the host>",
-      "capture_offset_ms": 16,
+      "capture_offset_ms": 0,
       "targets": [
         {"name": "LibrePaint", "command": ["<launcher>", "--nosplash"]},
         {"name": "Reference", "command": ["<python with tkinter>", "scripts/perf/pen-latency/reference_app.py"],

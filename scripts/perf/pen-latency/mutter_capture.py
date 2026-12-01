@@ -17,15 +17,32 @@ It is empty when the band has no dense column and 0 when the dense columns
 have no break.
 - capture-meta.json: canvas rectangle, bands, trajectory options, frame size
 
-All times are CLOCK_MONOTONIC nanoseconds. frame_ns is the PipeWire buffer
-time converted to CLOCK_MONOTONIC; arrival_ns is when this process received
-the frame. Requires PyGObject, GStreamer with the PipeWire plugin, numpy.
+All times are CLOCK_MONOTONIC nanoseconds. frame_ns is the time at which
+mutter expected the recorded frame to be presented (the PipeWire buffer
+header, see HeaderPts), so it needs no further correction for the display;
+arrival_ns is when this process received the frame. With DMA-BUF buffers the
+frame time equals the wp_presentation time of the frame; with --memory memfd
+the recorded image appears about 8 ms after it, with spread, so memfd is for
+diagnostics only. Requires PyGObject, GStreamer with the PipeWire plugin, numpy.
+
+The stream is received as linear DMA-BUF by default. With shared-memory
+buffers (--memory memfd) mutter repaints the monitor into an offscreen
+buffer and reads it back on its main thread, waiting for the GPU; while it
+waits, input events do not reach the application, which lengthens the P95
+of every target (docs/perf/DECISIONS.md, 2026-11-30). With DMA-BUF mutter
+only blits the view on the GPU, and this process waits for the blit when it
+maps the buffer. The blit of the whole monitor still lengthens the
+application's own input-to-presentation time on GNOME 50 with an Intel UHD
+620 by 1.3 to 6.1 ms at the median (docs/perf/DECISIONS.md, 2026-12-01),
+so Linux capture values stay unfit for decisions until that is resolved.
 """
 
 import argparse
+import collections
 import csv
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -33,7 +50,8 @@ import time
 import gi
 
 gi.require_version("Gst", "1.0")
-from gi.repository import Gio, GLib, Gst  # noqa: E402
+gi.require_version("GstVideo", "1.0")
+from gi.repository import Gio, GLib, Gst, GstVideo  # noqa: E402
 
 import numpy as np  # noqa: E402
 
@@ -144,69 +162,146 @@ def find_canvas(frame, threshold=245):
     return left + inset, top + inset, right - left - 2 * inset, bottom - top - 2 * inset
 
 
+CAPS = {
+    # drm-format without a modifier asks for a linear buffer that the CPU can read.
+    # With max-framerate=60/1, mutter 50.5 delivered DMA-BUF frames only every
+    # second refresh on the 60 Hz panel; without it every refresh arrives.
+    "dmabuf": "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=XR24",
+    "memfd": "video/x-raw,format=BGRx,max-framerate=60/1",
+}
+
+
+def pipeline(node, memory, sink):
+    """pipewiresrc for the stream node; always-copy only for shared memory, which mutter reuses.
+
+    keepalive-time=0: a keepalive buffer repeats the last frame without a new
+    PipeWire header, which would break the pairing of HeaderPts.
+    """
+    return "pipewiresrc path=%d keepalive-time=0%s ! %s ! %s" % (
+        node, " always-copy=true" if memory == "memfd" else "", CAPS[memory], sink)
+
+
+# capture-meta.json "frame_time": run.py requires capture_offset_ms 0 for it.
+FRAME_TIME = "presentation"
+HEADER_PTS = re.compile(r"pts (\d+), dts_offset")
+
+
+class HeaderPts:
+    """PipeWire header times of the buffers that pipewiresrc dequeues.
+
+    mutter 50.5 writes the expected presentation time of the recorded frame
+    (CLOCK_MONOTONIC) into the PipeWire buffer header. pipewiresrc copies it to
+    the buffer PTS, and GstBaseSrc then shifts the PTS of a live source so that
+    the first buffer starts at the running time at which it arrived. The shift
+    is constant within a run and differs between runs, so the buffer PTS alone
+    gives the frame time only up to an unknown offset. pipewiresrc logs the
+    header time of every dequeued buffer at the LOG level; this class reads
+    that log in order, so that Capture can restore the header time.
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.queue = collections.deque()
+        Gst.debug_set_active(True)
+        Gst.debug_set_threshold_for_name("pipewiresrc", Gst.DebugLevel.LOG)
+        Gst.debug_remove_log_function(None)
+        Gst.debug_add_log_function(self.on_log, None)
+
+    def on_log(self, category, level, _file, _function, _line, _object, message, *_data):
+        if category.get_name() != "pipewiresrc":
+            return
+        found = HEADER_PTS.search(message.get() or "")
+        if found:
+            with self.lock:
+                self.queue.append(int(found.group(1)))
+
+    def pop(self):
+        with self.lock:
+            return self.queue.popleft() if self.queue else None
+
+
+def widest_run(flags):
+    """Length of the longest run of True in a boolean array."""
+    edges = np.diff(np.concatenate(([0], flags.astype(np.int8), [0])))
+    starts, ends = np.nonzero(edges == 1)[0], np.nonzero(edges == -1)[0]
+    return int((ends - starts).max()) if len(starts) else 0
+
+
 class Capture:
-    def __init__(self, node):
-        self.pipe = Gst.parse_launch(
-            "pipewiresrc path=%d always-copy=true ! video/x-raw,format=BGRx,max-framerate=60/1 ! "
-            "appsink name=sink emit-signals=true sync=false max-buffers=4 drop=false" % node
-        )
+    def __init__(self, node, memory="dmabuf"):
+        self.headers = HeaderPts()
+        self.pipe = Gst.parse_launch(pipeline(
+            node, memory, "appsink name=sink emit-signals=true sync=false max-buffers=4 drop=false"))
         self.sink = self.pipe.get_by_name("sink")
+        self.shift = None  # header time minus buffer PTS, from the first buffer
+        self.mismatched = 0  # buffers whose header time differs from PTS + shift by more than 0.5 ms
+        self.detect_ms = []
         self.lock = threading.Lock()
         self.latest = None
         self.bands = None
         self.rows = []
         self.dark = 128
         self.dense = 6
-        self.offset = None
         self.dump = None  # list of (frame_ns, crop) while --dump-stop-frames is on
         self.sink.connect("new-sample", self.on_sample)
 
     def start(self):
         self.pipe.set_state(Gst.State.PLAYING)
         self.pipe.get_state(5 * Gst.SECOND)
-        self.offset = self.clock_offset()
-
-    def clock_offset(self):
-        """CLOCK_MONOTONIC minus pipeline clock, from the tightest of 50 paired reads."""
-        best = None
-        clock = self.pipe.get_clock()
-        for _ in range(50):
-            a = monotonic_ns()
-            c = clock.get_time()
-            b = monotonic_ns()
-            if best is None or b - a < best[0]:
-                best = (b - a, (a + b) // 2 - c)
-        return best[1]
 
     def on_sample(self, sink):
         sample = sink.emit("pull-sample")
         arrival = monotonic_ns()
         buffer = sample.get_buffer()
+        header = self.headers.pop()
+        if self.shift is None and header is not None:
+            self.shift = header - buffer.pts
+        elif header is None or abs(header - (buffer.pts + self.shift)) > 500_000:
+            self.mismatched += 1
         caps = sample.get_caps().get_structure(0)
         width, height = caps.get_value("width"), caps.get_value("height")
         ok, info = buffer.map(Gst.MapFlags.READ)
         if not ok:
             return Gst.FlowReturn.OK
         try:
-            stride = len(info.data) // height
-            frame = np.frombuffer(info.data, dtype=np.uint8).reshape(height, stride // 4, 4)[:, :width]
-            frame_ns = buffer.pts + self.pipe.get_base_time() + (self.offset or 0)
+            meta = GstVideo.buffer_get_video_meta(buffer)
+            stride = meta.stride[0] if meta else len(info.data) // height
+            offset = meta.offset[0] if meta else 0
+            frame = np.frombuffer(info.data, dtype=np.uint8, count=stride * height, offset=offset)
+            frame = frame.reshape(height, stride // 4, 4)[:, :width]
+            pixels = np.frombuffer(info.data, dtype="<u4", count=stride // 4 * height, offset=offset)
+            pixels = pixels.reshape(height, stride // 4)[:, :width]
+            if self.shift is None:
+                return Gst.FlowReturn.OK
+            frame_ns = buffer.pts + self.shift
             with self.lock:
                 if self.bands is None:
                     self.latest = frame.copy()
                 else:
-                    self.detect(frame, frame_ns, arrival)
+                    started = time.perf_counter()
+                    self.detect(frame, frame_ns, arrival, pixels)
+                    self.detect_ms.append((time.perf_counter() - started) * 1e3)
         finally:
             buffer.unmap(info)
         return Gst.FlowReturn.OK
 
-    def detect(self, frame, frame_ns, arrival):
+    def dark_pixels(self, frame, pixels, x0, x1, y0, y1):
+        """Boolean mask of the pixels whose B, G and R are all below --dark.
+
+        With the default 128 one AND over the 32-bit BGRx pixels tests the high
+        bit of the three channels; the per-channel comparison took about 25 ms
+        per frame for the bands of pen-light, longer than the 16.7 ms refresh.
+        """
+        if self.dark == 128:
+            return (pixels[y0:y1, x0:x1] & 0x00808080) == 0
+        return np.all(frame[y0:y1, x0:x1, :3] < self.dark, axis=2)
+
+    def detect(self, frame, frame_ns, arrival, pixels):
         if self.dump is not None and self.bands and len(self.dump) < 4000:
             _, x0, x1, y0, y1 = next((b for b in self.bands if b[0].startswith("stroke")), self.bands[0])
             self.dump.append((frame_ns, frame[max(0, y0 - 24):y1 + 24, x0:x1].copy()))
         for name, x0, x1, y0, y1 in self.bands:
-            region = frame[y0:y1, x0:x1, :3]
-            dark = np.all(region < self.dark, axis=2)
+            dark = self.dark_pixels(frame, pixels, x0, x1, y0, y1)
             columns = dark.sum(axis=0)
             any_columns = np.nonzero(columns)[0]
             if len(any_columns) == 0:
@@ -216,14 +311,7 @@ class Capture:
             any_rows = np.nonzero(dark.any(axis=1))[0]
             gap = ""
             if len(dense_columns):
-                run = widest = 0
-                for sparse in columns[dense_columns[0]:dense_columns[-1] + 1] < self.dense:
-                    if sparse:
-                        run += 1
-                        widest = max(widest, run)
-                    else:
-                        run = 0
-                gap = widest
+                gap = widest_run(columns[dense_columns[0]:dense_columns[-1] + 1] < self.dense)
             self.rows.append((
                 frame_ns, arrival, name,
                 x0 + int(any_columns[0]), x0 + int(any_columns[-1]),
@@ -255,6 +343,8 @@ def main(argv):
                         help="diagnostic: save the first stroke band as PNG frames from 100 ms before to 150 ms after "
                              "the end of the first ink stroke (slows the capture; not for measurements)")
     parser.add_argument("--wait", type=float, default=120, help="seconds to wait for the canvas")
+    parser.add_argument("--memory", choices=sorted(CAPS), default="dmabuf",
+                        help="buffer type of the stream; memfd makes mutter wait for the GPU on its main thread")
     args = parser.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
     Gst.init(None)
@@ -269,7 +359,7 @@ def main(argv):
         connector = state[1][0][0][0]
 
     mutter = Mutter(connector)
-    capture = Capture(mutter.node)
+    capture = Capture(mutter.node, args.memory)
     capture.dark, capture.dense = args.dark, args.dense
     capture.start()
     try:
@@ -313,6 +403,7 @@ def main(argv):
                 "connector": connector, "frame": [int(frame.shape[1]), int(frame.shape[0])],
                 "canvas": [left, top, width, height], "bands": bands, "options": options,
                 "input_scale": args.input_scale, "dark": args.dark, "dense": args.dense,
+                "memory": args.memory, "frame_time": FRAME_TIME,
             }, handle, indent=2)
         with capture.lock:
             capture.bands = bands
@@ -360,7 +451,22 @@ def main(argv):
         writer.writerow(["frame_ns", "arrival_ns", "band", "xmin", "xmax", "dense_xmin", "dense_xmax", "ymin", "ymax",
                          "dense_gap"])
         writer.writerows(capture.rows)
-    print("frames=%d injected=%d canvas=%s" % (len({r[0] for r in capture.rows}), len(injected), (left, top, width, height)))
+    frames = len({r[0] for r in capture.rows})
+    detect = sorted(capture.detect_ms) or [0.0]
+    meta_path = os.path.join(args.out, "capture-meta.json")
+    with open(meta_path) as handle:
+        meta = json.load(handle)
+    meta.update({"frames": frames, "header_mismatched": capture.mismatched,
+                 "detect_ms_p50": round(detect[len(detect) // 2], 2),
+                 "detect_ms_p95": round(detect[int(len(detect) * 0.95)], 2)})
+    with open(meta_path, "w") as handle:
+        json.dump(meta, handle, indent=2)
+    print("frames=%d injected=%d canvas=%s header_mismatched=%d detect_ms_p50=%.1f p95=%.1f" % (
+        frames, len(injected), (left, top, width, height), capture.mismatched,
+        meta["detect_ms_p50"], meta["detect_ms_p95"]))
+    if capture.mismatched > max(1, frames // 100):
+        raise SystemExit("frame times are unreliable: %d buffers did not match their PipeWire header time"
+                         % capture.mismatched)
     return 0
 
 
