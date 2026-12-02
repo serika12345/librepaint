@@ -113,6 +113,9 @@ public:
     QRect canvasImageDirtyRect;
     KisOpenGLCanvasRenderer *renderer;
     QScopedPointer<KisOpenGLSync> glSyncObject;
+    // The fence of the frame before glSyncObject. isBusy() waits for this one,
+    // so one frame may still be on the GPU when the next one is painted.
+    QScopedPointer<KisOpenGLSync> previousGlSyncObject;
     KisRepaintDebugger repaintDbg;
 #ifdef Q_OS_IOS
     bool applicationActive {true};
@@ -496,6 +499,7 @@ void KisOpenGLCanvas2::paintGL()
     // commands in a frame, not just the OpenGL canvas itself. Putting it
     // outside of KisOpenGLRenderer allows the canvas widget to do extra
     // rendering, which a QtQuick2-based canvas will need.
+    d->previousGlSyncObject.reset(d->glSyncObject.take());
     d->glSyncObject.reset(new KisOpenGLSync());
 
     if (!OPENGL_SUCCESS) {
@@ -757,7 +761,12 @@ bool KisOpenGLCanvas2::isBusy() const
     }
 #endif
 
-    const bool isBusyStatus = d->glSyncObject && !d->glSyncObject->isSignaled();
+    // One frame may be in flight. Waiting for the newest fence deferred about
+    // 75 % of the stroke updates on GNOME Wayland by about 3 ms, because a
+    // stroke update usually arrives within 1.5 ms after the previous paint
+    // (Issue #108, 2026-12-02). The fence of the frame before still keeps the
+    // GPU queue from growing beyond two frames.
+    const bool isBusyStatus = d->previousGlSyncObject && !d->previousGlSyncObject->isSignaled();
     KisOpenglCanvasDebugger::instance()->notifySyncStatus(isBusyStatus);
     return isBusyStatus;
 }
