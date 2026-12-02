@@ -582,6 +582,7 @@
         appImageExtraFiles = "${inputs.nix-appimage}/extra-files.sh";
         auditLinuxAppImage = ./scripts/platform/audit-linux-appimage.py;
       };
+      wasmPackages = import ./nix/wasm { pkgs = linuxPkgs; };
       linuxAndroidPackages = import ./nix/android {
         pkgs = linuxPkgs;
         source = androidBuildSource;
@@ -818,6 +819,8 @@
         librepaint-linux = linuxPackages.librepaint;
         librepaint-linux-appimage = linuxPackages.librepaintAppImage;
         linux-dependencies = linuxPackages.linuxDependencies;
+        wasm-dependencies = wasmPackages.dependencies;
+        wasm-sdk-probes = wasmPackages.probes;
         librepaint-android = linuxAndroidPackages.librepaint;
         librepaint-android-native = linuxAndroidPackages.nativeBuild;
         librepaint-android-update-baseline = linuxAndroidPackages.librepaintUpdateBaseline;
