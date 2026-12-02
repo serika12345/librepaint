@@ -435,6 +435,7 @@ L2（Windowsの遅れを直す）で既定にするか、L1の比較が終わっ
 `kritarc_restored`を残す。LinuxとmacOSの対象にも`kritarc`を書ける。そのキーは、
 シナリオのkritarcの同じ名前のキーを置き換えて、その対象の回だけに書かれる。予測の線の
 `useStrokePrediction`のように、同じ機器の2つの対象で1つの設定だけを変えて比べるときに使う。
+対象が`useStrokePrediction`を書かない場合は、`run.py`が`false`を書く。Windowsでは機器のkritarcを書き換えるので、2026-12-02の計測では、前の実験で残った`useStrokePrediction=true`が既定の状態の計測に効いていた。
 Windowsの`meta.txt`には、復元の後に
 アプリがkritarcへ残した値（`kritarc_after.canvasState`、`kritarc_after.OpenGLRenderer`、
 `kritarc_after.useOpenGL`、`kritarc_after.useMaximumFrameLatencyOne`）と、アプリの標準出力・

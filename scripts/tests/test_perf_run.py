@@ -534,7 +534,20 @@ class RunnerCommandTest(unittest.TestCase):
                   "kritarc": {"useMaximumFrameLatencyOne": "false"}}
         with tempfile.TemporaryDirectory() as root:
             _, env, _ = run.runner_for(host, target, scenario, root)
-        self.assertEqual(json.loads(env["TARGET_KRITARC"]), {"useMaximumFrameLatencyOne": "false"})
+        self.assertEqual(json.loads(env["TARGET_KRITARC"]),
+                         {"useMaximumFrameLatencyOne": "false", "useStrokePrediction": "false"})
+
+    def test_the_prediction_is_off_unless_the_target_turns_it_on(self):
+        # A key an earlier experiment left in the device's kritarc stays in
+        # effect, so every run states the prediction setting (2026-12-02).
+        host = {"name": "w", "kind": "windows", "ssh": "host", "capture_tool": "/tmp/capture"}
+        plain = {"name": "T", "runner_target": "LibrePaint", "app": "C:/LibrePaint.exe"}
+        on = dict(plain, kritarc={"useStrokePrediction": "true"})
+        with tempfile.TemporaryDirectory() as root:
+            _, plain_env, _ = run.runner_for(host, plain, {"trajectory": {}, "name": "test"}, root)
+            _, on_env, _ = run.runner_for(host, on, {"trajectory": {}, "name": "test"}, root)
+        self.assertEqual(json.loads(plain_env["TARGET_KRITARC"]), {"useStrokePrediction": "false"})
+        self.assertEqual(json.loads(on_env["TARGET_KRITARC"]), {"useStrokePrediction": "true"})
 
     def test_invalid_kritarc_key_is_rejected(self):
         host = {"name": "w", "kind": "windows", "ssh": "host", "capture_tool": "/tmp/capture"}

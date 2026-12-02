@@ -531,17 +531,25 @@ def target_environment(target):
     return checked
 
 
+# Root kritarc keys every target gets unless it sets them. The Windows runner
+# edits the device's own kritarc, so a key left there by an earlier experiment
+# stays in effect: useStrokePrediction=true made the 2026-12-02 Windows runs
+# measure the prediction line, which CHARTER keeps off by default.
+DEFAULT_TARGET_KRITARC = {"useStrokePrediction": "false"}
+
+
 def target_kritarc(target):
     """Return the target's root kritarc keys after checking names and values.
 
     The keys are written to the empty group of kritarc, where LibrePaint reads
     the hidden useMaximumFrameLatencyOne switch. run-surface.ps1 backs the file
-    up before the run and restores it afterwards.
+    up before the run and restores it afterwards. DEFAULT_TARGET_KRITARC fills
+    the keys the target leaves out.
     """
     kritarc = target.get("kritarc", {})
     if not isinstance(kritarc, dict):
         raise SystemExit("target %s: kritarc must be an object" % target["name"])
-    checked = {}
+    checked = dict(DEFAULT_TARGET_KRITARC)
     for name, value in kritarc.items():
         if not KRITARC_KEY.match(name):
             raise SystemExit("target %s: invalid kritarc key: %s" % (target["name"], name))
