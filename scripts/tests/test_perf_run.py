@@ -288,6 +288,27 @@ class DeviceShiftTest(unittest.TestCase):
         self.assertTrue(all(row[7] == "ok" for row in rows))
 
 
+class RunAnomalyTest(unittest.TestCase):
+    def analyzed(self, result):
+        with tempfile.TemporaryDirectory() as directory:
+            open(os.path.join(directory, "capture.csv"), "w").close()
+            with mock.patch.object(run.capture_analyze, "analyze_run", return_value=result):
+                return run.run_anomalies(directory)
+
+    def test_a_clean_run_has_no_anomaly(self):
+        self.assertEqual(self.analyzed({"ink_missing": [], "ink_calibration_disagrees": False}), [])
+
+    def test_missing_ink_and_disagreeing_dwells_are_both_reported(self):
+        found = self.analyzed({"ink_missing": ["stroke0"], "ink_calibration_disagrees": True,
+                               "calibration": {"ink": {"spread_px": 47.0, "n": 6}}})
+        self.assertEqual(found, ["ink missing: stroke0",
+                                 "ink dwell offsets disagree: spread 47 px over 6 dwells"])
+
+    def test_a_run_without_capture_has_no_anomaly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(run.run_anomalies(directory), [])
+
+
 class RunnerCommandTest(unittest.TestCase):
     def test_windows_target_passes_the_presentmon_setting(self):
         scenario = {"trajectory": {}, "name": "test"}

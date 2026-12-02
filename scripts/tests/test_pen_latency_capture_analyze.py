@@ -16,6 +16,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOLS = os.path.join(ROOT, "scripts", "perf", "pen-latency")
@@ -673,6 +674,35 @@ class InkCoverageTest(unittest.TestCase):
         self.assertLess(result["ink_coverage"]["stroke0"]["ratio"], 0.5)
         self.assertEqual(result["excluded"],
                          "ink missing in " + ", ".join(result["ink_missing"]))
+
+
+class InkCalibrationTest(unittest.TestCase):
+    def test_agreeing_dwells_keep_the_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            simulate(directory, 50_000_000)
+            result = capture_analyze.analyze_run(directory)
+        self.assertFalse(result["ink_calibration_disagrees"])
+        self.assertIsNone(result["excluded"])
+
+    def test_a_line_end_left_ahead_of_the_still_pen_excludes_the_run(self):
+        # A predicted segment left on screen while the pen is still puts the
+        # line end of that dwell ahead of the pen (Windows, 2026-12-02).
+        original = capture_analyze.dwell_offsets
+        shifted = []
+
+        def one_dwell_ahead(pass_, frames, frame_times):
+            offsets = original(pass_, frames, frame_times)
+            if pass_.kind == "ink" and offsets and not shifted:
+                shifted.append(True)
+                offsets[0] += 50
+            return offsets
+
+        with tempfile.TemporaryDirectory() as directory:
+            simulate(directory, 50_000_000)
+            with mock.patch.object(capture_analyze, "dwell_offsets", one_dwell_ahead):
+                result = capture_analyze.analyze_run(directory)
+        self.assertTrue(result["ink_calibration_disagrees"])
+        self.assertEqual(result["excluded"], "ink dwell offsets disagree by 50 px")
 
 
 if __name__ == "__main__":

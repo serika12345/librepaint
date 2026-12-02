@@ -263,16 +263,24 @@ def run_detail(run_root, host, target, started):
         state, median("hover.input_to_capture"), median("ink.input_to_capture"))
 
 
-def run_ink_missing(path):
-    """Bands of a run whose captured stroke is far narrower than the injected one.
+def run_anomalies(path):
+    """Problems of a run's capture that stop the measurement.
 
-    A run without capture.csv has no analysis and no missing ink. The same
-    analysis sets the run's "excluded" note, so --analyze-only keeps the run out
-    of the aggregation instead of stopping the measurement.
+    A band whose captured stroke is far narrower than the injected one is
+    missing its ink. Dwell offsets that disagree mean something stayed on
+    screen ahead of the still pen, which moves the ink calibration. A run
+    without capture.csv has no analysis and no anomaly. The same analysis sets
+    the run's "excluded" note, so --analyze-only keeps the run out of the
+    aggregation instead of stopping the measurement.
     """
     if not path or not os.path.exists(os.path.join(path, "capture.csv")):
         return []
-    return capture_analyze.analyze_run(path).get("ink_missing") or []
+    result = capture_analyze.analyze_run(path)
+    found = ["ink missing: %s" % band for band in result.get("ink_missing") or []]
+    if result.get("ink_calibration_disagrees"):
+        found.append("ink dwell offsets disagree: spread %.0f px over %d dwells" % (
+            result["calibration"]["ink"]["spread_px"], result["calibration"]["ink"]["n"]))
+    return found
 
 
 def settle_settings(scenario):
@@ -434,10 +442,10 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                     path = latest_run_dir(run_root, host, target, started)
                     if path:
                         measured[host["name"]].add(os.path.basename(path))
-                    missing = run_ink_missing(path)
-                    if missing:
-                        for band in missing:
-                            print("ANOMALY ink missing: %s %s" % (target["name"], band),
+                    anomalies = run_anomalies(path)
+                    if anomalies:
+                        for anomaly in anomalies:
+                            print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
                                   file=sys.stderr)
                         raise SystemExit(3)
                     if path:

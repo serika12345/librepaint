@@ -61,6 +61,14 @@ STATE_UNKNOWN = "unknown"
 # outline and the prediction line in the capture (2026-11-21).
 INK_MISSING_RATIO = 0.5
 
+# The ink offset is the median of the line end minus the pen position at the
+# end of every still dwell. Clean runs agree within 7 px on every platform; a
+# predicted segment left on screen while the pen was still moved single dwells
+# 13 to 81 px ahead and the median with them, so the ink latency of a run
+# swung between 5 and 40 ms (Windows, 2026-12-02). Hover is not checked: its
+# offset comes from the outline centre, which no prediction moves.
+CALIBRATION_SPREAD_MAX_PX = 10.0
+
 
 def read_inject(path):
     with open(path) as handle:
@@ -572,6 +580,11 @@ def analyze_run(directory):
     result["excluded"] = exclusion_reason(foreground, presentation)
     if result["excluded"] is None and ink_missing:
         result["excluded"] = "ink missing in " + ", ".join(ink_missing)
+    ink_spread = result["calibration"]["ink"]["spread_px"]
+    result["ink_calibration_disagrees"] = (ink_spread is not None
+                                           and ink_spread > CALIBRATION_SPREAD_MAX_PX)
+    if result["excluded"] is None and result["ink_calibration_disagrees"]:
+        result["excluded"] = "ink dwell offsets disagree by %.0f px" % ink_spread
     return result
 
 
@@ -1063,7 +1076,7 @@ def main(argv):
         for key, stat in result.items():
             if key in ("frames", "calibration", "state", "presentmon", "foreground",
                        "foreground_inject", "presentation", "excluded",
-                       "ink_coverage", "ink_missing"):
+                       "ink_coverage", "ink_missing", "ink_calibration_disagrees"):
                 continue
             if key == "ink.speed_groups":
                 print("   %-28s %s" % (key, format_speed_groups(stat)))
