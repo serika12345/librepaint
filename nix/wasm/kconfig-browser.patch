@@ -1,0 +1,77 @@
+Subject: Use host KConfig tools when building for the browser
+
+The browser has no QProcess. The cross build imports kconfig_compiler
+from the native KF6_HOST_TOOLING package.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -97,8 +97,6 @@
+         FILE KF6ConfigTargets.cmake NAMESPACE KF6:: COMPONENT Devel)
+ 
+ 
+-install(EXPORT KF6ConfigCompilerTargets DESTINATION "${KDE_INSTALL_CMAKEPACKAGEDIR}/KF6Config"
+-        FILE KF6ConfigCompilerTargets.cmake NAMESPACE KF6:: COMPONENT Devel)
+ 
+ install(FILES ${kconfig_version_header}
+         DESTINATION ${KDE_INSTALL_INCLUDEDIR_KF}/KConfig COMPONENT Devel)
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -5,9 +5,6 @@
+ if(KCONFIG_USE_QML)
+     add_subdirectory(qml)
+ endif()
+-add_subdirectory(kconfig_compiler)
+-add_subdirectory(kconf_update)
+-add_subdirectory(kreadconfig)
+ 
+ ecm_qt_install_logging_categories(
+     EXPORT KCONFIG
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -55,10 +55,6 @@
+     EXCLUDE_DEPRECATED_BEFORE_AND_AT ${EXCLUDE_DEPRECATED_BEFORE_AND_AT}
+ )
+ 
+-target_compile_definitions(KF6ConfigCore
+-    PRIVATE
+-        KCONF_UPDATE_INSTALL_LOCATION="${KDE_INSTALL_FULL_LIBEXECDIR_KF}/$<TARGET_FILE_NAME:KF6::kconf_update>"
+-)
+ 
+ target_include_directories(KF6ConfigCore
+     INTERFACE "$<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR_KF}/KConfig;${KDE_INSTALL_INCLUDEDIR_KF}/KConfigCore>"
+--- a/src/core/kconfig.cpp
++++ b/src/core/kconfig.cpp
+@@ -26,7 +26,6 @@
+ #include <QFile>
+ #include <QLocale>
+ #include <QMutexLocker>
+-#include <QProcess>
+ #include <QSet>
+ #include <QThreadStorage>
+ #include <QTimeZone>
+@@ -560,10 +559,7 @@
+     const QString cfg_id = updateFile + QLatin1Char(':') + id;
+     const QStringList ids = cg.readEntry("update_info", QStringList());
+     if (!ids.contains(cfg_id)) {
+-#if !defined(Q_OS_IOS) && !defined(Q_OS_ANDROID)
+-        QProcess::execute(QStringLiteral(KCONF_UPDATE_INSTALL_LOCATION), QStringList{QStringLiteral("--check"), updateFile});
+-        reparseConfiguration();
+-#endif
++        qCWarning(KCONFIG_CORE_LOG) << "External configuration updates are unavailable:" << updateFile;
+     }
+ }
+ 
+@@ -1078,12 +1074,7 @@
+ 
+         // Note: We don't ask the user if we should not ask this question again because we can't save the answer.
+         errorMsg += QCoreApplication::translate("KConfig", "Please contact your system administrator.");
+-#if !defined(Q_OS_IOS) && !defined(Q_OS_ANDROID)
+-        QString cmdToExec = QStandardPaths::findExecutable(QStringLiteral("kdialog"));
+-        if (!cmdToExec.isEmpty()) {
+-            QProcess::execute(cmdToExec, QStringList{QStringLiteral("--title"), QCoreApplication::applicationName(), QStringLiteral("--msgbox"), errorMsg});
+-        }
+-#endif
++        qCWarning(KCONFIG_CORE_LOG) << errorMsg;
+     }
+ 
+     d->configState = allWritable ? ReadWrite : ReadOnly; // update the read/write status
