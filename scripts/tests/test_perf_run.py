@@ -316,6 +316,56 @@ class RunnerCommandTest(unittest.TestCase):
             argv, _, _ = run.runner_for(linux, target, scenario, root)
             self.assertIn("CAPTURE_DENSE=18 TRAJECTORY_JSON=", argv[2])
 
+    def test_a_target_without_the_capture_threshold_is_refused_before_launch(self):
+        # 2026-12-01: a copied Linux hosts file without capture_dense counted the
+        # outline ring as ink and recorded the LibrePaint ink 8.8 ms short.
+        hosts = [
+            {"name": "l", "kind": "linux", "targets": [
+                {"name": "LibrePaint", "command": ["app"]},
+                {"name": "Reference", "command": ["ref"], "reference": True}]},
+            {"name": "w", "kind": "windows", "targets": [
+                {"name": "LibrePaint", "runner_target": "LibrePaint", "env": {"OTHER": "1"}}]},
+        ]
+        problems = run.capture_dense_problems(hosts)
+        self.assertEqual(len(problems), 2)
+        self.assertIn("l/LibrePaint", problems[0])
+        self.assertIn("LIBREPAINT_CAPTURE_DENSE", problems[1])
+        hosts[0]["targets"][0]["capture_dense"] = 12
+        hosts[1]["targets"][0]["env"]["LIBREPAINT_CAPTURE_DENSE"] = "16"
+        self.assertEqual(run.capture_dense_problems(hosts), [])
+        del hosts[0]["targets"][0]["capture_dense"]
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(run, "measure_runs") as measure:
+            hosts_path = os.path.join(root, "hosts.json")
+            with open(hosts_path, "w") as handle:
+                json.dump({"hosts": hosts}, handle)
+            scenario_path = os.path.join(root, "scenario.json")
+            with open(scenario_path, "w") as handle:
+                json.dump(SCENARIO, handle)
+            with self.assertRaises(SystemExit) as stop:
+                run.main(["--scenario", scenario_path, "--hosts", hosts_path, "--out", root])
+            self.assertIn("capture_dense", str(stop.exception))
+            measure.assert_not_called()
+
+    def test_a_ring_comparison_names_its_reason(self):
+        target = {"name": "LibrePaint-ring", "command": ["app"], "capture_dense_off": "compare the ring"}
+        hosts = [{"name": "l", "kind": "linux", "targets": [target]}]
+        self.assertEqual(run.capture_dense_problems(hosts), [])
+        target["capture_dense_off"] = ""
+        self.assertEqual(len(run.capture_dense_problems(hosts)), 1)
+        target["capture_dense_off"] = "compare the ring"
+        target["capture_dense"] = 12
+        self.assertIn("either", run.capture_dense_problems(hosts)[0])
+
+    def test_a_windows_target_sets_the_threshold_through_env(self):
+        hosts = [{"name": "w", "kind": "windows", "targets": [
+            {"name": "LibrePaint", "runner_target": "LibrePaint", "capture_dense": 16}]}]
+        self.assertIn("instead of capture_dense", run.capture_dense_problems(hosts)[0])
+
+    def test_the_example_hosts_file_sets_the_capture_threshold(self):
+        with open(os.path.join(ROOT, "scripts", "perf", "hosts.example.json")) as handle:
+            self.assertEqual(run.capture_dense_problems(json.load(handle)["hosts"]), [])
+
     def test_device_state_recording_is_light_by_default(self):
         scenario = {"trajectory": {}, "name": "test"}
         host = {"name": "w", "kind": "windows", "ssh": "host", "capture_tool": "/tmp/capture"}

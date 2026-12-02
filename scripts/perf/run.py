@@ -605,6 +605,42 @@ def target_power(target):
     return mode
 
 
+def capture_dense_problems(hosts):
+    """Return why the hosts file would let a capture count the brush outline ring as ink.
+
+    The default capture threshold counts the outline ring of the brush as ink,
+    which shortens the ink latency (DEVELOPMENT.md, performance measurement;
+    the 2026-12-01 Linux values were recorded from a copied hosts file without
+    the setting). Every target that is not a reference target therefore sets
+    the threshold: "capture_dense" on Linux and macOS targets, the env entry
+    LIBREPAINT_CAPTURE_DENSE on Windows targets. A run that compares the ring
+    on purpose sets "capture_dense_off" to the reason instead.
+    """
+    problems = []
+    for host in hosts:
+        kind = host.get("kind")
+        for target in host.get("targets", []):
+            name = "%s/%s" % (host.get("name"), target.get("name"))
+            reason = target.get("capture_dense_off")
+            if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+                problems.append("%s: capture_dense_off must be the reason as a string" % name)
+                continue
+            if kind == "windows":
+                if target.get("capture_dense") is not None:
+                    problems.append("%s: Windows targets set the env entry LIBREPAINT_CAPTURE_DENSE "
+                                    "instead of capture_dense" % name)
+                    continue
+                dense = (target.get("env") or {}).get("LIBREPAINT_CAPTURE_DENSE")
+            else:
+                dense = target.get("capture_dense")
+            if dense is not None and reason is not None:
+                problems.append("%s: set either the capture threshold or capture_dense_off" % name)
+            elif dense is None and reason is None and target.get("reference") is not True:
+                problems.append("%s: set the capture threshold (%s) or capture_dense_off with the reason" % (
+                    name, "env LIBREPAINT_CAPTURE_DENSE" if kind == "windows" else "capture_dense"))
+    return problems
+
+
 def runner_for(host, target, scenario, run_root):
     """Return (argv, env, collect) to run one measurement of target on host."""
     trajectory = json.dumps(scenario["trajectory"])
@@ -1732,6 +1768,9 @@ def main(argv):
     else:
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         run_root = os.path.join(args.out, "%s-%s-%s" % (scenario["name"], args.label, stamp))
+        problems = capture_dense_problems(hosts)
+        if problems:
+            raise SystemExit("hosts: " + "; ".join(problems))
         failures = measure_runs(hosts, scenario, run_root, args.label, events)
         if failures:
             print("failed runs: " + ", ".join(failures), file=sys.stderr)
