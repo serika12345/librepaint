@@ -253,12 +253,14 @@ def analyze_probe(rows, probe_rows):
     """The analysis of analyze() for LibrePaint's probe.csv (see the module docstring)."""
     import bisect
 
+    # A row is ink when the pen (or the mouse button) is down, so the rows of
+    # capture_analyze.read_inject (mutter_capture.py runs) work as well.
     times = [r[0] for r in rows]
-    phases = [r[1] for r in rows]
+    phases = ["ink" if r[5] else "hover" for r in rows]
     bands = [r[2] for r in rows]
     press = {}
     for t, phase, band, _x, _y, touch in rows:
-        if phase == "ink" and touch and band not in press:
+        if touch and band not in press:
             press[band] = t
     requests, presented, discarded = read_probe_frames(probe_rows)
     clocks = sorted({extra for _, e, _, _, extra in probe_rows if e == "present_clock"})
@@ -266,7 +268,7 @@ def analyze_probe(rows, probe_rows):
               "unanswered": len(set(requests) - set(presented)) - discarded, "clock": clocks}
     paints = [t for t, e, *_ in probe_rows if e == "paintgl_begin"]
     projections = [t for t, e, *_ in probe_rows if e == "projection_update"]
-    hovers = [(t, int(extra)) for t, e, _, _, extra in probe_rows if e == "qt_tablet_move"]
+    hovers = [(t, int(extra)) for t, e, _, _, extra in probe_rows if e in ("qt_tablet_move", "qt_mouse_move")]
     hover_times = [t for t, _ in hovers]
 
     # Ink: every stroke_dirty_issued names its newest sample; the frames painted
