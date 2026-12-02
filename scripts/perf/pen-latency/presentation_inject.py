@@ -32,8 +32,10 @@ through LIBREPAINT_LATENCY_LOG. The probe's present_* rows
 (KisWaylandPresentationProbe) take the place of the presented lines. A frame
 shows, for hover, the newest qt_tablet_move before its paint, and for ink,
 the newest sample whose stroke_dirty_issued reached a projection_update before
-its paint (the event time in that row, milliseconds since the press, selects
-the sample, as in inapp_latency.py).
+its paint. The time in that row counts milliseconds from KisToolFreehandHelper's
+initPaint, which runs right after the stroke_begin row and several milliseconds
+after the press arrives; it is the time the move was handled, so it selects the
+qt_tablet_move handled then and the injected row before that move (ink_shown).
 
 Needs write access to /dev/uinput and only the standard library.
 
@@ -249,6 +251,51 @@ def read_probe_frames(rows):
     return requests, presented, discarded
 
 
+def ink_shown(rows, probe_rows):
+    """Return (projection_update time, injected row index, stroke_dirty_issued row)
+    for every stroke_dirty_issued of an ink row, sorted by the projection time.
+
+    The event time of a stroke_dirty_issued row (extra) counts whole
+    milliseconds from the newest stroke_begin, and the stroke handles each move
+    right after its qt_tablet_move row, so the painted point is the move
+    handled nearest to stroke_begin + extra + 0.5 ms and the injected row is
+    the newest one before that move.
+    """
+    import bisect
+
+    times = [r[0] for r in rows]
+    phases = ["ink" if r[5] else "hover" for r in rows]
+    bands = [r[2] for r in rows]
+    begins = [t for t, e, *_ in probe_rows if e == "stroke_begin"]
+    moves = [t for t, e, *_ in probe_rows if e in ("qt_tablet_move", "qt_mouse_move")]
+    projections = [t for t, e, *_ in probe_rows if e == "projection_update"]
+    shown = []
+    for row in probe_rows:
+        t, e, _x, _y, extra = row
+        if e != "stroke_dirty_issued":
+            continue
+        b = bisect.bisect_right(begins, t) - 1
+        if b < 0:
+            continue
+        handled = begins[b] + extra * 1_000_000 + 500_000
+        m = bisect.bisect_left(moves, handled)
+        candidates = [moves[c] for c in (m - 1, m) if 0 <= c < len(moves)]
+        if not candidates:
+            continue
+        move = min(candidates, key=lambda c: abs(c - handled))
+        if abs(move - handled) > INK_MATCH_MS * 1_000_000 or move > t:
+            continue
+        k = bisect.bisect_right(times, move) - 1
+        i = bisect.bisect_right(times, t) - 1
+        if k < 0 or i < 0 or phases[k] != "ink" or bands[k] != bands[i] or move - times[k] > 50_000_000:
+            continue
+        p = bisect.bisect_left(projections, t)
+        if p < len(projections):
+            shown.append((projections[p], k, row))
+    shown.sort()
+    return shown
+
+
 def analyze_probe(rows, probe_rows):
     """The analysis of analyze() for LibrePaint's probe.csv (see the module docstring)."""
     import bisect
@@ -258,39 +305,17 @@ def analyze_probe(rows, probe_rows):
     times = [r[0] for r in rows]
     phases = ["ink" if r[5] else "hover" for r in rows]
     bands = [r[2] for r in rows]
-    press = {}
-    for t, phase, band, _x, _y, touch in rows:
-        if touch and band not in press:
-            press[band] = t
     requests, presented, discarded = read_probe_frames(probe_rows)
     clocks = sorted({extra for _, e, _, _, extra in probe_rows if e == "present_clock"})
     result = {"presented": len(presented), "discarded": discarded,
               "unanswered": len(set(requests) - set(presented)) - discarded, "clock": clocks}
     paints = [t for t, e, *_ in probe_rows if e == "paintgl_begin"]
-    projections = [t for t, e, *_ in probe_rows if e == "projection_update"]
     hovers = [(t, int(extra)) for t, e, _, _, extra in probe_rows if e in ("qt_tablet_move", "qt_mouse_move")]
     hover_times = [t for t, _ in hovers]
 
     # Ink: every stroke_dirty_issued names its newest sample; the frames painted
     # after the first projection_update that follows it show that sample.
-    shown = []  # (time from which a paint shows it, injected row index)
-    for t, e, _, _, extra in probe_rows:
-        if e != "stroke_dirty_issued":
-            continue
-        i = bisect.bisect_right(times, t) - 1
-        if i < 0 or phases[i] != "ink":
-            continue
-        band = bands[i]
-        best, gap = None, INK_MATCH_MS
-        for k in range(i, -1, -1):
-            if bands[k] != band:
-                break
-            g = abs((times[k] - press[band]) / 1e6 - extra)
-            if g <= gap:
-                best, gap = k, g
-        p = bisect.bisect_left(projections, t)
-        if best is not None and p < len(projections):
-            shown.append((projections[p], best))
+    shown = [(when, k) for when, k, _ in ink_shown(rows, probe_rows)]
     shown.sort()
     newest_ink, running = [], -1
     for when, k in shown:
