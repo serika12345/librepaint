@@ -421,8 +421,15 @@ void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd)
                 std::tie(m_d->currentUpdatePeriod, needsMoreUpdates) =
                     maskedPainter->doAsynchronousUpdate(jobs);
 
+                // A prediction that changed while the pen is still brings no
+                // new dab or dirty region; without it a cleared prediction
+                // stayed on screen for the whole pause (Issue #108, 2026-12-02).
+                const bool predictionPending =
+                    m_d->predictionRenderer && m_d->predictionChanged;
+
                 if (!jobs.isEmpty() ||
                     maskedPainter->hasDirtyRegion() ||
+                    predictionPending ||
                     (forceEnd && needsMoreUpdates)) {
 
                     KritaUtils::addJobSequential(jobs,

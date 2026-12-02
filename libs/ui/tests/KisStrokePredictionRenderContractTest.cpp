@@ -626,6 +626,7 @@ private Q_SLOTS:
     void predictionJobsDoNotChangeLayerOrUndoHistory();
     void predictionRendererExistsDuringStroke();
     void predictionIsClearedAfterStrokeAndCancel();
+    void emptyPredictionClearsWhileThePenIsStill();
     void predictionComposesWithLayerOpacityAndCompositeOp();
     void directPaintingLayerShowsPredictionThroughProjection();
     void confirmedLineIsContinuousUpToPrediction();
@@ -920,6 +921,44 @@ void KisStrokePredictionRenderContractTest::predictionIsClearedAfterStrokeAndCan
             QCOMPARE(blank.pixel(x, y), qRgba(0, 0, 0, 0));
         }
     }
+}
+
+void KisStrokePredictionRenderContractTest::emptyPredictionClearsWhileThePenIsStill()
+{
+    bool loaded = false;
+    KisPaintOpPresetSP preset = loadPreset(QStringLiteral("Basic_tip_default.kpp"), &loaded);
+    QVERIFY2(loaded, "Basic_tip_default.kpp did not load");
+
+    PredictionFixture fixture;
+    fixture.setPreset(preset);
+    KisImageSP image = fixture.image();
+
+    auto *stroke = new FreehandStrokeStrategy(fixture.resources(),
+                                              new KisFreehandStrokeInfo(),
+                                              kundo2_noi18n("Still Pen Stroke"),
+                                              FreehandStrokeStrategy::SupportsPrediction);
+    const KisStrokeId strokeId = image->startStroke(stroke);
+    image->addJob(strokeId, new FreehandStrokeStrategy::Data(0,
+                                                             fixedPaintInformation(QPointF(30.0, 100.0)),
+                                                             fixedPaintInformation(QPointF(120.0, 100.0))));
+    image->addJob(strokeId, new FreehandStrokeStrategy::Data(0,
+                                                             QVector<QPointF>{QPointF(130.0, 100.0), QPointF(150.0, 100.0)},
+                                                             QVector<qreal>{2.0, 4.0}));
+    image->addJob(strokeId, new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
+    // waitForDone() returns only after the stroke ends, so poll the layer.
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.layer()->hasPrediction(), 5000);
+
+    // The pen stops: the tool sends an empty prediction, and no new dab or
+    // dirty region follows. The update period has passed, so the clear must
+    // reach the layer without waiting for the stroke to end (Issue #108,
+    // 2026-12-02: a predicted segment stayed on screen for the whole pause).
+    QTest::qWait(200);
+    image->addJob(strokeId, new FreehandStrokeStrategy::Data(0, QVector<QPointF>(), QVector<qreal>()));
+    image->addJob(strokeId, new KisAsynchronousStrokeUpdateHelper::UpdateData(false));
+    QTRY_VERIFY_WITH_TIMEOUT(!fixture.layer()->hasPrediction(), 2000);
+
+    image->endStroke(strokeId);
+    image->waitForDone();
 }
 
 void KisStrokePredictionRenderContractTest::predictionComposesWithLayerOpacityAndCompositeOp()
