@@ -10,6 +10,8 @@ jobs:
   sdk:
     name: Qt and KDE Frameworks
     runs-on: ubuntu-24.04
+    env:
+      SDK_CACHE_PREFIX: nix-wasm-sdk-v1-x86_64-linux-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,6 +24,21 @@ jobs:
             max-jobs = 1
             cores = 4
 
+      - name: Identify the SDK
+        id: sdk
+        run: |
+          sdk=$(nix eval --no-write-lock-file --raw .#wasm-dependencies.outPath)
+          name=${sdk##*/}
+          echo "hash=${name%%-*}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore WASM SDK cache
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/wasm-nix-cache
+          key: ${{ env.SDK_CACHE_PREFIX }}${{ steps.sdk.outputs.hash }}
+          restore-keys: ${{ env.SDK_CACHE_PREFIX }}
+
       - name: Build SDK and browser probes
         id: build
         shell: bash
@@ -32,7 +49,12 @@ jobs:
             case "$(findmnt -n -o FSTYPE -T /nix/var/nix)" in
               tmpfs|ramfs) echo "The Nix build directory requires disk-backed storage" >&2; exit 1 ;;
             esac
-            nix build --no-write-lock-file --print-build-logs --out-link result-wasm-sdk .#wasm-dependencies
+            cache="$RUNNER_TEMP/wasm-nix-cache"
+            cache_args=()
+            if [[ -f "$cache/nix-cache-info" ]]; then
+              cache_args+=(--extra-substituters "file://$cache?trusted=true")
+            fi
+            nix build "${cache_args[@]}" --no-write-lock-file --print-build-logs --out-link result-wasm-sdk .#wasm-dependencies
             nix build --no-write-lock-file --print-build-logs --out-link result-wasm-probes .#wasm-sdk-probes
             nix path-info --json --json-format 2 ./result-wasm-sdk ./result-wasm-probes
           } > >(tee "$RUNNER_TEMP/wasm-build.log") 2>&1
@@ -55,3 +77,7 @@ jobs:
           "$probes/bin/test-browser-probe" "$probes/smoke-event-loops" --expect LOOP_PROBE_OK || status=1
           "$probes/bin/test-browser-probe" "$probes/smoke-i18n" --expect SDK_I18N_OK || status=1
           exit "$status"
+
+      - name: Prepare WASM SDK cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/platform/cache-wasm-sdk ./result-wasm-sdk "$RUNNER_TEMP/wasm-nix-cache"

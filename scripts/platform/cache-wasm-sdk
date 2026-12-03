@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+sdk=$1
+cache=$2
+work=$(mktemp -d "${cache}.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+# Nix requires references to exist in the destination when exporting a path.
+nix copy --to "file://$work/full?compression=zstd&compression-level=3&parallel-compression=false" "$sdk"
+
+mkdir -p "$work/sdk/nar"
+cp "$work/full/nix-cache-info" "$work/sdk/"
+cat > "$work/sdk/NOTICE" <<'EOF'
+KI18n locale data contains information from OpenStreetMap contributors.
+https://www.openstreetmap.org/copyright
+The data is available under the Open Database License 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+EOF
+for info in "$work/full/"*.narinfo; do
+    if grep -q '^Sig: cache\.nixos\.org-1:' "$info"; then
+        continue
+    fi
+    nar=$(sed -n 's/^URL: //p' "$info")
+    cp "$info" "$work/sdk/"
+    if [[ ! -e "$work/sdk/$nar" ]]; then
+        ln "$work/full/$nar" "$work/sdk/$nar"
+    fi
+done
+
+# A prefix hit may contain objects from an older SDK. Save only this closure.
+if [[ -d "$cache" ]]; then
+    mv "$cache" "$work/previous"
+fi
+mv "$work/sdk" "$cache"
+du -sh "$cache"
