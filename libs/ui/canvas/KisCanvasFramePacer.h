@@ -23,9 +23,9 @@ class KRITAUI_EXPORT KisDisplayTiming
 public:
     virtual ~KisDisplayTiming();
     virtual qint64 nowNs() const = 0;
-    /// The latest vertical blank and the refresh period; false when the
-    /// platform cannot tell them now.
-    virtual bool vblank(qint64 *lastVBlankNs, qint64 *periodNs) const = 0;
+    /// A vertical blank on the refresh grid, before or after now, and the
+    /// refresh period; false when the platform cannot tell them now.
+    virtual bool vblank(qint64 *vblankNs, qint64 *periodNs) const = 0;
 
     /// The display timing of this platform, or null where it is unknown.
     static std::unique_ptr<KisDisplayTiming> createForPlatform();

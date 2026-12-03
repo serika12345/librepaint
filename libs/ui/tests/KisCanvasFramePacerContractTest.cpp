@@ -43,8 +43,9 @@ public:
     bool vblank(qint64 *lastVBlankNs, qint64 *period) const override
     {
         if (!m_state->knowsVBlank) return false;
+        // Windows reports the next vertical blank, ahead of now.
         const qint64 now = nowNs();
-        *lastVBlankNs = now - now % periodNs;
+        *lastVBlankNs = now - now % periodNs + periodNs;
         *period = periodNs;
         return true;
     }
@@ -110,6 +111,11 @@ void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBl
         if (issues[i].timeNs >= issues[i].vblankNs) {
             late++;
         }
+        // The update aims at the nearest refresh that leaves time for the
+        // paint, not one refresh later.
+        QVERIFY2(issues[i].vblankNs - issues[i].timeNs <= periodNs,
+                 qPrintable(QString("update %1 aimed %2 us ahead")
+                                .arg(i).arg((issues[i].vblankNs - issues[i].timeNs) / 1000)));
         if (i > 0) {
             QVERIFY2(issues[i].vblankNs - issues[i - 1].vblankNs >= periodNs,
                      "two updates were issued for one refresh");

@@ -61,6 +61,15 @@ public:
         if (info.qpcRefreshPeriod == 0 || info.qpcVBlank == 0) return false;
         *lastVBlankNs = toNs(static_cast<qint64>(info.qpcVBlank));
         *periodNs = toNs(static_cast<qint64>(info.qpcRefreshPeriod));
+        // x = the latest composition after the reported vertical blank and
+        // y = the time since that vertical blank (negative when the report
+        // names the next one), both in microseconds;
+        // extra = the composition count. The measurement checks whether the
+        // compositor takes frames at the vertical blank.
+        KisLatencyProbe::mark("dwm_timing",
+                              double(toNs(static_cast<qint64>(info.qpcCompose)) - *lastVBlankNs) / 1000.0,
+                              double(nowNs() - *lastVBlankNs) / 1000.0,
+                              static_cast<qint64>(info.cFrame));
         return *periodNs > 0;
     }
 
@@ -199,11 +208,22 @@ void KisCanvasFramePacer::schedule()
     if (m_issuedForNs) {
         earliest = std::max(earliest, m_issuedForNs + period / 2);
     }
-    qint64 steps = (earliest - lastVBlank + period - 1) / period;
-    if (steps < 1) steps = 1;
+    // The reported vertical blank is a point on the refresh grid; on
+    // Windows it is usually the next one, ahead of now (2026-12-03 Surface
+    // record: 1.8 to 14 ms ahead). Round up to the first grid point at or
+    // after the earliest possible time.
+    const qint64 distance = earliest - lastVBlank;
+    qint64 steps = distance / period;
+    if (steps * period < distance) steps++;
     m_targetVBlankNs = lastVBlank + steps * period;
 
     const qint64 issueAt = m_targetVBlankNs - paintBudget - m_marginNs;
+    // x = microseconds from now to the planned issue, y = to the target
+    // vertical blank; extra = refreshes from the latest vertical blank.
+    KisLatencyProbe::mark("pacer_arm",
+                          double(issueAt - now) / 1000.0,
+                          double(m_targetVBlankNs - now) / 1000.0,
+                          steps);
     if (strokesActive && m_pulledForNs != m_targetVBlankNs) {
         armTimer(m_pullTimer, issueAt - strokeBudget, now);
     }
