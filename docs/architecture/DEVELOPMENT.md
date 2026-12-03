@@ -1500,6 +1500,8 @@ SDK を使う CMake プロジェクトは、書き込み可能なビルド領域
 
 GitHub Actions の `CI` は PR、`develop`・`master`・`main` への push、手動実行で起動する。`ci.yml` で workflow の lint と WASM 用 Nix 式の書式を確認した後、`ci-wasm.yml` が Ubuntu 上で SDK と探針を構築する。`wasm-build.log` は Firefox の実行前にアップロードされ、ビルド失敗時にも取得できる。各探針の結果は同じジョブの Firefox ステップで確認する。
 
+WASM ジョブは SDK の Nix 出力パスのハッシュをキーに、GitHub Actions Cache からビルド済みの依存物を復元する。キーが変わった場合も、同じプラットフォームの以前のキャッシュから一致する Nix オブジェクトを利用する。`cache.nixos.org` の署名がある依存物は公式キャッシュから取得し、探針が成功した SDK の自前のオブジェクトを Actions Cache に保存する。
+
 ## 保守
 
 ### Nix環境とキャッシュ
