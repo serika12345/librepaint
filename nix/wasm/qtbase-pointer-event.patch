@@ -1,0 +1,24 @@
+Subject: Preserve native pointer paths across JSPI suspension
+
+Qt snapshots the event but the browser clears its composed path after dispatch.
+Read the path synchronously and skip deprecated Firefox mouse getters.
+Related upstream change: https://github.com/qt/qtbase/commit/e2ac21456a906684b4edc588412038c4fc4b69e4
+
+--- a/src/corelib/platform/wasm/qwasmsuspendresumecontrol.cpp
++++ b/src/corelib/platform/wasm/qwasmsuspendresumecontrol.cpp
+@@ -81,11 +81,15 @@
+ 
+             // Create event copy
+             const copy = { isInstanceOfEvent: true };
++            const path = event.composedPath();
+             for (const key in event) {
++                if (key === "mozPressure" || key === "mozInputSource")
++                    continue;
+                 const value = event[key];
+                 copy[key] = typeof value === 'function' ? value.bind(event) : value;
+             }
+ 
++            copy.composedPath = () => path;
+             return copy;
+         }
+ 

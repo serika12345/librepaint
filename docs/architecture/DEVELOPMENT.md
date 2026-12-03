@@ -1482,6 +1482,26 @@ python3 packaging/ios/scripts/inventory-plugins.py
 これらはiOSで実行環境や製品側対応が必要なため、専用作業として扱う。iPhone専用画面と
 App Store向け配布・製品署名も対応する受入れ範囲を定めて進める。
 
+## WebAssembly の Qt と KDE Frameworks
+
+x86_64 Linux 上で、ロック済みの nixpkgs の Emscripten とネイティブの Qt ツールを使い、Qt と KDE Frameworks の静的ライブラリーを wasm32 向けに構築する。依存物の定義とブラウザー固有のパッチは `nix/wasm/` にある。krita-prebuilder のパッチとブラウザー探針は、同じ定義で固定したコミットから取得する。
+
+```sh
+nix build .#wasm-dependencies --out-link result-wasm-sdk
+nix build .#wasm-sdk-probes --out-link result-wasm-probes
+result-wasm-probes/bin/test-browser-probe result-wasm-probes/smoke --expect SDK_SMOKE_OK
+result-wasm-probes/bin/test-browser-probe result-wasm-probes/smoke-event-loops --expect LOOP_PROBE_OK
+result-wasm-probes/bin/test-browser-probe result-wasm-probes/smoke-i18n --expect SDK_I18N_OK
+```
+
+`test-browser-probe` は PATH 上の Firefox を一時プロファイルで起動し、ループバックの HTTP サーバーから探針を読み込む。スレッドと C++ 例外に加え、JSPI による同期ダイアログとイベントループ、ペンイベントの配送を確認する。KI18n の探針は実行中に言語を切り替え、複数形とスクリプトによる翻訳を照合する。
+
+SDK を使う CMake プロジェクトは、書き込み可能なビルド領域を用意し、`result-wasm-sdk/bin/wasm-qt-cmake -S <ソース> -B <ビルド先>` で構成する。`EM_CACHE` はディスク上の書き込み可能なディレクトリーに設定する。構成後は `cmake --build <ビルド先>` でリンクする。
+
+GitHub Actions の `CI` は PR、`develop`・`master`・`main` への push、手動実行で起動する。`ci.yml` で workflow の lint と WASM 用 Nix 式の書式を確認した後、`ci-wasm.yml` が Ubuntu 上で SDK と探針を構築する。`wasm-build.log` は Firefox の実行前にアップロードされ、ビルド失敗時にも取得できる。各探針の結果は同じジョブの Firefox ステップで確認する。
+
+WASM ジョブは SDK の Nix 出力パスのハッシュをキーに、GitHub Actions Cache からビルド済みの依存物を復元する。キーが変わった場合も、同じプラットフォームの以前のキャッシュから一致する Nix オブジェクトを利用する。`cache.nixos.org` の署名がある依存物は公式キャッシュから取得し、探針が成功した SDK の自前のオブジェクトを Actions Cache に保存する。
+
 ## 保守
 
 ### Nix環境とキャッシュ
