@@ -13,6 +13,7 @@
 #include <KoCompositeOpIds.h>
 #include <simpletest.h>
 
+#include <KisFramePullClock.h>
 #include <KisGlobalResourcesInterface.h>
 #include <KisLatencyProbe.h>
 #include <KisRunnableStrokeJobData.h>
@@ -627,6 +628,7 @@ private Q_SLOTS:
     void predictionRendererExistsDuringStroke();
     void predictionIsClearedAfterStrokeAndCancel();
     void emptyPredictionClearsWhileThePenIsStill();
+    void pacedStrokeWritesDabsOnlyWhenPulled();
     void predictionComposesWithLayerOpacityAndCompositeOp();
     void directPaintingLayerShowsPredictionThroughProjection();
     void confirmedLineIsContinuousUpToPrediction();
@@ -956,6 +958,67 @@ void KisStrokePredictionRenderContractTest::emptyPredictionClearsWhileThePenIsSt
     image->addJob(strokeId, new FreehandStrokeStrategy::Data(0, QVector<QPointF>(), QVector<qreal>()));
     image->addJob(strokeId, new KisAsynchronousStrokeUpdateHelper::UpdateData(false));
     QTRY_VERIFY_WITH_TIMEOUT(!fixture.layer()->hasPrediction(), 2000);
+
+    image->endStroke(strokeId);
+    image->waitForDone();
+}
+
+void KisStrokePredictionRenderContractTest::pacedStrokeWritesDabsOnlyWhenPulled()
+{
+    bool loaded = false;
+    KisPaintOpPresetSP preset = loadPreset(QStringLiteral("Basic_tip_default.kpp"), &loaded);
+    QVERIFY2(loaded, "Basic_tip_default.kpp did not load");
+
+    PredictionFixture fixture;
+    fixture.setPreset(preset);
+    KisImageSP image = fixture.image();
+    KisFramePullClock *clock = KisFramePullClock::instance();
+    clock->addPacingCanvas();
+
+    auto *stroke = new FreehandStrokeStrategy(fixture.resources(),
+                                              new KisFreehandStrokeInfo(),
+                                              kundo2_noi18n("Paced Stroke"));
+    const KisStrokeId strokeId = image->startStroke(stroke);
+
+    auto framePull = [] {
+        auto *data = new KisAsynchronousStrokeUpdateHelper::UpdateData(false);
+        data->framePull = true;
+        return data;
+    };
+    // The brush prepares the dabs of a line in background jobs and writes
+    // the prepared ones at the next update, so a line reaches the layer at
+    // the update that follows the next pen data.
+    auto line = [&](qreal from, qreal to) {
+        image->addJob(strokeId, new FreehandStrokeStrategy::Data(0,
+                                                                 fixedPaintInformation(QPointF(from, 100.0)),
+                                                                 fixedPaintInformation(QPointF(to, 100.0))));
+    };
+
+    // The first pull tells the stroke that a paced canvas asks for updates.
+    image->addJob(strokeId, framePull());
+    QTest::qWait(100);
+
+    // A paced canvas pulls shortly before its frame deadline, so new pen
+    // data waits for the pull even after the update period has passed
+    // (Issue #108, 2026-12-03).
+    line(30.0, 120.0);
+    QTest::qWait(100);
+    line(120.0, 121.0);
+    QTest::qWait(300);
+    QVERIFY2(image->projection()->exactBounds().isEmpty(),
+             "the paced stroke wrote its dabs before the pull");
+
+    image->addJob(strokeId, framePull());
+    QTRY_VERIFY_WITH_TIMEOUT(!image->projection()->exactBounds().isEmpty(), 2000);
+    const QRect pulledBounds = image->projection()->exactBounds();
+
+    // Without a paced canvas the stroke keeps writing after the update period.
+    clock->removePacingCanvas();
+    QTest::qWait(100);
+    line(121.0, 200.0);
+    QTest::qWait(100);
+    line(200.0, 201.0);
+    QTRY_VERIFY_WITH_TIMEOUT(image->projection()->exactBounds().right() > pulledBounds.right(), 2000);
 
     image->endStroke(strokeId);
     image->waitForDone();

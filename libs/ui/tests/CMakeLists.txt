@@ -168,6 +168,12 @@ target_link_libraries(KisStrokePredictionRenderContractTest
     )
 
 kis_add_test(
+    KisCanvasFramePacerContractTest.cpp
+    TEST_NAME KisCanvasFramePacerContractTest
+    LINK_LIBRARIES kritaapplicationui kritaglobal Qt${QT_MAJOR_VERSION}::Test
+    )
+
+kis_add_test(
     KisCanvasUpdatesCompressorContractTest.cpp
     ../canvas/kis_canvas_updates_compressor.cpp
     TEST_NAME KisCanvasUpdatesCompressorContractTest

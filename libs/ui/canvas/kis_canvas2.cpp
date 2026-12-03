@@ -104,6 +104,7 @@
 #include "canvas/kis_painting_assistants_decoration.h"
 
 #include "kis_canvas_updates_compressor.h"
+#include "KisCanvasFramePacer.h"
 
 #include <KisStrokeSpeedMonitor.h>
 
@@ -263,6 +264,11 @@ public:
     QSharedPointer<CanvasInputActionGroupsMaskInterface> inputActionGroupsMaskInterface;
 
     KisSignalCompressor frameRenderStartCompressor;
+
+    // Issues canvas updates once per display refresh where the platform
+    // reports the refresh (Issue #108); null keeps an update per request.
+    std::unique_ptr<KisCanvasFramePacer> framePacer;
+    bool issuingPacedUpdate = false;
 
     KisSignalCompressor regionOfInterestUpdateCompressor;
     KisSignalCompressor referencesBoundsUpdateCompressor;
@@ -734,6 +740,7 @@ KoToolProxy * KisCanvas2::toolProxy() const
 void KisCanvas2::createQPainterCanvas()
 {
     m_d->currentCanvasIsOpenGL = false;
+    m_d->framePacer.reset();
     m_d->multiSurfaceState =
         m_d->multiSurfaceSetupManager.createInitializingConfig(false, m_d->currentScreenId(), m_d->proofingConfig);
 
@@ -772,6 +779,17 @@ void KisCanvas2::createOpenGLCanvas()
     m_d->frameCache = KisAnimationFrameCache::getFrameCache(canvasWidget->openGLImageTextures());
 
     setCanvasWidget(canvasWidget);
+
+    m_d->framePacer = KisCanvasFramePacer::createForPlatform();
+    if (m_d->framePacer) {
+        connect(m_d->framePacer.get(), &KisCanvasFramePacer::issueRequested, this, [this] {
+            m_d->issuingPacedUpdate = true;
+            slotDoCanvasUpdate();
+            m_d->issuingPacedUpdate = false;
+        });
+        connect(canvasWidget, &QOpenGLWidget::aboutToCompose,
+                m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+    }
 }
 
 void KisCanvas2::createCanvas(bool useOpenGL)
@@ -1134,6 +1152,10 @@ void KisCanvas2::updateCanvasProjection()
     } else if (shouldExplicitlyIssueUpdates) {
         tryIssueCanvasUpdates(m_d->coordinatesConverter->imageRectInImagePixels());
     }
+
+    if (m_d->framePacer) {
+        m_d->framePacer->notifyProjectionUpdated();
+    }
 }
 
 void KisCanvas2::slotBeginUpdatesBatch()
@@ -1177,6 +1199,11 @@ void KisCanvas2::requestCanvasUpdateMaybeCompressed()
 void KisCanvas2::slotDoCanvasUpdate()
 {
     KisLatencyProbe::mark("canvas_update_dispatch");
+
+    if (m_d->framePacer && !m_d->issuingPacedUpdate) {
+        m_d->framePacer->requestFrame();
+        return;
+    }
 
     /**
      * WARNING: in isBusy() we access openGL functions without making the painting

@@ -106,6 +106,21 @@ int readBrushMinUpdatePeriodMs()
     return value >= 1 && value <= 100 ? value : -1;
 }
 
+int readFramePacing()
+{
+    const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING").trimmed().toLower();
+    if (value == "off" || value == "0" || value == "false" || value == "no") return 0;
+    if (value == "on" || value == "1" || value == "true" || value == "yes") return 1;
+    return -1;
+}
+
+int readFramePacingMarginUs()
+{
+    if (!isSet("LIBREPAINT_FRAME_PACING_MARGIN_US")) return -1;
+    const int value = integerValue("LIBREPAINT_FRAME_PACING_MARGIN_US", -1);
+    return value >= 0 && value <= 16000 ? value : -1;
+}
+
 int readTextureBuffers()
 {
     const QByteArray value = qgetenv("LIBREPAINT_L1_TEXTURE_BUFFERS").trimmed().toLower();
@@ -178,6 +193,18 @@ int textureBuffers()
 int brushMinUpdatePeriodMs()
 {
     static const int value = Detail::readBrushMinUpdatePeriodMs();
+    return value;
+}
+
+int framePacing()
+{
+    static const int value = Detail::readFramePacing();
+    return value;
+}
+
+int framePacingMarginUs()
+{
+    static const int value = Detail::readFramePacingMarginUs();
     return value;
 }
 }

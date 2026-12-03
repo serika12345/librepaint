@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <KisLatencyProbe.h>
 #include <KisL1Switches.h>
+#include <KisFramePullClock.h>
 #include "KisPerStrokeRandomSource.h"
 #include "KisQStringListFwd.h"
 #include "kis_assert.h"
@@ -87,6 +88,10 @@ struct FreehandStrokeStrategy::Private
     KisStrokeEfficiencyMeasurer efficiencyMeasurer;
 
     QElapsedTimer timeSinceLastUpdate;
+    // Set when the canvas frame pacing has pulled an update from this
+    // stroke. From then on, new pen data waits for the next pull instead of
+    // writing the dabs after the update period (Issue #108, 2026-12-03).
+    std::atomic<bool> receivesFramePulls{false};
     // LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS is for the ink measurements only;
     // KisL1Switches.h owns the removal condition.
     int currentUpdatePeriod = KisL1Switches::brushMinUpdatePeriodMs() > 0
@@ -295,7 +300,10 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             dynamic_cast<KisAsynchronousStrokeUpdateHelper::UpdateData*>(data)) {
 
         // this job is lod-clonable in contrast to FreehandStrokeRunnableJobDataWithUpdate!
-        tryDoUpdate(d->forceUpdate);
+        if (d->framePull) {
+            m_d->receivesFramePulls = true;
+        }
+        tryDoUpdate(d->forceUpdate, d->framePull);
 
     } else if (Data *d = dynamic_cast<Data*>(data)) {
         KisMaskedFreehandStrokePainter *maskedPainter = this->maskedPainter(d->strokeInfoId);
@@ -387,7 +395,7 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             break;
         };
 
-        tryDoUpdate();
+        tryDoUpdateOnNewData();
     } else {
         KisPainterBasedStrokeStrategy::doStrokeCallback(data);
 
@@ -395,19 +403,32 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             dynamic_cast<FreehandStrokeRunnableJobDataWithUpdate*>(data);
 
         if (dataWithUpdate) {
-            tryDoUpdate();
+            tryDoUpdateOnNewData();
         }
     }
 }
 
-void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd)
+void FreehandStrokeStrategy::tryDoUpdateOnNewData()
+{
+    // A paced canvas pulls the update shortly before its frame deadline; an
+    // update here would reach the layer between two frames and wait there.
+    // A stroke that has not seen a pull yet (no paced canvas, or a stroke
+    // without the update helper) keeps the update period.
+    if (m_d->receivesFramePulls && KisFramePullClock::instance()->isPacing()) {
+        return;
+    }
+    tryDoUpdate();
+}
+
+void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd, bool framePull)
 {
     // we should enter this function only once!
     std::unique_lock<std::mutex> entryLock(m_d->updateEntryMutex, std::try_to_lock);
     if (!entryLock.owns_lock()) return;
 
     if (m_d->needsAsynchronousUpdates) {
-        if (forceEnd || m_d->timeSinceLastUpdate.elapsed() > m_d->currentUpdatePeriod) {
+        if (forceEnd || framePull ||
+            m_d->timeSinceLastUpdate.elapsed() > m_d->currentUpdatePeriod) {
             m_d->timeSinceLastUpdate.restart();
 
             for (int i = 0; i < numMaskedPainters(); i++) {

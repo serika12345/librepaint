@@ -57,6 +57,16 @@ KRITAGLOBAL_EXPORT int textureBuffers();
 /// first update of a stroke. Removal condition: when the ink measurement
 /// makes a value the default, fold it into the brush and remove the variable.
 KRITAGLOBAL_EXPORT int brushMinUpdatePeriodMs();
+/// Ink in-app delay: frame pacing of the canvas (LIBREPAINT_FRAME_PACING);
+/// 0 turns it off, 1 turns it on, -1 keeps the platform default (on where
+/// the display timing is known). Removal condition: when the ink
+/// measurement settles the default on every platform, remove the variable.
+KRITAGLOBAL_EXPORT int framePacing();
+/// The time in microseconds that the frame pacing keeps between the end of
+/// the expected paint and the display deadline
+/// (LIBREPAINT_FRAME_PACING_MARGIN_US, 0 to 16000); -1 keeps the default.
+/// Removal condition: as framePacing().
+KRITAGLOBAL_EXPORT int framePacingMarginUs();
 
 namespace Detail
 {
@@ -77,6 +87,8 @@ KRITAGLOBAL_EXPORT bool readDisableUpdateThrottle();
 KRITAGLOBAL_EXPORT QString readOpenGLRenderer();
 KRITAGLOBAL_EXPORT int readTextureBuffers();
 KRITAGLOBAL_EXPORT int readBrushMinUpdatePeriodMs();
+KRITAGLOBAL_EXPORT int readFramePacing();
+KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
 }
 }
 

@@ -244,7 +244,8 @@ protected:
 private:
     void init(FreehandStrokeStrategy::Flags flags);
 
-    void tryDoUpdate(bool forceEnd = false);
+    void tryDoUpdate(bool forceEnd = false, bool framePull = false);
+    void tryDoUpdateOnNewData();
     void issueSetDirtySignals();
     void clearLayerPrediction();
 

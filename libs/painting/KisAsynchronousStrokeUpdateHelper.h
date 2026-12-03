@@ -41,12 +41,16 @@ public:
     protected:
         UpdateData(const UpdateData &rhs, int levelOfDetail)
             : KisStrokeJobData(rhs),
-              forceUpdate(rhs.forceUpdate)
+              forceUpdate(rhs.forceUpdate),
+              framePull(rhs.framePull)
         {
             Q_UNUSED(levelOfDetail);
         }
     public:
         bool forceUpdate = false;
+        /// The canvas frame pacing asked for this update shortly before the
+        /// frame deadline (KisFramePullClock).
+        bool framePull = false;
     };
 
     using UpdateDataFactory = std::function<KisStrokeJobData*(bool)>;
@@ -88,12 +92,14 @@ public:
 
 private Q_SLOTS:
     void slotAsyncUpdateCame(bool forceUpdate = false);
+    void slotFramePullRequested();
 
 private:
     KisStrokesFacade *m_strokesFacade;
     QTimer m_updateThresholdTimer;
     KisStrokeId m_strokeId;
     UpdateDataFactory m_customUpdateFactory;
+    bool m_countedAsActiveStroke = false;
 };
 
 #endif // KISASYNCHRONOUSSTROKEUPDATEHELPER_H

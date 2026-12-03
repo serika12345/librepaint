@@ -1876,6 +1876,7 @@ set(kritaui_LIB_SRCS
 
     canvas/kis_canvas_widget_base.cpp
     canvas/kis_canvas2.cpp
+    canvas/KisCanvasFramePacer.cpp
     canvas/kis_canvas_tool_support.cpp
     canvas/kis_canvas_updates_compressor.cpp
     canvas/kis_canvas_controller.cpp
@@ -2462,8 +2463,9 @@ if (KRITA_USE_SURFACE_COLOR_MANAGEMENT_API)
 endif()
 
 if(WIN32)
-    # d3d11 supplies ID3D11Device1 for the L1 H1 (frames queued ahead) switch.
-    target_link_libraries(kritaapplicationui PRIVATE dxgi d3d11)
+    # d3d11 supplies ID3D11Device1 for the L1 H1 (frames queued ahead) switch;
+    # dwmapi reports the display refresh for KisCanvasFramePacer.
+    target_link_libraries(kritaapplicationui PRIVATE dxgi d3d11 dwmapi)
 
     # Private headers are needed for:
     #    * KisDlgCustomTabletResolution

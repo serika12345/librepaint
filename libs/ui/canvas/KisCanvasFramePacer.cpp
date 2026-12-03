@@ -1,0 +1,279 @@
+/*
+ *  SPDX-FileCopyrightText: 2026 LibrePaint contributors
+ *  SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "KisCanvasFramePacer.h"
+
+#include <KisFramePullClock.h>
+#include <KisL1Switches.h>
+#include <KisLatencyProbe.h>
+
+#include <algorithm>
+#include <chrono>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <dwmapi.h>
+#endif
+
+namespace
+{
+// Before the first measurements: a light frame on the base machine paints
+// in about 2 ms and a light stroke reaches the projection in about 1 ms.
+constexpr qint64 initialPaintBudgetNs = 3'000'000;
+constexpr qint64 initialStrokeBudgetNs = 2'000'000;
+constexpr qint64 minimumBudgetNs = 500'000;
+constexpr int sampleWindow = 32;
+// The pull and the issue budgets take the 90th percentile of the recent
+// samples, so one slow frame in ten may miss its refresh.
+constexpr double budgetQuantile = 0.9;
+// Default distance between the expected end of the paint and the vertical
+// blank. LIBREPAINT_FRAME_PACING_MARGIN_US overrides it for measurements.
+constexpr qint64 defaultMarginNs = 1'000'000;
+
+#ifdef Q_OS_WIN
+class WindowsDisplayTiming : public KisDisplayTiming
+{
+public:
+    WindowsDisplayTiming()
+    {
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        m_frequency = frequency.QuadPart;
+    }
+
+    qint64 nowNs() const override
+    {
+        LARGE_INTEGER value;
+        QueryPerformanceCounter(&value);
+        return toNs(value.QuadPart);
+    }
+
+    bool vblank(qint64 *lastVBlankNs, qint64 *periodNs) const override
+    {
+        DWM_TIMING_INFO info;
+        ZeroMemory(&info, sizeof(info));
+        info.cbSize = sizeof(info);
+        // A null window asks for the timing of the desktop composition,
+        // which is the only form Windows 8 and later accept.
+        if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info))) return false;
+        if (info.qpcRefreshPeriod == 0 || info.qpcVBlank == 0) return false;
+        *lastVBlankNs = toNs(static_cast<qint64>(info.qpcVBlank));
+        *periodNs = toNs(static_cast<qint64>(info.qpcRefreshPeriod));
+        return *periodNs > 0;
+    }
+
+private:
+    qint64 toNs(qint64 ticks) const
+    {
+        return (ticks / m_frequency) * 1'000'000'000LL +
+               (ticks % m_frequency) * 1'000'000'000LL / m_frequency;
+    }
+
+    qint64 m_frequency = 1;
+};
+#endif
+}
+
+KisDisplayTiming::~KisDisplayTiming() = default;
+
+std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
+{
+#ifdef Q_OS_WIN
+    std::unique_ptr<KisDisplayTiming> timing(new WindowsDisplayTiming());
+    qint64 vblank = 0;
+    qint64 period = 0;
+    if (timing->vblank(&vblank, &period)) return timing;
+#endif
+    // Other platforms keep the unpaced canvas until their display timing is
+    // read (Wayland presentation feedback, Core Video display link).
+    return nullptr;
+}
+
+KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
+                                         qint64 marginNs,
+                                         QObject *parent)
+    : QObject(parent)
+    , m_timing(std::move(timing))
+    , m_marginNs(marginNs)
+{
+    for (QTimer *timer : {&m_pullTimer, &m_issueTimer}) {
+        timer->setSingleShot(true);
+        timer->setTimerType(Qt::PreciseTimer);
+    }
+    connect(&m_pullTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onPullTimer);
+    connect(&m_issueTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onIssueTimer);
+
+    KisFramePullClock *clock = KisFramePullClock::instance();
+    clock->addPacingCanvas();
+    connect(clock, &KisFramePullClock::strokesBecameActive, this, &KisCanvasFramePacer::schedule);
+}
+
+KisCanvasFramePacer::~KisCanvasFramePacer()
+{
+    KisFramePullClock::instance()->removePacingCanvas();
+}
+
+std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
+{
+    if (KisL1Switches::framePacing() == 0) return nullptr;
+
+    std::unique_ptr<KisDisplayTiming> timing = KisDisplayTiming::createForPlatform();
+    if (!timing) return nullptr;
+
+    const int marginUs = KisL1Switches::framePacingMarginUs();
+    const qint64 marginNs = marginUs >= 0 ? qint64(marginUs) * 1000 : defaultMarginNs;
+    return std::make_unique<KisCanvasFramePacer>(std::move(timing), marginNs);
+}
+
+void KisCanvasFramePacer::requestFrame()
+{
+    m_pending = true;
+    schedule();
+}
+
+void KisCanvasFramePacer::notifyProjectionUpdated()
+{
+    if (!m_pullTimeNs) return;
+
+    const qint64 now = m_timing->nowNs();
+    const qint64 elapsed = now - m_pullTimeNs;
+    m_pullTimeNs = 0;
+    if (m_periodNs <= 0 || elapsed < m_periodNs) {
+        addSample(m_strokeSamples, elapsed);
+    }
+
+    if (m_pending && m_pulledForNs == m_targetVBlankNs && m_issuedForNs != m_targetVBlankNs) {
+        issue(ProjectionAfterPull);
+    }
+}
+
+void KisCanvasFramePacer::notifyFrameComposing()
+{
+    if (!m_issueTimeNs) return;
+
+    const qint64 elapsed = m_timing->nowNs() - m_issueTimeNs;
+    m_issueTimeNs = 0;
+    if (m_periodNs <= 0 || elapsed < m_periodNs) {
+        addSample(m_paintSamples, elapsed);
+    }
+}
+
+qint64 KisCanvasFramePacer::paintBudgetNs() const
+{
+    return upperSample(m_paintSamples, initialPaintBudgetNs);
+}
+
+qint64 KisCanvasFramePacer::strokeBudgetNs() const
+{
+    return upperSample(m_strokeSamples, initialStrokeBudgetNs);
+}
+
+qint64 KisCanvasFramePacer::lastIssuedVBlankNs() const
+{
+    return m_issuedForNs;
+}
+
+void KisCanvasFramePacer::schedule()
+{
+    const bool strokesActive = KisFramePullClock::instance()->activeStrokes() > 0;
+    if (!m_pending && !strokesActive) return;
+    if (m_issueTimer.isActive()) return;
+
+    const qint64 now = m_timing->nowNs();
+    qint64 lastVBlank = 0;
+    qint64 period = 0;
+    if (!m_timing->vblank(&lastVBlank, &period)) {
+        if (m_pending) issue(NoDisplayTiming);
+        return;
+    }
+    m_periodNs = period;
+
+    const qint64 paintBudget = std::min(paintBudgetNs(), period * 3 / 4);
+    const qint64 strokeBudget = std::min(strokeBudgetNs(), period / 2);
+
+    // The first vertical blank that leaves time for the paint, and never
+    // a second update for a refresh that already has one.
+    qint64 earliest = now + paintBudget + m_marginNs;
+    if (m_issuedForNs) {
+        earliest = std::max(earliest, m_issuedForNs + period / 2);
+    }
+    qint64 steps = (earliest - lastVBlank + period - 1) / period;
+    if (steps < 1) steps = 1;
+    m_targetVBlankNs = lastVBlank + steps * period;
+
+    const qint64 issueAt = m_targetVBlankNs - paintBudget - m_marginNs;
+    if (strokesActive && m_pulledForNs != m_targetVBlankNs) {
+        armTimer(m_pullTimer, issueAt - strokeBudget, now);
+    }
+    armTimer(m_issueTimer, issueAt, now);
+}
+
+void KisCanvasFramePacer::onPullTimer()
+{
+    if (KisFramePullClock::instance()->activeStrokes() <= 0) return;
+
+    const qint64 now = m_timing->nowNs();
+    m_pulledForNs = m_targetVBlankNs;
+    m_pullTimeNs = now;
+    // x = microseconds until the vertical blank, y = the paint budget and
+    // extra = the stroke budget, both in microseconds.
+    KisLatencyProbe::mark("pacer_pull",
+                          double(m_targetVBlankNs - now) / 1000.0,
+                          double(paintBudgetNs()) / 1000.0,
+                          strokeBudgetNs() / 1000);
+    KisFramePullClock::instance()->requestPull();
+}
+
+void KisCanvasFramePacer::onIssueTimer()
+{
+    if (m_pending && m_issuedForNs != m_targetVBlankNs) {
+        issue(DeadlineReached);
+        return;
+    }
+    schedule();
+}
+
+void KisCanvasFramePacer::issue(IssueReason reason)
+{
+    m_issueTimer.stop();
+
+    const qint64 now = m_timing->nowNs();
+    if (reason != NoDisplayTiming) {
+        m_issuedForNs = m_targetVBlankNs;
+    }
+    m_issueTimeNs = now;
+    m_pending = false;
+
+    // x = microseconds until the vertical blank the update is meant for.
+    KisLatencyProbe::mark("pacer_issue",
+                          double(m_targetVBlankNs - now) / 1000.0, 0, reason);
+    Q_EMIT issueRequested(reason);
+
+    schedule();
+}
+
+void KisCanvasFramePacer::armTimer(QTimer &timer, qint64 atNs, qint64 nowNs)
+{
+    // Qt timers count whole milliseconds; rounding down fires up to 1 ms
+    // early, which only shortens the wait.
+    const qint64 delayMs = std::max<qint64>(0, (atNs - nowNs) / 1'000'000);
+    timer.start(std::chrono::milliseconds(delayMs));
+}
+
+void KisCanvasFramePacer::addSample(QVector<qint64> &samples, qint64 value)
+{
+    if (value < 0) return;
+    if (samples.size() >= sampleWindow) samples.removeFirst();
+    samples.append(value);
+}
+
+qint64 KisCanvasFramePacer::upperSample(const QVector<qint64> &samples, qint64 fallback)
+{
+    if (samples.isEmpty()) return fallback;
+    QVector<qint64> sorted = samples;
+    const int index = std::min<int>(sorted.size() - 1, int(sorted.size() * budgetQuantile));
+    std::nth_element(sorted.begin(), sorted.begin() + index, sorted.end());
+    return std::max(sorted[index], minimumBudgetNs);
+}
