@@ -412,6 +412,7 @@ L1の仮説は、同じ版のまま環境変数で切り替える。変数がな
 | `LIBREPAINT_L1_OPENGL_RENDERER` | H7（フォークなし・ANGLEを使わないOpenGL） | `desktop`/`angle`/`auto` | kritarcの`OpenGLRenderer`を上書きする。正式版Qtの版は別の構築で測る |
 | `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSでは切り替えに関係なく元の動作になる。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_issue`、`dwm_timing`を出す |
 | `LIBREPAINT_FRAME_PACING_MARGIN_US` | 表示の周期に合わせた描画 | 0〜16000 | 描画の終わりの見込みと垂直同期の間に空ける時間をマイクロ秒で上書きする。既定は1000である |
+| `LIBREPAINT_FRAME_PACING_TEST_PERIOD_US` | 表示の周期に合わせた描画の検査 | 正の整数 | 指定した周期をマイクロ秒で持つ擬似の垂直同期を単調時計の上に作り、周期を読めないOSでもペーサーを動かす。開発機でメモリの検査ツールを使ってペーサーを検査するために使う。LinuxとmacOSで表示の周期を読むようになったら削除する |
 | `LIBREPAINT_L1_TEXTURE_BUFFERS` | L2のCPUの原因（テクスチャーの転送） | `off`/`on` | `off`はPBOを使わず、ANGLEと同じ直接の`glTexSubImage2D`にする。`on`はANGLEでもPBOを使う（`KRITA_UNLOCK_TEXTURE_BUFFERS`と同じ効果を切り替えで行う）。実行した転送の方式を`l1_texture_buffers`（x=1がPBO、extra=切り替えの値+1）に1回残す |
 
 `LIBREPAINT_L1_WIDGETS_RHI`は、Qt 6の`QOpenGLWidget`がRHIの合成を前提にしているため削除した。0にするとコンテキストが初期化されず、キャンバスが描かれない（2026-11-11の`no-rhi`の回で`paintgl_begin`が0回、`frame_swapped`が17回、取り込みに線とホバーが写らなかった）。ウィジェットの合成の経路は、この版では切り替えられない。

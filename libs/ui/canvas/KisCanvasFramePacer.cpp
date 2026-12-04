@@ -83,12 +83,47 @@ private:
     qint64 m_frequency = 1;
 };
 #endif
+
+// A refresh grid with the period from LIBREPAINT_FRAME_PACING_TEST_PERIOD_US
+// on the steady clock. It runs the pacer on platforms whose display timing
+// is not read yet, so memory checkers on the development host cover the
+// paced canvas. Remove when Linux and macOS read their display timing.
+class TestDisplayTiming : public KisDisplayTiming
+{
+public:
+    explicit TestDisplayTiming(qint64 periodNs)
+        : m_periodNs(periodNs)
+    {
+    }
+
+    qint64 nowNs() const override
+    {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
+    bool vblank(qint64 *lastVBlankNs, qint64 *periodNs) const override
+    {
+        const qint64 now = nowNs();
+        *lastVBlankNs = now - now % m_periodNs + m_periodNs;
+        *periodNs = m_periodNs;
+        return true;
+    }
+
+private:
+    const qint64 m_periodNs;
+};
 }
 
 KisDisplayTiming::~KisDisplayTiming() = default;
 
 std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
 {
+    const int testPeriodUs = qEnvironmentVariableIntValue("LIBREPAINT_FRAME_PACING_TEST_PERIOD_US");
+    if (testPeriodUs > 0) {
+        return std::make_unique<TestDisplayTiming>(qint64(testPeriodUs) * 1000);
+    }
 #ifdef Q_OS_WIN
     std::unique_ptr<KisDisplayTiming> timing(new WindowsDisplayTiming());
     qint64 vblank = 0;

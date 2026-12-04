@@ -1275,6 +1275,7 @@ try {
         $surfaceCsv = Join-Path $dir 'surface-state.csv'
         $surfaceStop = Join-Path $dir 'surface-state.stop'
         $surfaceSampler = $null
+        $appExitedDuringRun = $false
         if ($surfaceStateMode -ne 'off' -and (Test-Path $surfaceScript)) {
             try {
                 & $surfaceScript -Out $surfaceCsv -Phase before -Samples 1
@@ -1402,7 +1403,15 @@ try {
             Start-Sleep -Milliseconds 1500
         }
         finally {
-            if ($app -and -not $app.HasExited) {
+            # An application that is gone before the runner stops it crashed
+            # during the run; its capture has no ink to analyze, so the run
+            # fails instead of stopping the whole measurement (Issue #108,
+            # 2026-12-03: two paced launches crashed at startup).
+            if ($app -and $app.HasExited) {
+                $appExitedDuringRun = $true
+                Add-Content -Path (Join-Path $dir 'meta.txt') `
+                    -Value "app_exited_during_run=1", "app_exit_code=$($app.ExitCode)"
+            } elseif ($app) {
                 Stop-Process -Id $app.Id -Force
                 [void]$app.WaitForExit(5000)
             }
@@ -1452,6 +1461,7 @@ try {
                 } catch { }
             }
         }
+        if ($appExitedDuringRun) { throw "the application exited during the run" }
         if ($threadCpuMode -eq 'on') {
             $threadLines = @(
                 "thread_cpu_csv_bytes=$(if (Test-Path $threadCsv) { (Get-Item $threadCsv).Length } else { 0 })",
