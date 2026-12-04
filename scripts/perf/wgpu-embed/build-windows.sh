@@ -20,6 +20,11 @@ if [ "${LIBREPAINT_WINDOWS_INCREMENTAL_SHELL:-}" != 1 ]; then
   nix-build "$here/wgpu-native-windows.nix" -o "$out/wgpu-native" > /dev/null
   # nix-build names the link of the dev output with a -dev suffix.
   nix-build "$here/wgpu-native-windows.nix" -A dev -o "$out/wgpu-native" > /dev/null
+  # The Windows Qt of the cross-build has no ShaderTools, so make the .qsb
+  # files with the qsb of this machine (SPIR-V, HLSL 5.0, MSL 1.2; no GLSL).
+  mkdir -p "$out/qsb"
+  nix-shell "$here/env.nix" --run \
+    "qsb --hlsl 50 --msl 12 -o '$out/qsb/compose.vert.qsb' '$here/compose.vert' && qsb --hlsl 50 --msl 12 -o '$out/qsb/compose.frag.qsb' '$here/compose.frag'"
   exec "$root/scripts/platform/enter-incremental-environment" windows librepaint-windows \
     LIBREPAINT_WINDOWS_INCREMENTAL_SHELL "$0" "$out"
 fi
@@ -27,7 +32,8 @@ fi
 export WGPU_NATIVE_INCLUDE=$out/wgpu-native-dev/include
 export WGPU_NATIVE_LIB=$out/wgpu-native/lib/libwgpu_native.dll.a
 cmake -S "$here" -B "$out/cmake" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_CXX_COMPILER="$CXX" > "$out/cmake.log"
+  -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_CXX_COMPILER="$CXX" \
+  -DWGPU_EMBED_QSB_DIR="$out/qsb" > "$out/cmake.log"
 cmake --build "$out/cmake"
 
 deploy=$out/deploy

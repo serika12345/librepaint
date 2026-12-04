@@ -18,6 +18,28 @@ target_link_libraries(wgpu_embed_check PRIVATE
     Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets
     $ENV{WGPU_NATIVE_LIB})
 
+# The compose shaders for the rhi canvas and (on Linux) the vulkan canvas.
+# They need SPIR-V, HLSL and MSL; GLSL ES 1.00 has no texelFetch, so the
+# fragment shader has no GLSL form.
+if(DEFINED WGPU_EMBED_QSB_DIR)
+    # A cross-build whose Qt has no ShaderTools: build-windows.sh makes the
+    # .qsb files with the qsb of the build machine and passes their directory.
+    set(qsb_files
+        "${WGPU_EMBED_QSB_DIR}/compose.vert.qsb"
+        "${WGPU_EMBED_QSB_DIR}/compose.frag.qsb")
+    foreach(qsb_file IN LISTS qsb_files)
+        if(NOT EXISTS "${qsb_file}")
+            message(FATAL_ERROR "missing ${qsb_file}; run build-windows.sh, which makes it with qsb")
+        endif()
+    endforeach()
+    qt_add_resources(wgpu_embed_check "compose_qsb" PREFIX "/" BASE "${WGPU_EMBED_QSB_DIR}"
+        FILES ${qsb_files})
+else()
+    find_package(Qt6 REQUIRED COMPONENTS ShaderTools)
+    qt_add_shaders(wgpu_embed_check "compose_shaders" PREFIX "/" NOGLSL
+        FILES compose.vert compose.frag)
+endif()
+
 if(APPLE)
     enable_language(OBJCXX)
     target_sources(wgpu_embed_check PRIVATE metal_layer.mm)
@@ -45,13 +67,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(wgpu_embed_check PRIVATE PkgConfig::WAYLAND_CLIENT)
     target_compile_definitions(wgpu_embed_check PRIVATE WGPU_EMBED_PRESENTATION_FEEDBACK)
 
-    # The vulkan and rhi canvases: Vulkan without wgpu, and QRhiWidget on
-    # Vulkan. Both use the compose shaders that qsb compiles to SPIR-V only;
-    # the fragment shader's texelFetch has no GLSL ES 1.00 form.
-    find_package(Qt6 REQUIRED COMPONENTS ShaderTools)
+    # The vulkan canvas: Vulkan without wgpu.
     find_package(Vulkan REQUIRED)
-    qt_add_shaders(wgpu_embed_check "compose_shaders" PREFIX "/" NOGLSL NOHLSL NOMSL
-        FILES compose.vert compose.frag)
     target_link_libraries(wgpu_embed_check PRIVATE Vulkan::Vulkan)
     target_compile_definitions(wgpu_embed_check PRIVATE WGPU_EMBED_VULKAN)
 endif()
