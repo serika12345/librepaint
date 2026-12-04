@@ -28,9 +28,18 @@ constexpr int sampleWindow = 32;
 // The pull and the issue budgets take the 90th percentile of the recent
 // samples, so one slow frame in ten may miss its refresh.
 constexpr double budgetQuantile = 0.9;
-// Default distance between the expected end of the paint and the vertical
-// blank. LIBREPAINT_FRAME_PACING_MARGIN_US overrides it for measurements.
-constexpr qint64 defaultMarginNs = 1'000'000;
+// Start of the learned distance between the expected end of the paint and
+// the vertical blank. LIBREPAINT_FRAME_PACING_MARGIN_US fixes the margin
+// instead, for measurements.
+constexpr qint64 initialMarginNs = 1'000'000;
+// The learned margin settles where this share of the frames is late. A late
+// frame shows one refresh later, so the share stays well below the 5% that
+// the P95 of the input-to-display delay looks at.
+constexpr double lateTargetRate = 0.02;
+// Each frame moves the margin by this part of the refresh period: up by
+// 1 - lateTargetRate parts after a late frame, down by lateTargetRate parts
+// after a frame on time.
+constexpr qint64 marginStepDivisor = 32;
 
 #ifdef Q_OS_WIN
 class WindowsDisplayTiming : public KisDisplayTiming
@@ -137,10 +146,12 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
 
 KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                                          qint64 marginNs,
+                                         MarginMode marginMode,
                                          QObject *parent)
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
+    , m_marginMode(marginMode)
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer}) {
         timer->setSingleShot(true);
@@ -167,8 +178,10 @@ std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
     if (!timing) return nullptr;
 
     const int marginUs = KisL1Switches::framePacingMarginUs();
-    const qint64 marginNs = marginUs >= 0 ? qint64(marginUs) * 1000 : defaultMarginNs;
-    return std::make_unique<KisCanvasFramePacer>(std::move(timing), marginNs);
+    if (marginUs >= 0) {
+        return std::make_unique<KisCanvasFramePacer>(std::move(timing), qint64(marginUs) * 1000, FixedMargin);
+    }
+    return std::make_unique<KisCanvasFramePacer>(std::move(timing), initialMarginNs, LearnedMargin);
 }
 
 void KisCanvasFramePacer::requestFrame()
@@ -204,6 +217,26 @@ void KisCanvasFramePacer::notifyFrameComposing()
     }
 }
 
+void KisCanvasFramePacer::notifyFrameSwapped()
+{
+    if (!m_presentForNs || m_periodNs <= 0) return;
+
+    const qint64 afterVBlank = m_timing->nowNs() - m_presentForNs;
+    m_presentForNs = 0;
+    const bool late = afterVBlank > m_periodNs / 2;
+    if (m_marginMode == LearnedMargin) {
+        const double step = double(m_periodNs / marginStepDivisor);
+        const double change = step * ((late ? 1.0 : 0.0) - lateTargetRate);
+        m_marginNs = std::clamp<qint64>(m_marginNs + qint64(change), 0, m_periodNs / 2);
+    }
+    // x = microseconds from the vertical blank to the end of the swap,
+    // y = the margin in microseconds after this frame, extra = 1 when late.
+    KisLatencyProbe::mark("pacer_present",
+                          double(afterVBlank) / 1000.0,
+                          double(m_marginNs) / 1000.0,
+                          late ? 1 : 0);
+}
+
 qint64 KisCanvasFramePacer::paintBudgetNs() const
 {
     return upperSample(m_paintSamples, initialPaintBudgetNs);
@@ -212,6 +245,11 @@ qint64 KisCanvasFramePacer::paintBudgetNs() const
 qint64 KisCanvasFramePacer::strokeBudgetNs() const
 {
     return upperSample(m_strokeSamples, initialStrokeBudgetNs);
+}
+
+qint64 KisCanvasFramePacer::marginNs() const
+{
+    return m_marginNs;
 }
 
 qint64 KisCanvasFramePacer::lastIssuedVBlankNs() const
@@ -297,6 +335,7 @@ void KisCanvasFramePacer::issue(IssueReason reason)
     const qint64 now = m_timing->nowNs();
     if (reason != NoDisplayTiming) {
         m_issuedForNs = m_targetVBlankNs;
+        m_presentForNs = m_targetVBlankNs;
     }
     m_issueTimeNs = now;
     m_pending = false;
