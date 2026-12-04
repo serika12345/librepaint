@@ -298,6 +298,9 @@ void KisWgpuCanvas::paintEvent(QPaintEvent *ev)
     if (!m_d->surfaceConfigured) {
         configure();
     }
+    if (m_d->surfaceFailed || !m_d->surfaceConfigured) {
+        return;
+    }
 
     QElapsedTimer timer;
     timer.start();
@@ -459,6 +462,12 @@ void KisWgpuCanvas::configure()
         pipelineDescriptor.fragment = &fragment;
         m_d->pipeline = wgpuDeviceCreateRenderPipeline(m_d->device, &pipelineDescriptor);
         wgpuShaderModuleRelease(shader);
+        if (!m_d->pipeline) {
+            warnKrita << "wgpu canvas: render pipeline creation failed";
+            m_d->pipelineFormat = WGPUTextureFormat_Undefined;
+            m_d->surfaceFailed = true;
+            return;
+        }
         m_d->pipelineFormat = m_d->format;
     }
 
@@ -471,6 +480,11 @@ void KisWgpuCanvas::configure()
     textureDescriptor.size = {uint32_t(m_d->image.width()), uint32_t(m_d->image.height()), 1};
     textureDescriptor.format = WGPUTextureFormat_BGRA8Unorm;
     m_d->texture = wgpuDeviceCreateTexture(m_d->device, &textureDescriptor);
+    if (!m_d->texture) {
+        warnKrita << "wgpu canvas: texture creation failed";
+        m_d->surfaceFailed = true;
+        return;
+    }
 
     if (m_d->bindGroup) {
         wgpuBindGroupRelease(m_d->bindGroup);
@@ -588,6 +602,9 @@ void KisWgpuCanvas::present()
     if (!m_d->surfaceConfigured) {
         configure();
     }
+    if (m_d->surfaceFailed || !m_d->pipeline || !m_d->bindGroup || !m_d->texture) {
+        return;
+    }
 
     WGPUSurfaceTexture current = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(m_d->surface, &current);
@@ -596,7 +613,7 @@ void KisWgpuCanvas::present()
         if (current.texture) {
             wgpuTextureRelease(current.texture);
         }
-        if (current.status == WGPUSurfaceGetCurrentTextureStatus_Occluded) {
+        if (int(current.status) == int(WGPUSurfaceGetCurrentTextureStatus_Occluded)) {
             QTimer::singleShot(100, this, [this] { update(); });
             return;
         }
