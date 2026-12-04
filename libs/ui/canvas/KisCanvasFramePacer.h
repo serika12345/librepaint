@@ -46,14 +46,6 @@ public:
  * for the measured time from the pull to the projection update, so the
  * newest dabs reach the frame that the compositor takes next. The period and
  * the phase come from the platform; no frame period is assumed.
- *
- * The compositor takes a frame some time before the vertical blank, and that
- * time differs between devices. On the 2026-12-04 Surface records, frames
- * whose paint ended less than about 1.5 ms before the vertical blank were
- * shown one refresh late, and a fixed 1 ms margin left 11% of the frames
- * late. The margin is therefore learned: a frame whose swap finished more
- * than half a refresh after its vertical blank counts as late, and the
- * margin moves until about 2% of the frames are late.
  */
 class KRITAUI_EXPORT KisCanvasFramePacer : public QObject
 {
@@ -65,15 +57,8 @@ public:
         NoDisplayTiming = 2
     };
 
-    enum MarginMode {
-        LearnedMargin,
-        FixedMargin
-    };
-
-    /// marginNs is the fixed margin, or the start of the learned one.
     KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                         qint64 marginNs,
-                        MarginMode marginMode,
                         QObject *parent = nullptr);
     ~KisCanvasFramePacer() override;
 
@@ -89,16 +74,9 @@ public:
     /// composition (QOpenGLWidget::aboutToCompose). The swap after it can
     /// block until a vertical blank, so it does not measure the paint.
     void notifyFrameComposing();
-    /// The window swapped the frame (QOpenGLWidget::frameSwapped). The swap
-    /// waits for the compositor, so a frame that missed its vertical blank
-    /// finishes its swap about one refresh later.
-    void notifyFrameSwapped();
 
     qint64 paintBudgetNs() const;
     qint64 strokeBudgetNs() const;
-    /// The time kept between the expected end of the paint and the vertical
-    /// blank.
-    qint64 marginNs() const;
     /// The vertical blank that the latest issued update was meant for.
     qint64 lastIssuedVBlankNs() const;
 
@@ -118,8 +96,7 @@ private:
 
 private:
     std::unique_ptr<KisDisplayTiming> m_timing;
-    qint64 m_marginNs;
-    const MarginMode m_marginMode;
+    const qint64 m_marginNs;
 
     QTimer m_pullTimer;
     QTimer m_issueTimer;
@@ -131,7 +108,6 @@ private:
     qint64 m_issuedForNs = 0;
     qint64 m_pullTimeNs = 0;
     qint64 m_issueTimeNs = 0;
-    qint64 m_presentForNs = 0;
 
     QVector<qint64> m_paintSamples;
     QVector<qint64> m_strokeSamples;

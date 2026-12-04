@@ -63,21 +63,6 @@ void runEventLoop(int ms)
     loop.exec();
 }
 
-// Issue one paced update on the manual clock and swap it at
-// vblank + swapAfterVBlankNs. Returns false when no update was issued.
-bool presentOnce(KisCanvasFramePacer &pacer, TimingState &state, qint64 swapAfterVBlankNs)
-{
-    QSignalSpy spy(&pacer, &KisCanvasFramePacer::issueRequested);
-    pacer.requestFrame();
-    if (spy.isEmpty() && !spy.wait(200)) return false;
-    const qint64 vblank = pacer.lastIssuedVBlankNs();
-    state.manualNowNs = vblank + swapAfterVBlankNs;
-    pacer.notifyFrameSwapped();
-    // The next request comes just after this vertical blank.
-    state.manualNowNs = vblank + 1'000'000;
-    return true;
-}
-
 struct Issue {
     qint64 timeNs;
     qint64 vblankNs;
@@ -92,16 +77,13 @@ private Q_SLOTS:
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
     void activeStrokeIsPulledBeforeTheIssue();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
-    void lateFramesRaiseTheLearnedMargin();
-    void learnedMarginKeepsFewFramesLate();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
 {
     auto state = std::make_shared<TimingState>();
     state->clock.start();
-    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs,
-                                KisCanvasFramePacer::FixedMargin);
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
     FakeTiming timing(state);
 
     QVector<Issue> issues;
@@ -148,8 +130,7 @@ void KisCanvasFramePacerContractTest::activeStrokeIsPulledBeforeTheIssue()
 {
     auto state = std::make_shared<TimingState>();
     state->clock.start();
-    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs,
-                                KisCanvasFramePacer::FixedMargin);
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
     KisFramePullClock *clock = KisFramePullClock::instance();
 
     QVector<int> reasons;
@@ -184,8 +165,7 @@ void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnc
     state->manualClock = true;
     state->manualNowNs = 1'000'000'000;
     state->knowsVBlank = false;
-    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs,
-                                KisCanvasFramePacer::FixedMargin);
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
 
     QSignalSpy spy(&pacer, &KisCanvasFramePacer::issueRequested);
     pacer.requestFrame();
@@ -197,56 +177,6 @@ void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnc
     state->manualNowNs += 7'000'000;
     pacer.notifyFrameComposing();
     QCOMPARE(pacer.paintBudgetNs(), qint64(7'000'000));
-}
-
-void KisCanvasFramePacerContractTest::lateFramesRaiseTheLearnedMargin()
-{
-    auto state = std::make_shared<TimingState>();
-    state->manualClock = true;
-    state->manualNowNs = 1'000'000'000;
-    KisCanvasFramePacer learned(std::make_unique<FakeTiming>(state), 1'000'000,
-                                KisCanvasFramePacer::LearnedMargin);
-
-    // A swap that ends more than half a refresh after its vertical blank
-    // means the compositor showed the frame one refresh late.
-    QVERIFY(presentOnce(learned, *state, periodNs * 6 / 10));
-    const qint64 afterLate = learned.marginNs();
-    QVERIFY2(afterLate > 1'000'000, qPrintable(QString("margin %1 ns").arg(afterLate)));
-
-    // Frames on time lower the margin again, more slowly.
-    for (int i = 0; i < 10; i++) {
-        QVERIFY(presentOnce(learned, *state, 1'000'000));
-    }
-    QVERIFY(learned.marginNs() < afterLate);
-    QVERIFY(learned.marginNs() > 1'000'000);
-
-    // A fixed margin stays as given.
-    KisCanvasFramePacer fixed(std::make_unique<FakeTiming>(state), 1'000'000,
-                              KisCanvasFramePacer::FixedMargin);
-    QVERIFY(presentOnce(fixed, *state, periodNs * 6 / 10));
-    QCOMPARE(fixed.marginNs(), qint64(1'000'000));
-}
-
-void KisCanvasFramePacerContractTest::learnedMarginKeepsFewFramesLate()
-{
-    auto state = std::make_shared<TimingState>();
-    state->manualClock = true;
-    state->manualNowNs = 1'000'000'000;
-    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), 1'000'000,
-                              KisCanvasFramePacer::LearnedMargin);
-
-    // The compositor takes the frame 4 ms before the vertical blank: a
-    // frame planned with less margin misses it and shows one refresh late.
-    constexpr qint64 compositorLeadNs = 4'000'000;
-    int late = 0;
-    for (int i = 0; i < 300; i++) {
-        const bool misses = pacer.marginNs() < compositorLeadNs;
-        if (i >= 150 && misses) late++;
-        QVERIFY(presentOnce(pacer, *state, misses ? periodNs : 1'000'000));
-    }
-    QVERIFY2(late * 100 <= 150 * 5, qPrintable(QString("%1 of 150 frames late").arg(late)));
-    QVERIFY2(pacer.marginNs() < compositorLeadNs + periodNs / 16,
-             qPrintable(QString("margin %1 ns").arg(pacer.marginNs())));
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)

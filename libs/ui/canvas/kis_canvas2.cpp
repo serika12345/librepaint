@@ -789,8 +789,6 @@ void KisCanvas2::createOpenGLCanvas()
         });
         connect(canvasWidget, &QOpenGLWidget::aboutToCompose,
                 m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
-        connect(canvasWidget, &QOpenGLWidget::frameSwapped,
-                m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameSwapped);
     }
 }
 
