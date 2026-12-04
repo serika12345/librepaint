@@ -10,9 +10,9 @@
 // 3. The pen-to-display delay of the wgpu canvas is shorter than that of the
 //    QOpenGLWidget canvas the product uses today.
 //
-// On Linux two more canvases compare the display path without wgpu: a
-// native child widget with its own Vulkan swapchain, and a QRhiWidget on
-// Vulkan that Qt composes into the window as it does a QOpenGLWidget.
+// A QRhiWidget canvas is available on every platform; --rhi-api selects its
+// RHI backend. On Linux one more canvas compares the display path without
+// wgpu: a native child widget with its own Vulkan swapchain.
 //
 // All canvases do the same work, the way the product keeps its pixels on
 // the CPU: the ink is drawn into a CPU image, the hover mark and the tool
@@ -27,8 +27,11 @@
 //   --canvas wgpu        native child widget with its own wgpu surface
 //   --canvas vulkan      native child widget with its own Vulkan swapchain,
 //                        without wgpu (Linux, Wayland only)
-//   --canvas rhi         QRhiWidget on Vulkan, composed by Qt into the window
-//                        (Linux only)
+//   --canvas rhi         QRhiWidget, composed by Qt into the window as
+//                        QOpenGLWidget is; the RHI backend follows --rhi-api
+//   --rhi-api API        backend of --canvas rhi: d3d12, d3d11, metal or
+//                        vulkan (default: d3d12 on Windows, metal on macOS,
+//                        vulkan elsewhere)
 //   --present MODE       present mode of the wgpu and vulkan canvases: fifo
 //                        (default), mailbox, immediate
 //   --demo               draw a stroke and a hover mark at start, for
@@ -44,11 +47,11 @@
 //   tablet,<time_ns>,<type>,<x>,<y>,<pressure>,<xtilt>,<ytilt>
 //   frame,<time_ns>,<oldest shown input ns>   after the frame is handed over
 //   info,<text>
-// WGPU_EMBED_CANVAS and WGPU_EMBED_PRESENT give the defaults of --canvas and
-// --present, for runners that pass only environment variables (the Windows
-// runner run-surface.ps1, which also passes --nosplash; it is ignored). Any
-// last argument that does not start with "--" is ignored (the runners pass a
-// canvas path).
+// WGPU_EMBED_CANVAS, WGPU_EMBED_RHI_API and WGPU_EMBED_PRESENT give the
+// defaults of --canvas, --rhi-api and --present, for runners that pass only
+// environment variables (the Windows runner run-surface.ps1, which also passes
+// --nosplash; it is ignored). Any last argument that does not start with "--"
+// is ignored (the runners pass a canvas path).
 //
 // Build and run: build.sh, then the launcher it writes.
 
@@ -91,11 +94,12 @@
 #include "presentation-time-client-protocol.h"
 #endif
 
-#ifdef WGPU_EMBED_VULKAN
 #include <QFile>
 #include <QRhiWidget>
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
+
+#ifdef WGPU_EMBED_VULKAN
 #include <vector>
 #endif
 
@@ -901,16 +905,8 @@ private:
     bool m_framePending = false;
 };
 
-#ifdef WGPU_EMBED_VULKAN
-#define VK_CHECK(call)                                                                                                 \
-    do {                                                                                                               \
-        const VkResult result_ = (call);                                                                               \
-        if (result_ != VK_SUCCESS) {                                                                                   \
-            qFatal("%s failed: %d", #call, int(result_));                                                              \
-        }                                                                                                              \
-    } while (0)
-
-// The compose shaders (compose.vert, compose.frag), compiled by qt_add_shaders.
+// The compose shaders (compose.vert, compose.frag), compiled by
+// qt_add_shaders, or by qsb in the Windows cross-build (build-windows.sh).
 QShader composeShader(const QString &name)
 {
     QFile file(QStringLiteral(":/") + name + QStringLiteral(".qsb"));
@@ -919,6 +915,15 @@ QShader composeShader(const QString &name)
     }
     return QShader::fromSerialized(file.readAll());
 }
+
+#ifdef WGPU_EMBED_VULKAN
+#define VK_CHECK(call)                                                                                                 \
+    do {                                                                                                               \
+        const VkResult result_ = (call);                                                                               \
+        if (result_ != VK_SUCCESS) {                                                                                   \
+            qFatal("%s failed: %d", #call, int(result_));                                                              \
+        }                                                                                                              \
+    } while (0)
 
 QByteArray spirv(const QString &name)
 {
@@ -1712,17 +1717,18 @@ private:
     bool m_configured = false;
     bool m_framePending = false;
 };
+#endif
 
-// A QRhiWidget on Vulkan: the canvas draws into a texture that Qt composes
-// into the top-level window with the rest of the widgets, as QOpenGLWidget
-// does, and Qt presents the window with its own Vulkan swapchain. Widgets
-// over the canvas need no native window.
+// A QRhiWidget: the canvas draws into a texture that Qt composes into the
+// top-level window with the rest of the widgets, as QOpenGLWidget does, and
+// Qt presents the window with the swapchain of the selected RHI backend.
+// Widgets over the canvas need no native window.
 class RhiCanvas : public InputCanvas<QRhiWidget>
 {
 public:
-    explicit RhiCanvas(QWidget *parent) : InputCanvas(parent)
+    RhiCanvas(QWidget *parent, QRhiWidget::Api api) : InputCanvas(parent)
     {
-        setApi(QRhiWidget::Api::Vulkan);
+        setApi(api);
         connect(this, &QRhiWidget::frameSubmitted, this, [this] {
             logLine("frame,%lld,%lld", nowNs(), m_paintedInputNs);
 #ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
@@ -1744,7 +1750,10 @@ protected:
     {
         QRhi *r = rhi();
         if (!m_pipeline) {
-            logLine("info,canvas rhi %s %s", r->backendName(), r->driverInfo().deviceName.constData());
+            const QWindow *topLevel = window()->windowHandle();
+            const int swapInterval = topLevel ? topLevel->requestedFormat().swapInterval() : -1;
+            logLine("info,canvas rhi %s %s, swap interval %d", r->backendName(),
+                    r->driverInfo().deviceName.constData(), swapInterval);
         }
         const QSize pixels = colorTexture()->pixelSize();
         m_scene.resize(size(), devicePixelRatioF());
@@ -1829,7 +1838,6 @@ private:
     qint64 m_paintedNewestInputNs = 0;
     int m_feedbackFrame = 0;
 };
-#endif
 
 QFrame *overlayWidget(QWidget *parent, const QString &label)
 {
@@ -1843,6 +1851,35 @@ QFrame *overlayWidget(QWidget *parent, const QString &label)
     layout->addWidget(new QLabel(label, frame));
     frame->resize(220, 60);
     return frame;
+}
+
+QRhiWidget::Api rhiApiFromName(const QString &name)
+{
+    if (name == QLatin1String("d3d12")) {
+        return QRhiWidget::Api::Direct3D12;
+    }
+    if (name == QLatin1String("d3d11")) {
+        return QRhiWidget::Api::Direct3D11;
+    }
+    if (name == QLatin1String("metal")) {
+        return QRhiWidget::Api::Metal;
+    }
+    if (name == QLatin1String("vulkan")) {
+        return QRhiWidget::Api::Vulkan;
+    }
+    qFatal("unknown rhi api %s", qPrintable(name));
+    return QRhiWidget::Api::Null;
+}
+
+QString defaultRhiApiName()
+{
+#if defined(Q_OS_WIN)
+    return QStringLiteral("d3d12");
+#elif defined(Q_OS_MACOS)
+    return QStringLiteral("metal");
+#else
+    return QStringLiteral("vulkan");
+#endif
 }
 
 } // namespace
@@ -1874,6 +1911,7 @@ int main(int argc, char **argv)
     }
     QApplication application(argc, argv);
     QString canvasKind = qEnvironmentVariable("WGPU_EMBED_CANVAS", QStringLiteral("gl"));
+    QString rhiApiName = qEnvironmentVariable("WGPU_EMBED_RHI_API");
     QString presentName = qEnvironmentVariable("WGPU_EMBED_PRESENT", QStringLiteral("fifo"));
     bool overlayWidgets = false;
     bool demo = false;
@@ -1881,6 +1919,8 @@ int main(int argc, char **argv)
     for (int i = 1; i < arguments.size(); ++i) {
         if (arguments[i] == QLatin1String("--canvas") && i + 1 < arguments.size()) {
             canvasKind = arguments[++i];
+        } else if (arguments[i] == QLatin1String("--rhi-api") && i + 1 < arguments.size()) {
+            rhiApiName = arguments[++i];
         } else if (arguments[i] == QLatin1String("--present") && i + 1 < arguments.size()) {
             presentName = arguments[++i];
         } else if (arguments[i] == QLatin1String("--demo")) {
@@ -1893,6 +1933,11 @@ int main(int argc, char **argv)
             qFatal("unknown argument %s", qPrintable(arguments[i]));
         }
     }
+
+    if (rhiApiName.isEmpty()) {
+        rhiApiName = defaultRhiApiName();
+    }
+    const QRhiWidget::Api rhiApi = rhiApiFromName(rhiApiName);
 
     const WGPUPresentMode presentMode = presentName == QLatin1String("mailbox") ? WGPUPresentMode_Mailbox
         : presentName == QLatin1String("immediate")                         ? WGPUPresentMode_Immediate
@@ -1911,18 +1956,21 @@ int main(int argc, char **argv)
                                                : presentName == QLatin1String("immediate")
                                                ? VK_PRESENT_MODE_IMMEDIATE_KHR
                                                : VK_PRESENT_MODE_FIFO_KHR);
-    } else if (canvasKind == QLatin1String("rhi")) {
-        canvas = new RhiCanvas(&window);
 #endif
+    } else if (canvasKind == QLatin1String("rhi")) {
+        canvas = new RhiCanvas(&window, rhiApi);
     } else {
         qFatal("unknown canvas %s", qPrintable(canvasKind));
     }
     window.setCentralWidget(canvas);
+    QString canvasDetail;
+    if (canvasKind == QLatin1String("wgpu") || canvasKind == QLatin1String("vulkan")) {
+        canvasDetail = QStringLiteral(" ") + presentName;
+    } else if (canvasKind == QLatin1String("rhi")) {
+        canvasDetail = QStringLiteral(" ") + rhiApiName;
+    }
     const QString status = QStringLiteral("platform %1, canvas %2%3")
-                               .arg(QGuiApplication::platformName(), canvasKind,
-                                    canvasKind == QLatin1String("wgpu") || canvasKind == QLatin1String("vulkan")
-                                        ? QStringLiteral(" ") + presentName
-                                        : QString());
+                               .arg(QGuiApplication::platformName(), canvasKind, canvasDetail);
     window.statusBar()->showMessage(status);
     logLine("info,%s", qPrintable(status));
 

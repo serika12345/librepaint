@@ -24,8 +24,10 @@
 #
 # Usage: check.sh CANVAS PLATFORM OUT [PRESENT [APP_ARGS...]]
 #   CANVAS: gl, wgpu, vulkan or rhi; PLATFORM: wayland or xcb; PRESENT: fifo (default),
-#   mailbox or immediate; APP_ARGS go to wgpu_embed_check. Needs a build from
-#   build.sh and write access to /dev/uinput.
+#   mailbox or immediate; APP_ARGS go to wgpu_embed_check (for rhi, --rhi-api
+#   d3d12|d3d11|metal|vulkan selects the backend; without it
+#   WGPU_EMBED_RHI_API applies and otherwise the platform default). Needs a
+#   build from build.sh and write access to /dev/uinput.
 set -euo pipefail
 
 if [ "$#" -lt 3 ]; then
