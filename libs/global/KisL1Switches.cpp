@@ -99,6 +99,11 @@ QString readOpenGLRenderer()
     return QString();
 }
 
+bool readWgpuCanvas()
+{
+    return qgetenv("LIBREPAINT_WGPU_CANVAS") == "1";
+}
+
 int readBrushMinUpdatePeriodMs()
 {
     if (!isSet("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS")) return -1;
@@ -182,6 +187,14 @@ QString openGLRenderer()
 {
     static const QString value = Detail::readOpenGLRenderer();
     return value;
+}
+
+bool wgpuCanvas()
+{
+    // The canvas is created once per image, and the construction path is not
+    // on the pen or frame path. Read every call instead of keeping a first
+    // value, so a change of the environment is visible to the next canvas.
+    return Detail::readWgpuCanvas();
 }
 
 int textureBuffers()

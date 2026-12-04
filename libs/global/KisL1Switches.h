@@ -48,6 +48,11 @@ KRITAGLOBAL_EXPORT bool disableMoveCompression();
 KRITAGLOBAL_EXPORT bool disableUpdateThrottle();
 /// H7 (no ANGLE): "desktop", "angle" or "auto"; empty keeps the kritarc value.
 KRITAGLOBAL_EXPORT QString openGLRenderer();
+/// Windows wgpu canvas: exactly "1" switches the canvas to the wgpu surface;
+/// every other value keeps the OpenGL or QPainter canvas. The value is read on
+/// every call because the canvas is created once per image and may follow a
+/// changed environment without a cached first value.
+KRITAGLOBAL_EXPORT bool wgpuCanvas();
 /// L2 CPU cause: texture buffer (PBO) uploads; -1 keeps the renderer default,
 /// 0 disables them (the ANGLE default) and 1 enables them on every renderer.
 KRITAGLOBAL_EXPORT int textureBuffers();
@@ -85,6 +90,7 @@ KRITAGLOBAL_EXPORT bool readMaximizeWindow();
 KRITAGLOBAL_EXPORT bool readDisableMoveCompression();
 KRITAGLOBAL_EXPORT bool readDisableUpdateThrottle();
 KRITAGLOBAL_EXPORT QString readOpenGLRenderer();
+KRITAGLOBAL_EXPORT bool readWgpuCanvas();
 KRITAGLOBAL_EXPORT int readTextureBuffers();
 KRITAGLOBAL_EXPORT int readBrushMinUpdatePeriodMs();
 KRITAGLOBAL_EXPORT int readFramePacing();
