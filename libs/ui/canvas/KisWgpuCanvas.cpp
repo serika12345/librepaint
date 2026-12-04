@@ -66,7 +66,9 @@ WGPUStringView view(const char *value)
 const char *const k_shader = R"(
 @group(0) @binding(0) var canvas: texture_2d<f32>;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-    var p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+    var p = array<vec2f, 6>(
+        vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0),
+        vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0));
     return vec4f(p[i], 0.0, 1.0);
 }
 @fragment fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -642,7 +644,7 @@ void KisWgpuCanvas::present()
     WGPURenderPassEncoder encoderPass = wgpuCommandEncoderBeginRenderPass(encoder, &pass);
     wgpuRenderPassEncoderSetPipeline(encoderPass, m_d->pipeline);
     wgpuRenderPassEncoderSetBindGroup(encoderPass, 0, m_d->bindGroup, 0, nullptr);
-    wgpuRenderPassEncoderDraw(encoderPass, 3, 1, 0, 0);
+    wgpuRenderPassEncoderDraw(encoderPass, 6, 1, 0, 0);
     wgpuRenderPassEncoderEnd(encoderPass);
     wgpuRenderPassEncoderRelease(encoderPass);
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
