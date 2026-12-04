@@ -528,29 +528,24 @@ void KisWgpuCanvas::destroySurface()
 QRect KisWgpuCanvas::paintImage(const QRegion &region)
 {
     const qreal devicePixelRatio = m_d->image.devicePixelRatio();
-    const QRect logicalRegion = region.boundingRect();
-    QRect dirty;
+    // The painted logical rectangle and the uploaded physical rectangle cover
+    // the same pixels, so nothing painted stays out of the texture. QRect's
+    // right() and bottom() are inclusive; the edges use x + width instead.
+    QRect logicalUpdate;
     if (m_d->fullRepaint) {
-        dirty = m_d->image.rect();
+        logicalUpdate = QRectF(QPointF(0, 0), QSizeF(m_d->image.size()) / devicePixelRatio).toAlignedRect();
     } else {
-        const int left = int(std::floor(logicalRegion.left() * devicePixelRatio));
-        const int top = int(std::floor(logicalRegion.top() * devicePixelRatio));
-        const int right = int(std::ceil(logicalRegion.right() * devicePixelRatio));
-        const int bottom = int(std::ceil(logicalRegion.bottom() * devicePixelRatio));
-        dirty = QRect(left, top, right - left, bottom - top)
-                    .adjusted(-1, -1, 1, 1)
-                    .intersected(m_d->image.rect());
+        logicalUpdate = region.boundingRect().adjusted(-1, -1, 1, 1);
     }
     m_d->fullRepaint = false;
+    const int left = int(std::floor(logicalUpdate.x() * devicePixelRatio));
+    const int top = int(std::floor(logicalUpdate.y() * devicePixelRatio));
+    const int right = int(std::ceil((logicalUpdate.x() + logicalUpdate.width()) * devicePixelRatio));
+    const int bottom = int(std::ceil((logicalUpdate.y() + logicalUpdate.height()) * devicePixelRatio));
+    const QRect dirty = QRect(left, top, right - left, bottom - top).intersected(m_d->image.rect());
     if (dirty.isEmpty()) {
         return dirty;
     }
-
-    const QRectF logicalDirty(dirty.x() / devicePixelRatio,
-                              dirty.y() / devicePixelRatio,
-                              dirty.width() / devicePixelRatio,
-                              dirty.height() / devicePixelRatio);
-    const QRect logicalUpdate = logicalDirty.adjusted(-1, -1, 1, 1).toAlignedRect();
 
     KisCoordinatesConverter *converter = coordinatesConverter();
     QPainter gc(&m_d->image);
