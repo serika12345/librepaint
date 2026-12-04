@@ -22,11 +22,11 @@ pkgs.mkShell {
     pkgs.ninja
     pkgs.pkg-config
     qt.qtbase
+    qt.qtshadertools
     pkgs.wgpu-native
     pkgs.wgpu-native.dev
   ] ++ lib.optionals linux [
     qt.qtwayland
-    qt.qtshadertools
     pkgs.vulkan-headers
     pkgs.vulkan-loader
     pkgs.wayland
