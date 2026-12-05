@@ -23,7 +23,7 @@
 # widget shows in place.
 #
 # Usage: check.sh CANVAS PLATFORM OUT [PRESENT [APP_ARGS...]]
-#   CANVAS: gl, wgpu, vulkan or rhi; PLATFORM: wayland or xcb; PRESENT: fifo (default),
+#   CANVAS: gl, glchild, wgpu, vulkan or rhi; PLATFORM: wayland or xcb; PRESENT: fifo (default),
 #   mailbox or immediate; APP_ARGS go to wgpu_embed_check (for rhi, --rhi-api
 #   d3d12|d3d11|metal|vulkan selects the backend; without it
 #   WGPU_EMBED_RHI_API applies and otherwise the platform default). Needs a
