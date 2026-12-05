@@ -678,6 +678,9 @@ private:
             }
             m_drawing = true;
             const qint64 paintedInputNs = m_scene.oldestInputNs;
+            // The default viewport is the window size at the first
+            // makeCurrent; the window grows after that.
+            m_context->functions()->glViewport(0, 0, m_scene.ink.width(), m_scene.ink.height());
             m_renderer.paint(m_scene);
             m_context->swapBuffers(this);
             m_drawing = false;
