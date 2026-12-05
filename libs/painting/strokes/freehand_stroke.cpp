@@ -8,7 +8,6 @@
 
 #include <QElapsedTimer>
 #include <KisLatencyProbe.h>
-#include <KisL1Switches.h>
 #include <KisFramePullClock.h>
 #include "KisPerStrokeRandomSource.h"
 #include "KisQStringListFwd.h"
@@ -92,10 +91,7 @@ struct FreehandStrokeStrategy::Private
     // stroke. From then on, new pen data waits for the next pull instead of
     // writing the dabs after the update period (Issue #108, 2026-12-03).
     std::atomic<bool> receivesFramePulls{false};
-    // LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS is for the ink measurements only;
-    // KisL1Switches.h owns the removal condition.
-    int currentUpdatePeriod = KisL1Switches::brushMinUpdatePeriodMs() > 0
-                                  ? KisL1Switches::brushMinUpdatePeriodMs() : 40;
+    int currentUpdatePeriod = 40;
 
     const bool needsAsynchronousUpdates = false;
     std::mutex updateEntryMutex;

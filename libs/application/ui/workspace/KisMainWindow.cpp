@@ -3260,28 +3260,6 @@ void KisMainWindow::initializeGeometry()
         setGeometry(geometry().x(), geometry().y(), w, h);
     }
 
-    // H4 (GPU load of one frame): measure the same build with other window
-    // sizes. LIBREPAINT_L1_WINDOW_SIZE is for the L1 measurements only;
-    // KisL1Switches.h owns the removal condition.
-    const QSize l1WindowSize = KisL1Switches::windowSize();
-    if (l1WindowSize.isValid()) {
-        // The restored geometry can carry a maximized or full-screen state,
-        // and resize() on such a window only changes the normal geometry that
-        // is restored when the window is unmaximized. Clear the state first so
-        // the requested size reaches the window and its canvas.
-        const Qt::WindowStates state = windowState();
-        if (state & (Qt::WindowMaximized | Qt::WindowFullScreen)) {
-            setWindowState(state & ~(Qt::WindowMaximized | Qt::WindowFullScreen));
-        }
-        resize(l1WindowSize);
-        // Center the resized window on its screen: the default geometry above
-        // centers the default size, so a larger requested size would reach past
-        // the screen edge and under the dock on X11. A Wayland compositor places
-        // the window itself and ignores move().
-        const QRect desk = this->screen()->availableGeometry();
-        move(desk.x() + (desk.width() - l1WindowSize.width()) / 2,
-             desk.y() + (desk.height() - l1WindowSize.height()) / 2);
-    }
     // L3 (display path per session type): see KisL1Switches.h.
     if (KisL1Switches::maximizeWindow()) {
         setWindowState(windowState() | Qt::WindowMaximized);

@@ -405,7 +405,6 @@ class RenderPathTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             write_run(directory, [
                 (base, "l1_render_path", 4, 0, 1 | 4),
-                (base, "l1_texture_buffers", 0, 0, 1),
                 (base, "native_pointer", pointer(INRANGE)),
                 (base + ms(1), "outline_request", 0),
                 (base + ms(2), "paintgl_begin", 0),
@@ -416,8 +415,6 @@ class RenderPathTest(unittest.TestCase):
         self.assertEqual(path["renderer_name"], "angle")
         self.assertEqual(path["swap_interval"], 0)
         self.assertTrue(path["texture_buffers_off"])
-        self.assertFalse(path["texture_buffers"])
-        self.assertEqual(path["texture_buffers_switch"], 0)
 
 
 class RendererSelectionTest(unittest.TestCase):
@@ -539,189 +536,6 @@ class FocusGateTest(unittest.TestCase):
         self.assertIn("zoom=1.00/2.00", text)
         self.assertIn("tool_action=2{primary:2}", text)
         self.assertNotIn("focus_gate                                   n=0", text)
-
-
-class L1MaxFrameLatencyTest(unittest.TestCase):
-    """H1 (frames queued ahead) outcome from the probe log.
-
-    A working call records the EGL context, the D3D11 device, the
-    IDXGIDevice1 query, the requested latency and the value read back. A
-    failed device lookup stops after l1_h1_device, and a run without the
-    switch records nothing.
-    """
-
-    def write_outcome(self, directory, rows):
-        write_run(directory, rows, [])
-
-    def test_records_every_step_and_the_read_back(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.write_outcome(directory, [
-                (ms(1000), "l1_h1_egl_context", 1),
-                (ms(1001), "l1_h1_client_extensions", 3),
-                (ms(1002), "l1_h1_display_extensions", 2),
-                (ms(1003), "l1_h1_device_query_ext", 2),
-                (ms(1004), "l1_h1_entry_points", 3),
-                (ms(1005), "l1_h1_display_attrib", 1, 1),
-                (ms(1006), "l1_h1_device_attrib", 1, 1),
-                (ms(1007), "l1_h1_device", 1),
-                (ms(1008), "l1_h1_query_interface", 0),
-                (ms(1009), "l1_h1_set_max_frame_latency", 0, 1),
-                (ms(1010), "l1_h1_get_max_frame_latency", 1, 1),
-            ])
-            result = analyze.Run(directory).analyze()
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                self.assertEqual(analyze.main([directory]), 0)
-        self.assertEqual(result["l1_h1"], {
-            "egl_context": 1,
-            "client_extensions": 3,
-            "display_extensions": 2,
-            "device_query_ext": 2,
-            "entry_points": 3,
-            "display_attrib_result": 1,
-            "display_attrib_device": 1,
-            "device_attrib_result": 1,
-            "device_attrib_device": 1,
-            "device": 1,
-            "query_interface_hresult": 0,
-            "set_hresult": 0,
-            "requested": 1,
-            "readback": 1,
-        })
-        self.assertIn(
-            "egl=1 client_ext=3 display_ext=2 device_query=2 entry=3 "
-            "display_attrib=1/1 device_attrib=1/1 device=1 query_interface=0x00000000 "
-            "set=0x00000000 requested=1 readback=1",
-            output.getvalue())
-
-    def test_failed_device_lookup_stops_before_the_set_call(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.write_outcome(directory, [
-                (ms(1000), "l1_h1_egl_context", 0),
-            ])
-            result = analyze.Run(directory).analyze()
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                analyze.main([directory])
-        self.assertEqual(result["l1_h1"], {
-            "egl_context": 0,
-            "client_extensions": None,
-            "display_extensions": None,
-            "device_query_ext": None,
-            "entry_points": None,
-            "display_attrib_result": None,
-            "display_attrib_device": None,
-            "device_attrib_result": None,
-            "device_attrib_device": None,
-            "device": None,
-            "query_interface_hresult": None,
-            "set_hresult": None,
-            "requested": None,
-            "readback": None,
-        })
-        self.assertIn("egl=0 client_ext=none display_ext=none device_query=none entry=none",
-                      output.getvalue())
-
-    def test_a_missing_device_query_extension_is_reported(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.write_outcome(directory, [
-                (ms(1000), "l1_h1_egl_context", 1),
-                (ms(1001), "l1_h1_client_extensions", 1),
-                (ms(1002), "l1_h1_display_extensions", 1),
-                (ms(1003), "l1_h1_device_query_ext", 1),
-                (ms(1004), "l1_h1_entry_points", 3),
-                (ms(1005), "l1_h1_display_attrib", 0, 0),
-                (ms(1006), "l1_h1_device", 0),
-            ])
-            result = analyze.Run(directory).analyze()
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                analyze.main([directory])
-        self.assertEqual(result["l1_h1"], {
-            "egl_context": 1,
-            "client_extensions": 1,
-            "display_extensions": 1,
-            "device_query_ext": 1,
-            "entry_points": 3,
-            "display_attrib_result": 0,
-            "display_attrib_device": 0,
-            "device_attrib_result": None,
-            "device_attrib_device": None,
-            "device": 0,
-            "query_interface_hresult": None,
-            "set_hresult": None,
-            "requested": None,
-            "readback": None,
-        })
-        self.assertIn("egl=1 client_ext=1 display_ext=1 device_query=1 entry=3 "
-                      "display_attrib=0/0 device_attrib=none/none device=0",
-                      output.getvalue())
-
-    def test_the_newest_call_describes_the_run(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.write_outcome(directory, [
-                (ms(1000), "l1_h1_egl_context", 1),
-                (ms(1001), "l1_h1_device", 1),
-                (ms(1002), "l1_h1_query_interface", 0),
-                (ms(1003), "l1_h1_set_max_frame_latency", 0, 1),
-                (ms(1004), "l1_h1_get_max_frame_latency", 1, 1),
-                (ms(2000), "l1_h1_egl_context", 1),
-                (ms(2001), "l1_h1_device", 1),
-                (ms(2002), "l1_h1_query_interface", 0),
-                (ms(2003), "l1_h1_set_max_frame_latency", -2147024891, 1),
-                (ms(2004), "l1_h1_get_max_frame_latency", 2, 1),
-            ])
-            result = analyze.Run(directory).analyze()
-        self.assertEqual(result["l1_h1"]["set_hresult"], -2147024891)
-        self.assertEqual(result["l1_h1"]["readback"], 2)
-
-    def test_a_run_without_the_switch_reports_no_h1_entry(self):
-        with tempfile.TemporaryDirectory() as directory:
-            write_run(directory, [(ms(1000), "paintgl_begin", 0)], [])
-            result = analyze.Run(directory).analyze()
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                analyze.main([directory])
-        self.assertNotIn("l1_h1", result)
-        self.assertNotIn("l1_h1", output.getvalue())
-
-
-class L1WaitForGpuTest(unittest.TestCase):
-    """H2 (waiting for the display handoff) decisions from the probe log.
-
-    l1_h2_state carries the decision in extra: bit 1 = the switch is on,
-    bit 2 = the previous frame's fence exists, bit 4 = the fence had already
-    completed, bit 8 = the fence was waited for, bit 16 = update compression
-    deferred the paint. A deferred paint must be able to report a wait, which
-    is the case the probe could not see before the wait moved ahead of the
-    update-compression early return.
-    """
-
-    def test_waiting_and_already_complete_paints_are_counted(self):
-        rows = [(ms(1000) + index, "l1_h2_state", 7) for index in range(60)]
-        rows += [(ms(2000) + index, "l1_h2_state", 27) for index in range(40)]
-        rows += [(ms(2000) + index, "gpu_wait_begin", 0) for index in range(40)]
-        rows += [(ms(2000) + index, "gpu_wait_end", 1) for index in range(39)]
-        rows += [(ms(2000) + index, "gpu_wait_end", 0) for index in range(39, 40)]
-        with tempfile.TemporaryDirectory() as directory:
-            write_run(directory, rows, [])
-            result = analyze.Run(directory).analyze()
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                self.assertEqual(analyze.main([directory]), 0)
-        self.assertEqual(result["l1_h2"], {
-            "n": 100, "fence": 100, "complete": 60, "waited": 40, "deferred": 40,
-            "wait_completed": 39,
-        })
-        self.assertEqual(result["gpu_wait.duration"]["n"], 40)
-        self.assertIn("n=100 fence=100 complete=60 waited=40 deferred=40 wait_done=39",
-                      output.getvalue())
-
-    def test_a_run_without_the_switch_reports_no_h2_entry(self):
-        with tempfile.TemporaryDirectory() as directory:
-            write_run(directory, [(ms(1000), "paintgl_begin", 0)], [])
-            result = analyze.Run(directory).analyze()
-        self.assertNotIn("l1_h2", result)
 
 
 class StrokeQueueTest(unittest.TestCase):
