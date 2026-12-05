@@ -403,21 +403,13 @@ L1の仮説は、同じ版のまま環境変数で切り替える。変数がな
 
 | 変数 | 仮説 | 値 | 効果 |
 | --- | --- | --- | --- |
-| `LIBREPAINT_L1_MAX_FRAME_LATENCY` | H1（先積みのフレーム数） | 1〜3 | ANGLEのD3D11デバイスに`SetMaximumFrameLatency`を設定する。クライアントの拡張一覧（`eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS)`）とディスプレイの一覧を別々に調べ、EGLのデバイス（`EGL_EXT_device_query`の`EGL_DEVICE_EXT`）からD3D11デバイス（`EGL_ANGLE_device_d3d`の`EGL_D3D11_DEVICE_ANGLE`）を取る。拡張の有無、`eglQueryDisplayAttribEXT`と`eglQueryDeviceAttribEXT`の関数アドレス、拡張の判定にかかわらず呼び出した戻り値、EGLコンテキストとデバイスの取得、`IDXGIDevice1`の成否、設定のHRESULT、読み戻した値を`l1_h1_*`として時刻記録に残す。一覧の文字列は`probe.egl.txt`に1回だけ書く。`analyze.py`が`l1_h1 egl=… client_ext=… display_ext=… device_query=… entry=… display_attrib=… device_attrib=… device=… set=… readback=…`と出す |
-| `LIBREPAINT_L1_WAIT_FOR_GPU` | H2（表示待ちの歯止め） | 1 | 前のフレームのGPU完了を待ってから次を描く。待ちは更新の間引きの早期の戻りより前に置き、間引かれた描画でも待ちに入る。待ったかどうかにかかわらず判定を`l1_h2_state`に残し（extraのbit 1が切り替え、bit 2がフェンスの有無、bit 4が完了済み、bit 8が待った、bit 16が間引かれた描画）、待ったときは`gpu_wait_begin`/`gpu_wait_end`も出す（`gpu_wait_end`のextraは1が時間内の完了）。`analyze.py`が`l1_h2 n=… fence=… complete=… waited=… deferred=… wait_done=…`と出し、待ちの長さを`gpu_wait.duration`に出す |
 | `LIBREPAINT_L1_SWAP_INTERVAL` | H3（垂直同期） | 0または1 | サーフェスの交換間隔を上書きする |
-| `LIBREPAINT_L1_WINDOW_SIZE` | H4（1フレームのGPU負荷） | `幅x高さ` | 起動後の窓の大きさを変える。保存された配置が最大化または全画面なら、その状態を解いてから大きさを設定する |
 | `LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION` | H5（ホバーの間引き） | 1 | 10msの移動イベントの圧縮を通さない（`tabletEventsDelay=0`はkritarcで設定する） |
-| `LIBREPAINT_L1_DISABLE_UPDATE_THROTTLE` | H6（フォークの更新の間引きの歯止め） | 1 | 前のフレームがGPU上でも描く。Qtの`QT_FRAME_COMPRESSION_MODE=2`も設定する。時刻記録に`last_frame_completed_on_gpu`/`qt_update_deferred`を出す |
 | `LIBREPAINT_L1_OPENGL_RENDERER` | H7（フォークなし・ANGLEを使わないOpenGL） | `desktop`/`angle`/`auto` | kritarcの`OpenGLRenderer`を上書きする。正式版Qtの版は別の構築で測る |
-| `LIBREPAINT_WGPU_CANVAS` | Windowsのwgpuのキャンバス | 1 | `1`のときはWindowsでOpenGLとQPainterのキャンバスの代わりにwgpuのサーフェスへ描くキャンバスを使う。wgpu-nativeがある構築でこの切り替えを使える。未設定とほかの値では従来のキャンバスを使う |
-| `LIBREPAINT_WGPU_PRESENT` | Windowsのwgpuのキャンバスの表示方式 | `immediate`/`mailbox`/`fifo` | wgpuのサーフェスの表示方式を選ぶ。既定は`immediate`である。3つの名前のどれとも違う値と、サーフェスが対応しない方式では`fifo`にし、`warnKrita`に理由を出す |
 | `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSでは切り替えに関係なく元の動作になる。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_issue`、`dwm_timing`を出す |
 | `LIBREPAINT_FRAME_PACING_MARGIN_US` | 表示の周期に合わせた描画 | 0〜16000 | 描画の終わりの見込みと垂直同期の間に空ける時間をマイクロ秒で上書きする。既定は1000である |
 | `LIBREPAINT_FRAME_PACING_TEST_PERIOD_US` | 表示の周期に合わせた描画の検査 | 正の整数 | 指定した周期をマイクロ秒で持つ擬似の垂直同期を単調時計の上に作り、周期を読めないOSでもペーサーを動かす。開発機でメモリの検査ツールを使ってペーサーを検査するために使う。LinuxとmacOSで表示の周期を読むようになったら削除する |
-| `LIBREPAINT_L1_TEXTURE_BUFFERS` | L2のCPUの原因（テクスチャーの転送） | `off`/`on` | `off`はPBOを使わず、ANGLEと同じ直接の`glTexSubImage2D`にする。`on`はANGLEでもPBOを使う（`KRITA_UNLOCK_TEXTURE_BUFFERS`と同じ効果を切り替えで行う）。実行した転送の方式を`l1_texture_buffers`（x=1がPBO、extra=切り替えの値+1）に1回残す |
 
-`LIBREPAINT_L1_WIDGETS_RHI`は、Qt 6の`QOpenGLWidget`がRHIの合成を前提にしているため削除した。0にするとコンテキストが初期化されず、キャンバスが描かれない（2026-11-11の`no-rhi`の回で`paintgl_begin`が0回、`frame_swapped`が17回、取り込みに線とホバーが写らなかった）。ウィジェットの合成の経路は、この版では切り替えられない。
 
 `LIBREPAINT_LATENCY_LOG`がある起動では、コンテキストとGPUオブジェクトの回数を`probe.csv`の印で数える。`gl_make_current`と`gl_done_current`はアプリが呼んだ回である。`gl_make_current`のextraは、bit 1が既にcurrent、bit 2がキャンバスのロック、bit 4が元のコンテキストへの復帰を表す。`gl_done_current`のextraは、bit 1が元のコンテキストがない場合の`doneCurrent`を表す。Qtの中の`makeCurrent`は印を置けないため、`paintgl_begin`を描画の1回、`canvas_about_to_compose`を合成の1回として数える。`gpu_texture_create`/`destroy`/`image`、`gpu_buffer_create`/`destroy`/`allocate`、`gpu_fbo_recreate`、`gpu_sync_create`/`destroy`は、GPUメモリーとオブジェクトの作成・破棄である。カラーセレクタは`color_selector_update`と`color_selector_paint`で数える。`analyze.py`は`gpu_objects`の1行に、フレーム数、フレームあたりの`make_current`と`done_current`の回数、内訳、GPUオブジェクトの回数を出す。
 
