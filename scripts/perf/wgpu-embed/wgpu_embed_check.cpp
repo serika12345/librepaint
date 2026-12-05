@@ -24,6 +24,7 @@
 // light enough that the capture tools do not count it as ink.
 //
 //   --canvas gl          QOpenGLWidget, composed by Qt into the window
+//   --canvas glchild     QWindow in a widget container, drawn directly on the native child window
 //   --canvas wgpu        native child widget with its own wgpu surface
 //   --canvas vulkan      native child widget with its own Vulkan swapchain,
 //                        without wgpu (Linux, Wayland only)
@@ -41,8 +42,8 @@
 //                        (default), mailbox, immediate
 //   --ca-flush           on macOS, flush the Core Animation transaction after
 //                        each present of the wgpu and rhi canvases
-//   --swap-interval N    swap interval of Qt's top-level surface, which shows
-//                        the gl and rhi canvases (default 0, as the product)
+//   --swap-interval N    swap interval of Qt's top-level surface or the
+//                        glchild window (default 0, as the product)
 //   --demo               draw a stroke and a hover mark at start, for
 //                        snapshots without pointer input
 //   --overlay-widgets    show a child widget of the canvas and a sibling
@@ -72,14 +73,17 @@
 #endif
 
 #include <QApplication>
+#include <QExposeEvent>
 #include <QFrame>
 #include <QLabel>
 #include <QMainWindow>
 #include <QMouseEvent>
+#include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
 #include <QOpenGLShaderProgram>
 #include <QOpenGLWidget>
 #include <QPainter>
+#include <QResizeEvent>
 #include <QScreen>
 #include <QStatusBar>
 #include <QSurfaceFormat>
@@ -122,6 +126,7 @@
 #include <ctime>
 #include <memory>
 #include <mutex>
+#include <type_traits>
 
 #ifdef Q_OS_MACOS
 void *wgpuEmbedMetalLayer(void *nsView); // metal_layer.mm
@@ -383,10 +388,14 @@ template<typename Base>
 class InputCanvas : public Base, public DemoCanvas
 {
 public:
-    explicit InputCanvas(QWidget *parent) : Base(parent)
+    using Parent = std::conditional_t<std::is_base_of_v<QWidget, Base>, QWidget, QWindow>;
+
+    explicit InputCanvas(Parent *parent) : Base(parent)
     {
-        this->setMouseTracking(true);
-        this->setTabletTracking(true);
+        if constexpr (std::is_base_of_v<QWidget, Base>) {
+            this->setMouseTracking(true);
+            this->setTabletTracking(true);
+        }
         this->setCursor(Qt::BlankCursor);
     }
 
@@ -438,6 +447,87 @@ protected:
     Scene m_scene;
 };
 
+// The OpenGL drawing shared by the QOpenGLWidget canvas and the canvas that
+// draws on a child QWindow: two textures, only the dirty rectangles uploaded,
+// and one quad.
+class GlSceneRenderer
+{
+public:
+    void initialize(QOpenGLExtraFunctions *gl)
+    {
+        m_gl = gl;
+        m_program.addShaderFromSourceCode(QOpenGLShader::Vertex,
+            "attribute vec2 position; varying vec2 uv;\n"
+            "void main() { uv = vec2(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);"
+            " gl_Position = vec4(position, 0.0, 1.0); }\n");
+        m_program.addShaderFromSourceCode(QOpenGLShader::Fragment,
+            "uniform sampler2D ink; uniform sampler2D over; varying vec2 uv;\n"
+            "void main() { vec4 i = texture2D(ink, uv); vec4 o = texture2D(over, uv);"
+            " gl_FragColor = vec4(o.rgb + i.rgb * (1.0 - o.a), 1.0); }\n");
+        m_program.bindAttributeLocation("position", 0);
+        m_program.link();
+        m_gl->glGenTextures(2, m_textures);
+    }
+
+    void resize(const QImage &image)
+    {
+        for (GLuint texture : m_textures) {
+            m_gl->glBindTexture(GL_TEXTURE_2D, texture);
+            m_gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            m_gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            m_gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            m_gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            m_gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width(), image.height(), 0, GL_BGRA,
+                               GL_UNSIGNED_BYTE, nullptr);
+        }
+    }
+
+    void paint(const Scene &scene)
+    {
+        upload(m_textures[0], scene.ink, scene.inkDirty);
+        upload(m_textures[1], scene.overlay, scene.overlayDirty);
+
+        static const GLfloat quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
+        m_gl->glDisable(GL_BLEND);
+        m_program.bind();
+        m_gl->glActiveTexture(GL_TEXTURE0);
+        m_gl->glBindTexture(GL_TEXTURE_2D, m_textures[0]);
+        m_gl->glActiveTexture(GL_TEXTURE1);
+        m_gl->glBindTexture(GL_TEXTURE_2D, m_textures[1]);
+        m_program.setUniformValue("ink", 0);
+        m_program.setUniformValue("over", 1);
+        m_gl->glBindBuffer(GL_ARRAY_BUFFER, 0);
+        m_gl->glEnableVertexAttribArray(0);
+        m_gl->glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+        m_gl->glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        m_gl->glDisableVertexAttribArray(0);
+        m_program.release();
+        m_gl->glActiveTexture(GL_TEXTURE0);
+    }
+
+    const char *renderer() const
+    {
+        return reinterpret_cast<const char *>(m_gl->glGetString(GL_RENDERER));
+    }
+
+private:
+    void upload(GLuint texture, const QImage &image, const QRect &dirty)
+    {
+        if (dirty.isEmpty()) {
+            return;
+        }
+        m_gl->glBindTexture(GL_TEXTURE_2D, texture);
+        m_gl->glPixelStorei(GL_UNPACK_ROW_LENGTH, image.bytesPerLine() / 4);
+        m_gl->glTexSubImage2D(GL_TEXTURE_2D, 0, dirty.x(), dirty.y(), dirty.width(), dirty.height(), GL_BGRA,
+                              GL_UNSIGNED_BYTE, image.constScanLine(dirty.y()) + dirty.x() * 4);
+        m_gl->glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    }
+
+    QOpenGLExtraFunctions *m_gl = nullptr;
+    QOpenGLShaderProgram m_program;
+    GLuint m_textures[2] = {0, 0};
+};
+
 // The canvas of the product today: a QOpenGLWidget that Qt composes into the
 // window's backing store.
 class GlCanvas : public InputCanvas<QOpenGLWidget>
@@ -464,39 +554,18 @@ protected:
 
     void initializeGL() override
     {
-        m_gl = context()->extraFunctions();
-        m_program.addShaderFromSourceCode(QOpenGLShader::Vertex,
-            "attribute vec2 position; varying vec2 uv;\n"
-            "void main() { uv = vec2(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);"
-            " gl_Position = vec4(position, 0.0, 1.0); }\n");
-        m_program.addShaderFromSourceCode(QOpenGLShader::Fragment,
-            "uniform sampler2D ink; uniform sampler2D over; varying vec2 uv;\n"
-            "void main() { vec4 i = texture2D(ink, uv); vec4 o = texture2D(over, uv);"
-            " gl_FragColor = vec4(o.rgb + i.rgb * (1.0 - o.a), 1.0); }\n");
-        m_program.bindAttributeLocation("position", 0);
-        m_program.link();
-        m_gl->glGenTextures(2, m_textures);
-        logLine("info,canvas gl %s", reinterpret_cast<const char *>(m_gl->glGetString(GL_RENDERER)));
+        m_renderer.initialize(context()->extraFunctions());
+        logLine("info,canvas gl %s", m_renderer.renderer());
     }
 
     void resizeGL(int, int) override
     {
         m_scene.resize(size(), devicePixelRatioF());
-        for (GLuint texture : m_textures) {
-            m_gl->glBindTexture(GL_TEXTURE_2D, texture);
-            m_gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            m_gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            m_gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            m_gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            m_gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_scene.ink.width(), m_scene.ink.height(), 0, GL_BGRA,
-                               GL_UNSIGNED_BYTE, nullptr);
-        }
+        m_renderer.resize(m_scene.ink);
     }
 
     void paintGL() override
     {
-        upload(m_textures[0], m_scene.ink, m_scene.inkDirty);
-        upload(m_textures[1], m_scene.overlay, m_scene.overlayDirty);
         m_paintedInputNs = m_scene.oldestInputNs;
         m_paintedNewestInputNs = m_scene.newestInputNs;
 #ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
@@ -504,46 +573,134 @@ protected:
             m_feedbackFrame = feedback->request(waylandSurface(window()->windowHandle()));
         }
 #endif
+        m_renderer.paint(m_scene);
         m_scene.takeDirty();
-
-        static const GLfloat quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
-        m_gl->glDisable(GL_BLEND);
-        m_program.bind();
-        m_gl->glActiveTexture(GL_TEXTURE0);
-        m_gl->glBindTexture(GL_TEXTURE_2D, m_textures[0]);
-        m_gl->glActiveTexture(GL_TEXTURE1);
-        m_gl->glBindTexture(GL_TEXTURE_2D, m_textures[1]);
-        m_program.setUniformValue("ink", 0);
-        m_program.setUniformValue("over", 1);
-        m_gl->glBindBuffer(GL_ARRAY_BUFFER, 0);
-        m_gl->glEnableVertexAttribArray(0);
-        m_gl->glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
-        m_gl->glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        m_gl->glDisableVertexAttribArray(0);
-        m_program.release();
-        m_gl->glActiveTexture(GL_TEXTURE0);
     }
 
 private:
-    void upload(GLuint texture, const QImage &image, const QRect &dirty)
-    {
-        if (dirty.isEmpty()) {
-            return;
-        }
-        m_gl->glBindTexture(GL_TEXTURE_2D, texture);
-        m_gl->glPixelStorei(GL_UNPACK_ROW_LENGTH, image.bytesPerLine() / 4);
-        m_gl->glTexSubImage2D(GL_TEXTURE_2D, 0, dirty.x(), dirty.y(), dirty.width(), dirty.height(), GL_BGRA,
-                              GL_UNSIGNED_BYTE, image.constScanLine(dirty.y()) + dirty.x() * 4);
-        m_gl->glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    }
-
-    QOpenGLExtraFunctions *m_gl = nullptr;
-    QOpenGLShaderProgram m_program;
-    GLuint m_textures[2] = {0, 0};
+    GlSceneRenderer m_renderer;
     qint64 m_paintedInputNs = 0;
     qint64 m_paintedNewestInputNs = 0;
     int m_feedbackFrame = 0;
 };
+
+// The candidate display path: a QWindow embedded with createWindowContainer.
+// Qt gives it a native child window (a wl_subsurface on Wayland, a child HWND
+// on Windows, a child NSView on macOS), and OpenGL draws into it directly,
+// without Qt's composition of the top-level window.
+class GlChildCanvas : public InputCanvas<QWindow>
+{
+public:
+    GlChildCanvas() : InputCanvas(nullptr)
+    {
+        setSurfaceType(QSurface::OpenGLSurface);
+        setFormat(QSurfaceFormat::defaultFormat());
+    }
+
+protected:
+    void requestFrame() override
+    {
+        if (!isExposed()) {
+            return;
+        }
+        if (m_drawing) {
+            m_pending = true;
+            return;
+        }
+        drawFrame();
+    }
+
+    void exposeEvent(QExposeEvent *) override
+    {
+        if (!isExposed()) {
+            return;
+        }
+        resizeScene();
+        drawFrame();
+    }
+
+    void resizeEvent(QResizeEvent *) override
+    {
+        resizeScene();
+        requestFrame();
+    }
+
+private:
+    void resizeScene()
+    {
+        if (size().isEmpty()) {
+            return;
+        }
+        if (!m_scene.ink.isNull() && m_scene.ink.deviceIndependentSize() == QSizeF(size())
+            && m_scene.ink.devicePixelRatio() == devicePixelRatio()) {
+            return;
+        }
+        m_scene.resize(size(), devicePixelRatio());
+    }
+
+    // Makes the context current and rebuilds the textures when the scene
+    // changed size. Returns false when the context cannot be used.
+    bool makeCurrent()
+    {
+        if (!m_context) {
+            m_context = new QOpenGLContext(this);
+            m_context->setFormat(format());
+            if (!m_context->create()) {
+                logLine("info,canvas glchild context create failed");
+                delete m_context;
+                m_context = nullptr;
+                return false;
+            }
+        }
+        if (!m_context->makeCurrent(this)) {
+            logLine("info,canvas glchild makeCurrent failed");
+            return false;
+        }
+        if (!m_initialized) {
+            m_renderer.initialize(m_context->extraFunctions());
+            logLine("info,canvas glchild %s", m_renderer.renderer());
+            m_initialized = true;
+            m_textureSize = QSize();
+        }
+        if (m_textureSize != m_scene.ink.size()) {
+            m_renderer.resize(m_scene.ink);
+            m_textureSize = m_scene.ink.size();
+        }
+        return true;
+    }
+
+    void drawFrame()
+    {
+        while (isExposed() && !size().isEmpty()) {
+            resizeScene();
+            if (!makeCurrent()) {
+                break;
+            }
+            m_drawing = true;
+            const qint64 paintedInputNs = m_scene.oldestInputNs;
+            m_renderer.paint(m_scene);
+            m_context->swapBuffers(this);
+            m_drawing = false;
+            logLine("frame,%lld,%lld", nowNs(), paintedInputNs);
+            m_scene.takeDirty();
+            if (!m_pending) {
+                break;
+            }
+            m_pending = false;
+        }
+        if (m_context) {
+            m_context->doneCurrent();
+        }
+    }
+
+    QOpenGLContext *m_context = nullptr;
+    GlSceneRenderer m_renderer;
+    QSize m_textureSize;
+    bool m_initialized = false;
+    bool m_drawing = false;
+    bool m_pending = false;
+};
+
 
 WGPUStringView view(const char *text)
 {
@@ -2101,10 +2258,15 @@ int main(int argc, char **argv)
     QMainWindow window;
     window.setWindowTitle(QStringLiteral("wgpu embed check"));
     QWidget *canvas = nullptr;
+    DemoCanvas *demoCanvas = nullptr;
     if (canvasKind == QLatin1String("wgpu")) {
         canvas = new WgpuCanvas(&window, presentMode);
     } else if (canvasKind == QLatin1String("gl")) {
         canvas = new GlCanvas(&window);
+    } else if (canvasKind == QLatin1String("glchild")) {
+        auto *glWindow = new GlChildCanvas();
+        canvas = QWidget::createWindowContainer(glWindow, &window);
+        demoCanvas = glWindow;
 #ifdef WGPU_EMBED_VULKAN
     } else if (canvasKind == QLatin1String("vulkan")) {
         canvas = new VulkanCanvas(&window, presentName == QLatin1String("mailbox") ? VK_PRESENT_MODE_MAILBOX_KHR
@@ -2121,6 +2283,9 @@ int main(int argc, char **argv)
 #endif
     } else {
         qFatal("unknown canvas %s", qPrintable(canvasKind));
+    }
+    if (!demoCanvas) {
+        demoCanvas = dynamic_cast<DemoCanvas *>(canvas);
     }
     window.setCentralWidget(canvas);
     QString canvasDetail;
@@ -2141,7 +2306,7 @@ int main(int argc, char **argv)
     window.show();
 
     if (demo) {
-        QTimer::singleShot(500, canvas, [canvas] { dynamic_cast<DemoCanvas *>(canvas)->runDemo(); });
+        QTimer::singleShot(500, canvas, [demoCanvas] { demoCanvas->runDemo(); });
     }
     if (overlayWidgets) {
         QFrame *child = overlayWidget(canvas, QStringLiteral("child of the canvas"));
