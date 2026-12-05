@@ -29,11 +29,18 @@
 //                        without wgpu (Linux, Wayland only)
 //   --canvas rhi         QRhiWidget, composed by Qt into the window as
 //                        QOpenGLWidget is; the RHI backend follows --rhi-api
+//   --canvas metal       macOS only: Metal on a native child view, presented
+//                        as macos_metal_reference_app.m does; --present
+//                        immediate turns the display sync off
+//   --one-in-flight      metal canvas: present the next frame only after the
+//                        previous one was shown or discarded
 //   --rhi-api API        backend of --canvas rhi: d3d12, d3d11, metal or
 //                        vulkan (default: d3d12 on Windows, metal on macOS,
 //                        vulkan elsewhere)
 //   --present MODE       present mode of the wgpu and vulkan canvases: fifo
 //                        (default), mailbox, immediate
+//   --ca-flush           on macOS, flush the Core Animation transaction after
+//                        each present of the wgpu and rhi canvases
 //   --swap-interval N    swap interval of Qt's top-level surface, which shows
 //                        the gl and rhi canvases (default 0, as the product)
 //   --demo               draw a stroke and a hover mark at start, for
@@ -118,6 +125,11 @@
 
 #ifdef Q_OS_MACOS
 void *wgpuEmbedMetalLayer(void *nsView); // metal_layer.mm
+void wgpuEmbedFlushTransaction(); // metal_layer.mm
+void *wgpuEmbedMetalCreate(void *nsView, bool displaySync);
+void wgpuEmbedMetalResize(void *presenter, int width, int height);
+void wgpuEmbedMetalUpload(void *presenter, int which, const void *bits, int stride, int x, int y, int width, int height);
+bool wgpuEmbedMetalPresent(void *presenter, int frame, void (*report)(int, long long));
 #endif
 
 namespace {
@@ -130,6 +142,17 @@ qint64 nowNs()
 }
 
 FILE *s_log = nullptr;
+// --ca-flush: send Core Animation changes right after each present (macOS).
+bool s_caFlush = false;
+
+void flushCoreAnimation()
+{
+#ifdef Q_OS_MACOS
+    if (s_caFlush) {
+        wgpuEmbedFlushTransaction();
+    }
+#endif
+}
 
 void logLine(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void logLine(const char *format, ...)
@@ -877,6 +900,7 @@ private:
         done.userdata1 = reinterpret_cast<void *>(intptr_t(feedbackFrame));
         wgpuQueueOnSubmittedWorkDone(m_queue, done);
         wgpuSurfacePresent(m_surface);
+        flushCoreAnimation();
         const qint64 presentedNs = nowNs();
         logLine("frame,%lld,%lld", presentedNs, shownInputNs);
         // render,<frame>,<start>,<acquired>,<submitted>,<present returned>
@@ -1732,6 +1756,7 @@ public:
     {
         setApi(api);
         connect(this, &QRhiWidget::frameSubmitted, this, [this] {
+            flushCoreAnimation();
             logLine("frame,%lld,%lld", nowNs(), m_paintedInputNs);
 #ifdef WGPU_EMBED_PRESENTATION_FEEDBACK
             // Qt composes this widget into the top-level surface and
@@ -1841,6 +1866,120 @@ private:
     int m_feedbackFrame = 0;
 };
 
+#ifdef Q_OS_MACOS
+// Metal on the canvas's own NSView, presented as macos_metal_reference_app.m
+// does: the macOS check of whether a frame that the wgpu and rhi canvases
+// present stays off screen because of Qt's window or because of how wgpu and
+// Qt's RHI present. Each frame logs presented,<frame>,<delay ns> (or -1 when
+// the drawable was discarded) from the drawable's presented handler.
+class MetalCanvas : public InputCanvas<QWidget>
+{
+public:
+    MetalCanvas(QWidget *parent, bool displaySync) : InputCanvas(parent), m_displaySync(displaySync)
+    {
+        setAttribute(Qt::WA_NativeWindow);
+        setAttribute(Qt::WA_PaintOnScreen);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setAttribute(Qt::WA_OpaquePaintEvent);
+    }
+
+    QPaintEngine *paintEngine() const override { return nullptr; }
+
+protected:
+    void requestFrame() override
+    {
+        if (m_framePending) {
+            return;
+        }
+        m_framePending = true;
+        QMetaObject::invokeMethod(this, [this] { render(); }, Qt::QueuedConnection);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        m_scene.inkDirty = m_scene.ink.rect();
+        m_scene.overlayDirty = m_scene.overlay.rect();
+        requestFrame();
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        m_scene.resize(size(), devicePixelRatioF());
+        m_resized = true;
+        requestFrame();
+    }
+
+private:
+    static void report(int frame, long long delayNs)
+    {
+        logLine("presented,%d,%lld", frame, delayNs);
+        if (s_instance) {
+            QMetaObject::invokeMethod(s_instance, [] {
+                if (--s_instance->m_inFlight == 0 && s_instance->m_deferred) {
+                    s_instance->m_deferred = false;
+                    s_instance->requestFrame();
+                }
+            }, Qt::QueuedConnection);
+        }
+    }
+
+    void upload(int which, const QImage &image, const QRect &dirty)
+    {
+        if (!dirty.isEmpty()) {
+            wgpuEmbedMetalUpload(m_presenter, which, image.constBits(), int(image.bytesPerLine()), dirty.x(), dirty.y(),
+                                 dirty.width(), dirty.height());
+        }
+    }
+
+    void render()
+    {
+        m_framePending = false;
+        if (m_scene.ink.isNull()) {
+            return;
+        }
+        if (!m_presenter) {
+            m_presenter = wgpuEmbedMetalCreate(reinterpret_cast<void *>(winId()), m_displaySync);
+            logLine("info,canvas metal, display sync %d", int(m_displaySync));
+        }
+        if (m_resized) {
+            wgpuEmbedMetalResize(m_presenter, m_scene.ink.width(), m_scene.ink.height());
+            m_scene.inkDirty = m_scene.ink.rect();
+            m_scene.overlayDirty = m_scene.overlay.rect();
+            m_resized = false;
+        }
+        if (s_oneInFlight && m_inFlight > 0) {
+            m_deferred = true;
+            return;
+        }
+        upload(0, m_scene.ink, m_scene.inkDirty);
+        upload(1, m_scene.overlay, m_scene.overlayDirty);
+        const qint64 shownInputNs = m_scene.oldestInputNs;
+        m_scene.takeDirty();
+        ++m_inFlight;
+        if (!wgpuEmbedMetalPresent(m_presenter, ++m_frame, &MetalCanvas::report)) {
+            logLine("info,no drawable");
+            --m_inFlight;
+            return;
+        }
+        logLine("frame,%lld,%lld,%d", nowNs(), shownInputNs, m_frame);
+    }
+
+public:
+    static inline MetalCanvas *s_instance = nullptr;
+    static inline bool s_oneInFlight = false;
+
+private:
+    bool m_displaySync;
+    int m_inFlight = 0;
+    bool m_deferred = false;
+    void *m_presenter = nullptr;
+    bool m_framePending = false;
+    bool m_resized = true;
+    int m_frame = 0;
+};
+#endif
+
 QFrame *overlayWidget(QWidget *parent, const QString &label)
 {
     auto *frame = new QFrame(parent);
@@ -1931,6 +2070,12 @@ int main(int argc, char **argv)
             rhiApiName = arguments[++i];
         } else if (arguments[i] == QLatin1String("--present") && i + 1 < arguments.size()) {
             presentName = arguments[++i];
+        } else if (arguments[i] == QLatin1String("--one-in-flight")) {
+#ifdef Q_OS_MACOS
+            MetalCanvas::s_oneInFlight = true;
+#endif
+        } else if (arguments[i] == QLatin1String("--ca-flush")) {
+            s_caFlush = true;
         } else if (arguments[i] == QLatin1String("--swap-interval") && i + 1 < arguments.size()) {
             ++i;
         } else if (arguments[i] == QLatin1String("--demo")) {
@@ -1969,12 +2114,18 @@ int main(int argc, char **argv)
 #endif
     } else if (canvasKind == QLatin1String("rhi")) {
         canvas = new RhiCanvas(&window, rhiApi);
+#ifdef Q_OS_MACOS
+    } else if (canvasKind == QLatin1String("metal")) {
+        MetalCanvas::s_instance = new MetalCanvas(&window, presentName != QLatin1String("immediate"));
+        canvas = MetalCanvas::s_instance;
+#endif
     } else {
         qFatal("unknown canvas %s", qPrintable(canvasKind));
     }
     window.setCentralWidget(canvas);
     QString canvasDetail;
-    if (canvasKind == QLatin1String("wgpu") || canvasKind == QLatin1String("vulkan")) {
+    if (canvasKind == QLatin1String("wgpu") || canvasKind == QLatin1String("vulkan")
+        || canvasKind == QLatin1String("metal")) {
         canvasDetail = QStringLiteral(" ") + presentName;
     } else if (canvasKind == QLatin1String("rhi")) {
         canvasDetail = QStringLiteral(" ") + rhiApiName;
