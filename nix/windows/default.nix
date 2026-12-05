@@ -9,17 +9,12 @@ let
   inherit (pkgs) lib;
   buildPkgs = pkgs.buildPackages;
   incrementalPlatform = "windows";
-  wgpuNative = import ./wgpu-native.nix { pkgs = hostPkgs; };
   librepaintUnwrapped = (import ./krita.nix {
     inherit
       pkgs
       hostPkgs
       source
       ;
-  }).overrideAttrs (old: {
-    # CMake finds webgpu.h, wgpu.h and libwgpu_native from this input on
-    # Windows only. Unset build inputs keep the other platforms unchanged.
-    buildInputs = (old.buildInputs or [ ]) ++ [ wgpuNative ];
   });
   incrementalDiscardedHooks = [
     "preUnpack"
@@ -93,7 +88,6 @@ let
     librepaintUnwrapped.windowsRuntimeDependencies
     ++ [
       librepaintGmic
-      wgpuNative
       (lib.getBin pkgs.libjxl)
       (lib.getLib pkgs.libogg)
       # MLT imports libdl.dll and its SDL2 module imports SDL2.dll.  PE

@@ -1812,20 +1812,6 @@ if(BUILD_TESTING)
     add_subdirectory( tests )
 endif()
 
-# The Windows wgpu canvas is built only when wgpu-native's headers and library
-# are found. Without them KisWgpuCanvas stays out of the build and the
-# LIBREPAINT_WGPU_CANVAS switch keeps the normal canvas.
-set(kritaui_wgpu_canvas_source)
-if(WIN32)
-    find_path(LIBREPAINT_WGPU_INCLUDE_DIR webgpu/webgpu.h)
-    find_library(LIBREPAINT_WGPU_LIBRARY wgpu_native)
-    if(LIBREPAINT_WGPU_INCLUDE_DIR
-       AND EXISTS "${LIBREPAINT_WGPU_INCLUDE_DIR}/webgpu/wgpu.h"
-       AND LIBREPAINT_WGPU_LIBRARY)
-        set(kritaui_wgpu_canvas_source canvas/KisWgpuCanvas.cpp)
-    endif()
-endif()
-
 set(kritaui_LIB_SRCS
     $<TARGET_OBJECTS:kritauiopenglrendererconfigobjects>
     $<TARGET_OBJECTS:kritauiopenglstartupcheckobjects>
@@ -1901,7 +1887,6 @@ set(kritaui_LIB_SRCS
     canvas/kis_grid_decoration.cpp
     canvas/kis_grid_config.cpp
     canvas/kis_qpainter_canvas.cpp
-    ${kritaui_wgpu_canvas_source}
     canvas/kis_qpainter_projection_factory.cpp
     canvas/kis_image_pyramid.cpp
     canvas/kis_infinity_manager.cpp
@@ -2377,12 +2362,6 @@ target_sources(
         ${kritaui_HEADERS_MOC}
         ${kritaui_LIB_SRCS}
 )
-
-if(kritaui_wgpu_canvas_source)
-    target_compile_definitions(kritaapplicationui PRIVATE LIBREPAINT_HAVE_WGPU)
-    target_include_directories(kritaapplicationui PRIVATE ${LIBREPAINT_WGPU_INCLUDE_DIR})
-    target_link_libraries(kritaapplicationui PRIVATE ${LIBREPAINT_WGPU_LIBRARY})
-endif()
 
 # The latency probe records the wp_presentation time of the canvas window on
 # Wayland (KisWaylandPresentationProbe.h).

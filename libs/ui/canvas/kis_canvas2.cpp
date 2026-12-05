@@ -59,9 +59,6 @@
 #include "kis_config_notifier.h"
 #include "kis_abstract_canvas_widget.h"
 #include "kis_qpainter_canvas.h"
-#ifdef LIBREPAINT_HAVE_WGPU
-#include "KisWgpuCanvas.h"
-#endif
 #include "kis_group_layer.h"
 #include "flake/kis_shape_controller.h"
 #include "kis_update_info.h"
@@ -796,32 +793,6 @@ void KisCanvas2::createOpenGLCanvas()
     }
 }
 
-#ifdef LIBREPAINT_HAVE_WGPU
-void KisCanvas2::createWgpuCanvas()
-{
-    m_d->currentCanvasIsOpenGL = false;
-    m_d->framePacer.reset();
-    m_d->multiSurfaceState =
-        m_d->multiSurfaceSetupManager.createInitializingConfig(false, m_d->currentScreenId(), m_d->proofingConfig);
-
-    KisWgpuCanvas *canvasWidget = new KisWgpuCanvas(this, m_d->coordinatesConverter, m_d->view);
-    if (!canvasWidget->initializeDevice()) {
-        warnKrita << "wgpu canvas: the instance, adapter or device could not be created. Falling back to QPainter.";
-        delete canvasWidget;
-        createQPainterCanvas();
-        return;
-    }
-
-    m_d->prescaledProjection = new KisPrescaledProjection(createQPainterProjectionBackend(), qPainterProjectionUpdatePatchSize());
-    m_d->prescaledProjection->setCoordinatesConverter(m_d->coordinatesConverter);
-    const KisDisplayConfig displayConfig = m_d->multiSurfaceState->multiConfig.canvasDisplayConfig();
-    m_d->prescaledProjection->setMonitorProfile(displayConfig.profile, displayConfig.intent, displayConfig.conversionFlags);
-    m_d->prescaledProjection->setDisplayFilter(m_d->displayColorConverter.displayFilter());
-    canvasWidget->setPrescaledProjection(m_d->prescaledProjection);
-    setCanvasWidget(canvasWidget);
-}
-#endif
-
 void KisCanvas2::createCanvas(bool useOpenGL)
 {
     // deinitialize previous canvas structures
@@ -830,30 +801,20 @@ void KisCanvas2::createCanvas(bool useOpenGL)
 
     KisConfig cfg(true);
 
-#ifdef LIBREPAINT_HAVE_WGPU
-    const bool useWgpuCanvas = KisL1Switches::wgpuCanvas();
-#else
-    const bool useWgpuCanvas = false;
-#endif
+    if (useOpenGL && !KisOpenGL::hasOpenGL()) {
+        warnKrita << "Tried to create OpenGL widget when system doesn't have OpenGL\n";
+        useOpenGL = false;
+    }
 
-    if (useWgpuCanvas) {
-        createWgpuCanvas();
-    } else {
-        if (useOpenGL && !KisOpenGL::hasOpenGL()) {
-            warnKrita << "Tried to create OpenGL widget when system doesn't have OpenGL\n";
-            useOpenGL = false;
-        }
-
-        if (useOpenGL) {
-            createOpenGLCanvas();
-            if (cfg.canvasState() == "OPENGL_FAILED") {
-                // Creating the opengl canvas failed, fall back
-                warnKrita << "OpenGL Canvas initialization returned OPENGL_FAILED. Falling back to QPainter.";
-                createQPainterCanvas();
-            }
-        } else {
+    if (useOpenGL) {
+        createOpenGLCanvas();
+        if (cfg.canvasState() == "OPENGL_FAILED") {
+            // Creating the opengl canvas failed, fall back
+            warnKrita << "OpenGL Canvas initialization returned OPENGL_FAILED. Falling back to QPainter.";
             createQPainterCanvas();
         }
+    } else {
+        createQPainterCanvas();
     }
 
     KIS_SAFE_ASSERT_RECOVER_RETURN(m_d->multiSurfaceState);

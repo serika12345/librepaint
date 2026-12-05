@@ -2401,8 +2401,9 @@ qreal KisConfig::strokePredictionHorizonMs(bool defaultValue) const
     // TODO(perf): The 50 ms horizon is a fixed value that stands in for the
     // running input-to-display latency, which differs per platform, display
     // path and load. Derive the horizon from the measured latency of each
-    // frame once the canvas presents through a path that reports when its
-    // frames reach the screen (wgpu display path, DECISIONS.md 2026-12-04).
+    // frame once the canvas presents through the OpenGL canvas presented
+    // outside Qt's composition (DECISIONS.md 2026-12-05) and that path
+    // reports when its frames reach the screen.
     return (defaultValue ? 50.0 : m_cfg.readEntry("strokePredictionHorizonMs", 50.0));
 }
 

@@ -174,12 +174,6 @@ kis_add_test(
     )
 
 kis_add_test(
-    KisWgpuCanvasSwitchContractTest.cpp
-    LINK_LIBRARIES kritagloballatencyl1switches Qt${QT_MAJOR_VERSION}::Test
-    )
-target_compile_definitions(KisWgpuCanvasSwitchContractTest PRIVATE kritaglobal_EXPORTS)
-
-kis_add_test(
     KisCanvasUpdatesCompressorContractTest.cpp
     ../canvas/kis_canvas_updates_compressor.cpp
     TEST_NAME KisCanvasUpdatesCompressorContractTest

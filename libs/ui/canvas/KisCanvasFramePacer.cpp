@@ -32,9 +32,9 @@ constexpr double budgetQuantile = 0.9;
 // blank. LIBREPAINT_FRAME_PACING_MARGIN_US overrides it for measurements.
 // TODO(perf): The 1 ms margin is a fixed value measured on one Surface Pro 7;
 // it leaves 8-15 % of the frames one refresh late there and is not derived
-// from the running display. Replace it once the canvas presents through a
-// flip-model surface whose present statistics report each frame's display
-// time (wgpu display path, DECISIONS.md 2026-12-04).
+// from the running display. Replace it once the canvas presents through the
+// OpenGL canvas presented outside Qt's composition (DECISIONS.md 2026-12-05)
+// and its present statistics report each frame's display time.
 constexpr qint64 defaultMarginNs = 1'000'000;
 
 #ifdef Q_OS_WIN
