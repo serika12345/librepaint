@@ -15,6 +15,16 @@
 // Times are mach_absolute_time in nanoseconds (presentedTime uses the same
 // clock as CACurrentMediaTime), the clock of macos_capture.mm.
 //
+// --no-display-sync sets displaySyncEnabled to NO on the layer, as the wgpu
+// immediate present mode and Qt's Metal backend with swap interval 0 do.
+// --skip-unchanged ignores a move or drag to the position of the previous
+// event, as Qt does, so a still pointer presents no more frames.
+// --no-coalescing turns mouse event coalescing off, as Qt does, so every
+// injected event presents a frame.
+// --opaque marks the layer opaque, as the wgpu canvas and Qt's windows do.
+// --child-view puts the Metal view inside a plain layer-backed content view,
+// as a native child widget in a Qt window is.
+//
 // Build: clang -fobjc-arc -O2 macos_metal_reference_app.m -framework AppKit
 //        -framework Metal -framework QuartzCore -o macos_metal_reference_app
 
@@ -24,10 +34,16 @@
 #include <simd/simd.h>
 #include <mach/mach_time.h>
 #include <stdio.h>
+#include <string.h>
 
 static mach_timebase_info_data_t timebase;
 static uint64_t nowNs(void) { return mach_absolute_time() * timebase.numer / timebase.denom; }
 static FILE *logFile;
+static BOOL displaySync = YES;
+static BOOL skipUnchanged = NO;
+static BOOL childView = NO;
+static BOOL opaqueLayer = NO;
+static BOOL coalescing = YES;
 
 static NSString *const shaderSource =
     @"#include <metal_stdlib>\n"
@@ -41,6 +57,8 @@ static NSString *const shaderSource =
 
 @interface MetalView : NSView
 @property(nonatomic) CAMetalLayer *metalLayer;
+@property(nonatomic) NSPoint lastEvent;
+@property(nonatomic) BOOL released;
 @property(nonatomic) id<MTLDevice> device;
 @property(nonatomic) id<MTLCommandQueue> queue;
 @property(nonatomic) id<MTLRenderPipelineState> pipeline;
@@ -63,6 +81,8 @@ static NSString *const shaderSource =
     self.metalLayer.device = self.device;
     self.metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     self.metalLayer.framebufferOnly = NO;
+    self.metalLayer.displaySyncEnabled = displaySync;
+    self.metalLayer.opaque = opaqueLayer;
     self.layer = self.metalLayer;
     NSError *error = nil;
     id<MTLLibrary> library = [self.device newLibraryWithSource:shaderSource options:nil error:&error];
@@ -163,24 +183,40 @@ static NSString *const shaderSource =
     if (logFile) fprintf(logFile, "input,%llu,%.2f,%.2f,%d\n", (unsigned long long)self.inputNs, p.x, p.y, self.pressed);
 }
 - (NSPoint)at:(NSEvent *)event { return [self convertPoint:event.locationInWindow fromView:nil]; }
+- (BOOL)unchanged:(NSEvent *)event {
+    NSPoint p = [self at:event];
+    BOOL same = skipUnchanged && NSEqualPoints(p, self.lastEvent);
+    self.lastEvent = p;
+    return same;
+}
 - (void)mouseMoved:(NSEvent *)event {
+    if ([self unchanged:event] && !self.released) return;
+    self.released = NO;
     self.hover = [self at:event]; self.hovering = YES; [self record:self.hover]; [self present];
 }
 - (void)mouseDown:(NSEvent *)event {
     self.pressed = YES; self.last = [self at:event]; [self record:self.last]; [self strokeTo:self.last]; [self present];
 }
 - (void)mouseDragged:(NSEvent *)event {
+    if ([self unchanged:event]) return;
     NSPoint p = [self at:event]; [self record:p]; [self strokeTo:p]; [self present];
 }
-- (void)mouseUp:(NSEvent *)event { self.pressed = NO; [self mouseMoved:event]; }
+- (void)mouseUp:(NSEvent *)event { self.pressed = NO; self.released = YES; [self mouseMoved:event]; }
 @end
 
-int main(void) {
+int main(int argc, char **argv) {
     @autoreleasepool {
+        for (int i = 1; i < argc; ++i)
+            if (strcmp(argv[i], "--no-display-sync") == 0) displaySync = NO;
+            else if (strcmp(argv[i], "--skip-unchanged") == 0) skipUnchanged = YES;
+            else if (strcmp(argv[i], "--child-view") == 0) childView = YES;
+            else if (strcmp(argv[i], "--opaque") == 0) opaqueLayer = YES;
+            else if (strcmp(argv[i], "--no-coalescing") == 0) coalescing = NO;
         mach_timebase_info(&timebase);
         const char *path = getenv("REFERENCE_LOG");
         if (path) { logFile = fopen(path, "w"); setvbuf(logFile, NULL, _IOLBF, 0); }
         [NSApplication sharedApplication];
+        if (!coalescing) [NSEvent setMouseCoalescingEnabled:NO];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSRect screen = [NSScreen mainScreen].visibleFrame;
         NSRect frame = NSInsetRect(screen, screen.size.width * 0.1, screen.size.height * 0.1);
@@ -188,7 +224,15 @@ int main(void) {
                                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                          backing:NSBackingStoreBuffered defer:NO];
         MetalView *view = [[MetalView alloc] initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height)];
-        window.contentView = view;
+        if (childView) {
+            NSView *content = [[NSView alloc] initWithFrame:view.frame];
+            content.wantsLayer = YES;
+            view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            [content addSubview:view];
+            window.contentView = content;
+        } else {
+            window.contentView = view;
+        }
         window.acceptsMouseMovedEvents = YES;
         [window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];

@@ -313,7 +313,12 @@ int main(int argc, const char **argv) {
         config.height = pixelHeight;
         config.pixelFormat = kCVPixelFormatType_32BGRA;
         config.showsCursor = NO;
-        config.minimumFrameInterval = CMTimeMake(1, 240);
+        // MACOS_CAPTURE_MAX_FPS (default 240) bounds the frame rate. A change
+        // that follows the previous delivered frame by less than the interval
+        // can be left undelivered until the next change, which hides the last
+        // frame of a stroke that a canvas presents without display sync.
+        const char *maxFps = getenv("MACOS_CAPTURE_MAX_FPS");
+        config.minimumFrameInterval = CMTimeMake(1, maxFps ? atoi(maxFps) : 240);
         config.queueDepth = 6;
 
         Output *output = [[Output alloc] init];
