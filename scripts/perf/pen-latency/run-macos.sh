@@ -28,6 +28,13 @@ name=$1 runs=$2 work=$3 out=$4
 shift 5
 here=$(cd "$(dirname "$0")" && pwd)
 capture=${MACOS_CAPTURE:?set MACOS_CAPTURE to the built macos_capture}
+# ScreenCaptureKit delivers no frame while the session is locked, and the
+# capture then fails with "no frame captured", which reads like a missing
+# screen recording permission.
+if ioreg -n Root -d1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then
+  echo "the screen is locked; unlock it at the machine" >&2
+  exit 1
+fi
 settle=${SETTLE_SECONDS:-5}
 trajectory=${TRAJECTORY_JSON:-}
 [ -n "$trajectory" ] || trajectory='{}'
