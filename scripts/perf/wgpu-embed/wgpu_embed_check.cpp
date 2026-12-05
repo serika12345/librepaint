@@ -34,6 +34,8 @@
 //                        vulkan elsewhere)
 //   --present MODE       present mode of the wgpu and vulkan canvases: fifo
 //                        (default), mailbox, immediate
+//   --swap-interval N    swap interval of Qt's top-level surface, which shows
+//                        the gl and rhi canvases (default 0, as the product)
 //   --demo               draw a stroke and a hover mark at start, for
 //                        snapshots without pointer input
 //   --overlay-widgets    show a child widget of the canvas and a sibling
@@ -1895,8 +1897,14 @@ int main(int argc, char **argv)
     // The product does not wait for the vertical refresh in the swap
     // (KisOpenGL sets the swap interval to 0); the OpenGL canvas does the
     // same, so it compares with the wgpu canvas in the mailbox present mode.
+    int swapInterval = 0;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (qstrcmp(argv[i], "--swap-interval") == 0) {
+            swapInterval = atoi(argv[i + 1]);
+        }
+    }
     QSurfaceFormat format = QSurfaceFormat::defaultFormat();
-    format.setSwapInterval(0);
+    format.setSwapInterval(swapInterval);
     QSurfaceFormat::setDefaultFormat(format);
     // Without it, making the canvas native also makes every sibling widget
     // and every sibling of its ancestors native (QWidgetPrivate::createWinId),
@@ -1923,6 +1931,8 @@ int main(int argc, char **argv)
             rhiApiName = arguments[++i];
         } else if (arguments[i] == QLatin1String("--present") && i + 1 < arguments.size()) {
             presentName = arguments[++i];
+        } else if (arguments[i] == QLatin1String("--swap-interval") && i + 1 < arguments.size()) {
+            ++i;
         } else if (arguments[i] == QLatin1String("--demo")) {
             demo = true;
         } else if (arguments[i] == QLatin1String("--overlay-widgets")) {
