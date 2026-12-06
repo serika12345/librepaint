@@ -90,6 +90,7 @@ private Q_SLOTS:
     void thePlatformSourceFollowsThePressAndAvailability_data();
     void thePlatformSourceFollowsThePressAndAvailability();
     void theHorizonDropsLongPointsOfTheAndroidSource();
+    void theHorizonDropsNegativePredictedTimes();
     void anEntryPredictsFromTheLatestRealPoint();
     void aCoalescedEntryChangesTheResultAtTheLastTouch();
     void aShortCoalescedEntryReportsIncompleteEvent();
@@ -164,6 +165,29 @@ void KisPlatformStrokePredictorContractTest::theHorizonDropsLongPointsOfTheAndro
     QCOMPARE(result.moveLength, 2.0);
 
     QVERIFY(!predictor.predict(4.0).valid);
+}
+
+void KisPlatformStrokePredictorContractTest::theHorizonDropsNegativePredictedTimes()
+{
+    KisPlatformPredictionBuffer buffer;
+    buffer.push(entryAt(1000, 1, {predictedPoint(1.0, 0.0, -2.0),
+                                  predictedPoint(2.0, 0.0, 5.0),
+                                  predictedPoint(3.0, 0.0, -0.5)}));
+
+    KisPlatformStrokePredictor predictor(KisStrokePredictionSettings(),
+                                         KisStrokePredictionSource::AndroidSystem,
+                                         buffer,
+                                         QTransform());
+    predictor.addSample(sampleAt(QPointF(10.0, 0.0), 1000.0));
+
+    const KisStrokePredictionResult result = predictor.predict(HorizonMs);
+    QVERIFY(result.valid);
+    QCOMPARE(result.polyline.size(), 2);
+    QCOMPARE(result.polyline.constLast(), QPointF(12.0, 0.0));
+
+    buffer.push(entryAt(1001, 1, {predictedPoint(1.0, 0.0, -1.0)}));
+    predictor.addSample(sampleAt(QPointF(10.0, 0.0), 1001.0));
+    QVERIFY(!predictor.predict(HorizonMs).valid);
 }
 
 void KisPlatformStrokePredictorContractTest::anEntryPredictsFromTheLatestRealPoint()

@@ -10,7 +10,7 @@
 # record and logcat with judge.py.
 #
 # Usage:
-#   scripts/perf/android-predict/check.sh --serial R52R108PKJV
+#   scripts/perf/android-predict/check.sh --serial 192.168.100.12:46325
 #   scripts/perf/android-predict/check.sh --serial ... --apk PATH --skip-build
 #
 # The result directory (build/perf/android-predict/<UTC stamp>/) keeps the
@@ -134,6 +134,10 @@ echo "signed: $signed"
 api_level=$("${adb_cmd[@]}" shell getprop ro.build.version.sdk | tr -d '\r')
 size=$("${adb_cmd[@]}" shell wm size | tr -d '\r' | awk -F': ' '/Physical size/ {print $2; exit}')
 [[ -n "$size" ]] || size=$("${adb_cmd[@]}" shell wm size | tr -d '\r' | awk -F': ' '{print $2; exit}')
+[[ "$size" =~ ^[0-9]+x[0-9]+$ ]] || {
+    echo "error: cannot read the display size from wm size: $size" >&2
+    exit 1
+}
 echo "device: api=$api_level size=$size"
 
 device_files="/sdcard/Android/data/$package/files"
@@ -162,13 +166,17 @@ python3 "$repo_root/scripts/perf/pen-latency/canvas.py" "$canvas"
 # starts with a warm-up tap, followed by the measured strokes.
 write_strokes() {
     local out=$1
-    python3 - "$out" <<'PY'
+    local display=$2
+    python3 - "$out" "$display" <<'PY'
 import json
 import sys
 
 out = sys.argv[1]
-X_MAX = 1751
-Y_MAX = 2799
+width, height = (int(value) for value in sys.argv[2].lower().split("x"))
+# The uinput device maps its absolute range over the display's natural
+# orientation, so use the size that wm size reports for that display.
+X_MAX = width
+Y_MAX = height - 1
 PERCENTAGES = [
     # x1, y1, x2, y2, moves, pause before the pen lift in ms
     (35, 48, 60, 48, 12, 0),
@@ -258,7 +266,7 @@ PY
 # and away from the toolbox and the dockers. The uinput device maps its
 # absolute range over the display's natural orientation; the canvas covers the
 # upper half of the portrait screen, which the swapped axes still reach.
-write_strokes "$result/strokes.json"
+write_strokes "$result/strokes.json" "$size"
 
 "${adb_cmd[@]}" logcat -c
 "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \

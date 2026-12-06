@@ -546,7 +546,7 @@ public class MainActivity extends QtActivity {
 
     @SuppressWarnings("unused")
     public static void setLoaded(boolean loaded) {
-        Log.i(TAG, "setLoaded " + loaded);
+        Log.d(TAG, "setLoaded " + loaded);
         applicationLoaded = loaded;
         updateSplashDialog();
     }
