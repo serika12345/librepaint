@@ -409,6 +409,7 @@ L1の仮説は、同じ版のまま環境変数で切り替える。変数がな
 | `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSでは切り替えに関係なく元の動作になる。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_issue`、`dwm_timing`を出す |
 | `LIBREPAINT_FRAME_PACING_MARGIN_US` | 表示の周期に合わせた描画 | 0〜16000 | 描画の終わりの見込みと垂直同期の間に空ける時間をマイクロ秒で上書きする。既定は1000である |
 | `LIBREPAINT_FRAME_PACING_TEST_PERIOD_US` | 表示の周期に合わせた描画の検査 | 正の整数 | 指定した周期をマイクロ秒で持つ擬似の垂直同期を単調時計の上に作り、周期を読めないOSでもペーサーを動かす。開発機でメモリの検査ツールを使ってペーサーを検査するために使う。LinuxとmacOSで表示の周期を読むようになったら削除する |
+| `LIBREPAINT_CANVAS_CHILD_WINDOW` | キャンバスの子ウィンドウ | `1` | OpenGLのキャンバスをQOpenGLWidgetの代わりにネイティブの子ウィンドウへ描く。子ウィンドウは`KisOpenGLChildWindowCanvas`が持ち、`KisCanvasSurfaceWindow`がそのサーフェスになる。既定ではQOpenGLWidgetの経路を使う。iOSではこの切り替えを用意しない。Windows、macOS、LinuxのWaylandで子ウィンドウのキャンバスを計測して既定にした時点でこの切り替えとQOpenGLWidgetの経路を削除する |
 
 
 `LIBREPAINT_LATENCY_LOG`がある起動では、コンテキストとGPUオブジェクトの回数を`probe.csv`の印で数える。`gl_make_current`と`gl_done_current`はアプリが呼んだ回である。`gl_make_current`のextraは、bit 1が既にcurrent、bit 2がキャンバスのロック、bit 4が元のコンテキストへの復帰を表す。`gl_done_current`のextraは、bit 1が元のコンテキストがない場合の`doneCurrent`を表す。Qtの中の`makeCurrent`は印を置けないため、`paintgl_begin`を描画の1回、`canvas_about_to_compose`を合成の1回として数える。`gpu_texture_create`/`destroy`/`image`、`gpu_buffer_create`/`destroy`/`allocate`、`gpu_fbo_recreate`、`gpu_sync_create`/`destroy`は、GPUメモリーとオブジェクトの作成・破棄である。カラーセレクタは`color_selector_update`と`color_selector_paint`で数える。`analyze.py`は`gpu_objects`の1行に、フレーム数、フレームあたりの`make_current`と`done_current`の回数、内訳、GPUオブジェクトの回数を出す。
@@ -913,6 +914,21 @@ python3 scripts/perf/ui-check/check_ui.py ~/pen-latency/ui-check-wayland/states.
 `check_ui.py`では、アプリが受け取ったペンの事象の筆圧と傾きの範囲、Qtの座標でポップアップがボタンの直下に出たか、パネルが切り離されて
 表示されたか、2つの窓が表示されたかが判定される。Waylandではコンポジタが窓の位置を
 決めるため、出力先の`<状態>.png`で画面上の配置を確かめる。
+
+ペンの事象は、届いたウィジェットのクラス名ごとに数える。`check_ui.py`は`KisOpenGLCanvas2`、`KisOpenGLChildWindowCanvas`、`KisQPainterCanvas`のいずれかが
+受け取った事象が1つ以上あることを確かめ、ストロークがキャンバスの入力の経路を
+通ったことを判定する。子ウィンドウのキャンバスに切り替えても、同じ判定で入力の
+経路を検査できる。
+
+ポップアップパレットと選択の操作パネルでは、キャンバスの上に重ねて描かれたことを
+画面の画素で確かめる。パレットの状態では、既定の入力の割り当てで右ボタンに
+割り当てられたポップアップウィジェットの表示を開くために、キャンバスへ右ボタンの
+押下と解放を送る。選択の操作パネルの状態では、パレットを閉じ、選択の操作パネルを
+有効にする設定を切り替え、文書の中央の半分を矩形で選択する。パレットでは状態が可視で、
+記録した矩形の中心の画素が、その隣で取ったキャンバスの背景の画素と違うことを
+`check_ui.py`が確かめる。選択の操作パネルでは、状態が可視で、`select-all`のボタンの画素が
+キャンバスの背景と違うことを確かめる。重ねた物の位置は、記録した矩形の近くを縦に探し、
+背景と違う画素が続く最も長い区間の中央として取る。
 
 GNOME 50ではXorgのセッションが廃止されたため、xcbの経路を実際のXサーバーで確かめる検査は、
 `UI_CHECK_SESSION=xorg`を指定してDockerのコンテナの中のXorgで行う。`xorg-server.sh`を実行すると
