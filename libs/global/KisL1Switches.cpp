@@ -72,6 +72,11 @@ int readFramePacingMarginUs()
     return value >= 0 && value <= 16000 ? value : -1;
 }
 
+bool readStrokePrediction()
+{
+    return flagValue("LIBREPAINT_STROKE_PREDICTION");
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -112,6 +117,12 @@ int framePacing()
 int framePacingMarginUs()
 {
     static const int value = Detail::readFramePacingMarginUs();
+    return value;
+}
+
+bool strokePrediction()
+{
+    static const bool value = Detail::readStrokePrediction();
     return value;
 }
 }

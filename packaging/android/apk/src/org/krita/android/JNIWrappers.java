@@ -16,4 +16,6 @@ class JNIWrappers {
     public static native void onSplashDialogDismissed();
     public static native void onScalingDialogShown();
     public static native void onScalingDialogDismissed();
+    public static native void setPredictionAvailable(boolean available);
+    public static native void pushPredictedPoints(long keyMs, int[] dxPx, int[] dyPx, float[] dtMs);
 }

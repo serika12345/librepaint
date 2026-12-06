@@ -23,6 +23,8 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.MotionPredictor;
 import android.view.View;
 import android.view.ViewConfiguration;
 
@@ -49,6 +51,8 @@ public class MainActivity extends QtActivity {
     private boolean serviceStarted = false;
     private boolean inFullScreen = false;
     private SplashDialog mSplashDialog = null;
+    private OsPrediction mOsPrediction = null;
+    private static volatile long predictionHorizonNanos = 16_700_000L;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -66,6 +70,11 @@ public class MainActivity extends QtActivity {
                     "Unable to apply the Qt Android accessibility workaround", error);
         }
 
+        // A release APK cannot be started with Qt's extraenvvars, so the
+        // device check passes its environment switches as LIBREPAINT_*
+        // intent extras and this copies them before Qt reads the environment.
+        copyLibrepaintEnvironment(getIntent());
+
         currentActivity = this;
 
         // we have to do this before loading main()
@@ -81,9 +90,155 @@ public class MainActivity extends QtActivity {
         SDLAudioManager.nativeSetupJNI();
 
         super.onCreate(savedInstanceState);
+        // The prediction check pushes its document into the app-specific
+        // external directory, which exists once this call has created it.
+        getExternalFilesDir(null);
         Log.i(TAG, "TouchSlop: " + ViewConfiguration.get(this).getScaledTouchSlop());
         Log.i(TAG, "LibsLoaded");
         haveLibsLoaded = true;
+    }
+
+    private static void copyLibrepaintEnvironment(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        Bundle extras = intent.getExtras();
+        if (extras == null) {
+            return;
+        }
+        for (String name : extras.keySet()) {
+            if (!name.startsWith("LIBREPAINT_")) {
+                continue;
+            }
+            Object value = extras.get(name);
+            if (!(value instanceof String)) {
+                continue;
+            }
+            try {
+                Os.setenv(name, (String) value, true);
+            } catch (ErrnoException error) {
+                Log.e(TAG, "Unable to set " + name + " from the intent", error);
+            }
+        }
+    }
+
+    /**
+     * Passes the horizon of the stroke that starts now to the Android
+     * prediction supplier. The C++ tool calls this through JNI.
+     */
+    @SuppressWarnings("unused")
+    public static void setPredictionHorizonMs(double horizonMs) {
+        if (horizonMs > 0.0 && !Double.isNaN(horizonMs)) {
+            predictionHorizonNanos = (long) (horizonMs * 1_000_000.0);
+        }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (haveLibsLoaded) {
+            recordPrediction(event);
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private void recordPrediction(MotionEvent event) {
+        final boolean stylus = event.getPointerCount() > 0
+                && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
+        final boolean supported = stylus && Build.VERSION.SDK_INT >= 34;
+
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            boolean available = false;
+            if (supported) {
+                available = osPrediction().isAvailable(event);
+            }
+            // Written before super dispatches the press to Qt, so the
+            // predictor factory reads the availability of this stroke.
+            JNIWrappers.setPredictionAvailable(available);
+        }
+
+        if (!supported) {
+            return;
+        }
+
+        final MotionEvent predicted;
+        try {
+            predicted = osPrediction().recordAndPredict(event);
+        } catch (IllegalArgumentException error) {
+            // MotionPredictor rejects a stream that mixes input devices or
+            // pointers; the app's own predictor still handles the stroke.
+            Log.w(TAG, "MotionPredictor rejected an event", error);
+            return;
+        }
+        if (predicted == null) {
+            return;
+        }
+
+        final int history = predicted.getHistorySize();
+        final int count = history + 1;
+        final int[] dx = new int[count];
+        final int[] dy = new int[count];
+        final float[] dtMs = new float[count];
+        final float baseX = event.getX();
+        final float baseY = event.getY();
+        final long baseTime = event.getEventTime();
+
+        // History first and then the current sample, so the prediction grows
+        // from the oldest predicted point to the newest.
+        for (int i = 0; i < history; ++i) {
+            dx[i] = Math.round(predicted.getHistoricalX(i) - baseX);
+            dy[i] = Math.round(predicted.getHistoricalY(i) - baseY);
+            dtMs[i] = predicted.getHistoricalEventTime(i) - baseTime;
+        }
+        dx[history] = Math.round(predicted.getX() - baseX);
+        dy[history] = Math.round(predicted.getY() - baseY);
+        dtMs[history] = predicted.getEventTime() - baseTime;
+
+        // Qt's tablet path keys the event with getEventTime() in milliseconds
+        // and sends only the latest point, so coalescedCount is 1.
+        JNIWrappers.pushPredictedPoints(baseTime, dx, dy, dtMs);
+    }
+
+    @RequiresApi(api = 34)
+    private OsPrediction osPrediction() {
+        if (mOsPrediction == null) {
+            mOsPrediction = new OsPrediction(this);
+        }
+        return mOsPrediction;
+    }
+
+    /**
+     * Holds android.view.MotionPredictor behind an API 34 class, so the class
+     * of MainActivity loads on the API 28 minimum. The methods run only after
+     * the SDK_INT check in recordPrediction().
+     */
+    @RequiresApi(api = 34)
+    private static final class OsPrediction {
+        private final android.content.Context mContext;
+        private MotionPredictor mPredictor;
+        private int mDeviceId = -1;
+
+        OsPrediction(android.content.Context context) {
+            mContext = context;
+        }
+
+        // MotionPredictor expects the gestures of one input device at a time.
+        private void useDeviceOf(MotionEvent event) {
+            if (event.getDeviceId() != mDeviceId) {
+                mPredictor = new MotionPredictor(mContext);
+                mDeviceId = event.getDeviceId();
+            }
+        }
+
+        boolean isAvailable(MotionEvent event) {
+            useDeviceOf(event);
+            return mPredictor.isPredictionAvailable(event.getDeviceId(), event.getSource());
+        }
+
+        MotionEvent recordAndPredict(MotionEvent event) {
+            useDeviceOf(event);
+            mPredictor.record(event);
+            return mPredictor.predict(event.getEventTimeNanos() + predictionHorizonNanos);
+        }
     }
 
     @Override
@@ -359,7 +514,7 @@ public class MainActivity extends QtActivity {
 
     @SuppressWarnings("unused")
     public static void setLoaded(boolean loaded) {
-        Log.d(TAG, "setLoaded " + loaded);
+        Log.i(TAG, "setLoaded " + loaded);
         applicationLoaded = loaded;
         updateSplashDialog();
     }

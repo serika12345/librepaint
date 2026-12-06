@@ -1875,6 +1875,7 @@ set(kritaui_LIB_SRCS
     $<TARGET_OBJECTS:kritauinodemodelsetdataobjects>
 
     canvas/kis_canvas_widget_base.cpp
+    canvas/KisAndroidPrediction.cpp
     canvas/kis_canvas2.cpp
     canvas/KisCanvasFramePacer.cpp
     canvas/kis_canvas_tool_support.cpp

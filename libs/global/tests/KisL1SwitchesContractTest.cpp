@@ -21,6 +21,7 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_L1_MAXIMIZE_WINDOW");
         qunsetenv("LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION");
         qunsetenv("LIBREPAINT_L1_OPENGL_RENDERER");
+        qunsetenv("LIBREPAINT_STROKE_PREDICTION");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -29,6 +30,7 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::maximizeWindow(), false);
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
+        QCOMPARE(KisL1Switches::strokePrediction(), false);
     }
 
     void accessorsKeepTheFirstValueForTheProcess()
@@ -64,7 +66,11 @@ private Q_SLOTS:
             QCOMPARE(KisL1Switches::Detail::readDisableMoveCompression(), true);
             qputenv("LIBREPAINT_L1_MAXIMIZE_WINDOW", value);
             QCOMPARE(KisL1Switches::Detail::readMaximizeWindow(), true);
+            qputenv("LIBREPAINT_STROKE_PREDICTION", value);
+            QCOMPARE(KisL1Switches::Detail::readStrokePrediction(), true);
         }
+        qputenv("LIBREPAINT_STROKE_PREDICTION", "0");
+        QCOMPARE(KisL1Switches::Detail::readStrokePrediction(), false);
     }
 
     void openGLRendererAcceptsTheThreeConfigNames()

@@ -48,6 +48,13 @@ KRITAGLOBAL_EXPORT int framePacing();
 /// (LIBREPAINT_FRAME_PACING_MARGIN_US, 0 to 16000); -1 keeps the default.
 /// Removal condition: as framePacing().
 KRITAGLOBAL_EXPORT int framePacingMarginUs();
+/// Forces the display-only stroke prediction on for the Android integration
+/// check (LIBREPAINT_STROKE_PREDICTION). The check starts a release build
+/// whose settings cannot be edited, so it needs an environment switch.
+/// Removal condition: remove when the check can enable the prediction through
+/// the app setting, or when the prediction is always on and the check no
+/// longer needs the switch.
+KRITAGLOBAL_EXPORT bool strokePrediction();
 
 namespace Detail
 {
@@ -60,6 +67,7 @@ KRITAGLOBAL_EXPORT bool readDisableMoveCompression();
 KRITAGLOBAL_EXPORT QString readOpenGLRenderer();
 KRITAGLOBAL_EXPORT int readFramePacing();
 KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
+KRITAGLOBAL_EXPORT bool readStrokePrediction();
 }
 }
 
