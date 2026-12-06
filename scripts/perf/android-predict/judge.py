@@ -9,7 +9,8 @@ stroke:
 - which predictor was chosen (own predictor below API 34, AndroidSystem on
   API 34 and later when the OS reports the stroke as predictable);
 - whether the prediction was drawn (a prediction_point row);
-- whether it was cleared at the pen lift and no point was drawn after it;
+- whether it was cleared at the pen lift and no point was drawn after the
+  pen-lift event of the stroke;
 - whether the injected move events stayed within the 20 ms gap of the Kalman
   history for enough strokes;
 - that at least one stroke paused before the pen lift and its prediction
@@ -61,8 +62,8 @@ class Stroke:
         self.points = 0
         self.clears: list[tuple[int, int]] = []
         self.last_event_time = 0
-        self.last_clear_reason: int | None = None
-        self.points_after_clear = 0
+        self.up_time: int | None = None
+        self.points_after_up = 0
         self.misses = 0
         self.row_count = 0
 
@@ -83,7 +84,7 @@ def group_strokes(rows) -> tuple[list[Stroke], collections.Counter]:
     availability: int | None = None
     policies = collections.Counter()
 
-    for time, event, _x, _y, extra in rows:
+    for time, event, x, _y, extra in rows:
         if event == "prediction_os_available":
             availability = extra
             continue
@@ -98,6 +99,15 @@ def group_strokes(rows) -> tuple[list[Stroke], collections.Counter]:
             strokes.append(current)
             availability = None
             continue
+        if event == "qt_event" and int(x) == 4:
+            # The pen lift ends the stroke; a prediction point after this time
+            # is an error even when an earlier clear had another reason. An
+            # availability mark seen up to here belongs to another pointer
+            # and must not reach the next pen stroke.
+            if current is not None and current.up_time is None:
+                current.up_time = time
+            availability = None
+            continue
         if current is None:
             continue
         current.row_count += 1
@@ -106,11 +116,10 @@ def group_strokes(rows) -> tuple[list[Stroke], collections.Counter]:
             current.updates.append(extra)
         elif event == "prediction_point":
             current.points += 1
-            if current.last_clear_reason in (1, 3):
-                current.points_after_clear += 1
+            if current.up_time is not None and time > current.up_time:
+                current.points_after_up += 1
         elif event == "prediction_clear":
             current.clears.append((time, extra))
-            current.last_clear_reason = extra
         elif event == "prediction_miss":
             current.misses += 1
 
@@ -148,6 +157,7 @@ def judge(args) -> list[str]:
             f"stroke={stroke.number} source={stroke.source} "
             f"availability={stroke.availability} updates={len(stroke.updates)} "
             f"points={stroke.points} clears={clears} misses={stroke.misses} "
+            f"pen_up={stroke.up_time is not None} "
             f"max_gap_ms={stroke.max_gap_ms()} duration_ms={stroke.duration_ms()}"
         )
 
@@ -186,10 +196,15 @@ def judge(args) -> list[str]:
             anomalies.append(
                 f"stroke {stroke.number}: no pen-lift clear, last clear is {final_clear}"
             )
-        if stroke.points_after_clear:
+        if stroke.points > 0 and stroke.up_time is None:
             anomalies.append(
-                f"stroke {stroke.number}: {stroke.points_after_clear} prediction "
-                "points after the last clear"
+                f"stroke {stroke.number}: no pen-up event, so a point after it "
+                "cannot be checked"
+            )
+        if stroke.points_after_up:
+            anomalies.append(
+                f"stroke {stroke.number}: {stroke.points_after_up} prediction "
+                "points after the pen lift"
             )
         if stroke.max_gap_ms() <= args.max_gap_ms and len(stroke.updates) >= 5:
             fast_strokes += 1
