@@ -25,7 +25,10 @@ The record skips the `#` metadata lines and reads the columns
 `time,event,x,y,extra,thread`.
 
 Usage:
-  ios_prediction_check.py LATENCY.csv
+  ios_prediction_check.py LATENCY.csv [--expected-source N]
+
+The expected source defaults to 3 (IosSystem); pass 4 to check Android
+records with the same event counting.
 """
 
 from __future__ import annotations
@@ -38,9 +41,9 @@ from pathlib import Path
 HEADER = "time,event,x,y,extra,thread"
 
 
-def read_events(path: Path) -> list[tuple[str, int]]:
-    """Return (event, extra) for each data row of the latency record."""
-    events: list[tuple[str, int]] = []
+def read_rows(path: Path) -> list[tuple[int, str, float, float, int]]:
+    """Return one (time, event, x, y, extra) tuple per data row."""
+    rows: list[tuple[int, str, float, float, int]] = []
     with path.open(newline="", encoding="utf-8", errors="replace") as handle:
         for line in handle:
             if line.startswith("#"):
@@ -51,14 +54,22 @@ def read_events(path: Path) -> list[tuple[str, int]]:
             if len(fields) < 5:
                 continue
             try:
+                time = int(fields[0])
+                x = float(fields[2])
+                y = float(fields[3])
                 extra = int(fields[4])
             except ValueError:
                 continue
-            events.append((fields[1], extra))
-    return events
+            rows.append((time, fields[1], x, y, extra))
+    return rows
 
 
-def count_events(events: list[tuple[str, int]]) -> dict[str, int]:
+def read_events(path: Path) -> list[tuple[str, int]]:
+    """Return (event, extra) for each data row of the latency record."""
+    return [(row[1], row[4]) for row in read_rows(path)]
+
+
+def count_events(events: list[tuple[str, int]], expected_source: int = 3) -> dict[str, int]:
     counters = collections.Counter()
     update_keys: set[int] = set()
     clear_reasons: collections.Counter[int] = collections.Counter()
@@ -66,7 +77,7 @@ def count_events(events: list[tuple[str, int]]) -> dict[str, int]:
     for event, extra in events:
         if event == "prediction_source":
             counters["strokes"] += 1
-            if extra == 3:
+            if extra == expected_source:
                 counters["ios_strokes"] += 1
         elif event == "prediction_os_entry":
             counters["os_entries"] += 1
@@ -102,9 +113,15 @@ def main() -> int:
         description="Check the system prediction events of an iPad latency record."
     )
     parser.add_argument("record", help="latency CSV collected from the device")
+    parser.add_argument(
+        "--expected-source",
+        type=int,
+        default=3,
+        help="KisStrokePredictionSource value of the expected strokes (default 3, IosSystem)",
+    )
     arguments = parser.parse_args()
 
-    counters = count_events(read_events(Path(arguments.record)))
+    counters = count_events(read_events(Path(arguments.record)), arguments.expected_source)
     rate = match_rate(counters.get("miss_missing", 0), counters.get("update_keys", 0))
 
     order = [
@@ -127,7 +144,7 @@ def main() -> int:
     anomalies: list[str] = []
     if counters.get("ios_strokes", 0) == 0:
         anomalies.append(
-            "ios_strokes: no prediction_source row carries extra == 3"
+            f"ios_strokes: no prediction_source row carries extra == {arguments.expected_source}"
         )
     if counters.get("update_keys", 0) < 200:
         anomalies.append(
