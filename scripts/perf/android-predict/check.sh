@@ -159,8 +159,9 @@ python3 "$repo_root/scripts/perf/pen-latency/canvas.py" "$canvas"
 "${adb_cmd[@]}" push "$canvas" "$device_files/canvas.png" >/dev/null
 "${adb_cmd[@]}" shell rm -f "$device_files/latency.csv"
 
-# Write one uinput stylus recording for all strokes. The JSON-like format of
-# Android 13 needs every number as a quoted string; the codes are
+# Write one uinput stylus recording for all strokes. Every number is a quoted
+# string; the configuration types are the symbolic UI_SET_* labels that the
+# JsonStyleParser of current Android versions accepts. The codes are
 # EV_KEY/EV_ABS/EV_SYN, BTN_TOOL_PEN/BTN_TOUCH, ABS_X/ABS_Y/ABS_PRESSURE and
 # INPUT_PROP_DIRECT.
 #
@@ -203,10 +204,10 @@ with open(out, "w", encoding="utf-8") as handle:
         "pid": "0x2c43",
         "bus": "usb",
         "configuration": [
-            {"type": "0x40045564", "data": ["0x1", "0x3", "0x0"]},
-            {"type": "0x40045565", "data": ["0x14a", "0x140", "0x14b"]},
-            {"type": "0x40045567", "data": ["0x0", "0x1", "0x18"]},
-            {"type": "0x4004556e", "data": ["0x1"]},
+            {"type": "UI_SET_EVBIT", "data": ["0x1", "0x3", "0x0"]},
+            {"type": "UI_SET_KEYBIT", "data": ["0x14a", "0x140", "0x14b"]},
+            {"type": "UI_SET_ABSBIT", "data": ["0x0", "0x1", "0x18"]},
+            {"type": "UI_SET_PROPBIT", "data": ["0x1"]},
         ],
         "abs_info": [
             {"code": "0x0", "info": {"value": "0", "minimum": "0", "maximum": str(X_MAX),
@@ -334,7 +335,11 @@ if (( paused == 0 )); then
     echo "error: the pause stroke did not reach the probe; see $result" >&2
 fi
 "${adb_cmd[@]}" exec-out screencap -p >"$result/pause.png"
-wait "$uinput_pid"
+if ! wait "$uinput_pid"; then
+    "${adb_cmd[@]}" logcat -d -s UINPUT:* >"$result/uinput.log" 2>&1 || true
+    echo "error: the stylus injection failed; see $result/uinput.log" >&2
+    exit 1
+fi
 sleep 0.3
 "${adb_cmd[@]}" exec-out screencap -p >"$result/after_up.png"
 
