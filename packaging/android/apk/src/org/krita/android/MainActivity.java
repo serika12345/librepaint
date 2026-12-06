@@ -14,6 +14,7 @@ import android.app.ApplicationExitInfo;
 import android.app.ForegroundServiceStartNotAllowedException;
 import android.app.ServiceStartNotAllowedException;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -70,10 +71,13 @@ public class MainActivity extends QtActivity {
                     "Unable to apply the Qt Android accessibility workaround", error);
         }
 
-        // A release APK cannot be started with Qt's extraenvvars, so the
-        // device check passes its environment switches as LIBREPAINT_*
-        // intent extras and this copies them before Qt reads the environment.
-        copyLibrepaintEnvironment(getIntent());
+        // The device check starts a debuggable APK with its environment
+        // switches as LIBREPAINT_* intent extras. MainActivity is exported, so
+        // it applies those extras to the process environment only when the
+        // application is debuggable; a release build ignores them.
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            copyLibrepaintEnvironment(getIntent());
+        }
 
         currentActivity = this;
 

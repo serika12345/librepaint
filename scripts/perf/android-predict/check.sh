@@ -83,6 +83,10 @@ echo "result: $result"
 # Build or locate the product APK.
 if [[ -z "$apk" ]]; then
     if (( do_build )); then
+        # MainActivity applies the check's LIBREPAINT_* intent extras only to
+        # a debuggable process, so this build marks the release APK debuggable
+        # through the Gradle property read by packaging/android/apk/build.gradle.
+        export ORG_GRADLE_PROJECT_librepaintDebuggable=1
         mapfile -t product < <(cd "$repo_root" && scripts/build-incremental android package-product)
         apk=${product[-2]}
     else
@@ -94,6 +98,17 @@ fi
 [[ -f "$apk" ]] || { echo "error: product APK not found: $apk" >&2; exit 1; }
 apk=$(cd "$(dirname "$apk")" && pwd -P)/$(basename "$apk")
 echo "apk: $apk"
+
+# The check passes its switches as intent extras, which the app honors only
+# when it is debuggable. Reject an APK from a plain product build.
+aapt2=${ANDROID_SDK_ROOT:+$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2}
+aapt2=${aapt2:-$(command -v aapt2 || true)}
+[[ -x "$aapt2" ]] || { echo "error: aapt2 is unavailable" >&2; exit 1; }
+if ! "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" \
+        | grep -q 'android:debuggable'; then
+    echo "error: the APK is not debuggable: $apk" >&2
+    exit 1
+fi
 
 # Sign the release APK with a local test key: the product APK is unsigned.
 keystore="$result/signing/librepaint-test.p12"

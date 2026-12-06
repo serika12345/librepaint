@@ -180,6 +180,13 @@ android {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
                     'proguard-rules.pro'
+            // The device check starts this release APK with the LIBREPAINT_*
+            // intent extras that MainActivity applies only to a debuggable
+            // process. check.sh sets this Gradle property for its own build;
+            // the product build leaves it unset.
+            if (project.hasProperty('librepaintDebuggable')) {
+                debuggable true
+            }
         }
         nightly {
             initWith release
