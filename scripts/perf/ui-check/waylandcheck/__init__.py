@@ -9,23 +9,25 @@ runner reads the "ready" line of a state, captures, and the plugin moves on.
 
 States: start (main window), tablet (the runner draws one stroke with
 virtual_tablet.py), tablet_result (the tablet events the application
-received: count, pressure and tilt ranges), popup (brush preset chooser),
-docker (Layers docker floating), window (a second main window), done.
+received: count, pressure, tilt ranges and receiving widget classes),
+popup (brush preset chooser), docker (Layers docker floating), window (a
+second main window), palette (popup palette over the canvas), selection_bar
+(selection actions panel over a rectangular selection), done.
 """
 
 import json
 import os
 import time
 
-from krita import Extension, Krita
+from krita import Extension, Krita, Selection
 
 try:
-    from PyQt6.QtCore import QEvent, QObject, QTimer, Qt
-    from PyQt6.QtGui import QGuiApplication
+    from PyQt6.QtCore import QEvent, QObject, QPointF, QTimer, Qt
+    from PyQt6.QtGui import QGuiApplication, QMouseEvent
     from PyQt6.QtWidgets import QApplication, QWidget
 except ImportError:  # PyQt5 builds
-    from PyQt5.QtCore import QEvent, QObject, QTimer, Qt
-    from PyQt5.QtGui import QGuiApplication
+    from PyQt5.QtCore import QEvent, QObject, QPointF, QTimer, Qt
+    from PyQt5.QtGui import QGuiApplication, QMouseEvent
     from PyQt5.QtWidgets import QApplication, QWidget
 
 START_MS = 6000
@@ -49,18 +51,31 @@ def visible_popups():
     return popups
 
 
+def find_widget(root, class_name):
+    """Return the first widget of the given C++ class below root, or None."""
+    if root is None:
+        return None
+    for widget in [root] + root.findChildren(QWidget):
+        if widget.metaObject().className() == class_name:
+            return widget
+    return None
+
+
 class TabletRecorder(QObject):
-    """Keeps the pressure and tilt of every tablet event the application receives."""
+    """Keeps the pressure, tilt and receiving widget of every tablet event."""
 
     TYPES = (QEvent.Type.TabletPress, QEvent.Type.TabletMove, QEvent.Type.TabletRelease)
 
     def __init__(self):
         super().__init__()
         self.events = []
+        self.receivers = {}
 
     def eventFilter(self, watched, event):
         if event.type() in self.TYPES and len(self.events) < 20000:
             self.events.append((int(event.type()), event.pressure(), event.xTilt(), event.yTilt()))
+            name = watched.metaObject().className() if hasattr(watched, "metaObject") else type(watched).__name__
+            self.receivers[name] = self.receivers.get(name, 0) + 1
         return False
 
     def summary(self):
@@ -68,15 +83,18 @@ class TabletRecorder(QObject):
         values = lambda index: [entry[index] for entry in pressed]
         span = lambda items: [min(items), max(items)] if items else None
         return {"events": len(self.events), "pressed": len(pressed),
-                "pressure": span(values(1)), "x_tilt": span(values(2)), "y_tilt": span(values(3))}
+                "pressure": span(values(1)), "x_tilt": span(values(2)), "y_tilt": span(values(3)),
+                "receivers": self.receivers}
 
 
 class WaylandCheck(Extension):
     def __init__(self, parent):
         super().__init__(parent)
         self.out = os.environ.get("LIBREPAINT_UI_CHECK_OUT")
-        self.steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window, self.done]
+        self.steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
+                      self.palette, self.selection_bar, self.done]
         self.recorder = TabletRecorder()
+        self.restore_actions = []
 
     def setup(self):
         if self.out:
@@ -103,6 +121,23 @@ class WaylandCheck(Extension):
     def main_window(self):
         window = Krita.instance().activeWindow()
         return window.qwindow() if window else None
+
+    def first_window(self):
+        windows = Krita.instance().windows()
+        return windows[0].qwindow() if windows else None
+
+    def pump(self, milliseconds):
+        deadline = time.time() + milliseconds / 1000.0
+        while time.time() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.02)
+
+    def hide_extra_windows(self):
+        # The window state opens a second main window. Hide it so the palette
+        # and the selection bar act on the canvas of the first window.
+        for window in Krita.instance().windows()[1:]:
+            window.qwindow().hide()
+        QApplication.processEvents()
 
     def start(self):
         main = self.main_window()
@@ -152,7 +187,54 @@ class WaylandCheck(Extension):
         self.write("window", count=len(windows), visible=[bool(w.isVisible()) for w in windows],
                    rects=[rect(w) for w in windows])
 
+    def palette(self):
+        self.hide_extra_windows()
+        main = self.first_window()
+        palette = find_widget(main, "KisPopupPalette")
+        canvas = palette.parentWidget() if palette is not None else None
+        if canvas is not None:
+            # The default input profile binds "Show Popup Widget" to the right
+            # mouse button. Send that press and release to the canvas so the
+            # input manager opens the palette where a user's click does.
+            centre = canvas.rect().center()
+            global_centre = canvas.mapToGlobal(centre)
+            for kind, buttons in ((QEvent.Type.MouseButtonPress, Qt.MouseButton.RightButton),
+                                  (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton)):
+                QApplication.sendEvent(canvas, QMouseEvent(
+                    kind, QPointF(centre), QPointF(global_centre), Qt.MouseButton.RightButton,
+                    buttons, Qt.KeyboardModifier.NoModifier))
+            self.pump(500)
+        self.write("palette", found=palette is not None,
+                   visible=bool(palette and palette.isVisible()), rect=rect(palette))
+
+    def selection_bar(self):
+        main = self.first_window()
+        palette = find_widget(main, "KisPopupPalette")
+        if palette is not None:
+            palette.hide()
+        action = Krita.instance().action("enable_sap")
+        if action is not None and not action.isChecked():
+            # The action writes the panel's config key; done() puts it back.
+            action.trigger()
+            self.restore_actions.append(action)
+        document = Krita.instance().activeDocument()
+        if document is None and Krita.instance().documents():
+            document = Krita.instance().documents()[0]
+        if document is not None:
+            width, height = document.width(), document.height()
+            selection = Selection()
+            selection.select(width // 4, height // 4, width // 2, height // 2, 255)
+            document.setSelection(selection)
+        self.pump(1500)
+        buttons = [widget for widget in main.findChildren(QWidget)
+                   if widget.objectName() == "select-all" and widget.isVisible()]
+        button = buttons[0] if buttons else None
+        self.write("selection_bar", button=rect(button), visible=bool(button and button.isVisible()),
+                   buttons=len(buttons))
+
     def done(self):
+        for action in self.restore_actions:
+            action.trigger()
         self.write("done")
 
 

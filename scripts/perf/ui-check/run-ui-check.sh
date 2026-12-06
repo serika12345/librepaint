@@ -5,7 +5,8 @@
 # (scripts/perf/ui-check/waylandcheck) and captures the screen at every state
 # the plugin records: the main window, a stroke drawn with a virtual pen
 # tablet (virtual_tablet.py), the brush preset popup, the floating Layers
-# docker and a second main window. check_ui.py judges the result.
+# docker, a second main window, the popup palette and the selection actions
+# panel. check_ui.py judges the result.
 #
 # Usage: [UI_CHECK_SESSION=gnome|xorg|kwin] run-ui-check.sh OUT_DIR -- COMMAND [ARGS...]
 #   gnome (default) uses the logged-in GNOME session of this Linux host and
@@ -122,7 +123,7 @@ LIBREPAINT_UI_CHECK_OUT=$states HOME=$work/home XDG_CONFIG_HOME=$work/home/confi
 app=$!
 
 seen=0
-deadline=$((SECONDS + 150))
+deadline=$((SECONDS + 210))
 while [ "$SECONDS" -lt "$deadline" ]; do
   lines=$(wc -l < "$states")
   while [ "$seen" -lt "$lines" ]; do
@@ -141,5 +142,5 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   kill -0 "$app" 2> /dev/null || { echo "the application exited before the check finished" >&2; exit 1; }
   sleep 0.5
 done
-echo "the check did not finish within 150 seconds" >&2
+echo "the check did not finish within 210 seconds" >&2
 exit 1
