@@ -1207,6 +1207,14 @@ systemctl --user list-units "q*" "librepaint-*" "l1-*" "l2-*" "win-*" --no-legen
 ソース配置とCMake構成を作り、以後は`build krita`が変更された翻訳単位とDLLだけを更新する。
 `nix/windows`を変えたときは新しい木が作られる。
 
+端末へ構築物をコピーするときは、`./scripts/build-incremental windows build`を対象なしで実行する。
+`krita`ターゲットは`krita.dll`と`libkrita*.dll`だけを更新するため、
+`kritadefaultpaintops.dll`などのプラグインは古いまま残る。
+続いて`python3 scripts/platform/check-windows-dll-imports.py`を実行し、
+`bin`の`krita*.dll`、`libkrita*.dll`、`LibrePaint.exe`が同じディレクトリーのDLLから
+取り込む名前をすべて輸出していることを確認する。検査が0件の欠落を報告してから端末へコピーする。
+スクリプトは引数を省くと`build-incremental windows path`が示す木の`bin`を検査する。
+
 Windowsは正式版Qtだけを使う。Qtの定義は`nix/windows/krita.nix`の`qt`
 （nixpkgsの`qt6Packages`のMinGW交差構築）を使う。依存だけの出力
 `windows-dependencies`は、Qt・KDE Frameworks・コーデックをアプリの束ねから分けて
