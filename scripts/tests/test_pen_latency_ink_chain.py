@@ -82,7 +82,12 @@ def synthetic_run(directory):
     swap1 = end1 + 2_500
     rows.append((pull1, "pacer_pull", 10_000.0, 1_100.0, 1_200, 1))
     rows.append((dirty1, "stroke_dirty_issued", 0.0, 0.0, 0, 2))
-    rows.append((projection1, "projection_update", 0.0, 0.0, 0, 1))
+    rows.append((dirty1 + 700, "canvas_cache_updated", 0.0, 0.0, 0, 2))
+    rows.append((projection1 - 500, "projection_pickup", 0.0, 0.0, 0, 1))
+    rows.append((projection1, "projection_update", 0.0, 0.0, 2, 1))
+    # A second pickup between the two issued frames.
+    rows.append((projection1 + 40_000, "projection_update", 0.0, 0.0, 2, 1))
+    rows.append((projection1 + 40_100, "projection_pickup", 0.0, 0.0, 1, 1))
     rows.append((issue1, "pacer_issue",
                  float(TARGET1 - issue1) / 10.0, 0.0, 1, 1))
     rows.append((begin1, "paintgl_begin", 0.0, 0.0, 0, 1))
@@ -158,8 +163,16 @@ class InkChainTest(unittest.TestCase):
         self.assertAlmostEqual(first["issue_begin"], 0.26, places=2)
         self.assertEqual(first["display_index"], first["target_index"])
         self.assertFalse(first["late"])
+        self.assertEqual(first["pickup_extra"], 0)
+        self.assertAlmostEqual(first["pickup_lag"], 0.05, places=2)
+        self.assertAlmostEqual(first["dirty_cache"], 0.07, places=2)
+        self.assertAlmostEqual(first["cache_projection"], 0.14, places=2)
+        self.assertFalse(first["update_after_target_issue"])
         second = chains[1]
         self.assertEqual(second["display_index"], second["target_index"])
+
+    def test_uploads_per_issued_frame(self):
+        self.assertEqual(self.run["issue_uploads"], [2])
 
     def test_unanswered_pull(self):
         self.assertEqual(len(self.run["unanswered"]), 1)

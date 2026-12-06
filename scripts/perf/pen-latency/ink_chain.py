@@ -25,7 +25,11 @@ captured display change.
 Steady motion is the span from the first to the last stroke_dirty_issued of
 a stroke. Chain rows are the pulls from one refresh before the first dirty
 to the last dirty, so the pull that produced the first steady dirty is
-included.
+included. For a build that marks projection_pickup, each chain also names
+the pickup that delivered the projection (extra 0 at the event loop turn,
+1 just before the issue). The summary counts the projection_update marks
+between consecutive pacer_issue rows, which stands in for the uploads of
+one issued frame when the build has no per-upload mark.
 
 Usage: ink_chain.py [--json OUT] RUN_DIR [RUN_DIR ...]
 """
@@ -42,6 +46,7 @@ import sys
 DEFAULT_MARGIN_MS = 1.0
 PROJECTION_LIMIT_NS = 200_000_000
 PRESENT_LIMIT_NS = 2_000_000
+PICKUP_LIMIT_TICKS = 20_000  # 2 ms at the 10 MHz probe clock
 ISSUE_TARGET_TICKS = 200
 # A capture frame is written after the vertical blank it shows; the measured
 # offset stays under 3.2 ms, less than half a refresh.
@@ -144,6 +149,17 @@ def first_at_or_after(sequence, target):
     return sequence[index] if index < len(sequence) else None
 
 
+def nearest_with_distance(sequence, target, limit):
+    """(value, distance) of the closest element, or (None, None)."""
+    index = bisect.bisect_left(sequence, target)
+    candidates = [sequence[i] for i in (index - 1, index) if 0 <= i < len(sequence)]
+    if not candidates:
+        return None, None
+    choice = min(candidates, key=lambda value: abs(value - target))
+    distance = abs(choice - target)
+    return (choice, distance) if distance <= limit else (None, None)
+
+
 def nearest(sequence, target, limit):
     index = bisect.bisect_left(sequence, target)
     candidates = [sequence[i] for i in (index - 1, index) if 0 <= i < len(sequence)]
@@ -201,6 +217,9 @@ def analyze_run(directory):
     issues = events.get("pacer_issue", [])
     dirty = [row[0] for row in events.get("stroke_dirty_issued", [])]
     projection = [row[0] for row in events.get("projection_update", [])]
+    pickups = sorted((row[0], row[3]) for row in events.get("projection_pickup", []))
+    pickup_times = [row[0] for row in pickups]
+    cache_updates = [row[0] for row in events.get("canvas_cache_updated", [])]
     paint_begin = [row[0] for row in events.get("paintgl_begin", [])]
     paint_end = [row[0] for row in events.get("paintgl_end", [])]
     swapped = [row[0] for row in events.get("frame_swapped", [])]
@@ -267,6 +286,17 @@ def analyze_run(directory):
 
         target_issue = pull_issue(issues, time, target)
         late = projected is None or target_issue is None or projected > target_issue[0]
+        pickup = None
+        pickup_distance = None
+        pickup_extra = None
+        if projected is not None:
+            pickup, pickup_distance = nearest_with_distance(
+                pickup_times, projected, PICKUP_LIMIT_TICKS)
+            if pickup is not None:
+                pickup_extra = pickups[bisect.bisect_left(pickup_times, pickup)][1]
+        cache_time = first_at_or_after(cache_updates, update)
+        if cache_time is not None and (projected is None or cache_time > projected):
+            cache_time = None
         if present_shown is not None:
             present_difference.append((present_shown - displayed) * tick_ns / 1e6)
         chains.append({
@@ -307,6 +337,15 @@ def analyze_run(directory):
             "issue_to_target": (target - issue[0]) * tick_ns / 1e6,
             "end_to_display": (displayed - end) * tick_ns / 1e6,
             "end_to_target": (target - end) * tick_ns / 1e6,
+            "pickup_extra": pickup_extra,
+            "pickup_lag": (None if pickup is None
+                           else pickup_distance * tick_ns / 1e6),
+            "dirty_cache": (None if cache_time is None
+                            else (cache_time - update) * tick_ns / 1e6),
+            "cache_projection": (None if cache_time is None or projected is None
+                                 else (projected - cache_time) * tick_ns / 1e6),
+            "update_after_target_issue": (None if target_issue is None
+                                          else update > target_issue[0]),
             "period": period * tick_ns / 1e6,
         })
 
@@ -367,6 +406,12 @@ def analyze_run(directory):
             "begin_display": (displayed - begin) * tick_ns / 1e6,
         })
 
+    issue_uploads = []
+    issue_times = [row[0] for row in issues]
+    for first, second in zip(issue_times, issue_times[1:]):
+        issue_uploads.append(bisect.bisect_left(projection, second)
+                             - bisect.bisect_left(projection, first))
+
     return {
         "directory": directory,
         "frequency": frequency,
@@ -375,6 +420,7 @@ def analyze_run(directory):
         "dirty": len(dirty),
         "steady_pulls": steady_pulls,
         "chains": chains,
+        "issue_uploads": issue_uploads,
         "unanswered": unanswered,
         "all_unanswered": all_unanswered,
         "starts": start_rows,
@@ -465,13 +511,22 @@ def summarize(runs):
     late = [row for row in chains if row["display_index"] > row["target_index"]]
     late_causes = collections.Counter()
     budget_exceeded = collections.Counter()
+    late_pickup_paths = collections.Counter()
+    late_projection_pickup_paths = collections.Counter()
+    late_dirty_relation = collections.Counter()
     for row in late:
+        late_pickup_paths[row["pickup_extra"]] += 1
         if row["projected"] is None:
             late_causes["no projection_update"] += 1
         elif row["target_issue"] is None:
             late_causes["no issue for the pull target"] += 1
         elif row["projected"] > row["target_issue"]:
             late_causes["dirty->projection after the target issue"] += 1
+            late_projection_pickup_paths[row["pickup_extra"]] += 1
+            if row["update_after_target_issue"]:
+                late_dirty_relation["dirty after the target issue"] += 1
+            else:
+                late_dirty_relation["dirty before the target issue"] += 1
         elif row["target_issue"] > row["target_ticks"]:
             late_causes["pacer issue after the target"] += 1
         elif row["end"] > row["target_ticks"]:
@@ -493,7 +548,8 @@ def summarize(runs):
                 and row["end"] <= row["target_ticks"]:
             budget_exceeded["present closer to the target than the margin"] += 1
     late_links = {}
-    for name in ("pull_dirty", "dirty_projection", "update_issue", "issue_render",
+    for name in ("pull_dirty", "dirty_projection", "dirty_cache", "cache_projection",
+                 "pickup_lag", "update_issue", "issue_render",
                  "end_to_display", "issue_to_target", "end_to_target",
                  "dirty_projection_minus_slack"):
         values = [row[name] for row in late if row[name] is not None]
@@ -526,6 +582,9 @@ def summarize(runs):
     present = [value for run in runs for value in run["present_difference_ms"]]
     swap_present = [row["swap_present"] for row in chains if row["swap_present"] is not None]
     present_matched = len(swap_present)
+    uploads = collections.Counter()
+    for run in runs:
+        uploads.update(run["issue_uploads"])
     return {
         "runs": len(runs),
         "chains": len(chains),
@@ -535,6 +594,15 @@ def summarize(runs):
         "late_causes": dict(late_causes),
         "budget_exceeded": dict(budget_exceeded),
         "late_links": late_links,
+        "late_pickup_paths": {
+            "none" if key is None else str(key): value
+            for key, value in sorted(late_pickup_paths.items(), key=lambda item: str(item[0]))},
+        "late_projection_pickup_paths": {
+            "none" if key is None else str(key): value
+            for key, value in sorted(late_projection_pickup_paths.items(),
+                                     key=lambda item: str(item[0]))},
+        "late_dirty_relation": dict(late_dirty_relation),
+        "issue_uploads": {str(key): value for key, value in sorted(uploads.items())},
         "comparison": comparison,
         "unanswered": dict(unanswered),
         "all_unanswered": dict(all_unanswered),
@@ -610,6 +678,9 @@ def print_report(run, summary):
               % (name, values["n"], values["p50"], values["p90"], values["p99"]))
     print("  display vs target: %s" % summary["delta"])
     print("  late causes: %s" % summary["late_causes"])
+    print("  late pickup paths: %s" % summary["late_pickup_paths"])
+    print("  late projection pickup paths: %s" % summary["late_projection_pickup_paths"])
+    print("  projection updates per issued frame: %s" % summary["issue_uploads"])
     print("  unanswered: %s" % summary["unanswered"])
     print("  hover begin->display p50 %.2f p90 %.2f p99 %.2f (n %d)"
           % (summary["hover"]["begin_display_p50"], summary["hover"]["begin_display_p90"],
