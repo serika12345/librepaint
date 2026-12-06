@@ -319,7 +319,7 @@
    "pom": "sha256-O7RSgN8d0clrmgFySmFFZrfWDTNFP81SwsdB+ZmcOk4="
   },
   "play-sdk/index/snapshot": {
-   "gz": "sha256-3IRF1v2J+2WOdNM98rOA0BWnXO+ZCINzeJnuK0PbQdI="
+   "gz": "sha256-GPySiaYcLWDzYd+NTqdmlfUl8es1dJwGYPNVxR3tMdA="
   }
  },
  "https://maven.google.com": {
@@ -327,13 +327,13 @@
    "xml": "sha256-ZWnZ8+fISPEq46XpbjpevKMDwzykHuO2yMSMpzYckrA="
   },
   "androidx/core/group-index": {
-   "xml": "sha256-ymF3q/tqF9HgO8yPnOSjl2GWq9ygMjaa3J6WoV+kO+E="
+   "xml": "sha256-e1skKF16JhSXhT60slr6tPW06Xti4kzvB8Qs5wZy11o="
   },
   "com/android/tools/build/group-index": {
-   "xml": "sha256-oEJAiD2jl6MyKPPT7d13IZ/i24yd6Kfl+eKPIMHC6Mw="
+   "xml": "sha256-o5kffrmP5l74E9pQZmBtx5AadKHragCTGfIkfzcdSdk="
   },
   "master-index": {
-   "xml": "sha256-bSHnsKAmpz5WAp1Ja3cXJLGrqMM4UEqX4MwQeItX0ZE="
+   "xml": "sha256-pmf5qyFqnhS0dxKAVKmhKOCTUrujw+Xyxxof835d+qc="
   }
  },
  "https://repo.maven.apache.org/maven2": {
