@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QVector>
 
+#include <functional>
 #include <memory>
 
 /**
@@ -68,6 +69,14 @@ public:
 
     /// The canvas has an update to show; it is issued with the next frame.
     void requestFrame();
+    /// A projection notification arrived. The canvas handler is called once
+    /// at the next event loop turn for all notifications until then, and
+    /// again before the next issued frame.
+    void requestProjectionPickup();
+    /// The canvas drains the projection updates that are waiting in its
+    /// queue. It runs on the GUI thread. It returns true when it took at
+    /// least one update that the next frame must show.
+    void setProjectionPickupHandler(std::function<bool()> handler);
     /// The canvas projection received image data.
     void notifyProjectionUpdated();
     /// The canvas finished painting a frame and hands it to the window
@@ -88,6 +97,7 @@ private:
     void schedule();
     void onPullTimer();
     void onIssueTimer();
+    void onPickupTimer();
     void issue(IssueReason reason);
     void armTimer(QTimer &timer, qint64 atNs, qint64 nowNs);
 
@@ -100,6 +110,8 @@ private:
 
     QTimer m_pullTimer;
     QTimer m_issueTimer;
+    QTimer m_pickupTimer;
+    std::function<bool()> m_projectionPickupHandler;
 
     bool m_pending = false;
     qint64 m_targetVBlankNs = 0;

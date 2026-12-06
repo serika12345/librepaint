@@ -328,6 +328,7 @@ private Q_SLOTS:
     void slotSelectionChanged();
 
     void slotDoCanvasUpdate();
+    void slotCanvasCacheUpdated();
 
     void bootstrapFinished();
 
@@ -364,6 +365,9 @@ private:
     Q_DISABLE_COPY(KisCanvas2)
 
     void requestCanvasUpdateMaybeCompressed();
+    void notifyCanvasCacheUpdated();
+    bool uploadPendingProjectionUpdates(bool dispatch);
+    bool pickupPendingProjectionUpdates();
     void connectCurrentCanvas();
     void createCanvas(bool useOpenGL);
     void createQPainterCanvas();

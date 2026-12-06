@@ -30,7 +30,10 @@ class QCoreApplication;
  * stroke_paint, stroke_dab (the stroke job has painted its dab into the paint
  * device), stroke_dirty_issued (the stroke asks the canvas to redraw; x/y =
  * the newest painted point in image pixels, extra = its event time in ms),
- * projection_update, canvas_update_dispatch, canvas_busy_defer,
+ * projection_update (extra 0 = the frameRenderStartCompressor timer, 1 = its
+ * immediate emission, 2 = a paced canvas pickup), canvas_cache_updated,
+ * projection_pickup (extra 1 = taken just before the pacer issues a frame),
+ * canvas_update_dispatch, canvas_busy_defer,
  * canvas_update_issued, outline_state, canvas_outline_doc,
  * canvas_outline_wdg, canvas_paint_event, canvas_initialize_gl,
  * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped. On Wayland,

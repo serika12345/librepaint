@@ -76,6 +76,8 @@ class KisCanvasFramePacerContractTest : public QObject
 private Q_SLOTS:
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
     void activeStrokeIsPulledBeforeTheIssue();
+    void projectionArrivingAfterThePullIsPickedUpBeforeTheIssue();
+    void notificationsBeforeTheTurnCauseOnePickup();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
 };
 
@@ -157,6 +159,82 @@ void KisCanvasFramePacerContractTest::activeStrokeIsPulledBeforeTheIssue()
     QVERIFY(!reasons.isEmpty());
     QVERIFY2(reasons.count(int(KisCanvasFramePacer::ProjectionAfterPull)) >= reasons.size() - 1,
              "the updates did not follow the pulled projection");
+}
+
+void KisCanvasFramePacerContractTest::projectionArrivingAfterThePullIsPickedUpBeforeTheIssue()
+{
+    auto state = std::make_shared<TimingState>();
+    state->clock.start();
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    QStringList order;
+    bool projectionReady = false;
+    bool pickupSawProjection = false;
+    pacer.setProjectionPickupHandler([&] {
+        if (!projectionReady) return false;
+        projectionReady = false;
+        order << QStringLiteral("pickup");
+        pickupSawProjection = true;
+        return true;
+    });
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        order << QStringLiteral("issue");
+    });
+
+    // The stroke answers the first pull, but its projection update reaches the
+    // canvas after the pull and before the issue. The pacer must take it in
+    // that window whether its event loop turn comes before the issue or not.
+    int pulls = 0;
+    const QMetaObject::Connection answer =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
+            pulls++;
+            if (pulls != 1) return;
+            order << QStringLiteral("pull");
+            pacer.requestFrame();
+            projectionReady = true;
+            pacer.requestProjectionPickup();
+        });
+
+    clock->strokeStarted();
+    QElapsedTimer wait;
+    wait.start();
+    while (!order.contains(QStringLiteral("issue")) && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    clock->strokeEnded();
+    disconnect(answer);
+
+    QVERIFY(!order.isEmpty() && order.first() == QStringLiteral("pull"));
+    QVERIFY(pickupSawProjection);
+    QCOMPARE(order.count(QStringLiteral("pickup")), 1);
+    QVERIFY(order.contains(QStringLiteral("issue")));
+    QVERIFY2(order.indexOf(QStringLiteral("pickup")) < order.indexOf(QStringLiteral("issue")),
+             qPrintable(order.join(QStringLiteral(", "))));
+}
+
+void KisCanvasFramePacerContractTest::notificationsBeforeTheTurnCauseOnePickup()
+{
+    auto state = std::make_shared<TimingState>();
+    state->clock.start();
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+
+    int pickups = 0;
+    bool updateWaiting = true;
+    pacer.setProjectionPickupHandler([&] {
+        if (!updateWaiting) return false;
+        updateWaiting = false;
+        pickups++;
+        return true;
+    });
+
+    // One stroke update produces several projection notifications; they are
+    // coalesced into one pickup at the next event loop turn.
+    pacer.requestProjectionPickup();
+    pacer.requestProjectionPickup();
+    runEventLoop(30);
+
+    QCOMPARE(pickups, 1);
 }
 
 void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnce()

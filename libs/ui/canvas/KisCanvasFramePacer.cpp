@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -151,8 +152,11 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
         timer->setSingleShot(true);
         timer->setTimerType(Qt::PreciseTimer);
     }
+    m_pickupTimer.setSingleShot(true);
+    m_pickupTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_pullTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onPullTimer);
     connect(&m_issueTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onIssueTimer);
+    connect(&m_pickupTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onPickupTimer);
 
     KisFramePullClock *clock = KisFramePullClock::instance();
     clock->addPacingCanvas();
@@ -180,6 +184,18 @@ void KisCanvasFramePacer::requestFrame()
 {
     m_pending = true;
     schedule();
+}
+
+void KisCanvasFramePacer::requestProjectionPickup()
+{
+    if (!m_projectionPickupHandler) return;
+    if (m_pickupTimer.isActive()) return;
+    m_pickupTimer.start(0);
+}
+
+void KisCanvasFramePacer::setProjectionPickupHandler(std::function<bool()> handler)
+{
+    m_projectionPickupHandler = std::move(handler);
 }
 
 void KisCanvasFramePacer::notifyProjectionUpdated()
@@ -295,9 +311,31 @@ void KisCanvasFramePacer::onIssueTimer()
     schedule();
 }
 
+void KisCanvasFramePacer::onPickupTimer()
+{
+    if (!m_projectionPickupHandler) return;
+
+    // The projection notification waited for this event loop turn; take every
+    // update that arrived before it in one pickup.
+    KisLatencyProbe::mark("projection_pickup", 0, 0, 0);
+    const bool tookUpdates = m_projectionPickupHandler();
+    if (!tookUpdates) return;
+
+    requestFrame();
+    notifyProjectionUpdated();
+}
+
 void KisCanvasFramePacer::issue(IssueReason reason)
 {
     m_issueTimer.stop();
+
+    // A projection update may have reached the canvas queue after the pull
+    // and before this frame; its notification may still be queued for the GUI
+    // thread. Take the queue now, so the frame carries what is already there.
+    m_pickupTimer.stop();
+    if (m_projectionPickupHandler && m_projectionPickupHandler()) {
+        KisLatencyProbe::mark("projection_pickup", 0, 0, 1);
+    }
 
     const qint64 now = m_timing->nowNs();
     if (reason != NoDisplayTiming) {

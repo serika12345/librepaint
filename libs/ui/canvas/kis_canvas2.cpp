@@ -267,6 +267,9 @@ public:
     QSharedPointer<CanvasInputActionGroupsMaskInterface> inputActionGroupsMaskInterface;
 
     KisSignalCompressor frameRenderStartCompressor;
+    // The frameRenderStartCompressor emits on start() when it is idle and on
+    // its timer otherwise; the probe records which path produced the update.
+    bool projectionCompressorStartedBySignal = false;
 
     // Issues canvas updates once per display refresh where the platform
     // reports the refresh (Issue #108); null keeps an update per request.
@@ -410,7 +413,7 @@ void KisCanvas2::setup()
 
     connect(&m_d->canvasUpdateCompressor, SIGNAL(timeout()), SLOT(slotDoCanvasUpdate()));
 
-    connect(this, SIGNAL(sigCanvasCacheUpdated()), &m_d->frameRenderStartCompressor, SLOT(start()));
+    connect(this, SIGNAL(sigCanvasCacheUpdated()), SLOT(slotCanvasCacheUpdated()));
     connect(&m_d->frameRenderStartCompressor, SIGNAL(timeout()), SLOT(updateCanvasProjection()));
 
     connect(this, SIGNAL(sigContinueResizeImage(qint32,qint32)), SLOT(finishResizingImage(qint32,qint32)));
@@ -818,6 +821,10 @@ void KisCanvas2::createOpenGLCanvas()
 
     m_d->framePacer = KisCanvasFramePacer::createForPlatform();
     if (m_d->framePacer) {
+        m_d->framePacer->setProjectionPickupHandler([this] {
+            return pickupPendingProjectionUpdates();
+        });
+
         connect(m_d->framePacer.get(), &KisCanvasFramePacer::issueRequested, this, [this] {
             m_d->issuingPacedUpdate = true;
             slotDoCanvasUpdate();
@@ -1133,26 +1140,68 @@ void KisCanvas2::startUpdateCanvasProjection(const QRect & rc)
 {
     KisUpdateInfoSP info = m_d->canvasWidget->startUpdateCanvasProjection(rc);
     if (m_d->projectionUpdatesCompressor.putUpdateInfo(info)) {
-        Q_EMIT sigCanvasCacheUpdated();
+        notifyCanvasCacheUpdated();
     }
+}
+
+void KisCanvas2::notifyCanvasCacheUpdated()
+{
+    KisLatencyProbe::mark("canvas_cache_updated");
+    Q_EMIT sigCanvasCacheUpdated();
+}
+
+void KisCanvas2::slotCanvasCacheUpdated()
+{
+    // A paced canvas already limits the frames to one per refresh, so the
+    // compressor's 10 ms rate limit would only add delay (Issue #108).
+    if (m_d->framePacer) {
+        m_d->framePacer->requestProjectionPickup();
+        return;
+    }
+
+    m_d->projectionCompressorStartedBySignal = true;
+    m_d->frameRenderStartCompressor.start();
+    m_d->projectionCompressorStartedBySignal = false;
 }
 
 void KisCanvas2::updateCanvasProjection()
 {
-    KisLatencyProbe::mark("projection_update");
-    auto tryIssueCanvasUpdates = [this](const QRect &vRect) {
+    // extra: 0 = the compressor's timer, 1 = the compressor's immediate
+    // emission from start(); a paced canvas uses the pickup path instead.
+    KisLatencyProbe::mark("projection_update", 0, 0,
+                          m_d->projectionCompressorStartedBySignal ? 1 : 0);
+    uploadPendingProjectionUpdates(true);
+
+    if (m_d->framePacer) {
+        m_d->framePacer->notifyProjectionUpdated();
+    }
+}
+
+bool KisCanvas2::pickupPendingProjectionUpdates()
+{
+    const bool tookUpdates = uploadPendingProjectionUpdates(false);
+    if (tookUpdates) {
+        KisLatencyProbe::mark("projection_update", 0, 0, 2);
+    }
+    return tookUpdates;
+}
+
+bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
+{
+    bool tookUpdates = false;
+    auto tryIssueCanvasUpdates = [this, dispatch, &tookUpdates](const QRect &vRect) {
         if (!m_d->isBatchUpdateActive) {
             // TODO: Implement info->dirtyViewportRect() for KisOpenGLCanvas2 to avoid updating whole canvas
             if (m_d->currentCanvasIsOpenGL) {
                 m_d->savedCanvasProjectionUpdateRect |= vRect;
+                tookUpdates = true;
 
-                // we already had a compression in frameRenderStartCompressor, so force the update directly
-                slotDoCanvasUpdate();
+                if (dispatch) slotDoCanvasUpdate();
             } else if (/* !m_d->currentCanvasIsOpenGL && */ !vRect.isEmpty()) {
                 m_d->savedCanvasProjectionUpdateRect |= m_d->coordinatesConverter->viewportToWidget(vRect).toAlignedRect();
+                tookUpdates = true;
 
-                // we already had a compression in frameRenderStartCompressor, so force the update directly
-                slotDoCanvasUpdate();
+                if (dispatch) slotDoCanvasUpdate();
             }
         }
     };
@@ -1188,7 +1237,7 @@ void KisCanvas2::updateCanvasProjection()
                 m_d->isBatchUpdateActive++;
             } else if (batchInfo->type() == KisMarkerUpdateInfo::EndBatch) {
                 m_d->isBatchUpdateActive--;
-                KIS_SAFE_ASSERT_RECOVER_RETURN(m_d->isBatchUpdateActive >= 0);
+                KIS_SAFE_ASSERT_RECOVER_RETURN_VALUE(m_d->isBatchUpdateActive >= 0, false);
                 if (m_d->isBatchUpdateActive == 0) {
                     shouldExplicitlyIssueUpdates = true;
                 }
@@ -1209,9 +1258,7 @@ void KisCanvas2::updateCanvasProjection()
         tryIssueCanvasUpdates(m_d->coordinatesConverter->imageRectInImagePixels());
     }
 
-    if (m_d->framePacer) {
-        m_d->framePacer->notifyProjectionUpdated();
-    }
+    return tookUpdates;
 }
 
 void KisCanvas2::slotBeginUpdatesBatch()
@@ -1220,7 +1267,7 @@ void KisCanvas2::slotBeginUpdatesBatch()
         new KisMarkerUpdateInfo(KisMarkerUpdateInfo::StartBatch,
                                       m_d->coordinatesConverter->imageRectInImagePixels());
     m_d->projectionUpdatesCompressor.putUpdateInfo(info);
-    Q_EMIT sigCanvasCacheUpdated();
+    notifyCanvasCacheUpdated();
 }
 
 void KisCanvas2::slotEndUpdatesBatch()
@@ -1229,7 +1276,7 @@ void KisCanvas2::slotEndUpdatesBatch()
         new KisMarkerUpdateInfo(KisMarkerUpdateInfo::EndBatch,
                                       m_d->coordinatesConverter->imageRectInImagePixels());
     m_d->projectionUpdatesCompressor.putUpdateInfo(info);
-    Q_EMIT sigCanvasCacheUpdated();
+    notifyCanvasCacheUpdated();
 }
 
 void KisCanvas2::slotSetLodUpdatesBlocked(bool value)
@@ -1240,7 +1287,7 @@ void KisCanvas2::slotSetLodUpdatesBlocked(bool value)
                                 KisMarkerUpdateInfo::UnblockLodUpdates,
                                 m_d->coordinatesConverter->imageRectInImagePixels());
     m_d->projectionUpdatesCompressor.putUpdateInfo(info);
-    Q_EMIT sigCanvasCacheUpdated();
+    notifyCanvasCacheUpdated();
 }
 
 void KisCanvas2::requestCanvasUpdateMaybeCompressed()
