@@ -202,6 +202,9 @@ void KisCanvasFramePacer::notifyProjectionUpdated()
 {
     if (!m_pullTimeNs) return;
 
+    // The time from the pull to the projection is the stroke budget, whichever
+    // pickup found the update. A wait of a full refresh or more means the pull
+    // missed this frame and must not inflate the budget.
     const qint64 now = m_timing->nowNs();
     const qint64 elapsed = now - m_pullTimeNs;
     m_pullTimeNs = 0;
@@ -311,15 +314,20 @@ void KisCanvasFramePacer::onIssueTimer()
     schedule();
 }
 
+bool KisCanvasFramePacer::pickupProjection(qint64 markExtra)
+{
+    if (!m_projectionPickupHandler) return false;
+    if (!m_projectionPickupHandler()) return false;
+
+    // extra tells where the update was taken: 0 at the event loop turn that
+    // coalesces the notifications, 1 just before a frame is issued.
+    KisLatencyProbe::mark("projection_pickup", 0, 0, markExtra);
+    return true;
+}
+
 void KisCanvasFramePacer::onPickupTimer()
 {
-    if (!m_projectionPickupHandler) return;
-
-    // The projection notification waited for this event loop turn; take every
-    // update that arrived before it in one pickup.
-    KisLatencyProbe::mark("projection_pickup", 0, 0, 0);
-    const bool tookUpdates = m_projectionPickupHandler();
-    if (!tookUpdates) return;
+    if (!pickupProjection(0)) return;
 
     requestFrame();
     notifyProjectionUpdated();
@@ -333,9 +341,7 @@ void KisCanvasFramePacer::issue(IssueReason reason)
     // and before this frame; its notification may still be queued for the GUI
     // thread. Take the queue now, so the frame carries what is already there.
     m_pickupTimer.stop();
-    if (m_projectionPickupHandler && m_projectionPickupHandler()) {
-        KisLatencyProbe::mark("projection_pickup", 0, 0, 1);
-    }
+    const bool tookProjection = pickupProjection(1);
 
     const qint64 now = m_timing->nowNs();
     if (reason != NoDisplayTiming) {
@@ -343,6 +349,12 @@ void KisCanvasFramePacer::issue(IssueReason reason)
     }
     m_issueTimeNs = now;
     m_pending = false;
+
+    // The pre-issue pickup ends the pull wait the same way the event loop
+    // pickup does, so the late update still adds its stroke budget sample.
+    if (tookProjection) {
+        notifyProjectionUpdated();
+    }
 
     // x = microseconds until the vertical blank the update is meant for.
     KisLatencyProbe::mark("pacer_issue",

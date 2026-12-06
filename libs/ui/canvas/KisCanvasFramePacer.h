@@ -98,6 +98,9 @@ private:
     void onPullTimer();
     void onIssueTimer();
     void onPickupTimer();
+    /// Drain the canvas projection queue once. The probe marks the pickup only
+    /// when it took an update; extra says which place took it.
+    bool pickupProjection(qint64 markExtra);
     void issue(IssueReason reason);
     void armTimer(QTimer &timer, qint64 atNs, qint64 nowNs);
 

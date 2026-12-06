@@ -267,9 +267,6 @@ public:
     QSharedPointer<CanvasInputActionGroupsMaskInterface> inputActionGroupsMaskInterface;
 
     KisSignalCompressor frameRenderStartCompressor;
-    // The frameRenderStartCompressor emits on start() when it is idle and on
-    // its timer otherwise; the probe records which path produced the update.
-    bool projectionCompressorStartedBySignal = false;
 
     // Issues canvas updates once per display refresh where the platform
     // reports the refresh (Issue #108); null keeps an update per request.
@@ -1146,7 +1143,6 @@ void KisCanvas2::startUpdateCanvasProjection(const QRect & rc)
 
 void KisCanvas2::notifyCanvasCacheUpdated()
 {
-    KisLatencyProbe::mark("canvas_cache_updated");
     Q_EMIT sigCanvasCacheUpdated();
 }
 
@@ -1159,22 +1155,17 @@ void KisCanvas2::slotCanvasCacheUpdated()
         return;
     }
 
-    m_d->projectionCompressorStartedBySignal = true;
     m_d->frameRenderStartCompressor.start();
-    m_d->projectionCompressorStartedBySignal = false;
 }
 
 void KisCanvas2::updateCanvasProjection()
 {
-    // extra: 0 = the compressor's timer, 1 = the compressor's immediate
-    // emission from start(); a paced canvas uses the pickup path instead.
-    KisLatencyProbe::mark("projection_update", 0, 0,
-                          m_d->projectionCompressorStartedBySignal ? 1 : 0);
+    // Reached from the frameRenderStartCompressor. slotCanvasCacheUpdated()
+    // starts it only while no pacer exists, so a paced canvas takes its
+    // updates through pickupPendingProjectionUpdates(); a timer armed just
+    // before the canvas became paced can still fire here.
+    KisLatencyProbe::mark("projection_update", 0, 0, 0);
     uploadPendingProjectionUpdates(true);
-
-    if (m_d->framePacer) {
-        m_d->framePacer->notifyProjectionUpdated();
-    }
 }
 
 bool KisCanvas2::pickupPendingProjectionUpdates()
@@ -1210,6 +1201,13 @@ bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
         QVector<QRect> viewportRects = m_d->canvasWidget->updateCanvasProjection(infoObjects);
         const QRect vRect = std::accumulate(viewportRects.constBegin(), viewportRects.constEnd(),
                                             QRect(), std::bit_or<QRect>());
+        if (m_d->framePacer) {
+            // x/y = the combined dirty viewport rect; extra = the number of
+            // updates uploaded in this call, so a paced canvas shows how many
+            // projection uploads each frame carries.
+            KisLatencyProbe::mark("canvas_projection_upload", vRect.width(), vRect.height(),
+                                  infoObjects.size());
+        }
 
         tryIssueCanvasUpdates(vRect);
     };

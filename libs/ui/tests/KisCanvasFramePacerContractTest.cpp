@@ -77,6 +77,7 @@ private Q_SLOTS:
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
     void activeStrokeIsPulledBeforeTheIssue();
     void projectionArrivingAfterThePullIsPickedUpBeforeTheIssue();
+    void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
     void notificationsBeforeTheTurnCauseOnePickup();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
 };
@@ -213,28 +214,95 @@ void KisCanvasFramePacerContractTest::projectionArrivingAfterThePullIsPickedUpBe
              qPrintable(order.join(QStringLiteral(", "))));
 }
 
+void KisCanvasFramePacerContractTest::projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    QStringList order;
+    QVector<int> reasons;
+    int handlerCalls = 0;
+    bool updateWaiting = false;
+    pacer.setProjectionPickupHandler([&] {
+        handlerCalls++;
+        if (!updateWaiting) {
+            // The update reaches the canvas queue right after this pickup:
+            // the notification arrived in time for the issue, not for the
+            // zero-delay pickup before it.
+            updateWaiting = true;
+            state->manualNowNs += 3'000'000;
+            return false;
+        }
+        updateWaiting = false;
+        order << QStringLiteral("pickup");
+        return true;
+    });
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int reason) {
+        reasons << reason;
+        order << QStringLiteral("issue");
+    });
+
+    // The pull starts the frame and asks for the pickup that the stroke
+    // notification queued for this event loop turn.
+    bool pullSeen = false;
+    const QMetaObject::Connection answer =
+        connect(clock, &KisFramePullClock::pullRequested, &pacer, [&] {
+            if (pullSeen) return;
+            pullSeen = true;
+            pacer.requestFrame();
+            pacer.requestProjectionPickup();
+        });
+
+    QCOMPARE(pacer.strokeBudgetNs(), qint64(2'000'000));
+    clock->strokeStarted();
+    QElapsedTimer wait;
+    wait.start();
+    while (!order.contains(QStringLiteral("issue")) && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    clock->strokeEnded();
+    disconnect(answer);
+
+    QVERIFY(pullSeen);
+    QCOMPARE(handlerCalls, 2);
+    QCOMPARE(order.count(QStringLiteral("pickup")), 1);
+    QVERIFY(order.contains(QStringLiteral("issue")));
+    QVERIFY2(order.indexOf(QStringLiteral("pickup")) < order.indexOf(QStringLiteral("issue")),
+             qPrintable(order.join(QStringLiteral(", "))));
+    QCOMPARE(reasons.size(), 1);
+    QCOMPARE(reasons.first(), int(KisCanvasFramePacer::DeadlineReached));
+    // The late update taken just before the issue ends the pull wait, so its
+    // 3 ms raises the stroke budget above the initial 2 ms.
+    QCOMPARE(pacer.strokeBudgetNs(), qint64(3'000'000));
+}
+
 void KisCanvasFramePacerContractTest::notificationsBeforeTheTurnCauseOnePickup()
 {
     auto state = std::make_shared<TimingState>();
     state->clock.start();
     KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
 
-    int pickups = 0;
-    bool updateWaiting = true;
+    int handlerCalls = 0;
+    QEventLoop pickupTurn;
     pacer.setProjectionPickupHandler([&] {
-        if (!updateWaiting) return false;
-        updateWaiting = false;
-        pickups++;
+        handlerCalls++;
+        // Leave the turn after the pickup, before the issue timer fires: the
+        // pre-issue pickup runs the handler a second time by design.
+        QTimer::singleShot(0, &pickupTurn, &QEventLoop::quit);
         return true;
     });
 
     // One stroke update produces several projection notifications; they are
-    // coalesced into one pickup at the next event loop turn.
+    // coalesced into one pickup at the next event loop turn. A pickup that
+    // runs the handler once per notification would call it twice.
     pacer.requestProjectionPickup();
     pacer.requestProjectionPickup();
-    runEventLoop(30);
+    pickupTurn.exec();
 
-    QCOMPARE(pickups, 1);
+    QCOMPARE(handlerCalls, 1);
 }
 
 void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnce()
