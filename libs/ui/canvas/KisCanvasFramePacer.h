@@ -15,6 +15,8 @@
 #include <functional>
 #include <memory>
 
+class QWindow;
+
 /**
  * The display refresh as the platform reports it. Times are nanoseconds on
  * one monotonic clock.
@@ -28,8 +30,20 @@ public:
     /// refresh period; false when the platform cannot tell them now.
     virtual bool vblank(qint64 *vblankNs, qint64 *periodNs) const = 0;
 
+    /// The time before the target vertical blank that a frame must be issued
+    /// for the compositor to take it for that blank. Zero when the platform
+    /// does not learn it.
+    virtual qint64 compositorLeadNs() const { return 0; }
+    /// The pacer issued a frame meant for targetVBlankNs, or zero when it
+    /// issued without display timing. The presentation feedback of that frame
+    /// updates compositorLeadNs().
+    virtual void frameIssued(qint64 targetVBlankNs) { Q_UNUSED(targetVBlankNs) }
+
     /// The display timing of this platform, or null where it is unknown.
-    static std::unique_ptr<KisDisplayTiming> createForPlatform();
+    /// window resolves the window whose surface the timing follows; it may be
+    /// null until the window exists.
+    static std::unique_ptr<KisDisplayTiming> createForPlatform(
+        std::function<QWindow *()> window = {});
 };
 
 /**
@@ -65,7 +79,8 @@ public:
 
     /// A pacer when frame pacing is on for this process and the platform
     /// reports the display timing; null otherwise.
-    static std::unique_ptr<KisCanvasFramePacer> createForPlatform();
+    static std::unique_ptr<KisCanvasFramePacer> createForPlatform(
+        std::function<QWindow *()> window = {});
 
     /// The canvas has an update to show; it is issued with the next frame.
     void requestFrame();
@@ -123,6 +138,7 @@ private:
     qint64 m_issuedForNs = 0;
     qint64 m_pullTimeNs = 0;
     qint64 m_issueTimeNs = 0;
+    qint64 m_markedLeadNs = -1;
 
     QVector<qint64> m_paintSamples;
     QVector<qint64> m_strokeSamples;

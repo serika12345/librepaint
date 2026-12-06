@@ -84,6 +84,15 @@ private Q_SLOTS:
     void presentationFeedbackExtrapolatesTheRefreshGrid();
     void repeatedDiscardedFramesFallBackUntilTheNextPresented();
     void zeroRefreshFallsBackUntilTheNextPresented();
+    void surfaceTimingsStayIndependent();
+    void discardedOnOneTimingDoesNotAffectAnother();
+    void nonVsyncPresentationDoesNotMoveTheGrid();
+    void presentedTimeFarFromNowFallsBack();
+    void presentedTimeAheadOfNowIsTheNextBlank();
+    void compositorLeadRisesWhenFeedbackIsLate();
+    void compositorLeadFallsAfterThirtyOnTimeFrames();
+    void compositorLeadHoldsItsCapAndFloor();
+    void framesWithoutTargetDoNotChangeTheLead();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -381,10 +390,11 @@ void KisCanvasFramePacerContractTest::repeatedDiscardedFramesFallBackUntilTheNex
     timing.discarded();
     QVERIFY(!timing.vblank(&vblank, &period));
 
-    // A presented frame restores the grid and clears the streak.
+    // A presented frame restores the grid and clears the streak. It is still
+    // ahead of now, so it is already the next blank on the grid.
     timing.presented(presentedNs + refreshNs, refreshNs);
     QVERIFY(timing.vblank(&vblank, &period));
-    QCOMPARE(vblank, presentedNs + 2 * refreshNs);
+    QCOMPARE(vblank, presentedNs + refreshNs);
 }
 
 void KisCanvasFramePacerContractTest::zeroRefreshFallsBackUntilTheNextPresented()
@@ -403,6 +413,198 @@ void KisCanvasFramePacerContractTest::zeroRefreshFallsBackUntilTheNextPresented(
     timing.presented(presentedNs, refreshNs);
     QVERIFY(timing.vblank(&vblank, &period));
     QCOMPARE(period, refreshNs);
+}
+
+void KisCanvasFramePacerContractTest::surfaceTimingsStayIndependent()
+{
+    constexpr qint64 presentedNs = 1'000'000'000;
+    constexpr qint64 fastRefreshNs = 8'333'333;
+    constexpr qint64 slowRefreshNs = 16'666'667;
+    qint64 fastNow = presentedNs;
+    qint64 slowNow = presentedNs + 2'000'000;
+    KisPresentationTiming fast([&fastNow] { return fastNow; });
+    KisPresentationTiming slow([&slowNow] { return slowNow; });
+
+    // Each surface's grid uses the period and the phase of its own output.
+    fast.presented(presentedNs, fastRefreshNs);
+    slow.presented(presentedNs + 2'000'000, slowRefreshNs);
+
+    qint64 fastVBlank = 0;
+    qint64 fastPeriod = 0;
+    qint64 slowVBlank = 0;
+    qint64 slowPeriod = 0;
+    QVERIFY(fast.vblank(&fastVBlank, &fastPeriod));
+    QVERIFY(slow.vblank(&slowVBlank, &slowPeriod));
+    QCOMPARE(fastPeriod, fastRefreshNs);
+    QCOMPARE(slowPeriod, slowRefreshNs);
+    QCOMPARE(fastVBlank, presentedNs + fastRefreshNs);
+    QCOMPARE(slowVBlank, presentedNs + 2'000'000 + slowRefreshNs);
+
+    // A presented event on one surface leaves the other grid alone.
+    fast.presented(presentedNs + 4 * fastRefreshNs, fastRefreshNs);
+    fastNow = presentedNs + 2 * fastRefreshNs;
+    slowNow = presentedNs + 2'000'000 + slowRefreshNs;
+    QVERIFY(slow.vblank(&slowVBlank, &slowPeriod));
+    QCOMPARE(slowVBlank, presentedNs + 2'000'000 + 2 * slowRefreshNs);
+}
+
+void KisCanvasFramePacerContractTest::discardedOnOneTimingDoesNotAffectAnother()
+{
+    constexpr qint64 presentedNs = 1'000'000'000;
+    constexpr qint64 refreshNs = 16'666'667;
+    qint64 now = presentedNs;
+    KisPresentationTiming discarded([&now] { return now; });
+    KisPresentationTiming kept([&now] { return now; });
+
+    discarded.presented(presentedNs, refreshNs);
+    kept.presented(presentedNs, refreshNs);
+    discarded.discarded();
+    discarded.discarded();
+    discarded.discarded();
+
+    qint64 vblank = 0;
+    qint64 period = 0;
+    QVERIFY(!discarded.vblank(&vblank, &period));
+    QVERIFY2(kept.vblank(&vblank, &period), "a discard on one surface keeps the other grid");
+    QCOMPARE(vblank, presentedNs + refreshNs);
+}
+
+void KisCanvasFramePacerContractTest::nonVsyncPresentationDoesNotMoveTheGrid()
+{
+    constexpr qint64 presentedNs = 1'000'000'000;
+    constexpr qint64 refreshNs = 16'666'667;
+    qint64 now = presentedNs;
+    KisPresentationTiming timing([&now] { return now; });
+
+    qint64 vblank = 0;
+    qint64 period = 0;
+    // The first presented event is not a vsync point, so it is no grid point.
+    timing.presented(presentedNs, refreshNs, false);
+    QVERIFY(!timing.vblank(&vblank, &period));
+
+    timing.presented(presentedNs, refreshNs);
+    // A later non-vsync presentation clears the streak but leaves the grid.
+    timing.discarded();
+    timing.discarded();
+    timing.presented(presentedNs + 7 * refreshNs, refreshNs, false);
+    now = presentedNs + refreshNs + 3'000'000;
+    QVERIFY(timing.vblank(&vblank, &period));
+    QCOMPARE(vblank, presentedNs + 2 * refreshNs);
+}
+
+void KisCanvasFramePacerContractTest::presentedTimeFarFromNowFallsBack()
+{
+    constexpr qint64 presentedNs = 1'000'000'000;
+    constexpr qint64 refreshNs = 16'666'667;
+    qint64 now = presentedNs;
+    KisPresentationTiming timing([&now] { return now; });
+    qint64 vblank = 0;
+    qint64 period = 0;
+
+    timing.presented(presentedNs, refreshNs);
+    // The presented time is stale by more than a second.
+    now = presentedNs + 1'500'000'000;
+    QVERIFY(!timing.vblank(&vblank, &period));
+
+    // The presented time is ahead of now by more than a second.
+    timing.presented(presentedNs + 3'000'000'000, refreshNs);
+    now = presentedNs;
+    QVERIFY(!timing.vblank(&vblank, &period));
+}
+
+void KisCanvasFramePacerContractTest::presentedTimeAheadOfNowIsTheNextBlank()
+{
+    constexpr qint64 presentedNs = 1'000'000'000;
+    constexpr qint64 refreshNs = 16'666'667;
+    qint64 now = presentedNs;
+    KisPresentationTiming timing([&now] { return now; });
+    qint64 vblank = 0;
+    qint64 period = 0;
+
+    timing.presented(presentedNs, refreshNs);
+    // Feedback can name a blank that is still a little ahead of now; it is
+    // the next blank, not one refresh after it.
+    now = presentedNs - 5'000'000;
+    QVERIFY(timing.vblank(&vblank, &period));
+    QCOMPARE(vblank, presentedNs);
+}
+
+void KisCanvasFramePacerContractTest::compositorLeadRisesWhenFeedbackIsLate()
+{
+    constexpr qint64 refreshNs = 16'666'667;
+    constexpr qint64 targetNs = 1'000'000'000;
+    qint64 now = targetNs;
+    KisPresentationTiming timing([&now] { return now; });
+
+    QCOMPARE(timing.compositorLeadNs(), qint64(0));
+    // The frame meant for targetNs was shown one refresh later.
+    timing.presented(targetNs + refreshNs, refreshNs, true, targetNs);
+    QCOMPARE(timing.compositorLeadNs(), qint64(1'000'000));
+
+    timing.presented(targetNs + 2 * refreshNs, refreshNs, true, targetNs + refreshNs);
+    QCOMPARE(timing.compositorLeadNs(), qint64(2'000'000));
+}
+
+void KisCanvasFramePacerContractTest::compositorLeadFallsAfterThirtyOnTimeFrames()
+{
+    constexpr qint64 refreshNs = 16'666'667;
+    constexpr qint64 initialLeadNs = 6'000'000;
+    constexpr qint64 targetNs = 1'000'000'000;
+    qint64 now = targetNs;
+    KisPresentationTiming timing([&now] { return now; }, initialLeadNs);
+
+    for (int i = 0; i < 29; i++) {
+        timing.presented(targetNs, refreshNs, true, targetNs);
+    }
+    QCOMPARE(timing.compositorLeadNs(), initialLeadNs);
+    timing.presented(targetNs, refreshNs, true, targetNs);
+    QCOMPARE(timing.compositorLeadNs(), initialLeadNs - 250'000);
+
+    // A late frame raises the lead again and resets the on-time run, so the
+    // next 29 on-time frames do not lower it a second time.
+    timing.presented(targetNs + refreshNs, refreshNs, true, targetNs);
+    for (int i = 0; i < 29; i++) {
+        timing.presented(targetNs, refreshNs, true, targetNs);
+    }
+    QCOMPARE(timing.compositorLeadNs(), initialLeadNs - 250'000 + 1'000'000);
+    timing.presented(targetNs, refreshNs, true, targetNs);
+    QCOMPARE(timing.compositorLeadNs(), initialLeadNs - 250'000 + 1'000'000 - 250'000);
+}
+
+void KisCanvasFramePacerContractTest::compositorLeadHoldsItsCapAndFloor()
+{
+    constexpr qint64 refreshNs = 16'666'667;
+    constexpr qint64 targetNs = 1'000'000'000;
+    constexpr qint64 capNs = refreshNs - 2'000'000;
+    qint64 now = targetNs;
+    KisPresentationTiming timing([&now] { return now; });
+
+    // A late frame raises the lead by 1 ms per frame, up to period - 2 ms.
+    for (int i = 0; i < 20; i++) {
+        timing.presented(targetNs + refreshNs, refreshNs, true, targetNs);
+    }
+    QCOMPARE(timing.compositorLeadNs(), capNs);
+
+    // Thirty on-time frames lower it by 0.25 ms; the floor is zero.
+    for (int i = 0; i < 30 * 60; i++) {
+        timing.presented(targetNs, refreshNs, true, targetNs);
+    }
+    QCOMPARE(timing.compositorLeadNs(), qint64(0));
+}
+
+void KisCanvasFramePacerContractTest::framesWithoutTargetDoNotChangeTheLead()
+{
+    constexpr qint64 refreshNs = 16'666'667;
+    constexpr qint64 initialLeadNs = 6'000'000;
+    constexpr qint64 targetNs = 1'000'000'000;
+    qint64 now = targetNs;
+    KisPresentationTiming timing([&now] { return now; }, initialLeadNs);
+
+    // A frame issued with NoDisplayTiming carries no target and teaches
+    // nothing, even when it was shown late.
+    timing.presented(targetNs + refreshNs, refreshNs, true, 0);
+    timing.presented(targetNs, refreshNs, false, targetNs);
+    QCOMPARE(timing.compositorLeadNs(), initialLeadNs);
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)

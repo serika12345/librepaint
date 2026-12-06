@@ -44,6 +44,10 @@ constexpr double budgetQuantile = 0.9;
 constexpr qint64 defaultMarginNs = 1'000'000;
 
 #ifdef Q_OS_WIN
+// Windows keeps the compositor lead at 0 and never learns it: pace1 showed
+// that a longer lead does not reduce the frames that miss their vertical
+// blank there (DECISIONS.md 2026-12-04). The DWM path also reports no
+// presentation time to learn from.
 class WindowsDisplayTiming : public KisDisplayTiming
 {
 public:
@@ -96,9 +100,9 @@ private:
 #endif
 
 // A refresh grid with the period from LIBREPAINT_FRAME_PACING_TEST_PERIOD_US
-// on the steady clock. It runs the pacer on platforms whose display timing
-// is not read yet, so memory checkers on the development host cover the
-// paced canvas. Remove when Linux and macOS read their display timing.
+// on the steady clock. Memory checkers on the development host use it to cover
+// the paced canvas on platforms whose display timing is not read yet. Remove
+// it when every platform reads its display timing.
 class TestDisplayTiming : public KisDisplayTiming
 {
 public:
@@ -129,7 +133,8 @@ private:
 
 KisDisplayTiming::~KisDisplayTiming() = default;
 
-std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
+std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform(
+    std::function<QWindow *()> window)
 {
     const int testPeriodUs = qEnvironmentVariableIntValue("LIBREPAINT_FRAME_PACING_TEST_PERIOD_US");
     if (testPeriodUs > 0) {
@@ -145,7 +150,8 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
     // then, so the pacer issues at once, as on Windows without timing. The
     // pacer still exists and switches to the grid once feedback arrives.
     if (qGuiApp && QGuiApplication::platformName() == QLatin1String("wayland")) {
-        if (std::unique_ptr<KisDisplayTiming> timing = KisWaylandPresentationProbe::createDisplayTiming()) {
+        if (std::unique_ptr<KisDisplayTiming> timing =
+                KisWaylandPresentationProbe::createDisplayTiming(std::move(window))) {
             return timing;
         }
     }
@@ -182,11 +188,13 @@ KisCanvasFramePacer::~KisCanvasFramePacer()
     KisFramePullClock::instance()->removePacingCanvas();
 }
 
-std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
+std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform(
+    std::function<QWindow *()> window)
 {
     if (KisL1Switches::framePacing() == 0) return nullptr;
 
-    std::unique_ptr<KisDisplayTiming> timing = KisDisplayTiming::createForPlatform();
+    std::unique_ptr<KisDisplayTiming> timing =
+        KisDisplayTiming::createForPlatform(std::move(window));
     if (!timing) return nullptr;
 
     const int marginUs = KisL1Switches::framePacingMarginUs();
@@ -272,12 +280,22 @@ void KisCanvasFramePacer::schedule()
     }
     m_periodNs = period;
 
+    // The compositor takes a commit for a vertical blank only when it arrives
+    // before the compositor's own deadline. Wayland learns that lead from the
+    // presented feedback; Windows keeps it at zero.
+    const qint64 lead = m_timing->compositorLeadNs();
+    if (lead != m_markedLeadNs) {
+        m_markedLeadNs = lead;
+        KisLatencyProbe::mark("pacer_lead", double(lead) / 1000.0);
+    }
+
     const qint64 paintBudget = std::min(paintBudgetNs(), period * 3 / 4);
     const qint64 strokeBudget = std::min(strokeBudgetNs(), period / 2);
 
-    // The first vertical blank that leaves time for the paint, and never
-    // a second update for a refresh that already has one.
-    qint64 earliest = now + paintBudget + m_marginNs;
+    // The first vertical blank that leaves time for the paint, the margin and
+    // the compositor's own deadline, and never a second update for a refresh
+    // that already has one.
+    qint64 earliest = now + paintBudget + m_marginNs + lead;
     if (m_issuedForNs) {
         earliest = std::max(earliest, m_issuedForNs + period / 2);
     }
@@ -290,7 +308,7 @@ void KisCanvasFramePacer::schedule()
     if (steps * period < distance) steps++;
     m_targetVBlankNs = lastVBlank + steps * period;
 
-    const qint64 issueAt = m_targetVBlankNs - paintBudget - m_marginNs;
+    const qint64 issueAt = m_targetVBlankNs - paintBudget - m_marginNs - lead;
     // x = microseconds from now to the planned issue, y = to the target
     // vertical blank; extra = refreshes from the latest vertical blank.
     KisLatencyProbe::mark("pacer_arm",
@@ -360,6 +378,11 @@ void KisCanvasFramePacer::issue(IssueReason reason)
     const qint64 now = m_timing->nowNs();
     if (reason != NoDisplayTiming) {
         m_issuedForNs = m_targetVBlankNs;
+        // The presentation feedback of this commit compares its presented
+        // time with the vertical blank the frame was meant for.
+        m_timing->frameIssued(m_targetVBlankNs);
+    } else {
+        m_timing->frameIssued(0);
     }
     m_issueTimeNs = now;
     m_pending = false;
