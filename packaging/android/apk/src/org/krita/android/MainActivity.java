@@ -159,7 +159,16 @@ public class MainActivity extends QtActivity {
         if (!supported) {
             return;
         }
+        pushOsPrediction(event);
+    }
 
+    /**
+     * Records the event in the OS predictor and pushes its prediction. The
+     * caller has checked that the event is a stylus event of API 34 or later,
+     * so the nanosecond event times are available.
+     */
+    @RequiresApi(api = 34)
+    private void pushOsPrediction(MotionEvent event) {
         final MotionEvent predicted;
         try {
             predicted = osPrediction().recordAndPredict(event);
@@ -181,17 +190,20 @@ public class MainActivity extends QtActivity {
         final float baseX = event.getX();
         final float baseY = event.getY();
         final long baseTime = event.getEventTime();
+        final long baseTimeNanos = event.getEventTimeNanos();
 
         // History first and then the current sample, so the prediction grows
-        // from the oldest predicted point to the newest.
+        // from the oldest predicted point to the newest. The predictor needs
+        // sub-millisecond offsets: the horizon is only a few frames long.
         for (int i = 0; i < history; ++i) {
             dx[i] = Math.round(predicted.getHistoricalX(i) - baseX);
             dy[i] = Math.round(predicted.getHistoricalY(i) - baseY);
-            dtMs[i] = predicted.getHistoricalEventTime(i) - baseTime;
+            dtMs[i] = (predicted.getHistoricalEventTimeNanos(i) - baseTimeNanos)
+                    / 1_000_000.0f;
         }
         dx[history] = Math.round(predicted.getX() - baseX);
         dy[history] = Math.round(predicted.getY() - baseY);
-        dtMs[history] = predicted.getEventTime() - baseTime;
+        dtMs[history] = (predicted.getEventTimeNanos() - baseTimeNanos) / 1_000_000.0f;
 
         // Qt's tablet path keys the event with getEventTime() in milliseconds
         // and sends only the latest point, so coalescedCount is 1.
