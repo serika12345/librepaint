@@ -173,6 +173,18 @@ public class MainActivity extends QtActivity {
      */
     @RequiresApi(api = 34)
     private void pushOsPrediction(MotionEvent event) {
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            // MotionPredictor needs the end of the gesture, but predicting
+            // after the pen lift would push points after the stroke ended.
+            try {
+                osPrediction().record(event);
+            } catch (IllegalArgumentException error) {
+                Log.w(TAG, "MotionPredictor rejected the stroke end", error);
+            }
+            return;
+        }
+
         final MotionEvent predicted;
         try {
             predicted = osPrediction().recordAndPredict(event);
@@ -250,9 +262,13 @@ public class MainActivity extends QtActivity {
             return mPredictor.isPredictionAvailable(event.getDeviceId(), event.getSource());
         }
 
-        MotionEvent recordAndPredict(MotionEvent event) {
+        void record(MotionEvent event) {
             useDeviceOf(event);
             mPredictor.record(event);
+        }
+
+        MotionEvent recordAndPredict(MotionEvent event) {
+            record(event);
             return mPredictor.predict(event.getEventTimeNanos() + predictionHorizonNanos);
         }
     }
