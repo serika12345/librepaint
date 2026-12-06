@@ -12,10 +12,8 @@
 #include <KisAndroidUtils.h>
 #include <KisLatencyProbe.h>
 
-#include <QGuiApplication>
 #include <QJniObject>
 #include <QScreen>
-#include <QWindow>
 
 #include <atomic>
 #include <jni.h>
@@ -24,20 +22,9 @@
 namespace
 {
 /// Physical Android pixels divided by this value are Qt logical pixels.
-/// The Qt thread writes it when a stroke starts, and the Android UI thread
-/// reads it while the stroke pushes predicted points.
+/// The Qt thread writes it when the canvas is created or changes screens,
+/// and the Android UI thread reads it while a stroke pushes predicted points.
 std::atomic<qreal> g_screenPixelRatio {1.0};
-
-/// The ratio of the screen of the focused window. The tool calls this on the
-/// Qt thread before the stroke's own predicted points arrive, so the UI
-/// thread never reads Qt's window state.
-qreal readCanvasScreenPixelRatio()
-{
-    QWindow *window = QGuiApplication::focusWindow();
-    QScreen *screen = window ? window->screen() : QGuiApplication::primaryScreen();
-    const qreal ratio = screen ? screen->devicePixelRatio() : 1.0;
-    return ratio > 0.0 ? ratio : 1.0;
-}
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -108,8 +95,6 @@ namespace KisAndroidPrediction
 void setHorizonMs(qreal horizonMs)
 {
 #ifdef Q_OS_ANDROID
-    g_screenPixelRatio.store(readCanvasScreenPixelRatio());
-
     QJniObject::callStaticMethod<void>("org/krita/android/MainActivity",
                                        "setPredictionHorizonMs",
                                        "(D)V",
@@ -117,6 +102,16 @@ void setHorizonMs(qreal horizonMs)
     KisAndroidUtils::clearJniException(QStringLiteral("setting the Android prediction horizon"));
 #else
     Q_UNUSED(horizonMs);
+#endif
+}
+
+void setCanvasScreen(QScreen *screen)
+{
+#ifdef Q_OS_ANDROID
+    const qreal ratio = screen ? screen->devicePixelRatio() : 1.0;
+    g_screenPixelRatio.store(ratio > 0.0 ? ratio : 1.0);
+#else
+    Q_UNUSED(screen);
 #endif
 }
 }

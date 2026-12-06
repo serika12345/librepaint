@@ -9,6 +9,8 @@
 
 #include <KisLatencyProbe.h>
 #include <KisL1Switches.h>
+#include <KisScreenMigrationTracker.h>
+#include "canvas/KisAndroidPrediction.h"
 #include "kis_canvas2.h"
 #include <klocalizedstring.h>
 
@@ -271,6 +273,10 @@ public:
     std::unique_ptr<KisCanvasFramePacer> framePacer;
     bool issuingPacedUpdate = false;
 
+    // Follows the screen of the canvas on Android, where the prediction
+    // supplier needs its device pixel ratio.
+    QScopedPointer<KisScreenMigrationTracker> screenMigrationTracker;
+
     KisSignalCompressor regionOfInterestUpdateCompressor;
     KisSignalCompressor referencesBoundsUpdateCompressor;
     QRect regionOfInterest;
@@ -483,6 +489,19 @@ void KisCanvas2::setCanvasWidget(KisAbstractCanvasWidget *widget)
     if (controller && controller->canvas() == this) {
         controller->changeCanvasWidget(widget->widget());
     }
+
+#ifdef Q_OS_ANDROID
+    // The Android prediction supplier divides the physical predicted pixels
+    // by the ratio of the screen that holds the canvas. Read the ratio before
+    // a stroke can push a point, and follow the canvas when it moves to
+    // another screen or the screen density changes.
+    m_d->screenMigrationTracker.reset(new KisScreenMigrationTracker(widget->widget()));
+    connect(m_d->screenMigrationTracker.data(),
+            &KisScreenMigrationTracker::sigScreenOrResolutionChanged,
+            this,
+            [](QScreen *screen) { KisAndroidPrediction::setCanvasScreen(screen); });
+    KisAndroidPrediction::setCanvasScreen(m_d->screenMigrationTracker->currentScreenSafe());
+#endif
 
 
 #if KRITA_USE_SURFACE_COLOR_MANAGEMENT_API

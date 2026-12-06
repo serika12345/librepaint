@@ -10,6 +10,8 @@
 
 #include "kritaui_export.h"
 
+class QScreen;
+
 /**
  * The C++ side of the Android prediction supplier.
  *
@@ -24,6 +26,12 @@ namespace KisAndroidPrediction
 /// supplier, which adds it to the event time it asks the OS predictor for.
 /// The function does nothing on the other platforms.
 KRITAUI_EXPORT void setHorizonMs(qreal horizonMs);
+
+/// Stores the device pixel ratio of the screen that holds the canvas. The
+/// Android UI thread divides the physical predicted pixels by this value, so
+/// it is read whenever the canvas is created or its screen changes. The
+/// function does nothing on the other platforms.
+KRITAUI_EXPORT void setCanvasScreen(QScreen *screen);
 }
 
 #endif // KIS_ANDROID_PREDICTION_H
