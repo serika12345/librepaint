@@ -29,8 +29,8 @@
  * document transform, so rotation, mirror and scale apply.
  * KoPointerEvent::pos() rounds to integers, so the delta does not come from it.
  *
- * A predicted point whose dtMs is larger than the horizon is left out of the
- * polyline.
+ * A predicted point whose dtMs is larger than the horizon, or negative, is
+ * left out of the polyline.
  *
  * When the buffer has no entry for a sample, the previous result is kept and
  * lastSampleMiss() reports the miss, so the caller records prediction_miss and

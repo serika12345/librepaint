@@ -8,11 +8,33 @@
 #include <KisKalmanStrokePredictor.h>
 #include <KisLinearStrokePredictor.h>
 #include <KisPlatformPredictionBuffer.h>
+#include <KisPlatformPredictorSelection.h>
 #include <KisPlatformStrokePredictor.h>
 
 #include <KoPointerEvent.h>
 
 #include <QtGlobal>
+
+namespace
+{
+constexpr bool isIosPlatform()
+{
+#if defined(Q_OS_IOS)
+    return true;
+#else
+    return false;
+#endif
+}
+
+constexpr bool isAndroidPlatform()
+{
+#if defined(Q_OS_ANDROID)
+    return true;
+#else
+    return false;
+#endif
+}
+}
 
 std::unique_ptr<KisStrokePredictor> KisStrokePredictorFactory::create(
     const KoPointerEvent &press,
@@ -20,18 +42,19 @@ std::unique_ptr<KisStrokePredictor> KisStrokePredictorFactory::create(
     const QString &predictorName,
     const QTransform &widgetToDocument)
 {
-    Q_UNUSED(press);
-    Q_UNUSED(widgetToDocument);
+    KisPlatformPredictionBuffer &buffer = KisPlatformPredictionBuffer::instance();
 
-#ifdef Q_OS_IOS
-    if (KisPlatformPredictionBuffer::instance().supplierInstalled() && press.isTabletEvent()) {
+    const KisStrokePredictionSource platformSource =
+        selectPlatformPredictionSource(isIosPlatform(),
+                                       isAndroidPlatform(),
+                                       buffer.strokeAvailable(),
+                                       buffer.supplierInstalled(),
+                                       press.isTabletEvent());
+
+    if (platformSource != KisStrokePredictionSource::None) {
         return std::make_unique<KisPlatformStrokePredictor>(
-            settings,
-            KisStrokePredictionSource::IosSystem,
-            KisPlatformPredictionBuffer::instance(),
-            widgetToDocument);
+            settings, platformSource, buffer, widgetToDocument);
     }
-#endif
 
     if (predictorName == QStringLiteral("linear")) {
         return std::make_unique<KisLinearStrokePredictor>(settings);

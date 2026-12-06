@@ -54,10 +54,18 @@ public:
     void setSupplierInstalled(bool installed);
     bool supplierInstalled() const;
 
+    /// Whether the supplier reports that the operating system predicts the
+    /// stroke that starts now. On Android the press writes this before Qt
+    /// receives the event, so the predictor factory reads the value of the
+    /// same stroke.
+    void setStrokeAvailable(bool available);
+    bool strokeAvailable() const;
+
 private:
     QVector<KisPlatformPredictionEntry> m_entries;
     mutable QMutex m_mutex;
     std::atomic<bool> m_supplierInstalled {false};
+    std::atomic<bool> m_strokeAvailable {false};
 };
 
 #endif // KIS_PLATFORM_PREDICTION_BUFFER_H

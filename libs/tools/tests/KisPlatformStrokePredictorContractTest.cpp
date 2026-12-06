@@ -4,6 +4,7 @@
  */
 
 #include "KisPlatformPredictionBuffer.h"
+#include "KisPlatformPredictorSelection.h"
 #include "KisPlatformStrokePredictor.h"
 #include "KisStrokePrediction.h"
 #include "KisStrokePredictor.h"
@@ -86,6 +87,9 @@ class KisPlatformStrokePredictorContractTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void thePlatformSourceFollowsThePressAndAvailability_data();
+    void thePlatformSourceFollowsThePressAndAvailability();
+    void theHorizonDropsLongPointsOfTheAndroidSource();
     void anEntryPredictsFromTheLatestRealPoint();
     void aCoalescedEntryChangesTheResultAtTheLastTouch();
     void aShortCoalescedEntryReportsIncompleteEvent();
@@ -95,6 +99,72 @@ private Q_SLOTS:
     void theBufferReplacesKeysAndDropsOldEntries();
     void pushingAndFindingFromTwoThreadsFinishes();
 };
+
+void KisPlatformStrokePredictorContractTest::thePlatformSourceFollowsThePressAndAvailability_data()
+{
+    QTest::addColumn<bool>("isIos");
+    QTest::addColumn<bool>("isAndroid");
+    QTest::addColumn<bool>("androidAvailable");
+    QTest::addColumn<bool>("supplierInstalled");
+    QTest::addColumn<bool>("isTablet");
+    QTest::addColumn<int>("expected");
+
+    const int none = int(KisStrokePredictionSource::None);
+    const int ios = int(KisStrokePredictionSource::IosSystem);
+    const int android = int(KisStrokePredictionSource::AndroidSystem);
+
+    QTest::newRow("ios pencil") << true << false << false << true << true << ios;
+    QTest::newRow("ios finger") << true << false << false << true << false << none;
+    QTest::newRow("ios without supplier") << true << false << false << false << true << none;
+    QTest::newRow("android available stylus")
+        << false << true << true << true << true << android;
+    QTest::newRow("android unavailable stylus")
+        << false << true << false << true << true << none;
+    QTest::newRow("android finger") << false << true << true << true << false << none;
+    QTest::newRow("android without supplier")
+        << false << true << true << false << true << none;
+    QTest::newRow("ios and android flags together")
+        << true << true << true << true << true << ios;
+    QTest::newRow("desktop") << false << false << true << true << true << none;
+}
+
+void KisPlatformStrokePredictorContractTest::thePlatformSourceFollowsThePressAndAvailability()
+{
+    QFETCH(bool, isIos);
+    QFETCH(bool, isAndroid);
+    QFETCH(bool, androidAvailable);
+    QFETCH(bool, supplierInstalled);
+    QFETCH(bool, isTablet);
+    QFETCH(int, expected);
+
+    const KisStrokePredictionSource source =
+        selectPlatformPredictionSource(isIos, isAndroid, androidAvailable,
+                                       supplierInstalled, isTablet);
+    QCOMPARE(int(source), expected);
+}
+
+void KisPlatformStrokePredictorContractTest::theHorizonDropsLongPointsOfTheAndroidSource()
+{
+    KisPlatformPredictionBuffer buffer;
+    buffer.push(entryAt(1000, 1, {predictedPoint(1.0, 0.0, 5.0),
+                                  predictedPoint(2.0, 0.0, 10.0),
+                                  predictedPoint(3.0, 0.0, 30.0)}));
+
+    KisPlatformStrokePredictor predictor(KisStrokePredictionSettings(),
+                                         KisStrokePredictionSource::AndroidSystem,
+                                         buffer,
+                                         QTransform());
+    predictor.addSample(sampleAt(QPointF(10.0, 0.0), 1000.0));
+
+    const KisStrokePredictionResult result = predictor.predict(HorizonMs);
+    QVERIFY(result.valid);
+    QCOMPARE(result.source, KisStrokePredictionSource::AndroidSystem);
+    QCOMPARE(result.polyline.size(), 3);
+    QCOMPARE(result.polyline.constLast(), QPointF(12.0, 0.0));
+    QCOMPARE(result.moveLength, 2.0);
+
+    QVERIFY(!predictor.predict(4.0).valid);
+}
 
 void KisPlatformStrokePredictorContractTest::anEntryPredictsFromTheLatestRealPoint()
 {
