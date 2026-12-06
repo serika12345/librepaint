@@ -132,6 +132,8 @@ private Q_SLOTS:
     void forwardsPointerEventsWithTheWidgetLocalPosition();
     void doesNotForwardExposeAndResize();
     void queuesOneExtraFrameForARequestDuringPaint();
+    void drawsOnceForUpdatesBeforeOneUpdateRequest();
+    void preparesTheProjectionForTheFrameBeforeDrawing();
 };
 
 void KisCanvasSurfaceWindowContractTest::forwardsPointerEventsWithTheWidgetLocalPosition()
@@ -238,6 +240,72 @@ void KisCanvasSurfaceWindowContractTest::queuesOneExtraFrameForARequestDuringPai
 
     QCOMPARE(paints, 2);
     QCOMPARE(swapped.count(), 2);
+}
+
+void KisCanvasSurfaceWindowContractTest::drawsOnceForUpdatesBeforeOneUpdateRequest()
+{
+    KisCanvasSurfaceWindow window;
+    window.setCompositorFrameCallbacksForTest(true);
+    window.setFrameHooksForTest([] { return true; }, [] {});
+
+    int updateRequests = 0;
+    window.setRequestUpdateForTest([&] { updateRequests++; });
+
+    int paints = 0;
+    window.setPaintCallback([&] { paints++; });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // The expose event asked for a frame through the fake requestUpdate().
+    updateRequests = 0;
+
+    // Two updates arrive before the compositor's frame callback. The surface
+    // must draw only when that callback delivers the UpdateRequest, and the
+    // two requests must produce one draw.
+    window.requestFrame();
+    window.requestFrame();
+    QCOMPARE(updateRequests, 2);
+    QCOMPARE(paints, 0);
+
+    QEvent updateRequest(QEvent::UpdateRequest);
+    QCoreApplication::sendEvent(&window, &updateRequest);
+    QCOMPARE(paints, 1);
+}
+
+void KisCanvasSurfaceWindowContractTest::preparesTheProjectionForTheFrameBeforeDrawing()
+{
+    KisCanvasSurfaceWindow window;
+    window.setCompositorFrameCallbacksForTest(true);
+    window.setFrameHooksForTest([] { return true; }, [] {});
+    window.setRequestUpdateForTest([] {});
+
+    QStringList order;
+    bool projectionDrained = false;
+    bool paintSawProjection = false;
+    window.setPrepareFrameCallback([&] {
+        order << QStringLiteral("prepare");
+        projectionDrained = true;
+    });
+    window.setPaintCallback([&] {
+        order << QStringLiteral("paint");
+        paintSawProjection = projectionDrained;
+    });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    order.clear();
+
+    // A projection update that reached the queue before the frame callback is
+    // taken at the start of the UpdateRequest handling, so the drawing of this
+    // frame carries it.
+    QEvent updateRequest(QEvent::UpdateRequest);
+    QCoreApplication::sendEvent(&window, &updateRequest);
+
+    QCOMPARE(order, QStringList({QStringLiteral("prepare"), QStringLiteral("paint")}));
+    QVERIFY(paintSawProjection);
 }
 
 int main(int argc, char *argv[])

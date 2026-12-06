@@ -27,18 +27,11 @@
 
 namespace
 {
-// The initial lead from the wlpace1 record: the smallest commit lead that
-// reached its target vertical blank was 5.44 ms, and every commit less than
-// 5 ms before it was shown one refresh later.
-constexpr qint64 initialWaylandLeadNs = 6'000'000;
-
-// The listener data of one feedback object: the timing of the surface, the
-// request number the latency log uses to pair request and reply, and the
-// vertical blank the committed frame was meant for.
+// The listener data of one feedback object: the timing of the surface and the
+// request number the latency log uses to pair request and reply.
 struct FeedbackRequest {
     quint64 number;
     std::shared_ptr<KisPresentationTiming> timing;
-    qint64 targetVBlankNs;
 };
 
 class Feedback
@@ -69,7 +62,7 @@ public:
         if (!surface) return;
         std::shared_ptr<KisPresentationTiming> timing = timingForSurface(surface);
         watchWindow(window, surface);
-        auto *request = new FeedbackRequest{++m_requests, timing, timing->pendingTargetNs()};
+        auto *request = new FeedbackRequest{++m_requests, timing};
         // The feedback object is created on m_queue (the queue of m_presentation),
         // so Qt's own event dispatch never runs these listeners.
         struct wp_presentation_feedback *feedback = wp_presentation_feedback(m_presentation, surface);
@@ -131,8 +124,7 @@ private:
     {
         auto it = m_timings.find(surface);
         if (it != m_timings.end()) return it->second;
-        auto timing = std::make_shared<KisPresentationTiming>(KisPresentationTiming::NowFunction(),
-                                                              initialWaylandLeadNs);
+        auto timing = std::make_shared<KisPresentationTiming>();
         if (m_clockId >= 0) timing->setClockId(m_clockId);
         m_timings.emplace(surface, timing);
         return timing;
@@ -186,7 +178,7 @@ private:
         std::unique_ptr<FeedbackRequest> request(static_cast<FeedbackRequest *>(data));
         const qint64 time = qint64((quint64(secHi) << 32) | secLo) * 1000000000 + nsec;
         const bool vsync = flags & WP_PRESENTATION_FEEDBACK_KIND_VSYNC;
-        request->timing->presented(time, qint64(refresh), vsync, request->targetVBlankNs);
+        request->timing->presented(time, qint64(refresh), vsync);
         KisLatencyProbe::mark("present_feedback", double(request->number), flags, time);
         wp_presentation_feedback_destroy(feedback);
     }
@@ -231,18 +223,6 @@ public:
         Feedback::instance().dispatch();
         std::shared_ptr<KisPresentationTiming> timing = surfaceTiming();
         return timing && timing->vblank(vblankNs, periodNs);
-    }
-
-    qint64 compositorLeadNs() const override
-    {
-        std::shared_ptr<KisPresentationTiming> timing = surfaceTiming();
-        return timing ? timing->compositorLeadNs() : 0;
-    }
-
-    void frameIssued(qint64 targetVBlankNs) override
-    {
-        std::shared_ptr<KisPresentationTiming> timing = surfaceTiming();
-        if (timing) timing->setPendingTargetNs(targetVBlankNs);
     }
 
 private:

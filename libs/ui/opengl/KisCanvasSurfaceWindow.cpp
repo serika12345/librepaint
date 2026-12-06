@@ -7,6 +7,7 @@
 
 #include <QCoreApplication>
 #include <QExposeEvent>
+#include <QGuiApplication>
 #include <QOpenGLContext>
 #include <QResizeEvent>
 #include <QSurfaceFormat>
@@ -14,8 +15,20 @@
 
 KisCanvasSurfaceWindow::KisCanvasSurfaceWindow()
 {
+    // Wayland reports update times through the frame callback of the surface
+    // (QWindow::requestUpdate()); the canvas draws in that event. The surface
+    // keeps swap interval 0 so Qt 6.12 does not wait for a second frame
+    // callback in swapBuffers: QWaylandGLContext::swapBuffers() waits only
+    // when format().swapInterval() is above zero, and QWaylandWindow commits
+    // one frame callback per swap in handleUpdate().
+    m_compositorFrameCallbacks =
+        QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
     setSurfaceType(QSurface::OpenGLSurface);
-    setFormat(QSurfaceFormat::defaultFormat());
+    QSurfaceFormat surfaceFormat = QSurfaceFormat::defaultFormat();
+    if (m_compositorFrameCallbacks) {
+        surfaceFormat.setSwapInterval(0);
+    }
+    setFormat(surfaceFormat);
     // Without this flag QWindowContainer clears the focus of the canvas widget
     // when the child window is clicked, on macOS and possibly Windows.
     setFlag(Qt::WindowDoesNotAcceptFocus);
@@ -49,6 +62,26 @@ void KisCanvasSurfaceWindow::setPaintCallback(std::function<void()> paint)
 void KisCanvasSurfaceWindow::setResizeCallback(std::function<void(QSize, qreal)> onResize)
 {
     m_onResize = std::move(onResize);
+}
+
+void KisCanvasSurfaceWindow::setPrepareFrameCallback(std::function<void()> prepare)
+{
+    m_prepareFrame = std::move(prepare);
+}
+
+void KisCanvasSurfaceWindow::setCompositorFrameCallbacksForTest(bool enabled)
+{
+    m_compositorFrameCallbacks = enabled;
+}
+
+void KisCanvasSurfaceWindow::setRequestUpdateForTest(std::function<void()> requestUpdate)
+{
+    m_requestUpdate = std::move(requestUpdate);
+}
+
+bool KisCanvasSurfaceWindow::usesCompositorFrameCallbacks() const
+{
+    return m_compositorFrameCallbacks;
 }
 
 void KisCanvasSurfaceWindow::setFrameHooksForTest(std::function<bool()> beginFrame,
@@ -91,6 +124,17 @@ void KisCanvasSurfaceWindow::doneCurrent()
 void KisCanvasSurfaceWindow::requestFrame()
 {
     if (!isExposed()) {
+        return;
+    }
+    if (m_compositorFrameCallbacks) {
+        // QWindow::requestUpdate() coalesces every request until the frame
+        // callback arrives, and the drawing happens in the UpdateRequest
+        // handler.
+        if (m_requestUpdate) {
+            m_requestUpdate();
+        } else {
+            requestUpdate();
+        }
         return;
     }
     if (m_drawing) {
@@ -146,6 +190,24 @@ void KisCanvasSurfaceWindow::drawFrame()
 
 bool KisCanvasSurfaceWindow::event(QEvent *e)
 {
+    if (e->type() == QEvent::UpdateRequest && m_compositorFrameCallbacks) {
+        // Qt Wayland delivers this only after the frame callback of the
+        // previously committed frame. Take the updates that are waiting now,
+        // then draw, so the frame carries the newest projection state.
+        if (isExposed() && !size().isEmpty()) {
+            if (m_drawing) {
+                m_pending = true;
+            } else {
+                if (m_prepareFrame) {
+                    m_prepareFrame();
+                }
+                drawFrame();
+            }
+        }
+        e->accept();
+        return true;
+    }
+
     switch (e->type()) {
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:

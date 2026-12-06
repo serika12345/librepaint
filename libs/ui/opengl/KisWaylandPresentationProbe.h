@@ -27,9 +27,7 @@ class KisDisplayTiming;
  * clock id) is recorded once; CLOCK_MONOTONIC is the clock of the probe.
  *
  * The presented times feed one display timing per surface, so two canvases on
- * outputs with different refresh rates or phases keep separate grids. The
- * timing also learns the compositor lead from the presented time of the frame
- * the pacer issued for a known vertical blank.
+ * outputs with different refresh rates or phases keep separate grids.
  *
  * The probe is active when the platform is Wayland, the compositor offers
  * wp_presentation, and either the latency log or frame pacing is on. Calls do

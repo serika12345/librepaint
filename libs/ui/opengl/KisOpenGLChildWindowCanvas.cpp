@@ -94,6 +94,7 @@ public:
     QSize rendererWidgetSize;
 
     bool frameScheduled = false;
+    bool applyingFrame = false;
     bool glInitialized = false;
 };
 
@@ -154,6 +155,7 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
     d->surface->setInputTarget(this);
     d->surface->setPaintCallback([this] { paintFrame(); });
     d->surface->setResizeCallback([this](QSize, qreal) { handleSurfaceResize(); });
+    d->surface->setPrepareFrameCallback([this] { prepareFrame(); });
 
     d->container = QWidget::createWindowContainer(d->surface, this);
     d->container->setFocusPolicy(Qt::NoFocus);
@@ -292,6 +294,18 @@ void KisOpenGLChildWindowCanvas::handleSurfaceResize()
     d->surface->doneCurrent();
 }
 
+void KisOpenGLChildWindowCanvas::prepareFrame()
+{
+    if (d->applyingFrame) {
+        return;
+    }
+    d->applyingFrame = true;
+    if (KisCanvas2 *canvas2 = canvas()) {
+        canvas2->prepareChildWindowFrame();
+    }
+    d->applyingFrame = false;
+}
+
 void KisOpenGLChildWindowCanvas::paintFrame()
 {
     ensureGlResources();
@@ -409,6 +423,19 @@ void KisOpenGLChildWindowCanvas::addUpdateRect(const QRect &rect)
 
 void KisOpenGLChildWindowCanvas::scheduleFrame()
 {
+    // The frame preparation applies the updates that were waiting for this
+    // frame; the schedule calls they make must not ask for another frame.
+    if (d->applyingFrame) {
+        return;
+    }
+
+    if (d->surface->usesCompositorFrameCallbacks()) {
+        // QWindow::requestUpdate() coalesces the requests until the
+        // compositor's frame callback delivers one UpdateRequest.
+        d->surface->requestFrame();
+        return;
+    }
+
     if (d->frameScheduled) {
         return;
     }

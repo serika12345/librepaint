@@ -51,6 +51,23 @@ public:
 
     void requestFrame();
 
+    /**
+     * True when the compositor decides when this window draws: requestFrame()
+     * then asks for an update and the drawing runs in the UpdateRequest event
+     * that Qt delivers after the surface's frame callback (Wayland).
+     */
+    bool usesCompositorFrameCallbacks() const;
+
+    /**
+     * Runs at the start of the UpdateRequest handling, before the frame is
+     * painted, so the canvas can take its newest projection updates into it.
+     */
+    void setPrepareFrameCallback(std::function<void()> prepare);
+
+    /// Test seams: force the compositor pacing and replace requestUpdate().
+    void setCompositorFrameCallbacksForTest(bool enabled);
+    void setRequestUpdateForTest(std::function<void()> requestUpdate);
+
 Q_SIGNALS:
     void frameIssued();
     void frameSwapped();
@@ -70,8 +87,11 @@ private:
     QOpenGLContext *m_context = nullptr;
     std::function<void()> m_paint;
     std::function<void(QSize, qreal)> m_onResize;
+    std::function<void()> m_prepareFrame;
+    std::function<void()> m_requestUpdate;
     std::function<bool()> m_beginFrameHook;
     std::function<void()> m_endFrameHook;
+    bool m_compositorFrameCallbacks = false;
     bool m_drawing = false;
     bool m_pending = false;
 };

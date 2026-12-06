@@ -50,6 +50,7 @@ class KisShapeController;
 class KisCoordinatesConverter;
 class KoViewConverter;
 class KisAbstractCanvasWidget;
+class KisCanvasSurfaceWindow;
 class KisPopupPalette;
 class KisMainWindow;
 
@@ -250,6 +251,13 @@ public: // KisCanvas2 methods
      * since it is supposed to be used for bugreports.
      */
     QString colorManagementReport() const;
+
+    /**
+     * The child window canvas is about to draw in the compositor's frame
+     * callback. Take the projection updates that are waiting into this frame
+     * and apply them to the canvas widget before paintFrame() runs.
+     */
+    void prepareChildWindowFrame();
 
 Q_SIGNALS:
     void sigCanvasEngineChanged();

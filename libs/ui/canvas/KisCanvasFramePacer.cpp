@@ -283,22 +283,17 @@ void KisCanvasFramePacer::schedule()
     }
     m_periodNs = period;
 
-    // The compositor takes a commit for a vertical blank only when it arrives
-    // before the compositor's own deadline. Wayland learns that lead from the
-    // presented feedback; Windows keeps it at zero.
-    const qint64 lead = m_timing->compositorLeadNs();
-
     const qint64 paintBudget = std::min(paintBudgetNs(), period * 3 / 4);
     const qint64 strokeBudget = std::min(strokeBudgetNs(), period / 2);
 
-    // The first vertical blank that leaves time for the paint, the margin and
-    // the compositor's own deadline, and never a second update for a refresh
-    // that already has one. While a stroke is active, the chosen blank must
-    // also leave the stroke update its budget before the issue: a schedule
-    // that runs late in a refresh would otherwise target a blank whose pull
-    // time is already past, and the pull would fire just before the issue
-    // (2026-12-06: 72.5 % of the remaining late ink frames).
-    qint64 earliest = now + paintBudget + m_marginNs + lead;
+    // The first vertical blank that leaves time for the paint and the margin,
+    // and never a second update for a refresh that already has one. While a
+    // stroke is active, the chosen blank must also leave the stroke update its
+    // budget before the issue: a schedule that runs late in a refresh would
+    // otherwise target a blank whose pull time is already past, and the pull
+    // would fire just before the issue (2026-12-06: 72.5 % of the remaining
+    // late ink frames).
+    qint64 earliest = now + paintBudget + m_marginNs;
     if (strokesActive) {
         earliest += strokeBudget;
     }
@@ -314,7 +309,7 @@ void KisCanvasFramePacer::schedule()
     if (steps * period < distance) steps++;
     m_targetVBlankNs = lastVBlank + steps * period;
 
-    const qint64 issueAt = m_targetVBlankNs - paintBudget - m_marginNs - lead;
+    const qint64 issueAt = m_targetVBlankNs - paintBudget - m_marginNs;
     // x = microseconds from now to the planned issue, y = to the target
     // vertical blank; extra = refreshes from the latest vertical blank.
     KisLatencyProbe::mark("pacer_arm",
@@ -391,11 +386,6 @@ void KisCanvasFramePacer::issue(IssueReason reason)
     const qint64 now = m_timing->nowNs();
     if (reason != NoDisplayTiming) {
         m_issuedForNs = m_targetVBlankNs;
-        // The presentation feedback of this commit compares its presented
-        // time with the vertical blank the frame was meant for.
-        m_timing->frameIssued(m_targetVBlankNs);
-    } else {
-        m_timing->frameIssued(0);
     }
     m_issueTimeNs = now;
     m_pending = false;

@@ -274,6 +274,11 @@ public:
     std::unique_ptr<KisCanvasFramePacer> framePacer;
     bool issuingPacedUpdate = false;
 
+    // The child window canvas on Wayland draws in the compositor's frame
+    // callback instead of using framePacer.
+    QPointer<KisCanvasSurfaceWindow> compositorPacedSurface;
+    bool canvasUsesCompositorFrameCallbacks = false;
+
     KisSignalCompressor regionOfInterestUpdateCompressor;
     KisSignalCompressor referencesBoundsUpdateCompressor;
     QRect regionOfInterest;
@@ -817,15 +822,29 @@ void KisCanvas2::createOpenGLCanvas()
 
     setCanvasWidget(canvasWidget);
 
-    m_d->framePacer = KisCanvasFramePacer::createForPlatform(
-        [child = QPointer<KisOpenGLChildWindowCanvas>(childCanvas),
-         glCanvas = QPointer<KisOpenGLCanvas2>(openGLCanvas)]() -> QWindow * {
-            if (glCanvas) {
-                if (QWindow *handle = glCanvas->windowHandle()) return handle;
-                return glCanvas->window() ? glCanvas->window()->windowHandle() : nullptr;
-            }
-            return child ? child->surfaceWindow() : nullptr;
-        });
+#ifndef Q_OS_IOS
+    if (childCanvas) {
+        if (QWindow *window = childCanvas->surfaceWindow()) {
+            m_d->compositorPacedSurface =
+                qobject_cast<KisCanvasSurfaceWindow *>(window);
+        }
+        m_d->canvasUsesCompositorFrameCallbacks =
+            m_d->compositorPacedSurface &&
+            m_d->compositorPacedSurface->usesCompositorFrameCallbacks();
+    }
+#endif
+
+    if (!m_d->canvasUsesCompositorFrameCallbacks) {
+        m_d->framePacer = KisCanvasFramePacer::createForPlatform(
+            [child = QPointer<KisOpenGLChildWindowCanvas>(childCanvas),
+             glCanvas = QPointer<KisOpenGLCanvas2>(openGLCanvas)]() -> QWindow * {
+                if (glCanvas) {
+                    if (QWindow *handle = glCanvas->windowHandle()) return handle;
+                    return glCanvas->window() ? glCanvas->window()->windowHandle() : nullptr;
+                }
+                return child ? child->surfaceWindow() : nullptr;
+            });
+    }
     if (m_d->framePacer) {
         m_d->framePacer->setProjectionPickupHandler([this] {
             return pickupPendingProjectionUpdates();
@@ -859,6 +878,9 @@ void KisCanvas2::createCanvas(bool useOpenGL)
     // deinitialize previous canvas structures
     m_d->prescaledProjection = 0;
     m_d->frameCache = 0;
+    m_d->framePacer.reset();
+    m_d->compositorPacedSurface.clear();
+    m_d->canvasUsesCompositorFrameCallbacks = false;
 
     KisConfig cfg(true);
 
@@ -1157,6 +1179,15 @@ void KisCanvas2::notifyCanvasCacheUpdated()
 
 void KisCanvas2::slotCanvasCacheUpdated()
 {
+    // The child window canvas on Wayland draws in the compositor's frame
+    // callback. The update itself waits in projectionUpdatesCompressor and
+    // is taken at the start of that frame; asking for the frame now keeps
+    // the 10 ms frameRenderStartCompressor out of the delay (Issue #108).
+    if (m_d->canvasUsesCompositorFrameCallbacks && m_d->compositorPacedSurface) {
+        m_d->compositorPacedSurface->requestFrame();
+        return;
+    }
+
     // A paced canvas already limits the frames to one per refresh, so the
     // compressor's 10 ms rate limit would only add delay (Issue #108).
     if (m_d->framePacer) {
@@ -1184,6 +1215,15 @@ bool KisCanvas2::pickupPendingProjectionUpdates()
         KisLatencyProbe::mark("projection_update", 0, 0, 2);
     }
     return tookUpdates;
+}
+
+void KisCanvas2::prepareChildWindowFrame()
+{
+    // Take the projection updates that reached the queue before the
+    // compositor's frame callback, then turn the saved viewport rects into
+    // the canvas widget's update rects for the frame that is about to paint.
+    pickupPendingProjectionUpdates();
+    slotDoCanvasUpdate();
 }
 
 bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
@@ -1303,6 +1343,12 @@ void KisCanvas2::requestCanvasUpdateMaybeCompressed()
     * Qt's own update compression is not part of the Qt fork anymore, so the
     * canvas keeps its own compressor here.
     */
+    if (m_d->canvasUsesCompositorFrameCallbacks) {
+        // The compositor's frame callback already spaces the frames; a 10 ms
+        // compressor here would only delay hover and outline updates.
+        slotDoCanvasUpdate();
+        return;
+    }
     m_d->canvasUpdateCompressor.start();
 }
 
@@ -1320,7 +1366,7 @@ void KisCanvas2::slotDoCanvasUpdate()
      * context current. We hope that currently active context will be Qt's one,
      * which is shared with our own.
      */
-    if (m_d->canvasWidget->isBusy()) {
+    if (!m_d->canvasUsesCompositorFrameCallbacks && m_d->canvasWidget->isBusy()) {
         KisLatencyProbe::mark("canvas_busy_defer");
         // just restarting the timer
         m_d->canvasUpdateCompressor.start();

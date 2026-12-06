@@ -5,9 +5,6 @@
 
 #include "KisPresentationTiming.h"
 
-#include <KisLatencyProbe.h>
-
-#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -26,16 +23,6 @@ constexpr int discardedInARowLimit = 3;
 // this between them means the clock id was wrong or the feedback is stale.
 constexpr qint64 clockToleranceNs = 1'000'000'000LL;
 
-// The lead moves toward the compositor's deadline: one millisecond later for
-// every presented frame that missed its blank, and a quarter millisecond
-// earlier after thirty on-time frames in a row.
-constexpr qint64 leadIncreaseNs = 1'000'000;
-constexpr qint64 leadDecreaseNs = 250'000;
-constexpr int onTimeRunToDecrease = 30;
-// The lead never grows past this distance before the period, so the pacer can
-// still paint the frame before the blank it targets.
-constexpr qint64 leadCapMarginNs = 2'000'000;
-
 // The probe replaces this with wp_presentation.clock_id when the compositor
 // names its clock.
 constexpr int defaultClockId =
@@ -53,10 +40,9 @@ qint64 steadyNowNs()
 }
 }
 
-KisPresentationTiming::KisPresentationTiming(NowFunction now, qint64 initialLeadNs)
+KisPresentationTiming::KisPresentationTiming(NowFunction now)
     : m_now(std::move(now))
     , m_clockId(defaultClockId)
-    , m_leadNs(std::max<qint64>(0, initialLeadNs))
 {
 }
 
@@ -95,48 +81,15 @@ qint64 KisPresentationTiming::nowNs() const
     return steadyNowNs();
 }
 
-void KisPresentationTiming::setPendingTargetNs(qint64 targetVBlankNs)
-{
-    m_pendingTargetNs = targetVBlankNs;
-}
-
 void KisPresentationTiming::presented(qint64 presentationTimeNs, qint64 refreshNs,
-                                      bool vsync, qint64 targetVBlankNs)
+                                      bool vsync)
 {
     if (vsync) {
         m_presentedNs = presentationTimeNs;
         m_periodNs = refreshNs;
         m_havePresented = true;
-        if (m_periodNs > 0) {
-            const qint64 cap = std::max<qint64>(0, m_periodNs - leadCapMarginNs);
-            if (m_leadNs > cap) {
-                m_leadNs = cap;
-                KisLatencyProbe::mark("pacer_lead", double(m_leadNs) / 1000.0);
-            }
-        }
     }
     m_discardedInARow = 0;
-
-    // Only a frame meant for a known blank can tell whether the lead was
-    // enough, and only a vsync presentation is exact enough to compare with
-    // that blank. Compare against half a period because both times lie on the
-    // same grid: a frame is either at its target or one refresh or more after
-    // it.
-    if (!vsync || targetVBlankNs <= 0 || refreshNs <= 0) return;
-
-    const qint64 late = presentationTimeNs - targetVBlankNs;
-    const qint64 previousLeadNs = m_leadNs;
-    if (late >= refreshNs / 2) {
-        const qint64 cap = std::max<qint64>(0, refreshNs - leadCapMarginNs);
-        m_leadNs = std::min(m_leadNs + leadIncreaseNs, cap);
-        m_onTimeInARow = 0;
-    } else if (++m_onTimeInARow >= onTimeRunToDecrease) {
-        m_leadNs = std::max<qint64>(0, m_leadNs - leadDecreaseNs);
-        m_onTimeInARow = 0;
-    }
-    if (m_leadNs != previousLeadNs) {
-        KisLatencyProbe::mark("pacer_lead", double(m_leadNs) / 1000.0);
-    }
 }
 
 void KisPresentationTiming::discarded()

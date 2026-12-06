@@ -91,10 +91,6 @@ private Q_SLOTS:
     void nonVsyncPresentationDoesNotMoveTheGrid();
     void presentedTimeFarFromNowFallsBack();
     void presentedTimeAheadOfNowIsTheNextBlank();
-    void compositorLeadRisesWhenFeedbackIsLate();
-    void compositorLeadFallsAfterThirtyOnTimeFrames();
-    void compositorLeadHoldsItsCapAndFloor();
-    void framesWithoutTargetDoNotChangeTheLead();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -646,84 +642,6 @@ void KisCanvasFramePacerContractTest::presentedTimeAheadOfNowIsTheNextBlank()
     now = presentedNs - 5'000'000;
     QVERIFY(timing.vblank(&vblank, &period));
     QCOMPARE(vblank, presentedNs);
-}
-
-void KisCanvasFramePacerContractTest::compositorLeadRisesWhenFeedbackIsLate()
-{
-    constexpr qint64 refreshNs = 16'666'667;
-    constexpr qint64 targetNs = 1'000'000'000;
-    qint64 now = targetNs;
-    KisPresentationTiming timing([&now] { return now; });
-
-    QCOMPARE(timing.compositorLeadNs(), qint64(0));
-    // The frame meant for targetNs was shown one refresh later.
-    timing.presented(targetNs + refreshNs, refreshNs, true, targetNs);
-    QCOMPARE(timing.compositorLeadNs(), qint64(1'000'000));
-
-    timing.presented(targetNs + 2 * refreshNs, refreshNs, true, targetNs + refreshNs);
-    QCOMPARE(timing.compositorLeadNs(), qint64(2'000'000));
-}
-
-void KisCanvasFramePacerContractTest::compositorLeadFallsAfterThirtyOnTimeFrames()
-{
-    constexpr qint64 refreshNs = 16'666'667;
-    constexpr qint64 initialLeadNs = 6'000'000;
-    constexpr qint64 targetNs = 1'000'000'000;
-    qint64 now = targetNs;
-    KisPresentationTiming timing([&now] { return now; }, initialLeadNs);
-
-    for (int i = 0; i < 29; i++) {
-        timing.presented(targetNs, refreshNs, true, targetNs);
-    }
-    QCOMPARE(timing.compositorLeadNs(), initialLeadNs);
-    timing.presented(targetNs, refreshNs, true, targetNs);
-    QCOMPARE(timing.compositorLeadNs(), initialLeadNs - 250'000);
-
-    // A late frame raises the lead again and resets the on-time run, so the
-    // next 29 on-time frames do not lower it a second time.
-    timing.presented(targetNs + refreshNs, refreshNs, true, targetNs);
-    for (int i = 0; i < 29; i++) {
-        timing.presented(targetNs, refreshNs, true, targetNs);
-    }
-    QCOMPARE(timing.compositorLeadNs(), initialLeadNs - 250'000 + 1'000'000);
-    timing.presented(targetNs, refreshNs, true, targetNs);
-    QCOMPARE(timing.compositorLeadNs(), initialLeadNs - 250'000 + 1'000'000 - 250'000);
-}
-
-void KisCanvasFramePacerContractTest::compositorLeadHoldsItsCapAndFloor()
-{
-    constexpr qint64 refreshNs = 16'666'667;
-    constexpr qint64 targetNs = 1'000'000'000;
-    constexpr qint64 capNs = refreshNs - 2'000'000;
-    qint64 now = targetNs;
-    KisPresentationTiming timing([&now] { return now; });
-
-    // A late frame raises the lead by 1 ms per frame, up to period - 2 ms.
-    for (int i = 0; i < 20; i++) {
-        timing.presented(targetNs + refreshNs, refreshNs, true, targetNs);
-    }
-    QCOMPARE(timing.compositorLeadNs(), capNs);
-
-    // Thirty on-time frames lower it by 0.25 ms; the floor is zero.
-    for (int i = 0; i < 30 * 60; i++) {
-        timing.presented(targetNs, refreshNs, true, targetNs);
-    }
-    QCOMPARE(timing.compositorLeadNs(), qint64(0));
-}
-
-void KisCanvasFramePacerContractTest::framesWithoutTargetDoNotChangeTheLead()
-{
-    constexpr qint64 refreshNs = 16'666'667;
-    constexpr qint64 initialLeadNs = 6'000'000;
-    constexpr qint64 targetNs = 1'000'000'000;
-    qint64 now = targetNs;
-    KisPresentationTiming timing([&now] { return now; }, initialLeadNs);
-
-    // A frame issued with NoDisplayTiming carries no target and teaches
-    // nothing, even when it was shown late.
-    timing.presented(targetNs + refreshNs, refreshNs, true, 0);
-    timing.presented(targetNs, refreshNs, false, targetNs);
-    QCOMPARE(timing.compositorLeadNs(), initialLeadNs);
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)
