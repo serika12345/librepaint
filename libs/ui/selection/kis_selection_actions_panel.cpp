@@ -7,6 +7,7 @@
 
 #include "selection/kis_selection_actions_panel.h"
 #include "selection/kis_selection_actions_panel_source_p.h"
+#include "opengl/KisOpenGLChildWindowCanvas.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -53,6 +54,7 @@ struct KisSelectionActionsPanel::Private {
 
     QWidget *m_handleWidget {nullptr};
     QList<QAbstractButton *> m_buttons;
+    bool m_raiseAboveNativeChildWindow = false;
     int m_buttonCount = 1;
 
     int m_actionBarWidth = m_buttonCount * BUTTON_SIZE;
@@ -345,17 +347,31 @@ bool KisSelectionActionsPanel::eventFilter(QObject *obj, QEvent *event)
 void KisSelectionActionsPanel::canvasWidgetChanged(KisCanvasWidgetBase* canvas)
 {
     QWidget *canvasWidget = Source::canvasWidget(canvas);
+    d->m_raiseAboveNativeChildWindow =
+        qobject_cast<KisOpenGLChildWindowCanvas *>(canvasWidget) != nullptr;
 
     Q_FOREACH(QWidget* btn, d->m_buttons)  {
         btn->setParent(canvasWidget);
+        if (d->m_raiseAboveNativeChildWindow) {
+            btn->setAttribute(Qt::WA_NativeWindow);
+        }
         if (d->m_visible) {
             btn->show();
+            if (d->m_raiseAboveNativeChildWindow) {
+                btn->raise();
+            }
         }
     }
 
     d->m_handleWidget->setParent(canvasWidget);
+    if (d->m_raiseAboveNativeChildWindow) {
+        d->m_handleWidget->setAttribute(Qt::WA_NativeWindow);
+    }
     if (d->m_visible) {
         d->m_handleWidget->show();
+        if (d->m_raiseAboveNativeChildWindow) {
+            d->m_handleWidget->raise();
+        }
     }
 }
 
@@ -648,6 +664,9 @@ void KisSelectionActionsPanel::movePanelWidgets()
                                 d->m_dragHandle.position.y());
     }
     d->m_handleWidget->show();
+    if (d->m_raiseAboveNativeChildWindow) {
+        d->m_handleWidget->raise();
+    }
 
     int i = 0;
     Q_FOREACH (QAbstractButton *button, d->m_buttons) {
@@ -659,6 +678,9 @@ void KisSelectionActionsPanel::movePanelWidgets()
             button->move(d->m_dragHandle.position.x() + buttonPosition, d->m_dragHandle.position.y());
         }
         button->show();
+        if (d->m_raiseAboveNativeChildWindow) {
+            button->raise();
+        }
 
         i++;
     }
