@@ -406,7 +406,7 @@ L1の仮説は、同じ版のまま環境変数で切り替える。変数がな
 | `LIBREPAINT_L1_SWAP_INTERVAL` | H3（垂直同期） | 0または1 | サーフェスの交換間隔を上書きする |
 | `LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION` | H5（ホバーの間引き） | 1 | 10msの移動イベントの圧縮を通さない（`tabletEventsDelay=0`はkritarcで設定する） |
 | `LIBREPAINT_L1_OPENGL_RENDERER` | H7（フォークなし・ANGLEを使わないOpenGL） | `desktop`/`angle`/`auto` | kritarcの`OpenGLRenderer`を上書きする。正式版Qtの版は別の構築で測る |
-| `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSでは切り替えに関係なく元の動作になる。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_issue`、`dwm_timing`を出す |
+| `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSでは切り替えに関係なく元の動作になる。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_pull_late`、`pacer_issue`、`dwm_timing`を出す。`pacer_pull_late`のxには、予定より0.5msを超えて遅れた引き込みの遅れをマイクロ秒で出す |
 | `LIBREPAINT_FRAME_PACING_MARGIN_US` | 表示の周期に合わせた描画 | 0〜16000 | 描画の終わりの見込みと垂直同期の間に空ける時間をマイクロ秒で上書きする。既定は1000である |
 | `LIBREPAINT_FRAME_PACING_TEST_PERIOD_US` | 表示の周期に合わせた描画の検査 | 正の整数 | 指定した周期をマイクロ秒で持つ擬似の垂直同期を単調時計の上に作り、周期を読めないOSでもペーサーを動かす。開発機でメモリの検査ツールを使ってペーサーを検査するために使う。LinuxとmacOSで表示の周期を読むようになったら削除する |
 | `LIBREPAINT_CANVAS_CHILD_WINDOW` | キャンバスの子ウィンドウ | `1` | OpenGLのキャンバスをQOpenGLWidgetの代わりにネイティブの子ウィンドウへ描く。子ウィンドウは`KisOpenGLChildWindowCanvas`が持ち、`KisCanvasSurfaceWindow`がそのサーフェスになる。既定ではQOpenGLWidgetの経路を使う。iOSではこの切り替えを用意しない。Windows、macOS、LinuxのWaylandで子ウィンドウのキャンバスを計測して既定にした時点でこの切り替えとQOpenGLWidgetの経路を削除する |

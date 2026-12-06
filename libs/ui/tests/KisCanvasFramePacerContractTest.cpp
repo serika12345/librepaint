@@ -77,6 +77,8 @@ class KisCanvasFramePacerContractTest : public QObject
 private Q_SLOTS:
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
     void activeStrokeIsPulledBeforeTheIssue();
+    void strokeFramesTargetABlankThatLeavesThePullItsBudget();
+    void hoverFramesKeepTheNextVBlank();
     void projectionArrivingAfterThePullIsPickedUpBeforeTheIssue();
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
     void notificationsBeforeTheTurnCauseOnePickup();
@@ -173,6 +175,123 @@ void KisCanvasFramePacerContractTest::activeStrokeIsPulledBeforeTheIssue()
     QVERIFY(!reasons.isEmpty());
     QVERIFY2(reasons.count(int(KisCanvasFramePacer::ProjectionAfterPull)) >= reasons.size() - 1,
              "the updates did not follow the pulled projection");
+}
+
+void KisCanvasFramePacerContractTest::strokeFramesTargetABlankThatLeavesThePullItsBudget()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'011'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    // Read this pacer's stroke budget from a first pull whose projection
+    // update arrives 5 ms later.
+    bool warmedUpPull = false;
+    QMetaObject::Connection answer =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
+            warmedUpPull = true;
+        });
+    QElapsedTimer wait;
+    wait.start();
+    clock->strokeStarted();
+    while (!warmedUpPull && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QVERIFY(warmedUpPull);
+    state->manualNowNs += 5'000'000;
+    pacer.notifyProjectionUpdated();
+    clock->strokeEnded();
+    disconnect(answer);
+    QCOMPARE(pacer.strokeBudgetNs(), qint64(5'000'000));
+    // Let the issue timer of the warm-up pull pass, so it does not issue the
+    // request of the measurement below.
+    runEventLoop(30);
+
+    // The next vertical blank is 9 ms after now, so its issue time without the
+    // stroke budget (the paint budget and the margin only) is 1 ms after now.
+    // The pacer must prefer the following blank, which leaves the pull its
+    // stroke budget before the issue.
+    state->manualNowNs = 2'011'000'000;
+    QElapsedTimer sinceSchedule;
+    QStringList order;
+    qint64 pullAtNs = -1;
+    qint64 issueAtNs = -1;
+    qint64 issuedVBlankNs = 0;
+    int issueReason = -1;
+    QMetaObject::Connection pullMark =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
+            pullAtNs = sinceSchedule.nsecsElapsed();
+            order << QStringLiteral("pull");
+        });
+    QMetaObject::Connection issueMark =
+        connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int reason) {
+            issueAtNs = sinceSchedule.nsecsElapsed();
+            issuedVBlankNs = pacer.lastIssuedVBlankNs();
+            issueReason = reason;
+            order << QStringLiteral("issue");
+            // End the stroke before the issue schedules the next frame, so this
+            // test leaves no timer behind.
+            clock->strokeEnded();
+        });
+
+    sinceSchedule.start();
+    clock->strokeStarted();
+    pacer.requestFrame();
+    wait.restart();
+    while (issueAtNs < 0 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    if (issueAtNs < 0) clock->strokeEnded();
+    disconnect(pullMark);
+    disconnect(issueMark);
+
+    QCOMPARE(issueReason, int(KisCanvasFramePacer::DeadlineReached));
+    QVERIFY(pullAtNs >= 0);
+    QVERIFY2(order.first() == QStringLiteral("pull"),
+             qPrintable(order.join(QStringLiteral(", "))));
+    // The following blank is 29 ms after the schedule; the pull is planned
+    // 16 ms after it and the issue 21 ms after it.
+    QCOMPARE(issuedVBlankNs, qint64(2'040'000'000));
+    QVERIFY2(pullAtNs >= 10'000'000,
+             qPrintable(QString("pull after %1 ms").arg(pullAtNs / 1'000'000)));
+    QVERIFY2(issueAtNs - pullAtNs >= 3'000'000,
+             qPrintable(QString("%1 ms from pull to issue")
+                            .arg((issueAtNs - pullAtNs) / 1'000'000)));
+}
+
+void KisCanvasFramePacerContractTest::hoverFramesKeepTheNextVBlank()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 2'011'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+    QCOMPARE(clock->activeStrokes(), 0);
+
+    bool pulled = false;
+    QMetaObject::Connection pullMark =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
+            pulled = true;
+        });
+    qint64 issuedVBlankNs = 0;
+    QMetaObject::Connection issueMark =
+        connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+            issuedVBlankNs = pacer.lastIssuedVBlankNs();
+        });
+
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (!issuedVBlankNs && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    disconnect(pullMark);
+    disconnect(issueMark);
+
+    // Without a stroke the hover frame keeps the next blank 9 ms after now.
+    QCOMPARE(issuedVBlankNs, qint64(2'020'000'000));
+    QVERIFY(!pulled);
 }
 
 void KisCanvasFramePacerContractTest::projectionArrivingAfterThePullIsPickedUpBeforeTheIssue()

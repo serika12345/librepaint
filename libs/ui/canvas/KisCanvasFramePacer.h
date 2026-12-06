@@ -137,6 +137,7 @@ private:
     qint64 m_pulledForNs = 0;
     qint64 m_issuedForNs = 0;
     qint64 m_pullTimeNs = 0;
+    qint64 m_pullPlannedNs = 0;
     qint64 m_issueTimeNs = 0;
 
     QVector<qint64> m_paintSamples;

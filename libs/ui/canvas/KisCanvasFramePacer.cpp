@@ -42,6 +42,9 @@ constexpr double budgetQuantile = 0.9;
 // OpenGL canvas presented outside Qt's composition (DECISIONS.md 2026-12-05)
 // and its present statistics report each frame's display time.
 constexpr qint64 defaultMarginNs = 1'000'000;
+// A pull that wakes this much later than planned may no longer leave the
+// stroke update its budget before the issue; record it for the measurement.
+constexpr qint64 latePullThresholdNs = 500'000;
 
 #ifdef Q_OS_WIN
 // Windows keeps the compositor lead at 0 and never learns it: pace1 showed
@@ -290,8 +293,15 @@ void KisCanvasFramePacer::schedule()
 
     // The first vertical blank that leaves time for the paint, the margin and
     // the compositor's own deadline, and never a second update for a refresh
-    // that already has one.
+    // that already has one. While a stroke is active, the chosen blank must
+    // also leave the stroke update its budget before the issue: a schedule
+    // that runs late in a refresh would otherwise target a blank whose pull
+    // time is already past, and the pull would fire just before the issue
+    // (2026-12-06: 72.5 % of the remaining late ink frames).
     qint64 earliest = now + paintBudget + m_marginNs + lead;
+    if (strokesActive) {
+        earliest += strokeBudget;
+    }
     if (m_issuedForNs) {
         earliest = std::max(earliest, m_issuedForNs + period / 2);
     }
@@ -312,7 +322,8 @@ void KisCanvasFramePacer::schedule()
                           double(m_targetVBlankNs - now) / 1000.0,
                           steps);
     if (strokesActive && m_pulledForNs != m_targetVBlankNs) {
-        armTimer(m_pullTimer, issueAt - strokeBudget, now);
+        m_pullPlannedNs = issueAt - strokeBudget;
+        armTimer(m_pullTimer, m_pullPlannedNs, now);
     }
     armTimer(m_issueTimer, issueAt, now);
 }
@@ -324,6 +335,12 @@ void KisCanvasFramePacer::onPullTimer()
     const qint64 now = m_timing->nowNs();
     m_pulledForNs = m_targetVBlankNs;
     m_pullTimeNs = now;
+    // A pull that wakes after its planned time leaves less than the measured
+    // stroke budget before the issue; x = microseconds late.
+    const qint64 late = now - m_pullPlannedNs;
+    if (late > latePullThresholdNs) {
+        KisLatencyProbe::mark("pacer_pull_late", double(late) / 1000.0);
+    }
     // x = microseconds until the vertical blank, y = the paint budget and
     // extra = the stroke budget, both in microseconds.
     KisLatencyProbe::mark("pacer_pull",
