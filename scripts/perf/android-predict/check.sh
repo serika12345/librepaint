@@ -104,8 +104,11 @@ echo "apk: $apk"
 aapt2=${ANDROID_SDK_ROOT:+$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2}
 aapt2=${aapt2:-$(command -v aapt2 || true)}
 [[ -x "$aapt2" ]] || { echo "error: aapt2 is unavailable" >&2; exit 1; }
-if ! "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" \
-        | grep -q 'android:debuggable'; then
+manifest_dump=$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk") || {
+    echo "error: cannot read the manifest of $apk" >&2
+    exit 1
+}
+if ! grep -q 'android:debuggable' <<<"$manifest_dump"; then
     echo "error: the APK is not debuggable: $apk" >&2
     exit 1
 fi
