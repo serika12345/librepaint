@@ -5,6 +5,8 @@
 
 #include "KisPresentationTiming.h"
 
+#include <KisLatencyProbe.h>
+
 #include <algorithm>
 #include <chrono>
 #include <utility>
@@ -106,7 +108,11 @@ void KisPresentationTiming::presented(qint64 presentationTimeNs, qint64 refreshN
         m_periodNs = refreshNs;
         m_havePresented = true;
         if (m_periodNs > 0) {
-            m_leadNs = std::min(m_leadNs, std::max<qint64>(0, m_periodNs - leadCapMarginNs));
+            const qint64 cap = std::max<qint64>(0, m_periodNs - leadCapMarginNs);
+            if (m_leadNs > cap) {
+                m_leadNs = cap;
+                KisLatencyProbe::mark("pacer_lead", double(m_leadNs) / 1000.0);
+            }
         }
     }
     m_discardedInARow = 0;
@@ -119,6 +125,7 @@ void KisPresentationTiming::presented(qint64 presentationTimeNs, qint64 refreshN
     if (!vsync || targetVBlankNs <= 0 || refreshNs <= 0) return;
 
     const qint64 late = presentationTimeNs - targetVBlankNs;
+    const qint64 previousLeadNs = m_leadNs;
     if (late >= refreshNs / 2) {
         const qint64 cap = std::max<qint64>(0, refreshNs - leadCapMarginNs);
         m_leadNs = std::min(m_leadNs + leadIncreaseNs, cap);
@@ -126,6 +133,9 @@ void KisPresentationTiming::presented(qint64 presentationTimeNs, qint64 refreshN
     } else if (++m_onTimeInARow >= onTimeRunToDecrease) {
         m_leadNs = std::max<qint64>(0, m_leadNs - leadDecreaseNs);
         m_onTimeInARow = 0;
+    }
+    if (m_leadNs != previousLeadNs) {
+        KisLatencyProbe::mark("pacer_lead", double(m_leadNs) / 1000.0);
     }
 }
 

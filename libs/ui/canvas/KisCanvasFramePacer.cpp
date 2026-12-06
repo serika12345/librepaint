@@ -284,10 +284,6 @@ void KisCanvasFramePacer::schedule()
     // before the compositor's own deadline. Wayland learns that lead from the
     // presented feedback; Windows keeps it at zero.
     const qint64 lead = m_timing->compositorLeadNs();
-    if (lead != m_markedLeadNs) {
-        m_markedLeadNs = lead;
-        KisLatencyProbe::mark("pacer_lead", double(lead) / 1000.0);
-    }
 
     const qint64 paintBudget = std::min(paintBudgetNs(), period * 3 / 4);
     const qint64 strokeBudget = std::min(strokeBudgetNs(), period / 2);

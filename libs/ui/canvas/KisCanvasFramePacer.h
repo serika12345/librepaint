@@ -138,7 +138,6 @@ private:
     qint64 m_issuedForNs = 0;
     qint64 m_pullTimeNs = 0;
     qint64 m_issueTimeNs = 0;
-    qint64 m_markedLeadNs = -1;
 
     QVector<qint64> m_paintSamples;
     QVector<qint64> m_strokeSamples;
