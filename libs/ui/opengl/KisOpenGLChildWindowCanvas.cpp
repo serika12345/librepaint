@@ -239,14 +239,14 @@ KisOpenGLChildWindowCanvas::~KisOpenGLChildWindowCanvas()
      * Since we delete openGL resources, we should make sure the context is
      * current. Otherwise resources from some other current context may be
      * deleted due to resource id aliasing.
+     *
+     * Keep the surface in a local, because deleting Private releases the
+     * renderer, the framebuffer and the sync objects.
      */
-    KisLatencyProbe::mark("gl_make_current", 0, 0, 2);
-    d->surface->makeCurrent();
+    KisCanvasSurfaceWindow *surface = d->surface;
+    KisOpenGLContextSwitchLockSkipOnQt5 contextLock(surface->context(), surface);
 
     delete d;
-
-    KisLatencyProbe::mark("gl_done_current", 0, 0, 1);
-    d->surface->doneCurrent();
 }
 
 void KisOpenGLChildWindowCanvas::ensureGlResources()
@@ -464,7 +464,23 @@ bool KisOpenGLChildWindowCanvas::isBusy() const
     // stroke update usually arrives within 1.5 ms after the previous paint
     // (Issue #108, 2026-12-02). The fence of the frame before still keeps the
     // GPU queue from growing beyond two frames.
-    const bool isBusyStatus = d->previousGlSyncObject && !d->previousGlSyncObject->isSignaled();
+    //
+    // drawFrame() ends with doneCurrent(), so this query usually runs without
+    // a current context. The sync status is only defined for a context, so
+    // activate the surface context for the query and restore the previous
+    // state afterwards through the lock. When some context is already
+    // current, query in it instead: every canvas context shares the global
+    // share context, and sync objects are shared within a share group.
+    bool isBusyStatus = false;
+    if (d->previousGlSyncObject) {
+        QOpenGLContext *context = d->surface->context();
+        if (!QOpenGLContext::currentContext() && context) {
+            KisOpenGLContextSwitchLock contextLock(context, d->surface);
+            isBusyStatus = !d->previousGlSyncObject->isSignaled();
+        } else {
+            isBusyStatus = !d->previousGlSyncObject->isSignaled();
+        }
+    }
     KisOpenglCanvasDebugger::instance()->notifySyncStatus(isBusyStatus);
     return isBusyStatus;
 }
@@ -476,7 +492,15 @@ void KisOpenGLChildWindowCanvas::setLodResetInProgress(bool value)
 
 void KisOpenGLChildWindowCanvas::slotConfigChanged()
 {
-    d->renderer->updateConfig();
+    // updateConfig() uploads the checker texture once the GL resources exist.
+    // Before initializeGL() it only records settings, so the constructor call
+    // stays without a context and does not create one on a hidden surface.
+    if (d->glInitialized) {
+        KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
+        d->renderer->updateConfig();
+    } else {
+        d->renderer->updateConfig();
+    }
 
     notifyConfigChanged();
 }
@@ -562,6 +586,8 @@ KisUpdateInfoSP KisOpenGLChildWindowCanvas::startUpdateCanvasProjection(const QR
 
 QRect KisOpenGLChildWindowCanvas::updateCanvasProjection(KisUpdateInfoSP info)
 {
+    // The vector overload holds the surface context lock around this texture
+    // upload.
     return d->renderer->updateCanvasProjection(info);
 }
 
