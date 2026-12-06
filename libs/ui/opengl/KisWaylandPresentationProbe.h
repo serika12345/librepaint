@@ -4,11 +4,13 @@
 #ifndef KIS_WAYLAND_PRESENTATION_PROBE_H
 #define KIS_WAYLAND_PRESENTATION_PROBE_H
 
+#include <memory>
+
 class QWindow;
+class KisDisplayTiming;
 
 /**
- * Records when the compositor showed each commit of a window on Wayland, for
- * the latency measurement of KisLatencyProbe.
+ * Reads when the compositor showed each commit of a window on Wayland.
  *
  * A Wayland compositor may build its screen cast apart from the display (KWin
  * redraws the scene on a timer), so a capture cannot tell when a frame reached
@@ -22,14 +24,20 @@ class QWindow;
  * present_discarded (x = the request number). present_clock (extra = the
  * clock id) is recorded once; CLOCK_MONOTONIC is the clock of the probe.
  *
- * Calls do nothing unless the probe is enabled, the platform is Wayland and the
- * compositor offers wp_presentation.
+ * The presented times also feed the frame pacer's display timing. The probe
+ * is active when the platform is Wayland, the compositor offers
+ * wp_presentation, and either the latency log or frame pacing is on. Calls do
+ * nothing when it is inactive.
  *
  * Remove when Qt reports the presentation time of a window itself, or when the
  * Issue #108 measurements no longer need it.
  */
 namespace KisWaylandPresentationProbe
 {
+/// The display timing of the canvas surface, or null when the platform, the
+/// compositor or the switches leave it unknown.
+std::unique_ptr<KisDisplayTiming> createDisplayTiming();
+
 void requestFeedback(QWindow *window);
 }
 

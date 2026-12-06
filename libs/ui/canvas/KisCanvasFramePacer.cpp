@@ -13,6 +13,11 @@
 #include <chrono>
 #include <utility>
 
+#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+#include "opengl/KisWaylandPresentationProbe.h"
+#include <QGuiApplication>
+#endif
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
@@ -135,9 +140,18 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
     qint64 vblank = 0;
     qint64 period = 0;
     if (timing->vblank(&vblank, &period)) return timing;
+#elif defined(LIBREPAINT_WAYLAND_PRESENTATION_PROBE)
+    // The first presented feedback sets the grid; vblank() is false until
+    // then, so the pacer issues at once, as on Windows without timing. The
+    // pacer still exists and switches to the grid once feedback arrives.
+    if (qGuiApp && QGuiApplication::platformName() == QLatin1String("wayland")) {
+        if (std::unique_ptr<KisDisplayTiming> timing = KisWaylandPresentationProbe::createDisplayTiming()) {
+            return timing;
+        }
+    }
 #endif
     // Other platforms keep the unpaced canvas until their display timing is
-    // read (Wayland presentation feedback, Core Video display link).
+    // read (Core Video display link).
     return nullptr;
 }
 

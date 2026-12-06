@@ -1877,6 +1877,7 @@ set(kritaui_LIB_SRCS
     canvas/kis_canvas_widget_base.cpp
     canvas/kis_canvas2.cpp
     canvas/KisCanvasFramePacer.cpp
+    canvas/KisPresentationTiming.cpp
     canvas/kis_canvas_tool_support.cpp
     canvas/kis_canvas_updates_compressor.cpp
     canvas/kis_canvas_controller.cpp
@@ -2375,6 +2376,10 @@ if (HAVE_WAYLAND)
     )
     qt6_generate_wayland_protocol_client_sources(kritauiwaylandpresentationobjects
         FILES ${CMAKE_CURRENT_SOURCE_DIR}/opengl/protocols/presentation-time.xml
+    )
+    target_include_directories(kritauiwaylandpresentationobjects
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
     )
     target_link_libraries(kritauiwaylandpresentationobjects
         PRIVATE

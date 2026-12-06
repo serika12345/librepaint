@@ -14,6 +14,7 @@
 #include <KisFramePullClock.h>
 
 #include "canvas/KisCanvasFramePacer.h"
+#include "canvas/KisPresentationTiming.h"
 
 namespace
 {
@@ -80,6 +81,9 @@ private Q_SLOTS:
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
     void notificationsBeforeTheTurnCauseOnePickup();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
+    void presentationFeedbackExtrapolatesTheRefreshGrid();
+    void repeatedDiscardedFramesFallBackUntilTheNextPresented();
+    void zeroRefreshFallsBackUntilTheNextPresented();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -323,6 +327,82 @@ void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnc
     state->manualNowNs += 7'000'000;
     pacer.notifyFrameComposing();
     QCOMPARE(pacer.paintBudgetNs(), qint64(7'000'000));
+}
+
+void KisCanvasFramePacerContractTest::presentationFeedbackExtrapolatesTheRefreshGrid()
+{
+    constexpr qint64 presentedNs = 1'000'000'000;
+    constexpr qint64 refreshNs = 16'666'667;
+    qint64 now = presentedNs;
+    KisPresentationTiming timing([&now] { return now; });
+
+    qint64 vblank = 0;
+    qint64 period = 0;
+    QVERIFY(!timing.vblank(&vblank, &period));
+
+    // The presented time is one point on the refresh grid.
+    timing.presented(presentedNs, refreshNs);
+    now = presentedNs + 5'000'000;
+    QVERIFY(timing.vblank(&vblank, &period));
+    QCOMPARE(period, refreshNs);
+    QCOMPARE(vblank, presentedNs + refreshNs);
+
+    // A frame committed at the reported blank targets the following one.
+    now = presentedNs + refreshNs;
+    QVERIFY(timing.vblank(&vblank, &period));
+    QCOMPARE(vblank, presentedNs + 2 * refreshNs);
+
+    // After a quiet period the grid still follows the latest presented frame.
+    now = presentedNs + 3 * refreshNs + 1;
+    QVERIFY(timing.vblank(&vblank, &period));
+    QCOMPARE(vblank, presentedNs + 4 * refreshNs);
+
+    // A newer presented frame moves the grid instead of keeping the old one.
+    timing.presented(presentedNs + 4 * refreshNs + 2'000'000, refreshNs);
+    now = presentedNs + 4 * refreshNs + 3'000'000;
+    QVERIFY(timing.vblank(&vblank, &period));
+    QCOMPARE(vblank, presentedNs + 5 * refreshNs + 2'000'000);
+}
+
+void KisCanvasFramePacerContractTest::repeatedDiscardedFramesFallBackUntilTheNextPresented()
+{
+    constexpr qint64 presentedNs = 1'000'000'000;
+    constexpr qint64 refreshNs = 16'666'667;
+    qint64 now = presentedNs + 1'000'000;
+    KisPresentationTiming timing([&now] { return now; });
+    qint64 vblank = 0;
+    qint64 period = 0;
+
+    timing.presented(presentedNs, refreshNs);
+    timing.discarded();
+    timing.discarded();
+    QVERIFY2(timing.vblank(&vblank, &period), "one or two discarded frames keep the last grid");
+
+    timing.discarded();
+    QVERIFY(!timing.vblank(&vblank, &period));
+
+    // A presented frame restores the grid and clears the streak.
+    timing.presented(presentedNs + refreshNs, refreshNs);
+    QVERIFY(timing.vblank(&vblank, &period));
+    QCOMPARE(vblank, presentedNs + 2 * refreshNs);
+}
+
+void KisCanvasFramePacerContractTest::zeroRefreshFallsBackUntilTheNextPresented()
+{
+    constexpr qint64 presentedNs = 1'000'000'000;
+    constexpr qint64 refreshNs = 16'666'667;
+    qint64 now = presentedNs;
+    KisPresentationTiming timing([&now] { return now; });
+    qint64 vblank = 0;
+    qint64 period = 0;
+
+    // Variable refresh reports 0 ns; the pacer must issue at once.
+    timing.presented(presentedNs, 0);
+    QVERIFY(!timing.vblank(&vblank, &period));
+
+    timing.presented(presentedNs, refreshNs);
+    QVERIFY(timing.vblank(&vblank, &period));
+    QCOMPARE(period, refreshNs);
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)

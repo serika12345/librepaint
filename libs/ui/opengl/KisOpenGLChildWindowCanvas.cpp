@@ -172,9 +172,9 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
     connect(d->surface, &KisCanvasSurfaceWindow::frameIssued, this, [this] {
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, 1);
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
-        if (KisLatencyProbe::enabled()) {
-            KisWaylandPresentationProbe::requestFeedback(d->surface);
-        }
+        // The pacer needs the presented time of every canvas frame, with or
+        // without the latency log.
+        KisWaylandPresentationProbe::requestFeedback(d->surface);
 #endif
     });
 
