@@ -81,6 +81,8 @@
 #include "KisCanvasAnimationState.h"
 #include <animation/kis_animation_frame_cache.h>
 #include "opengl/kis_opengl_canvas2.h"
+#include "opengl/KisOpenGLChildWindowCanvas.h"
+#include "opengl/KisCanvasSurfaceWindow.h"
 #include "opengl/kis_opengl_image_textures.h"
 #include "opengl/kis_opengl.h"
 #include "canvas/kis_fps_decoration.h"
@@ -494,7 +496,13 @@ void KisCanvas2::setCanvasWidget(KisAbstractCanvasWidget *widget)
         m_d->surfaceColorManager.reset();
 
         QWindow *mainWindowNativeWindow = m_d->view->mainWindow()->windowHandle();
-        QWindow *nativeWindow = widget->widget()->windowHandle();
+        QWindow *nativeWindow = nullptr;
+        if (KisOpenGLChildWindowCanvas *childCanvas =
+                dynamic_cast<KisOpenGLChildWindowCanvas *>(widget)) {
+            nativeWindow = childCanvas->surfaceWindow();
+        } else {
+            nativeWindow = widget->widget()->windowHandle();
+        }
 
         if (nativeWindow && nativeWindow != mainWindowNativeWindow) {
             std::unique_ptr<KisSurfaceColorManagerInterface> iface(
@@ -770,14 +778,41 @@ void KisCanvas2::createOpenGLCanvas()
         KisOpenGLCanvas2::BitDepthMode::Depth10Bit :
         KisOpenGLCanvas2::BitDepthMode::Depth8Bit;
 
-    KisOpenGLCanvas2 *canvasWidget = new KisOpenGLCanvas2(this,
-                                                          m_d->coordinatesConverter,
-                                                          0,
-                                                          m_d->view->image(),
-                                                          m_d->multiSurfaceState->multiConfig.canvasDisplayConfig(),
-                                                          m_d->displayColorConverter.displayFilter(),
-                                                          bitDepthMode);
-    m_d->frameCache = KisAnimationFrameCache::getFrameCache(canvasWidget->openGLImageTextures());
+    KisAbstractCanvasWidget *canvasWidget = nullptr;
+    KisOpenGLCanvas2 *openGLCanvas = nullptr;
+    KisOpenGLChildWindowCanvas *childCanvas = nullptr;
+#ifndef Q_OS_IOS
+    // TODO(perf): Remove this switch and the QOpenGLWidget path when the
+    // child window canvas is measured on Windows, macOS and Linux Wayland and
+    // becomes the default.
+    if (qEnvironmentVariableIntValue("LIBREPAINT_CANVAS_CHILD_WINDOW") == 1) {
+        childCanvas = new KisOpenGLChildWindowCanvas(this,
+                                                     m_d->coordinatesConverter,
+                                                     0,
+                                                     m_d->view->image(),
+                                                     m_d->multiSurfaceState->multiConfig.canvasDisplayConfig(),
+                                                     m_d->displayColorConverter.displayFilter(),
+                                                     bitDepthMode);
+    }
+#endif
+
+    KisOpenGLImageTexturesSP imageTextures;
+    if (childCanvas) {
+        canvasWidget = childCanvas;
+        imageTextures = childCanvas->openGLImageTextures();
+    } else {
+        openGLCanvas = new KisOpenGLCanvas2(this,
+                                            m_d->coordinatesConverter,
+                                            0,
+                                            m_d->view->image(),
+                                            m_d->multiSurfaceState->multiConfig.canvasDisplayConfig(),
+                                            m_d->displayColorConverter.displayFilter(),
+                                            bitDepthMode);
+        canvasWidget = openGLCanvas;
+        imageTextures = openGLCanvas->openGLImageTextures();
+    }
+
+    m_d->frameCache = KisAnimationFrameCache::getFrameCache(imageTextures);
 
     setCanvasWidget(canvasWidget);
 
@@ -788,8 +823,21 @@ void KisCanvas2::createOpenGLCanvas()
             slotDoCanvasUpdate();
             m_d->issuingPacedUpdate = false;
         });
-        connect(canvasWidget, &QOpenGLWidget::aboutToCompose,
-                m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+
+        if (openGLCanvas) {
+            connect(openGLCanvas, &QOpenGLWidget::aboutToCompose,
+                    m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+        }
+#ifndef Q_OS_IOS
+        else if (childCanvas) {
+            KisCanvasSurfaceWindow *surface =
+                qobject_cast<KisCanvasSurfaceWindow *>(childCanvas->surfaceWindow());
+            if (surface) {
+                connect(surface, &KisCanvasSurfaceWindow::frameIssued,
+                        m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+            }
+        }
+#endif
     }
 }
 
@@ -891,10 +939,17 @@ void KisCanvas2::resetCanvas(bool useOpenGL)
 
     KisConfig cfg(true);
 
-    const bool canvasHasNativeSurface = bool(m_d->canvasWidget->widget()->windowHandle());
+    bool canvasHasNativeSurface = bool(m_d->canvasWidget->widget()->windowHandle());
     const bool canvasNeedsNativeSurface =
         cfg.enableCanvasSurfaceColorSpaceManagement() &&
         KisPlatformPluginInterfaceFactory::instance()->surfaceColorManagedByOS();
+
+    // The child window canvas always has a native surface. It does not take
+    // part in the native canvas surface switch, so it must not make resetCanvas()
+    // recreate it on every call.
+    if (dynamic_cast<KisOpenGLChildWindowCanvas *>(m_d->canvasWidget)) {
+        canvasHasNativeSurface = canvasNeedsNativeSurface;
+    }
 
     bool needReset = (m_d->currentCanvasIsOpenGL != useOpenGL) ||
         (m_d->currentCanvasIsOpenGL &&

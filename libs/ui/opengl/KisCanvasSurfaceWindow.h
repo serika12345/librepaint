@@ -1,0 +1,79 @@
+/*
+ *  SPDX-FileCopyrightText: 2026 LibrePaint contributors
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#ifndef KIS_CANVAS_SURFACE_WINDOW_H
+#define KIS_CANVAS_SURFACE_WINDOW_H
+
+#include <QWindow>
+
+#include <functional>
+
+#include "kritaui_export.h"
+
+class QOpenGLContext;
+class QWidget;
+
+/**
+ * The native child window that shows the canvas with OpenGL.
+ *
+ * The window is embedded with QWidget::createWindowContainer(). It draws
+ * into its own OpenGL surface instead of Qt's backing store, and forwards the
+ * input that the canvas widget handles to that widget. Keyboard input stays on
+ * the canvas widget.
+ */
+class KRITAUI_EXPORT KisCanvasSurfaceWindow : public QWindow
+{
+    Q_OBJECT
+
+public:
+    explicit KisCanvasSurfaceWindow();
+    ~KisCanvasSurfaceWindow() override;
+
+    void setInputTarget(QWidget *target);
+    QWidget *inputTarget() const;
+
+    void setPaintCallback(std::function<void()> paint);
+    void setResizeCallback(std::function<void(QSize logicalSize, qreal dpr)> onResize);
+
+    /**
+     * Replaces the context activation and the buffer swap. The frame signals
+     * stay around the replacement, so a test can observe them without a GL
+     * context.
+     */
+    void setFrameHooksForTest(std::function<bool()> beginFrame,
+                              std::function<void()> endFrame);
+
+    QOpenGLContext *context();
+    bool makeCurrent();
+    void doneCurrent();
+
+    void requestFrame();
+
+Q_SIGNALS:
+    void frameIssued();
+    void frameSwapped();
+
+protected:
+    bool event(QEvent *e) override;
+    void exposeEvent(QExposeEvent *e) override;
+    void resizeEvent(QResizeEvent *e) override;
+
+private:
+    bool beginFrame();
+    void endFrame();
+    void drawFrame();
+
+private:
+    QWidget *m_inputTarget = nullptr;
+    QOpenGLContext *m_context = nullptr;
+    std::function<void()> m_paint;
+    std::function<void(QSize, qreal)> m_onResize;
+    std::function<bool()> m_beginFrameHook;
+    std::function<void()> m_endFrameHook;
+    bool m_drawing = false;
+    bool m_pending = false;
+};
+
+#endif // KIS_CANVAS_SURFACE_WINDOW_H

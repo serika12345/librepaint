@@ -1997,6 +1997,8 @@ set(kritaui_LIB_SRCS
 
     opengl/kis_opengl.cpp
     opengl/kis_opengl_canvas2.cpp
+    opengl/KisOpenGLChildWindowCanvas.cpp
+    opengl/KisCanvasSurfaceWindow.cpp
     opengl/kis_opengl_canvas_debugger.cpp
     opengl/kis_opengl_image_textures.cpp
     opengl/kis_texture_tile.cpp
