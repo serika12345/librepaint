@@ -34,7 +34,7 @@ TOLERANCE_PX = 4
 PIXEL_DIFFERENCE = 16
 MIN_OVERLAY_RUN = 8
 SEARCH_MARGIN_PX = 90
-CANVAS_RECEIVERS = ("KisOpenGLCanvas2", "KisQPainterCanvas")
+CANVAS_RECEIVERS = ("KisOpenGLCanvas2", "KisOpenGLChildWindowCanvas", "KisQPainterCanvas")
 
 
 def read_png(path):

@@ -174,6 +174,12 @@ kis_add_test(
     )
 
 kis_add_test(
+    KisCanvasSurfaceWindowContractTest.cpp
+    TEST_NAME KisCanvasSurfaceWindowContractTest
+    LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
+    )
+
+kis_add_test(
     KisCanvasUpdatesCompressorContractTest.cpp
     ../canvas/kis_canvas_updates_compressor.cpp
     TEST_NAME KisCanvasUpdatesCompressorContractTest
