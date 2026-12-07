@@ -74,26 +74,30 @@ public:
      */
     void preparePresent();
 
+    /**
+     * Asks for a frame. On Wayland the requests of one event-loop turn
+     * coalesce into one draw at the end of that turn, so an input burst does
+     * not draw several frames back to back. Elsewhere the frame is drawn
+     * before this returns.
+     */
     void requestFrame();
 
     /**
-     * True when the compositor decides when this window draws: requestFrame()
-     * then asks for an update and the drawing runs in the UpdateRequest event
-     * that Qt delivers after the surface's frame callback (Wayland).
+     * True when this window draws as soon as an update is pending instead of
+     * waiting for the compositor's frame callback (Wayland). The canvas then
+     * skips its rate-limiting compressors, and the surface keeps swap
+     * interval 0 so Qt does not wait for a frame callback in swapBuffers.
      */
-    bool usesCompositorFrameCallbacks() const;
+    bool drawsImmediately() const;
 
     /**
-     * Runs at the start of the UpdateRequest handling, before the frame is
-     * painted, so the canvas can take its newest projection updates into it.
-     * Returns true when the frame has work to draw; false skips the frame
-     * without a swap and without another update request.
+     * Asked before a coalesced Wayland frame is drawn. Returns true when the
+     * canvas has work for the frame; false skips it without a swap.
      */
-    void setPrepareFrameCallback(std::function<bool()> prepare);
+    void setFrameWorkCallback(std::function<bool()> hasWork);
 
-    /// Test seams: force the compositor pacing and replace requestUpdate().
-    void setCompositorFrameCallbacksForTest(bool enabled);
-    void setRequestUpdateForTest(std::function<void()> requestUpdate);
+    /// Test seam: force the immediate Wayland draw on another platform.
+    void setImmediateDrawForTest(bool enabled);
 
 Q_SIGNALS:
     void frameIssued();
@@ -129,11 +133,11 @@ private:
     QOpenGLContext *m_context = nullptr;
     std::function<void()> m_paint;
     std::function<void(QSize, qreal)> m_onResize;
-    std::function<bool()> m_prepareFrame;
-    std::function<void()> m_requestUpdate;
+    std::function<bool()> m_frameWork;
     std::function<bool()> m_beginFrameHook;
     std::function<void()> m_endFrameHook;
-    bool m_compositorFrameCallbacks = false;
+    bool m_immediateDraw = false;
+    bool m_frameScheduled = false;
     bool m_drawing = false;
     bool m_pending = false;
 #ifdef Q_OS_WIN

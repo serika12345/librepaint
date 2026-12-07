@@ -15,11 +15,6 @@
 #include <chrono>
 #include <utility>
 
-#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
-#include "opengl/KisWaylandPresentationProbe.h"
-#include <QGuiApplication>
-#endif
-
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
@@ -164,8 +159,7 @@ private:
 
 KisDisplayTiming::~KisDisplayTiming() = default;
 
-std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform(
-    std::function<QWindow *()> window)
+std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
 {
     const int testPeriodUs = qEnvironmentVariableIntValue("LIBREPAINT_FRAME_PACING_TEST_PERIOD_US");
     if (testPeriodUs > 0) {
@@ -176,19 +170,12 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform(
     qint64 vblank = 0;
     qint64 period = 0;
     if (timing->vblank(&vblank, &period)) return timing;
-#elif defined(LIBREPAINT_WAYLAND_PRESENTATION_PROBE)
-    // The first presented feedback sets the grid; vblank() is false until
-    // then, so the pacer issues at once, as on Windows without timing. The
-    // pacer still exists and switches to the grid once feedback arrives.
-    if (qGuiApp && QGuiApplication::platformName() == QLatin1String("wayland")) {
-        if (std::unique_ptr<KisDisplayTiming> timing =
-                KisWaylandPresentationProbe::createDisplayTiming(std::move(window))) {
-            return timing;
-        }
-    }
 #endif
     // Other platforms keep the unpaced canvas until their display timing is
-    // read (Core Video display link).
+    // read (Core Video display link). Linux Wayland keeps it unpaced: waiting
+    // for the compositor's frame callback or pacer target added about one
+    // refresh (Issue #108, 2026-12-07), and drawing as soon as input arrives
+    // is the fastest path there.
     return nullptr;
 }
 
@@ -235,13 +222,12 @@ KisCanvasFramePacer::~KisCanvasFramePacer()
     KisFramePullClock::instance()->removePacingCanvas();
 }
 
-std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform(
-    std::function<QWindow *()> window)
+std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
 {
     if (KisL1Switches::framePacing() == 0) return nullptr;
 
     std::unique_ptr<KisDisplayTiming> timing =
-        KisDisplayTiming::createForPlatform(std::move(window));
+        KisDisplayTiming::createForPlatform();
     if (!timing) return nullptr;
 
     const int marginUs = KisL1Switches::framePacingMarginUs();

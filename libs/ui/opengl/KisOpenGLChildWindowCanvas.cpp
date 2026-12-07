@@ -107,7 +107,6 @@ public:
     bool fullRedrawWanted = true;
 
     bool frameScheduled = false;
-    bool applyingFrame = false;
     bool glInitialized = false;
 };
 
@@ -168,7 +167,7 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
     d->surface->setInputTarget(this);
     d->surface->setPaintCallback([this] { paintFrame(); });
     d->surface->setResizeCallback([this](QSize, qreal) { handleSurfaceResize(); });
-    d->surface->setPrepareFrameCallback([this] { return prepareFrame(); });
+    d->surface->setFrameWorkCallback([this] { return hasPendingFrame(); });
 
     d->container = QWidget::createWindowContainer(d->surface, this);
     d->container->setFocusPolicy(Qt::NoFocus);
@@ -325,24 +324,6 @@ void KisOpenGLChildWindowCanvas::handleSurfaceResize()
     d->surface->doneCurrent();
 }
 
-bool KisOpenGLChildWindowCanvas::prepareFrame()
-{
-    if (d->applyingFrame) {
-        return false;
-    }
-    d->applyingFrame = true;
-    if (KisCanvas2 *canvas2 = canvas()) {
-        canvas2->prepareChildWindowFrame();
-    }
-    d->applyingFrame = false;
-
-    const bool hasWork = hasPendingFrame();
-    if (!hasWork) {
-        KisLatencyProbe::mark("canvas_frame_skipped");
-    }
-    return hasWork;
-}
-
 bool KisOpenGLChildWindowCanvas::hasPendingFrame() const
 {
     return !d->glInitialized ||
@@ -480,15 +461,9 @@ void KisOpenGLChildWindowCanvas::addUpdateRect(const QRect &rect)
 
 void KisOpenGLChildWindowCanvas::scheduleFrame()
 {
-    // The frame preparation applies the updates that were waiting for this
-    // frame; the schedule calls they make must not ask for another frame.
-    if (d->applyingFrame) {
-        return;
-    }
-
-    if (d->surface->usesCompositorFrameCallbacks()) {
-        // QWindow::requestUpdate() coalesces the requests until the
-        // compositor's frame callback delivers one UpdateRequest.
+    if (d->surface->drawsImmediately()) {
+        // The surface draws once per event-loop turn and coalesces the
+        // requests of that turn.
         d->surface->requestFrame();
         return;
     }

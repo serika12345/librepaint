@@ -15,8 +15,6 @@
 #include <functional>
 #include <memory>
 
-class QWindow;
-
 /**
  * The display refresh as the platform reports it. Times are nanoseconds on
  * one monotonic clock.
@@ -31,10 +29,7 @@ public:
     virtual bool vblank(qint64 *vblankNs, qint64 *periodNs) const = 0;
 
     /// The display timing of this platform, or null where it is unknown.
-    /// window resolves the window whose surface the timing follows; it may be
-    /// null until the window exists.
-    static std::unique_ptr<KisDisplayTiming> createForPlatform(
-        std::function<QWindow *()> window = {});
+    static std::unique_ptr<KisDisplayTiming> createForPlatform();
 };
 
 /**
@@ -70,8 +65,7 @@ public:
 
     /// A pacer when frame pacing is on for this process and the platform
     /// reports the display timing; null otherwise.
-    static std::unique_ptr<KisCanvasFramePacer> createForPlatform(
-        std::function<QWindow *()> window = {});
+    static std::unique_ptr<KisCanvasFramePacer> createForPlatform();
 
     /// The canvas has an update to show; it is issued with the next frame.
     void requestFrame();

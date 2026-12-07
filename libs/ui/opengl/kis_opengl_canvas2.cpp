@@ -166,9 +166,11 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     connect(this, &QOpenGLWidget::aboutToCompose, this, [this] {
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, windowHandle() ? 1 : 0);
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
-        // The pacer needs the presented time of every canvas frame, with or
-        // without the latency log.
-        KisWaylandPresentationProbe::requestFeedback(windowHandle() ? windowHandle() : window()->windowHandle());
+        // No canvas keeps a pacer on Wayland, so only the latency log needs
+        // the presented time.
+        if (KisLatencyProbe::enabled()) {
+            KisWaylandPresentationProbe::requestFeedback(windowHandle() ? windowHandle() : window()->windowHandle());
+        }
 #endif
     });
 

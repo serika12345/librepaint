@@ -252,13 +252,6 @@ public: // KisCanvas2 methods
      */
     QString colorManagementReport() const;
 
-    /**
-     * The child window canvas is about to draw in the compositor's frame
-     * callback. Take the projection updates that are waiting into this frame
-     * and apply them to the canvas widget before paintFrame() runs.
-     */
-    void prepareChildWindowFrame();
-
 Q_SIGNALS:
     void sigCanvasEngineChanged();
 
