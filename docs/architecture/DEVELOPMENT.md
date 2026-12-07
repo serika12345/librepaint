@@ -517,6 +517,14 @@ CPUを多く使う上位5プロセスを、計測の前・1秒ごとの計測中
 `during_max_total_cpu_pct`が10ポイント以上変わった回に`marked:`の印を付け、
 `== environment changes`に並べる（判定は変えない）。
 
+`surface-state.csv`の各行には、`Win32_Battery`の`BatteryStatus`と
+`EstimatedChargeRemaining`、有効な電源プランの名前、バッテリー節約機能の状態も残す。
+`BatteryStatus`が2の行では、システムがAC電源に接続している。`run.py`は、計測中の行に
+2以外の`BatteryStatus`を含む回を集計から外し、
+`ANOMALY run measured without AC power: ...`を標準エラーに書く。そのような回が2回
+続いたときは、終了コード6で計測を止める。電源の列を追加する前の形式の
+`surface-state.csv`の回は、電源の状態の判定を省いて集計へ残す。
+
 CPUの比較では、`hosts.json`のWindowsの対象に`thread_cpu`を`on`と書くと、
 `thread_cpu.ps1`がアプリのプロセスとスレッドのCPU時間（`Process.TotalProcessorTime`と
 `ProcessThread.TotalProcessorTime`。WindowsのProcessとThreadの性能カウンターと同じ値）を

@@ -309,6 +309,78 @@ class RunAnomalyTest(unittest.TestCase):
             self.assertEqual(run.run_anomalies(directory), [])
 
 
+class BatteryPowerTest(unittest.TestCase):
+    """A run is usable only when every during sample reported AC power."""
+
+    COLUMNS = ("time,phase,max_temp_c,processor_performance_pct,total_cpu_pct,"
+               "top_processes,battery_status,battery_charge_pct,power_plan,power_saving")
+
+    def write_run(self, directory, statuses, phase="during"):
+        with open(os.path.join(directory, "surface-state.csv"), "w", newline="") as handle:
+            handle.write(self.COLUMNS + "\n")
+            for number, status in enumerate(statuses):
+                handle.write("2026-12-07T12:00:%02d,%s,40,80,10,none,%s,90,Balanced,off\n"
+                             % (number, phase, status))
+
+    def test_every_during_sample_on_ac_has_no_anomaly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.write_run(directory, ["2", "2"])
+            self.assertEqual(run.battery_off_ac_anomalies(directory), [])
+            self.assertEqual(run.battery_power(directory), (2, 0, []))
+
+    def test_a_during_sample_off_ac_is_an_anomaly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.write_run(directory, ["2", "1", "2"])
+            self.assertEqual(
+                run.battery_off_ac_anomalies(directory),
+                ["run measured without AC power: BatteryStatus 1 in 1 of 3 samples"])
+
+    def test_an_unavailable_status_is_not_ac(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.write_run(directory, ["unavailable"])
+            self.assertEqual(
+                run.battery_off_ac_anomalies(directory),
+                ["run measured without AC power: BatteryStatus unavailable in 1 of 1 samples"])
+
+    def test_before_and_after_samples_do_not_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.write_run(directory, ["1"], phase="before")
+            self.write_run(directory, ["2"], phase="during")
+            self.write_run(directory, ["1"], phase="after")
+            self.assertEqual(run.battery_off_ac_anomalies(directory), [])
+
+    def test_a_run_without_the_csv_is_not_excluded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(run.battery_off_ac_anomalies(directory), [])
+
+    def test_a_run_on_battery_stays_out_of_the_aggregation(self):
+        runs = [{"name": "T-1", "battery_off_ac_samples": 0},
+                {"name": "T-2", "battery_off_ac_samples": 2}]
+        self.assertEqual([entry["name"] for entry in run.usable_runs({"runs": runs})],
+                         ["T-1"])
+
+    def test_run_record_carries_the_battery_counts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            open(os.path.join(directory, "capture.csv"), "w").close()
+            self.write_run(directory, ["2", "1"])
+            host = {"name": "w", "kind": "windows", "capture_offset_ms": 0}
+            with mock.patch.object(run.capture_analyze, "analyze_run", return_value={}):
+                record = run.run_record(directory, host, {"metrics": {}})
+        self.assertEqual(record["battery_during_samples"], 2)
+        self.assertEqual(record["battery_off_ac_samples"], 1)
+        self.assertTrue(run.run_on_battery(record))
+
+    def test_state_recorder_writes_the_power_columns(self):
+        path = os.path.join(ROOT, "scripts", "perf", "pen-latency", "surface_state.ps1")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        for column in ("battery_status", "battery_charge_pct", "power_plan", "power_saving"):
+            self.assertIn("'" + column + "'", text)
+        self.assertIn("Win32_Battery", text)
+        self.assertIn("Win32_PowerPlan", text)
+        self.assertIn("GetSystemPowerStatus", text)
+
+
 class InkDetectionTest(unittest.TestCase):
     """A run that did not show the ink is an anomaly, not a latency sample."""
 
@@ -960,12 +1032,14 @@ class EarlyStopTest(unittest.TestCase):
         self.assertEqual([fields[4] for fields in failed], ["1", "2"])
 
     def measure_device_runs(self, values, rest_seconds=None, runs=2, extra_metrics=None,
-                            ink_frames=None, excluded=()):
+                            ink_frames=None, excluded=(), battery_statuses=None):
         """Run measure_runs where each run records a processor performance.
 
         When ink_frames is given, every run also writes a capture.csv and the
         analysis reports that many ink frames. excluded names the runs (by
         their 1-based number) whose result has an exclusion note.
+        battery_statuses writes a surface-state.csv for every run with the
+        given during BatteryStatus values; a missing value is AC (2).
         """
         calls = []
         results = {}
@@ -987,6 +1061,13 @@ class EarlyStopTest(unittest.TestCase):
                 handle.write("surface_state_mode=light\n")
                 if value is not None:
                     handle.write("surface_state_during_min_processor_performance_pct=%s\n" % value)
+            if battery_statuses is not None:
+                status = (battery_statuses[number - 1]
+                          if number <= len(battery_statuses) else "2")
+                with open(os.path.join(path, "surface-state.csv"), "w", newline="") as handle:
+                    handle.write(BatteryPowerTest.COLUMNS + "\n")
+                    handle.write("2026-12-07T12:00:00,during,40,80,10,none,%s,90,Balanced,off\n"
+                                 % status)
             if ink_frames is not None:
                 open(os.path.join(path, "capture.csv"), "w").close()
                 result = fake_run("low", 30.0, 20.0)
@@ -1042,6 +1123,26 @@ class EarlyStopTest(unittest.TestCase):
         calls, failures, _, _ = self.measure_device_runs(
             ["80", "80"], extra_metrics=ink)
         self.assertEqual(len(calls), 2, calls)
+        self.assertEqual(failures, [])
+
+    def test_a_run_on_battery_is_replaced_by_another_run(self):
+        calls, failures, _, _ = self.measure_device_runs(
+            ["80", "80", "80"], battery_statuses=["1", "2", "2"])
+        self.assertEqual(len(calls), 3, calls)
+        self.assertEqual(failures, [])
+
+    def test_two_runs_on_battery_in_a_row_stop_the_measurement(self):
+        error = io.StringIO()
+        with redirect_stderr(error), self.assertRaises(SystemExit) as caught:
+            self.measure_device_runs(
+                ["80", "80", "80"], battery_statuses=["1", "1"])
+        self.assertEqual(caught.exception.code, 6)
+        self.assertIn("ANOMALY run measured without AC power", error.getvalue())
+
+    def test_a_run_on_ac_resets_the_battery_streak(self):
+        calls, failures, _, _ = self.measure_device_runs(
+            ["80", "80", "80", "80"], battery_statuses=["1", "2", "1", "2"])
+        self.assertEqual(len(calls), 4, calls)
         self.assertEqual(failures, [])
 
     def measure_paired_ink_runs(self):
