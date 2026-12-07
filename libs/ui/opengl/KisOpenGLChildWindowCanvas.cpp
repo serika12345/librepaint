@@ -68,6 +68,8 @@
 #include <qscopedpointer.h>
 #include <qsharedpointer.h>
 
+#include <optional>
+
 static bool OPENGL_CHILD_SUCCESS = false;
 
 struct KisOpenGLChildWindowCanvas::Private
@@ -92,6 +94,17 @@ public:
     QRect pendingUpdateRect;
     QRect currentUpdateRect;
     QSize rendererWidgetSize;
+
+    // The display config and the image resize that arrived before GL was
+    // initialized. Applying them earlier recreates the texture tiles without
+    // a current context, where their texture size is still zero.
+    std::optional<KisDisplayConfig> pendingDisplayConfig;
+    std::optional<QSize> pendingFinishResize;
+
+    // An empty update rect means a full canvas draw. Keep the wish for one
+    // separate from the rect, so an update request with nothing pending does
+    // not turn into a full canvas redraw.
+    bool fullRedrawWanted = true;
 
     bool frameScheduled = false;
     bool applyingFrame = false;
@@ -155,7 +168,7 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
     d->surface->setInputTarget(this);
     d->surface->setPaintCallback([this] { paintFrame(); });
     d->surface->setResizeCallback([this](QSize, qreal) { handleSurfaceResize(); });
-    d->surface->setPrepareFrameCallback([this] { prepareFrame(); });
+    d->surface->setPrepareFrameCallback([this] { return prepareFrame(); });
 
     d->container = QWidget::createWindowContainer(d->surface, this);
     d->container->setFocusPolicy(Qt::NoFocus);
@@ -174,9 +187,11 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
     connect(d->surface, &KisCanvasSurfaceWindow::frameIssued, this, [this] {
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, 1);
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
-        // The pacer needs the presented time of every canvas frame, with or
-        // without the latency log.
-        KisWaylandPresentationProbe::requestFeedback(d->surface);
+        // This canvas draws in the compositor frame callback and has no
+        // pacer, so only the latency log needs the presented time.
+        if (KisLatencyProbe::enabled()) {
+            KisWaylandPresentationProbe::requestFeedback(d->surface);
+        }
 #endif
     });
 
@@ -260,12 +275,24 @@ void KisOpenGLChildWindowCanvas::ensureGlResources()
         KisLatencyProbe::mark("canvas_initialize_gl", 0, 0, d->surface->context() ? 1 : 0);
         d->glInitialized = true;
         d->rendererWidgetSize = QSize();
+        d->fullRedrawWanted = true;
+
+        if (d->pendingDisplayConfig) {
+            d->renderer->setDisplayConfig(*d->pendingDisplayConfig);
+            d->pendingDisplayConfig.reset();
+        }
+        if (d->pendingFinishResize) {
+            d->renderer->finishResizingImage(d->pendingFinishResize->width(),
+                                             d->pendingFinishResize->height());
+            d->pendingFinishResize.reset();
+        }
     }
 
     if (d->rendererWidgetSize != size()) {
         d->renderer->resizeGL(width(), height());
         d->rendererWidgetSize = size();
         d->canvasImageDirtyRect = rect();
+        d->fullRedrawWanted = true;
     }
 
     const QSize fboSize = coordinatesConverter()->viewportDevicePixelSize();
@@ -276,6 +303,7 @@ void KisOpenGLChildWindowCanvas::ensureGlResources()
         format.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
         d->fbo.reset(new QOpenGLFramebufferObject(fboSize, format));
         d->canvasImageDirtyRect = rect();
+        d->fullRedrawWanted = true;
         KisLatencyProbe::mark("gpu_fbo_recreate", fboSize.width(), fboSize.height());
     }
 }
@@ -285,6 +313,9 @@ void KisOpenGLChildWindowCanvas::handleSurfaceResize()
     if (!d->surface->isExposed()) {
         return;
     }
+    // The surface lost or changed its contents. The next frame draws the
+    // whole canvas even when no update rect arrives.
+    d->fullRedrawWanted = true;
     if (!d->surface->makeCurrent()) {
         return;
     }
@@ -294,16 +325,29 @@ void KisOpenGLChildWindowCanvas::handleSurfaceResize()
     d->surface->doneCurrent();
 }
 
-void KisOpenGLChildWindowCanvas::prepareFrame()
+bool KisOpenGLChildWindowCanvas::prepareFrame()
 {
     if (d->applyingFrame) {
-        return;
+        return false;
     }
     d->applyingFrame = true;
     if (KisCanvas2 *canvas2 = canvas()) {
         canvas2->prepareChildWindowFrame();
     }
     d->applyingFrame = false;
+
+    const bool hasWork = hasPendingFrame();
+    if (!hasWork) {
+        KisLatencyProbe::mark("canvas_frame_skipped");
+    }
+    return hasWork;
+}
+
+bool KisOpenGLChildWindowCanvas::hasPendingFrame() const
+{
+    return !d->glInitialized ||
+           d->fullRedrawWanted ||
+           !d->pendingUpdateRect.isEmpty();
 }
 
 void KisOpenGLChildWindowCanvas::paintFrame()
@@ -405,6 +449,14 @@ QRect KisOpenGLChildWindowCanvas::takeUpdateRect()
     QRect rect = d->pendingUpdateRect;
     d->pendingUpdateRect = QRect();
 
+    const bool fullRedraw = d->fullRedrawWanted;
+    d->fullRedrawWanted = false;
+
+    if (fullRedraw) {
+        // An empty update rect asks the renderer for the whole canvas.
+        return QRect();
+    }
+
     if (!qFuzzyCompare(devicePixelRatioF(), qRound(devicePixelRatioF()))) {
         // Enable partial updates only for integer scaling, as
         // KisOpenGLCanvas2::paintEvent() does for the same Qt bug.
@@ -461,6 +513,7 @@ void KisOpenGLChildWindowCanvas::resizeEvent(QResizeEvent *e)
 
     d->rendererWidgetSize = QSize();
     d->canvasImageDirtyRect = rect();
+    d->fullRedrawWanted = true;
     KisLatencyProbe::mark("canvas_resize_gl", width(), height());
     scheduleFrame();
 }
@@ -596,12 +649,24 @@ void KisOpenGLChildWindowCanvas::channelSelectionChanged(const QBitArray &channe
 
 void KisOpenGLChildWindowCanvas::setDisplayConfig(const KisDisplayConfig &config)
 {
+    if (!d->glInitialized) {
+        // Recreating the texture tiles without a current context leaves their
+        // size at zero, and the buffer storage asserts on a zero size.
+        d->pendingDisplayConfig = config;
+        return;
+    }
+
     KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
     d->renderer->setDisplayConfig(config);
 }
 
 void KisOpenGLChildWindowCanvas::finishResizingImage(qint32 w, qint32 h)
 {
+    if (!d->glInitialized) {
+        d->pendingFinishResize = QSize(w, h);
+        return;
+    }
+
     KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
     d->renderer->finishResizingImage(w, h);
 }

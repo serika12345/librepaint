@@ -71,8 +71,10 @@ public:
     /**
      * Runs at the start of the UpdateRequest handling, before the frame is
      * painted, so the canvas can take its newest projection updates into it.
+     * Returns true when the frame has work to draw; false skips the frame
+     * without a swap and without another update request.
      */
-    void setPrepareFrameCallback(std::function<void()> prepare);
+    void setPrepareFrameCallback(std::function<bool()> prepare);
 
     /// Test seams: force the compositor pacing and replace requestUpdate().
     void setCompositorFrameCallbacksForTest(bool enabled);
@@ -97,7 +99,7 @@ private:
     QOpenGLContext *m_context = nullptr;
     std::function<void()> m_paint;
     std::function<void(QSize, qreal)> m_onResize;
-    std::function<void()> m_prepareFrame;
+    std::function<bool()> m_prepareFrame;
     std::function<void()> m_requestUpdate;
     std::function<bool()> m_beginFrameHook;
     std::function<void()> m_endFrameHook;

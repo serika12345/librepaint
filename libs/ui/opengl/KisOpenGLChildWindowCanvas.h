@@ -113,7 +113,8 @@ protected: // KisCanvasWidgetBase
 private:
     void ensureGlResources();
     void handleSurfaceResize();
-    void prepareFrame();
+    bool prepareFrame();
+    bool hasPendingFrame() const;
     void paintFrame();
     void addUpdateRect(const QRect &rect);
     void scheduleFrame();

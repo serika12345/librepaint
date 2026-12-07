@@ -91,8 +91,11 @@ private:
     Feedback()
         : m_clockTiming(std::make_shared<KisPresentationTiming>())
     {
-        // The timing runs the pacer even when the latency log is off; the log
-        // alone still needs the probe when frame pacing is switched off.
+        // The QOpenGLWidget canvas keeps its pacer on Wayland, and the pacer
+        // needs the presented time even when the latency log is off; the log
+        // alone still needs the probe when frame pacing is switched off. The
+        // child window canvas has no pacer and requests feedback only for the
+        // log.
         if (QGuiApplication::platformName() != QLatin1String("wayland")) return;
         if (!KisLatencyProbe::enabled() && KisL1Switches::framePacing() == 0) return;
         auto *app = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();

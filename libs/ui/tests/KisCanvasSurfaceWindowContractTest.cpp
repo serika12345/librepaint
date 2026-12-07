@@ -20,8 +20,26 @@
 
 #include "opengl/KisCanvasSurfaceWindow.h"
 
+#include "../canvas/kis_canvas_updates_compressor.h"
+
 namespace
 {
+
+class ProjectionUpdateInfo : public KisUpdateInfo
+{
+public:
+    explicit ProjectionUpdateInfo(const QRect &dirtyRect)
+        : m_dirtyRect(dirtyRect)
+    {
+    }
+
+    QRect dirtyImageRect() const override { return m_dirtyRect; }
+    int levelOfDetail() const override { return 0; }
+    bool canBeCompressed() const override { return true; }
+
+private:
+    QRect m_dirtyRect;
+};
 
 class EventRecorder : public QObject
 {
@@ -132,8 +150,10 @@ private Q_SLOTS:
     void forwardsPointerEventsWithTheWidgetLocalPosition();
     void doesNotForwardExposeAndResize();
     void queuesOneExtraFrameForARequestDuringPaint();
-    void drawsOnceForUpdatesBeforeOneUpdateRequest();
+    void coalescesTwoRequestsIntoOneDrawBeforeOneUpdateRequest();
+    void skipsAnUpdateRequestWithoutPendingWork();
     void preparesTheProjectionForTheFrameBeforeDrawing();
+    void drainsTheProjectionUpdateAtTheUpdateRequest();
 };
 
 void KisCanvasSurfaceWindowContractTest::forwardsPointerEventsWithTheWidgetLocalPosition()
@@ -242,14 +262,23 @@ void KisCanvasSurfaceWindowContractTest::queuesOneExtraFrameForARequestDuringPai
     QCOMPARE(swapped.count(), 2);
 }
 
-void KisCanvasSurfaceWindowContractTest::drawsOnceForUpdatesBeforeOneUpdateRequest()
+void KisCanvasSurfaceWindowContractTest::coalescesTwoRequestsIntoOneDrawBeforeOneUpdateRequest()
 {
     KisCanvasSurfaceWindow window;
     window.setCompositorFrameCallbacksForTest(true);
     window.setFrameHooksForTest([] { return true; }, [] {});
 
-    int updateRequests = 0;
-    window.setRequestUpdateForTest([&] { updateRequests++; });
+    // QWindow::requestUpdate() keeps one pending request until the frame
+    // callback delivers the UpdateRequest; the fake does the same.
+    bool updatePending = false;
+    int updateDeliveries = 0;
+    window.setRequestUpdateForTest([&] {
+        if (updatePending) {
+            return;
+        }
+        updatePending = true;
+        updateDeliveries++;
+    });
 
     int paints = 0;
     window.setPaintCallback([&] { paints++; });
@@ -259,19 +288,61 @@ void KisCanvasSurfaceWindowContractTest::drawsOnceForUpdatesBeforeOneUpdateReque
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
     // The expose event asked for a frame through the fake requestUpdate().
-    updateRequests = 0;
+    updateDeliveries = 0;
+    updatePending = false;
 
     // Two updates arrive before the compositor's frame callback. The surface
     // must draw only when that callback delivers the UpdateRequest, and the
-    // two requests must produce one draw.
+    // two requests must produce one delivery and one draw.
     window.requestFrame();
     window.requestFrame();
-    QCOMPARE(updateRequests, 2);
+    QCOMPARE(updateDeliveries, 1);
     QCOMPARE(paints, 0);
 
+    updatePending = false;
     QEvent updateRequest(QEvent::UpdateRequest);
     QCoreApplication::sendEvent(&window, &updateRequest);
     QCOMPARE(paints, 1);
+}
+
+void KisCanvasSurfaceWindowContractTest::skipsAnUpdateRequestWithoutPendingWork()
+{
+    KisCanvasSurfaceWindow window;
+    window.setCompositorFrameCallbacksForTest(true);
+    window.setFrameHooksForTest([] { return true; }, [] {});
+
+    bool updatePending = false;
+    int updateDeliveries = 0;
+    window.setRequestUpdateForTest([&] {
+        if (updatePending) {
+            return;
+        }
+        updatePending = true;
+        updateDeliveries++;
+    });
+
+    int paints = 0;
+    window.setPaintCallback([&] { paints++; });
+    window.setPrepareFrameCallback([] { return false; });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    updateDeliveries = 0;
+    updatePending = false;
+    paints = 0;
+    QSignalSpy swapped(&window, &KisCanvasSurfaceWindow::frameSwapped);
+
+    // A frame callback can arrive after the update it was requested for was
+    // already drawn by the previous callback. Nothing is pending and no full
+    // redraw is wanted, so the surface must neither draw nor ask again.
+    QEvent updateRequest(QEvent::UpdateRequest);
+    QCoreApplication::sendEvent(&window, &updateRequest);
+
+    QCOMPARE(paints, 0);
+    QCOMPARE(swapped.count(), 0);
+    QCOMPARE(updateDeliveries, 0);
 }
 
 void KisCanvasSurfaceWindowContractTest::preparesTheProjectionForTheFrameBeforeDrawing()
@@ -287,6 +358,7 @@ void KisCanvasSurfaceWindowContractTest::preparesTheProjectionForTheFrameBeforeD
     window.setPrepareFrameCallback([&] {
         order << QStringLiteral("prepare");
         projectionDrained = true;
+        return true;
     });
     window.setPaintCallback([&] {
         order << QStringLiteral("paint");
@@ -306,6 +378,52 @@ void KisCanvasSurfaceWindowContractTest::preparesTheProjectionForTheFrameBeforeD
 
     QCOMPARE(order, QStringList({QStringLiteral("prepare"), QStringLiteral("paint")}));
     QVERIFY(paintSawProjection);
+}
+
+void KisCanvasSurfaceWindowContractTest::drainsTheProjectionUpdateAtTheUpdateRequest()
+{
+    // The projection updates wait in KisCanvasUpdatesCompressor until the
+    // frame callback. The surface takes them at the start of the UpdateRequest
+    // handling, so the frame that draws shows the newest update.
+    KisCanvasUpdatesCompressor compressor;
+    QRect drainedRect;
+    QRect paintedRect;
+    bool paintSawTheUpdate = false;
+
+    KisCanvasSurfaceWindow window;
+    window.setCompositorFrameCallbacksForTest(true);
+    window.setFrameHooksForTest([] { return true; }, [] {});
+    window.setRequestUpdateForTest([] {});
+    window.setPrepareFrameCallback([&] {
+        KisUpdateInfoList updates;
+        compressor.takeUpdateInfo(updates);
+        for (const KisUpdateInfoSP &info : updates) {
+            drainedRect |= info->dirtyImageRect();
+        }
+        return !drainedRect.isEmpty();
+    });
+    window.setPaintCallback([&] {
+        paintedRect = drainedRect;
+        paintSawTheUpdate = !drainedRect.isEmpty();
+        drainedRect = QRect();
+    });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    drainedRect = QRect();
+    paintedRect = QRect();
+    const QRect update(8, 10, 24, 18);
+    QVERIFY(compressor.putUpdateInfo(new ProjectionUpdateInfo(update)));
+
+    // The update reached the projection path before the frame callback. One
+    // UpdateRequest must draw it into that frame.
+    QEvent updateRequest(QEvent::UpdateRequest);
+    QCoreApplication::sendEvent(&window, &updateRequest);
+
+    QVERIFY(paintSawTheUpdate);
+    QCOMPARE(paintedRect, update);
 }
 
 int main(int argc, char *argv[])

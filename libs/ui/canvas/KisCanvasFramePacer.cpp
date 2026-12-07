@@ -65,10 +65,10 @@ qint64 ceilMs(qint64 ns)
 }
 
 #ifdef Q_OS_WIN
-// Windows keeps the compositor lead at 0 and never learns it: pace1 showed
-// that a longer lead does not reduce the frames that miss their vertical
-// blank there (DECISIONS.md 2026-12-04). The DWM path also reports no
-// presentation time to learn from.
+// Windows reads the vertical blank and the refresh period from DWM. The
+// presentation feedback that would report a compositor lead is not available
+// there, and pace1 showed that a longer compositor lead did not reduce the
+// frames that miss their vertical blank (DECISIONS.md 2026-12-04).
 class WindowsDisplayTiming : public KisDisplayTiming
 {
 public:

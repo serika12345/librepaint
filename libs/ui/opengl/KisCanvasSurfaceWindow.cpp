@@ -77,7 +77,7 @@ void KisCanvasSurfaceWindow::setResizeCallback(std::function<void(QSize, qreal)>
     m_onResize = std::move(onResize);
 }
 
-void KisCanvasSurfaceWindow::setPrepareFrameCallback(std::function<void()> prepare)
+void KisCanvasSurfaceWindow::setPrepareFrameCallback(std::function<bool()> prepare)
 {
     m_prepareFrame = std::move(prepare);
 }
@@ -222,6 +222,30 @@ void KisCanvasSurfaceWindow::endFrame()
 
 void KisCanvasSurfaceWindow::drawFrame()
 {
+    if (m_compositorFrameCallbacks) {
+        // One UpdateRequest gives one swap. A request made while this frame
+        // paints asks for another update instead of another swap here.
+        if (!isExposed() || size().isEmpty()) {
+            return;
+        }
+        if (!beginFrame()) {
+            return;
+        }
+
+        m_drawing = true;
+        if (m_paint) {
+            m_paint();
+        }
+
+        Q_EMIT frameIssued();
+        endFrame();
+        Q_EMIT frameSwapped();
+        m_drawing = false;
+
+        doneCurrent();
+        return;
+    }
+
     while (isExposed() && !size().isEmpty()) {
         if (!beginFrame()) {
             break;
@@ -255,12 +279,17 @@ bool KisCanvasSurfaceWindow::event(QEvent *e)
         // then draw, so the frame carries the newest projection state.
         if (isExposed() && !size().isEmpty()) {
             if (m_drawing) {
-                m_pending = true;
+                // The frame that is painting cannot swap again. Ask for the
+                // next compositor callback instead of drawing a second frame.
+                requestFrame();
             } else {
+                bool hasWork = true;
                 if (m_prepareFrame) {
-                    m_prepareFrame();
+                    hasWork = m_prepareFrame();
                 }
-                drawFrame();
+                if (hasWork) {
+                    drawFrame();
+                }
             }
         }
         e->accept();
