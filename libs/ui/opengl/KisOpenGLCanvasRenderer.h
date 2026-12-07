@@ -59,7 +59,7 @@ public:
 
 public:
     void resizeGL(int width, int height);
-    void initializeGL();
+    void initializeGL(bool uploadImage = true);
 
     /**
      * Paint only the canvas background and image tiles.

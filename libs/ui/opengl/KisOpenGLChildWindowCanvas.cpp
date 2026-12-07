@@ -19,6 +19,7 @@
 #include "kis_debug.h"
 #include "kis_floating_message.h"
 #include "kis_update_info.h"
+#include "opengl/KisDeferredCanvasGlSetup.h"
 #include "opengl/KisOpenGLCanvasRenderer.h"
 #include "opengl/KisOpenGLContextSwitchLock.h"
 #include "opengl/KisOpenGLSync.h"
@@ -71,6 +72,37 @@
 #include <optional>
 
 static bool OPENGL_CHILD_SUCCESS = false;
+
+namespace {
+
+class DeferredCanvasGlTarget : public KisDeferredCanvasGlTarget
+{
+public:
+    explicit DeferredCanvasGlTarget(KisOpenGLCanvasRenderer *renderer)
+        : m_renderer(renderer)
+    {
+    }
+
+    void setDisplayConfig(const KisDisplayConfig &config) override
+    {
+        m_renderer->setDisplayConfig(config);
+    }
+
+    void finishResizingImage(qint32 width, qint32 height) override
+    {
+        m_renderer->finishResizingImage(width, height);
+    }
+
+    void refetchImage() override
+    {
+        m_renderer->openGLImageTextures()->refetchImage();
+    }
+
+private:
+    KisOpenGLCanvasRenderer *m_renderer;
+};
+
+} // namespace
 
 struct KisOpenGLChildWindowCanvas::Private
 {
@@ -268,7 +300,10 @@ KisOpenGLChildWindowCanvas::~KisOpenGLChildWindowCanvas()
 void KisOpenGLChildWindowCanvas::ensureGlResources()
 {
     if (!d->glInitialized) {
-        d->renderer->initializeGL();
+        // The deferred display config and image resize recreate the texture
+        // tiles with transparent data, so leave the initial upload to the
+        // setup below and upload the image once after both are applied.
+        d->renderer->initializeGL(false);
         KisOpenGLSync::init(d->surface->context());
         // Counts the canvas initializations and records the context format.
         KisLatencyProbe::mark("canvas_initialize_gl", 0, 0, d->surface->context() ? 1 : 0);
@@ -276,22 +311,8 @@ void KisOpenGLChildWindowCanvas::ensureGlResources()
         d->rendererWidgetSize = QSize();
         d->fullRedrawWanted = true;
 
-        if (d->pendingDisplayConfig) {
-            d->renderer->setDisplayConfig(*d->pendingDisplayConfig);
-            d->pendingDisplayConfig.reset();
-            // The display config recreates the texture tiles with transparent
-            // data and drops the upload that arrived before initializeGL().
-            // Refill them now, or the first frames show the transparency
-            // checkers instead of the image.
-            d->renderer->openGLImageTextures()->refetchImage();
-        }
-        if (d->pendingFinishResize) {
-            d->renderer->finishResizingImage(d->pendingFinishResize->width(),
-                                             d->pendingFinishResize->height());
-            d->pendingFinishResize.reset();
-            // The image size change recreates the tiles the same way.
-            d->renderer->openGLImageTextures()->refetchImage();
-        }
+        DeferredCanvasGlTarget target(d->renderer);
+        applyDeferredCanvasGlSetup(target, d->pendingDisplayConfig, d->pendingFinishResize);
     }
 
     if (d->rendererWidgetSize != size()) {
