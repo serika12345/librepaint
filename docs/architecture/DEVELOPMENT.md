@@ -264,6 +264,20 @@ direnv exec . env LD_LIBRARY_PATH=<展開先>/lib <展開先>/bin/krita
 
 展開した実行ファイルはRPATHを持たないため、`LD_LIBRARY_PATH`で展開先の`lib`を指す。Qtなどの依存は開発シェルの環境から得る。性能計測（`scripts/perf/run.py`）の対象にするときは、開発シェルの環境変数を読み込み、`HOME`、`XDG_*`、`DISPLAY`を計測の値へ戻してから起動する小さな起動スクリプトを、対象の起動コマンドにする。製品のnix構築（`packages.<system>.librepaint-linux`）はKrita本体を全部コンパイルし直す（約1.5時間）ため、依存や配布物を変えるときだけ使う。
 
+macOSでは、`cmake --install`のあとにQtのプラグインを`LibrePaint.app/Contents/PlugIns`へ置き、
+`Contents/Resources/qt.conf`の`Plugins`でその場所を示す。`scripts/platform/install-macos-incremental`が
+展開と配置をまとめて行う。SVGの画像形式とアイコンエンジンのプラグインがツールボックスの
+アイコンとSVGのカーソルの描画を担う。
+
+```sh
+direnv exec . scripts/platform/install-macos-incremental \
+  --build-dir build/tdd-macos --prefix "$HOME/.local/state/librepaint/macchild-install"
+"$HOME/.local/state/librepaint/macchild-install/bin/LibrePaint.app/Contents/MacOS/LibrePaint"
+```
+
+`krita`ターゲットはQMLのコンポーネント`kritaqmlcomponents`を依存に含むため、
+`build-incremental native build krita`で構築した木を展開するとそのQMLモジュールも入る。
+
 ### 実装前の構築範囲監査
 
 対象の実装、利用側、試験、CMake定義、対応Issueを読み、変更で守る結果を決める。

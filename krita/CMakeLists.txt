@@ -176,6 +176,11 @@ target_link_libraries(krita
                       Qt${QT_MAJOR_VERSION}::Xml
                       Qt${QT_MAJOR_VERSION}::Network
                       Qt${QT_MAJOR_VERSION}::Svg)
+if(TARGET kritaqmlcomponents)
+    # The application loads this QML module at runtime, so installing the
+    # application needs the module built.
+    add_dependencies(krita kritaqmlcomponents)
+endif()
 if(IOS AND QT_MAJOR_VERSION STREQUAL "6")
     target_link_libraries(krita PRIVATE
         Qt6::QSvgIconPlugin
