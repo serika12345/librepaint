@@ -172,7 +172,7 @@ def classify(root=None, days=DEFAULT_DAYS, environ=None, proc_entries=None, now=
         elif os.path.realpath(path) not in registered:
             result["category"] = "unregistered"
             result["hint"] = "new-worktree.py --adopt で登録するか、利用者に確認"
-        elif ensure_links._is_within(path, root):
+        elif ensure_links._is_within(path, report["main"]):
             result["category"] = "inside-repo"
             result["hint"] = "check-store-hygiene.py が違反にする"
         else:

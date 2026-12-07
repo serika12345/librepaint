@@ -43,16 +43,17 @@ class QCoreApplication;
  * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
  * present_clock, present_request, present_feedback and present_discarded.
  *
- * On Windows the child window canvas presents through a DXGI flip swap chain
- * when that path is available. dxgi_present_path records the choice once
- * (x = 1 for the flip path, 0 for WGL SwapBuffers; extra bit 1 = the
- * LIBREPAINT_WINDOWS_DXGI_FLIP=0 switch forced WGL and bit 2 = the platform
- * lacked the path). Each flip frame records dxgi_lock, dxgi_unlock and
- * dxgi_present with the call duration in microseconds in x; dxgi_lock's extra
- * is 1 when the pacer's preparation wake locked before the issue and 0 when
- * beginFrame locked inside it. dxgi_gpu_done marks the GPU completion of a
- * presented frame with the time from the issue in x. dxgi_not_ready marks a
- * frame that the waitable object made the canvas skip.
+ * On Windows the child window canvas presents with WGL SwapBuffers and
+ * through a DXGI flip swap chain when LIBREPAINT_WINDOWS_DXGI_FLIP=1 selects
+ * that path and the platform has it. dxgi_present_path records the choice
+ * once (x = 1 for the flip path, 0 for WGL SwapBuffers; extra bit 1 = the
+ * switch did not select the flip path and bit 2 = the platform lacked it).
+ * Each flip frame records dxgi_lock, dxgi_unlock and dxgi_present with the
+ * call duration in microseconds in x; dxgi_lock's extra is 1 when the
+ * pacer's preparation wake locked before the issue and 0 when beginFrame
+ * locked inside it. dxgi_gpu_done marks the GPU completion of a presented
+ * frame with the time from the issue in x. dxgi_not_ready marks a frame that
+ * the waitable object made the canvas skip.
  * dxgi_fallback records a device failure that moved the session back to WGL
  * (x = 1 resize, 2 lock, 3 unlock, 4 Present). The queue order is
  * canvas_about_to_compose (frameIssued), then dxgi_unlock and dxgi_present,
