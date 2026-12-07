@@ -54,7 +54,7 @@ def hover_rows():
 
 
 def ink_stroke_rows(first_kernel_ms=190, stroke_start_ms=195, release_ms=400,
-                    frames=3):
+                    frames=3, latency_ms=25):
     rows = [(stroke_start_ms * MS, "stroke_begin", 0, 0, 7)]
     for index in range(frames):
         kernel = first_kernel_ms + index * 20
@@ -67,7 +67,31 @@ def ink_stroke_rows(first_kernel_ms=190, stroke_start_ms=195, release_ms=400,
             ((delivery + 4) * MS, "paintgl_end", 0, 0, 0),
             ((delivery + 5) * MS, "stroke_dab", 0, 0, 0),
         ]
-        rows += frame_rows(20 + index, delivery + 10, kernel + 25, delivery + 10.5)
+        rows += frame_rows(20 + index, delivery + 10, kernel + latency_ms,
+                           delivery + 10.5)
+    rows.append((release_ms * MS, "qt_event", 4, 0, 0))
+    return rows
+
+
+def long_stroke_rows(stroke_start_ms, first_kernel_ms, moves, release_ms,
+                     dabs=True, first_frame=100):
+    """One contact stroke with many inputs; dabs=False leaves out the paint."""
+    rows = [(stroke_start_ms * MS, "stroke_begin", 0, 0, 7)]
+    for index in range(moves):
+        kernel = first_kernel_ms + index * 20
+        delivery = kernel + 10
+        rows.append((delivery * MS, "android_ink_input", 0, 0, kernel * MS))
+        if not dabs:
+            continue
+        rows += [
+            ((delivery + 1) * MS, "stroke_paint", 0, 0, 0),
+            ((delivery + 2) * MS, "projection_update", 0, 0, 0),
+            ((delivery + 3) * MS, "paintgl_begin", 0, 0, 0),
+            ((delivery + 4) * MS, "paintgl_end", 0, 0, 0),
+            ((delivery + 5) * MS, "stroke_dab", 0, 0, 0),
+        ]
+        rows += frame_rows(first_frame + index, delivery + 10, kernel + 25,
+                           delivery + 10.5)
     rows.append((release_ms * MS, "qt_event", 4, 0, 0))
     return rows
 
@@ -227,6 +251,48 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertTrue(result["ok"], result["reasons"])
         self.assertEqual(result["dabs"], 3)
         self.assertGreaterEqual(result["dabs"], 2 * result["strokes"])
+
+    def test_guard_counts_dabs_per_stroke_not_only_the_total(self):
+        rows = hover_rows()
+        rows += long_stroke_rows(195, 190, 12, 600)
+        rows += long_stroke_rows(620, 610, 12, 900, dabs=False,
+                                 first_frame=120)
+        directory = os.path.join(self.temp.name, "run-08")
+        write_run(directory, rows, meta())
+        result = analyze_latency.guard_directory(directory)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["dabs"], 12)
+        self.assertEqual(result["dabs_per_stroke"], [12, 0])
+        self.assertTrue(any("too few dabs in stroke 2" in reason
+                            for reason in result["reasons"]), result["reasons"])
+
+    def test_guard_accepts_many_dabs_in_every_stroke(self):
+        rows = hover_rows()
+        rows += long_stroke_rows(195, 190, 12, 600)
+        rows += long_stroke_rows(620, 610, 12, 900, first_frame=120)
+        directory = os.path.join(self.temp.name, "run-09")
+        write_run(directory, rows, meta())
+        result = analyze_latency.guard_directory(directory)
+        self.assertTrue(result["ok"], result["reasons"])
+        self.assertEqual(result["dabs_per_stroke"], [12, 12])
+
+    def test_paired_median_difference_uses_the_run_order(self):
+        directories = []
+        for index, (condition, latency) in enumerate(
+                (("on", 25), ("off", 21), ("on", 25), ("off", 21))):
+            directory = os.path.join(self.temp.name, "run-1%d" % index)
+            write_run(directory, hover_rows() + ink_stroke_rows(latency_ms=latency),
+                      meta(condition=condition))
+            directories.append(directory)
+        results = [analyze_latency.collect(analyze_latency.load_run(directory))
+                   for directory in directories]
+        paired = analyze_latency.paired_comparisons(results, ("ink",))
+        interval = paired["ink"]["input_to_present"]
+        self.assertEqual(interval["pairs"], 2)
+        self.assertAlmostEqual(interval["on_median"], 25.0)
+        self.assertAlmostEqual(interval["off_median"], 21.0)
+        self.assertAlmostEqual(interval["mean"], 4.0)
+        self.assertEqual(interval["verdict"], "regression")
 
     def test_guard_detects_abort(self):
         logcat = "12-07 02:07:31.735 16918 16918 F libc: Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE)\n"

@@ -37,6 +37,16 @@ kernel input -> display. Stroke start is a separate secondary sample: the
 first contact frame of each stroke. The breakdown also separates swap ->
 composition latch -> display.
 
+The report prints one median and P95 per run before pooling, then pairs the
+on and off runs by their order and gives the 95 % t interval of the per-run
+medians' differences with scripts/perf/run.py's paired_interval. A whole run
+that swaps twice per display period and replaces a frame in the queue has a
+different ink value from a run that swaps once, so pooled samples alone would
+hide the two states.
+
+The guard counts dabs per stroke, between stroke_begin and the pen release,
+because a total can hide a stroke that painted only its first dab.
+
 Usage: analyze_latency.py RUN_DIR [RUN_DIR ...] [--json OUT]
        [--include-warmup] [--include-excluded] [--conditions on,off]
        analyze_latency.py --guard RUN_DIR [--package ID]
@@ -53,8 +63,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PEN_LATENCY = os.path.normpath(os.path.join(HERE, "..", "pen-latency"))
+PERF = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, PEN_LATENCY)
+sys.path.insert(0, PERF)
 import analyze  # noqa: E402
+import run as perf_run  # noqa: E402
 
 LINK_LIMIT_NS = 200_000_000  # 200 ms
 MATCH_LIMIT_NS = 50_000_000  # 50 ms for adjacent app-path marks
@@ -426,12 +439,19 @@ def match_ink(run):
 def summarize_frames(run):
     presents = sorted(record["present_ns"] for record in run["presents"].values())
     intervals = [(b - a) / 1e6 for a, b in zip(presents, presents[1:])]
+    swaps = [entry[0] for entry in run["frame_swaps"]]
+    swap_intervals = [(b - a) / 1e6 for a, b in zip(swaps, swaps[1:])]
+    period = analyze.percentile(intervals, 0.5) if intervals else 0.0
     return {
         "swaps": len(run["frame_swaps"]),
         "frame_ids": len(run["frame_ids"]),
         "presented": len(run["presents"]),
         "missing": run["missing"],
         "present_interval_ms": analyze.describe(intervals),
+        "swap_interval_ms": analyze.describe(swap_intervals),
+        "display_period_ms": period,
+        "close_swaps": sum(1 for value in swap_intervals
+                           if period and 0 < value < 0.75 * period),
         "present_times_ns": presents,
         "timestamp_marks": {name: len(values)
                             for name, values in run["frame_times"].items()},
@@ -465,9 +485,10 @@ def print_run(result):
     warmup = result["meta"].get("warmup", "0")
     frames = result["frames"]
     print("== %s condition=%s warmup=%s" % (result["name"], condition, warmup))
-    print("   frames: swaps=%d ids=%d presented=%d missing=%d interval=%s" % (
+    print("   frames: swaps=%d ids=%d presented=%d missing=%d close=%d interval=%s swap=%s" % (
         frames["swaps"], frames["frame_ids"], frames["presented"], frames["missing"],
-        analyze.format_stat(frames["present_interval_ms"])))
+        frames["close_swaps"], analyze.format_stat(frames["present_interval_ms"]),
+        analyze.format_stat(frames["swap_interval_ms"])))
     if any(frames.get("timestamp_marks", {}).values()):
         print("   timestamps: %s" % " ".join(
             "%s=%d" % (name.replace("android_", ""), count)
@@ -512,6 +533,84 @@ def print_pooled(results, conditions):
                 print("         %-22s %s" % (link, analyze.format_stat(stats[link])))
 
 
+def run_median(result, mode, link="input_to_present"):
+    stat = analyze.describe(result[mode].get(link, []))
+    return stat if stat["n"] else None
+
+
+def print_per_run(results):
+    """Print one median and P95 per run, before any pooling.
+
+    Pooled samples hide that a run stayed in a different frame state: the ink
+    median of the 2026-12-07 measurement was either about 46.6 ms or about
+    55.0 ms in a whole run.
+    """
+    print("## per-run input_to_present median/P95")
+    print("   %-8s %-3s %-15s %-15s %-15s %-15s %6s %6s" % (
+        "run", "cond", "hover", "ink", "stroke_start", "contact_move",
+        "miss", "close"))
+    for result in results:
+        cells = []
+        for mode in ("hover", "ink", "stroke_start", "contact_move"):
+            stat = run_median(result, mode)
+            cells.append("%.2f/%.2f" % (stat["p50"], stat["p95"]) if stat else "-")
+        frames = result["frames"]
+        print("   %-8s %-3s %-15s %-15s %-15s %-15s %6d %6d" % (
+            result["name"], result["meta"].get("condition", "?"),
+            cells[0], cells[1], cells[2], cells[3],
+            frames["missing"], frames["close_swaps"]))
+
+
+def condition_medians(results, mode, link, condition):
+    values = []
+    for result in results:
+        if result["meta"].get("warmup") == "1":
+            continue
+        if result["meta"].get("condition") != condition:
+            continue
+        stat = run_median(result, mode, link)
+        if stat is not None:
+            values.append(stat["p50"])
+    return values
+
+
+def paired_comparisons(results, modes):
+    """Return {mode: {link: interval}} of the on minus off per-run medians.
+
+    The runs alternate on and off, and the i-th on run is paired with the
+    i-th off run, as scripts/perf/run.py pairs the runs of a comparison.
+    """
+    paired = {}
+    for mode in modes:
+        links = HOVER_LINKS if mode == "hover" else INK_LINKS
+        paired[mode] = {}
+        for link in links + ("input_to_present",):
+            on = condition_medians(results, mode, link, "on")
+            off = condition_medians(results, mode, link, "off")
+            interval = perf_run.paired_interval(off, on)
+            if interval is not None:
+                interval["on_median"] = statistics.median(on[:interval["pairs"]])
+                interval["off_median"] = statistics.median(off[:interval["pairs"]])
+                paired[mode][link] = interval
+    return paired
+
+
+def print_paired(results, conditions):
+    if not ("on" in conditions and "off" in conditions):
+        return
+    paired = paired_comparisons(
+        results, ("hover", "ink", "stroke_start", "contact_move"))
+    print("## paired per-run medians, difference = on - off")
+    for mode, links in paired.items():
+        print("   %s" % mode)
+        for link, interval in links.items():
+            print("      %-24s on=%6.2f off=%6.2f pairs=%d diff=%+6.2f "
+                  "ci=[%+6.2f, %+6.2f] %s" % (
+                      link, interval["on_median"], interval["off_median"],
+                      interval["pairs"], interval["mean"],
+                      interval["low"], interval["high"], interval["verdict"]))
+
+
 def select_runs(directories, include_warmup=False, include_excluded=False):
     selected = []
     for directory in directories:
@@ -547,15 +646,34 @@ def guard_run(run, logcat_text, package=""):
     dabs = len(events.get("stroke_dab", []))
     paints = len(events.get("stroke_paint", []))
     ink_inputs = len(events.get("android_ink_input", []))
+    # A total count can hide one stroke that painted only its first dab: the
+    # andlat0 failure had one dab and about 190 inputs in each of six strokes.
+    # Count each stroke's own dabs and paints between stroke_begin and the pen
+    # release, and require at least one dab per four inputs, with a floor of
+    # two dabs for a short stroke.
+    spans = contact_spans(events)
+    dab_times = run["times"].get("stroke_dab", [])
+    paint_times = run["times"].get("stroke_paint", [])
+    input_times = run["times"].get("android_ink_input", [])
+    dabs_per_stroke = []
+    paints_per_stroke = []
+    inputs_per_stroke = []
+    for start, end in spans:
+        dabs_per_stroke.append(sum(1 for time in dab_times if start <= time < end))
+        paints_per_stroke.append(sum(1 for time in paint_times if start <= time < end))
+        inputs_per_stroke.append(sum(1 for time in input_times if start <= time < end))
     if strokes == 0:
         reasons.append("no stroke started")
     else:
-        required = max(2 * strokes, ink_inputs // 4)
-        if dabs < required:
-            reasons.append("too few dabs: %d for %d strokes and %d ink inputs"
-                           % (dabs, strokes, ink_inputs))
-        if paints < strokes:
-            reasons.append("too few stroke paints: %d for %d strokes" % (paints, strokes))
+        for index, count in enumerate(dabs_per_stroke):
+            required = max(2, inputs_per_stroke[index] // 4)
+            if count < required:
+                reasons.append(
+                    "too few dabs in stroke %d: %d for %d ink inputs"
+                    % (index + 1, count, inputs_per_stroke[index]))
+        for index, count in enumerate(paints_per_stroke):
+            if count < 1:
+                reasons.append("no stroke paint in stroke %d" % (index + 1))
 
     frames = summarize_frames(run)
     # The frame pipeline marks are what separates the GPU finish, the queue
@@ -597,6 +715,8 @@ def guard_run(run, logcat_text, package=""):
     metrics = {
         "strokes": strokes,
         "dabs": dabs,
+        "dabs_per_stroke": dabs_per_stroke,
+        "inputs_per_stroke": inputs_per_stroke,
         "stroke_paints": paints,
         "ink_inputs": ink_inputs,
         "contact_frames": contact_frames,
@@ -656,7 +776,11 @@ def main():
         print_run(result)
 
     conditions = [value for value in args.conditions.split(",") if value]
+    print_per_run(results)
     print_pooled(results, conditions)
+    print_paired(results, conditions)
+    paired = paired_comparisons(
+        results, ("hover", "ink", "stroke_start", "contact_move"))
 
     if args.json:
         payload = {
@@ -700,6 +824,7 @@ def main():
                 }
                 for condition in conditions
             },
+            "paired": paired,
         }
         with open(args.json, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, indent=2, sort_keys=True)

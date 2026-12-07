@@ -60,6 +60,31 @@ private Q_SLOTS:
         QCOMPARE(second[1], QStringLiteral("paintgl_begin"));
         QVERIFY(second[0].toLongLong() >= first[0].toLongLong());
     }
+
+    void matchesAndroidTouchEventTimeByMillisecond()
+    {
+        // MainActivity records getEventTimeNanos() under the millisecond
+        // getEventTime() that Qt puts in QTabletEvent::timestamp(), so the ink
+        // mark takes the record of the same millisecond and drops the backlog.
+        KisLatencyProbe::recordAndroidTouchEventTime(1000, 111);
+        KisLatencyProbe::recordAndroidTouchEventTime(1000, 222);
+        KisLatencyProbe::recordAndroidTouchEventTime(1001, 333);
+
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(999), qint64(0));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1000), qint64(111));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1001), qint64(333));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1001), qint64(0));
+
+        // A record older than the looked-up millisecond is stale backlog and
+        // must not satisfy a later lookup.
+        KisLatencyProbe::recordAndroidTouchEventTime(1002, 444);
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1005), qint64(0));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1002), qint64(0));
+
+        // A zero event time is not a record.
+        KisLatencyProbe::recordAndroidTouchEventTime(1006, 0);
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1006), qint64(0));
+    }
 };
 
 QTEST_GUILESS_MAIN(KisLatencyProbeContractTest)

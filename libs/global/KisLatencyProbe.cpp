@@ -143,7 +143,6 @@ Recorder &recorder()
     return instance;
 }
 
-#ifdef Q_OS_ANDROID
 struct AndroidTouchTime {
     qint64 timestampMs;
     qint64 eventTimeNanos;
@@ -151,7 +150,6 @@ struct AndroidTouchTime {
 
 std::mutex g_androidTouchMutex;
 std::deque<AndroidTouchTime> g_androidTouchTimes;
-#endif
 
 #ifdef Q_OS_WIN
 class NativeFilter : public QAbstractNativeEventFilter
@@ -209,7 +207,6 @@ void installNativeFilter(QCoreApplication *app)
 #endif
 }
 
-#ifdef Q_OS_ANDROID
 void recordAndroidTouchEventTime(qint64 timestampMs, qint64 eventTimeNanos)
 {
     if (!enabled() || eventTimeNanos <= 0) return;
@@ -233,7 +230,6 @@ qint64 takeAndroidTouchEventTimeNanos(qint64 timestampMs)
     }
     return 0;
 }
-#endif
 }
 
 #ifdef Q_OS_ANDROID

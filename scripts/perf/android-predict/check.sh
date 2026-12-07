@@ -173,12 +173,14 @@ python3 "$repo_root/scripts/perf/pen-latency/canvas.py" "$canvas"
 write_strokes() {
     local out=$1
     local display=$2
-    python3 - "$out" "$display" <<'PY'
+    local mode=${3:-strokes}
+    python3 - "$out" "$display" "$mode" <<'PY'
 import json
 import sys
 
 out = sys.argv[1]
 width, height = (int(value) for value in sys.argv[2].lower().split("x"))
+mode = sys.argv[3]
 # The uinput device maps its absolute range over the display's natural
 # orientation, so use the size that wm size reports for that display.
 X_MAX = width
@@ -255,6 +257,19 @@ with open(out, "w", encoding="utf-8") as handle:
         hover(x, y)
 
     delay(1000)
+    if mode == "hover-probe":
+        # One hover sequence with two resting positions in the canvas and a
+        # final proximity out. check.sh takes a screenshot during each 2 s
+        # pause to show that the probe-off build still forwards the hover and
+        # the exit.
+        hover(x_at(35), y_at(48))
+        delay(2000)
+        hover(x_at(60), y_at(48))
+        delay(2000)
+        inject(["0x1", "0x140", "0", "0x0", "0x0", "0"])
+        delay(1000)
+        raise SystemExit
+
     # A stylus in range without contact exercises the production hover bridge.
     # A hover before every press also keeps the input device stable: the first
     # press on a new device only switches the tool and ends that stroke.
@@ -390,35 +405,64 @@ if (( judge_status != 0 )); then
     exit 1
 fi
 
-# Contract check for the production hover bridge: the hover must reach the app,
-# and a hover before each press must leave the ink input device unchanged so
-# every measured stroke paints (a separate hover device would make each press
-# the first press on a new device, which Krita ends after one dab).
+# Contract check for the production hover bridge: every hover must reach the
+# canvas exactly once, must not go through Qt's mouse path, and a hover before
+# each press must leave the ink input device unchanged so every measured stroke
+# paints. A separate hover device would make each press the first press on a
+# new device, which Krita ends after one dab.
 python3 - "$result/latency.csv" <<'PY'
 import bisect
 import sys
 
 path = sys.argv[1]
-events = []
+rows = []
 with open(path, encoding="utf-8") as handle:
     for line in handle:
         if line.startswith("#") or line.startswith("time,"):
             continue
         fields = line.split(",")
-        events.append((int(fields[0]), fields[1], int(float(fields[2]))))
+        rows.append((int(fields[0]), fields[1], float(fields[2]),
+                     float(fields[3]), int(fields[4])))
 
-def times(name):
-    return [time for time, event, _x in events if event == name]
+def times(name, code=None):
+    return [row[0] for row in rows
+            if row[1] == name and (code is None or int(row[2]) == code)]
 
 starts = times("stroke_begin")
-releases = [time for time, event, x in events if event == "qt_event" and x == 4]
+releases = times("qt_event", 4)
 dabs = times("stroke_dab")
-hover = times("android_hover_input")
+hover = [row for row in rows if row[1] == "android_hover_input"]
+moves = times("qt_tablet_move")
+mouse = times("qt_mouse_move")
+clicks = [row for row in rows
+          if row[1] == "qt_event" and int(row[2]) in (5, 6)]
+ink_devices = {(int(row[2]), int(row[3]), int(row[4]))
+               for row in rows if row[1] == "android_ink_device"}
+hover_devices = {(int(row[2]), int(row[3]), int(row[4]))
+                 for row in rows if row[1] == "android_hover_device"}
 
 if not hover:
     sys.exit("bridge contract failed: no android_hover_input marks")
 if not starts:
     sys.exit("bridge contract failed: no stroke started")
+if mouse:
+    sys.exit("bridge contract failed: the mouse path delivered %d moves" % len(mouse))
+if clicks:
+    sys.exit("bridge contract failed: mouse press or release events")
+if hover_devices and ink_devices and not (hover_devices & ink_devices):
+    sys.exit("bridge contract failed: hover device %s, ink device %s"
+             % (sorted(hover_devices), sorted(ink_devices)))
+
+# Each hover input must claim one tablet move at the canvas. A duplicate
+# delivery would leave a hover without a move at its own position and time.
+claimed = []
+for row in hover:
+    index = bisect.bisect_left(moves, row[0])
+    if index < len(moves) and moves[index] - row[0] <= 50_000_000:
+        claimed.append(index)
+if len(set(claimed)) < len(hover):
+    sys.exit("bridge contract failed: %d hovers reached the canvas as %d moves"
+             % (len(hover), len(set(claimed))))
 
 counts = []
 for start in starts:
@@ -428,7 +472,115 @@ for start in starts:
 
 if sum(counts) < 2 * (len(starts) - 1):
     sys.exit("bridge contract failed: dabs per stroke %s" % counts)
-print("bridge: hover=%d dabs_per_stroke=%s" % (len(hover), counts))
+print("bridge: hover=%d moves=%d dabs_per_stroke=%s"
+      % (len(hover), len(claimed), counts))
+PY
+
+# Probe-off hover contract: the bridge is the production path, so hover must
+# still reach the canvas when the latency log is not requested. The screenshots
+# show the outline at the first hover, at the second hover, and gone after the
+# pen leaves proximity. Rows above y=300 hold the status bar clock and are
+# ignored.
+write_strokes "$result/hover_probe.json" "$size" hover-probe
+"${adb_cmd[@]}" shell am force-stop "$package"
+"${adb_cmd[@]}" logcat -c
+"${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" >/dev/null
+loaded=0
+for _attempt in $(seq 1 120); do
+    if "${adb_cmd[@]}" logcat -d -s krita.MainActivity:* 2>/dev/null | grep -q "setLoaded true"; then
+        loaded=1
+        break
+    fi
+    sleep 1
+done
+if (( loaded == 0 )); then
+    "${adb_cmd[@]}" logcat -d >"$result/logcat_hover_off.txt" || true
+    echo "error: the app did not finish loading without the probe; see $result/logcat_hover_off.txt" >&2
+    exit 1
+fi
+"${adb_cmd[@]}" shell am start -W \
+    -n "$package/org.krita.android.MainActivity" \
+    -a android.intent.action.VIEW -t image/png \
+    -d "file://$device_files/canvas.png" >/dev/null
+sleep 8
+if ! focus_is_app; then
+    "${adb_cmd[@]}" shell cmd statusbar collapse >/dev/null 2>&1 || true
+    "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" >/dev/null
+    sleep 2
+fi
+if ! focus_is_app; then
+    echo "error: the document window does not have focus without the probe" >&2
+    exit 1
+fi
+
+probe_dir="$result/hover-without-probe"
+mkdir -p "$probe_dir"
+"${adb_cmd[@]}" exec-out screencap >"$probe_dir/before.raw"
+"${adb_cmd[@]}" shell uinput - <"$result/hover_probe.json" &
+uinput_pid=$!
+sleep 2.2
+"${adb_cmd[@]}" exec-out screencap >"$probe_dir/first.raw"
+sleep 2.0
+"${adb_cmd[@]}" exec-out screencap >"$probe_dir/second.raw"
+sleep 1.5
+"${adb_cmd[@]}" exec-out screencap >"$probe_dir/after.raw"
+if ! wait "$uinput_pid"; then
+    "${adb_cmd[@]}" logcat -d -s UINPUT:* >"$probe_dir/uinput.log" 2>&1 || true
+    echo "error: the probe-off hover injection failed; see $probe_dir/uinput.log" >&2
+    exit 1
+fi
+"${adb_cmd[@]}" shell am force-stop "$package"
+
+python3 - "$probe_dir" <<'PY'
+import struct
+import sys
+
+directory = sys.argv[1]
+
+def load(name):
+    with open("%s/%s.raw" % (directory, name), "rb") as handle:
+        data = handle.read()
+    if len(data) < 16:
+        sys.exit("probe-off hover: %s.raw is too short" % name)
+    width, height, _format = struct.unpack_from("<III", data, 0)
+    size = width * height * 4
+    if size > len(data):
+        sys.exit("probe-off hover: %s.raw is not a 4-byte pixel capture" % name)
+    return width, height, data[len(data) - size:]
+
+before = load("before")
+first = load("first")
+second = load("second")
+after = load("after")
+width, height, _pixels = before
+if (first[0], first[1]) != (width, height) \
+        or (second[0], second[1]) != (width, height) \
+        or (after[0], after[1]) != (width, height):
+    sys.exit("probe-off hover: the screenshots changed size")
+
+def differing(left, right):
+    count = 0
+    for row in range(300, height):
+        start = row * width * 4
+        a = left[start:start + width * 4]
+        b = right[start:start + width * 4]
+        if a == b:
+            continue
+        count += sum(1 for index in range(0, len(a), 4)
+                     if a[index:index + 4] != b[index:index + 4])
+    return count
+
+first_diff = differing(before[2], first[2])
+second_diff = differing(first[2], second[2])
+after_diff = differing(before[2], after[2])
+if first_diff < 100:
+    sys.exit("probe-off hover: the outline did not appear (%d pixels)" % first_diff)
+if second_diff < 100:
+    sys.exit("probe-off hover: the outline did not follow the hover (%d pixels)" % second_diff)
+if after_diff >= 100:
+    sys.exit("probe-off hover: the outline stayed after proximity out (%d pixels)" % after_diff)
+print("probe-off hover: outline pixels appeared=%d moved=%d left=%d"
+      % (first_diff, second_diff, after_diff))
 PY
 
 echo "pass: $result"

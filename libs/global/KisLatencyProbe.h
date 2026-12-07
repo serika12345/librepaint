@@ -152,15 +152,14 @@ KRITAGLOBAL_EXPORT bool enabled();
 KRITAGLOBAL_EXPORT void mark(const char *event, double x = 0.0, double y = 0.0, qint64 extra = 0);
 /// Records Windows pointer, Wintab and mouse messages when the probe is enabled.
 KRITAGLOBAL_EXPORT void installNativeFilter(QCoreApplication *app);
-#ifdef Q_OS_ANDROID
-/// Stores the nanosecond event time of a platform touch event for the ink
-/// mark. The input manager looks it up with takeAndroidTouchEventTimeNanos
-/// using QTabletEvent::timestamp() (milliseconds).
+/// Stores the nanosecond event time of an Android platform touch event for the
+/// ink mark. The input manager looks it up with takeAndroidTouchEventTimeNanos
+/// using QTabletEvent::timestamp() (milliseconds). The queue is plain code so
+/// its millisecond matching runs in the host contract test.
 KRITAGLOBAL_EXPORT void recordAndroidTouchEventTime(qint64 timestampMs, qint64 eventTimeNanos);
 /// Returns the stored event time for @p timestampMs and removes the record.
 /// Returns 0 when the probe is off or no record matches.
 KRITAGLOBAL_EXPORT qint64 takeAndroidTouchEventTimeNanos(qint64 timestampMs);
-#endif
 }
 
 #endif

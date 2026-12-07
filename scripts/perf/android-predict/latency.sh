@@ -289,12 +289,9 @@ sample_display_state() {
 # The warm-up is the first default run; the measured slots alternate off/on.
 # A slot whose guard fails is marked excluded and re-run, so the alternation
 # and the number of measured runs do not depend on a person re-running a run.
-total=$(( runs * 2 + 1 ))
-if [[ "$conditions" == "on" ]]; then
-    total=$(( runs + 1 ))
-elif [[ "$conditions" == "off" ]]; then
-    total=$(( runs + 1 ))
-fi
+# plan.py owns the slot arithmetic, the alternation and the stop rule so they
+# can be tested without a device.
+total=$(python3 "$here/plan.py" slots "$conditions" "$runs")
 echo "runs: $total slots (measured $runs per condition)"
 
 attempt=0
@@ -303,29 +300,8 @@ good_on=0
 good_off=0
 
 for slot in $(seq 1 "$total"); do
-    if [[ "$conditions" == "both" ]]; then
-        if (( slot == 1 )); then
-            condition=on
-            prediction=1
-            warmup=1
-        elif (( slot % 2 == 0 )); then
-            condition=off
-            prediction=0
-            warmup=0
-        else
-            condition=on
-            prediction=1
-            warmup=0
-        fi
-    elif [[ "$conditions" == "on" ]]; then
-        condition=on
-        prediction=1
-        warmup=$(( slot == 1 ? 1 : 0 ))
-    else
-        condition=off
-        prediction=0
-        warmup=$(( slot == 1 ? 1 : 0 ))
-    fi
+    read -r condition prediction warmup \
+        < <(python3 "$here/plan.py" slot "$slot" "$conditions")
 
     while true; do
         attempt=$(( attempt + 1 ))
@@ -419,7 +395,7 @@ PY
         printf 'excluded=1\nexclude_reason=%s\n' "$reason" >>"$run_dir/meta.txt"
         failures=$(( failures + 1 ))
         echo "   excluded: $reason" >&2
-        if (( failures > 3 )); then
+        if python3 "$here/plan.py" stop "$failures"; then
             echo "error: more than 3 runs failed the guard; stopping" >&2
             exit 1
         fi
@@ -435,16 +411,8 @@ PY
     fi
 done
 
-if [[ "$conditions" == "both" ]]; then
-    if (( good_on < runs || good_off < runs )); then
-        echo "error: guarded runs on=$good_on off=$good_off, expected $runs each" >&2
-        exit 1
-    fi
-elif [[ "$conditions" == "on" ]] && (( good_on < runs )); then
-    echo "error: guarded runs on=$good_on, expected $runs" >&2
-    exit 1
-elif [[ "$conditions" == "off" ]] && (( good_off < runs )); then
-    echo "error: guarded runs off=$good_off, expected $runs" >&2
+if ! python3 "$here/plan.py" complete "$conditions" "$runs" "$good_on" "$good_off"; then
+    echo "error: guarded runs on=$good_on off=$good_off, expected $runs per condition" >&2
     exit 1
 fi
 
