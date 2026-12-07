@@ -11,12 +11,17 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <deque>
 #include <mutex>
 #include <thread>
 #include <vector>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#endif
+
+#ifdef Q_OS_ANDROID
+#include <jni.h>
 #endif
 
 namespace
@@ -138,6 +143,16 @@ Recorder &recorder()
     return instance;
 }
 
+#ifdef Q_OS_ANDROID
+struct AndroidTouchTime {
+    qint64 timestampMs;
+    qint64 eventTimeNanos;
+};
+
+std::mutex g_androidTouchMutex;
+std::deque<AndroidTouchTime> g_androidTouchTimes;
+#endif
+
 #ifdef Q_OS_WIN
 class NativeFilter : public QAbstractNativeEventFilter
 {
@@ -193,4 +208,42 @@ void installNativeFilter(QCoreApplication *app)
     Q_UNUSED(app);
 #endif
 }
+
+#ifdef Q_OS_ANDROID
+void recordAndroidTouchEventTime(qint64 timestampMs, qint64 eventTimeNanos)
+{
+    if (!enabled() || eventTimeNanos <= 0) return;
+    std::lock_guard<std::mutex> lock(g_androidTouchMutex);
+    g_androidTouchTimes.push_back({timestampMs, eventTimeNanos});
+    // Qt can lag behind the platform touch events by a few event-loop turns.
+    // The array only needs to cover that backlog.
+    while (g_androidTouchTimes.size() > 64) {
+        g_androidTouchTimes.pop_front();
+    }
 }
+
+qint64 takeAndroidTouchEventTimeNanos(qint64 timestampMs)
+{
+    std::lock_guard<std::mutex> lock(g_androidTouchMutex);
+    while (!g_androidTouchTimes.empty()
+           && g_androidTouchTimes.front().timestampMs <= timestampMs) {
+        const AndroidTouchTime entry = g_androidTouchTimes.front();
+        g_androidTouchTimes.pop_front();
+        if (entry.timestampMs == timestampMs) return entry.eventTimeNanos;
+    }
+    return 0;
+}
+#endif
+}
+
+#ifdef Q_OS_ANDROID
+extern "C" JNIEXPORT void JNICALL
+Java_org_krita_android_JNIWrappers_recordStylusEventTime(JNIEnv *,
+                                                         jclass,
+                                                         jlong eventTimeMs,
+                                                         jlong eventTimeNanos)
+{
+    KisLatencyProbe::recordAndroidTouchEventTime(qint64(eventTimeMs),
+                                                 qint64(eventTimeNanos));
+}
+#endif

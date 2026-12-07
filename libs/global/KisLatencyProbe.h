@@ -38,8 +38,12 @@ class QCoreApplication;
  * present_clock, present_request, present_feedback and present_discarded.
  * On Android, KisAndroidInputBridge (libs/ui/canvas) adds
  * android_bridge_installed, android_hover_input (the kernel event time is in
- * extra) and android_ink_input (extra = QTabletEvent timestamp in
- * nanoseconds); KisAndroidPresentationProbe (libs/ui/opengl) adds
+ * extra) and android_hover_device (x = the Android device id, y = the
+ * QPointingDevice unique id, extra = its pointer type); android_ink_input
+ * carries the kernel event time in extra (MotionEvent.getEventTimeNanos),
+ * taken from the record that recordAndroidTouchEventTime stores for the
+ * platform touch event, and android_ink_device records the same device
+ * identity at a press. KisAndroidPresentationProbe (libs/ui/opengl) adds
  * android_present_available, android_present_clock, android_egl_surface,
  * android_timestamps_enabled, android_frame_id (x = frame id),
  * android_present (x = frame id, y = EGL display present time in nanoseconds,
@@ -140,6 +144,15 @@ KRITAGLOBAL_EXPORT bool enabled();
 KRITAGLOBAL_EXPORT void mark(const char *event, double x = 0.0, double y = 0.0, qint64 extra = 0);
 /// Records Windows pointer, Wintab and mouse messages when the probe is enabled.
 KRITAGLOBAL_EXPORT void installNativeFilter(QCoreApplication *app);
+#ifdef Q_OS_ANDROID
+/// Stores the nanosecond event time of a platform touch event for the ink
+/// mark. The input manager looks it up with takeAndroidTouchEventTimeNanos
+/// using QTabletEvent::timestamp() (milliseconds).
+KRITAGLOBAL_EXPORT void recordAndroidTouchEventTime(qint64 timestampMs, qint64 eventTimeNanos);
+/// Returns the stored event time for @p timestampMs and removes the record.
+/// Returns 0 when the probe is off or no record matches.
+KRITAGLOBAL_EXPORT qint64 takeAndroidTouchEventTimeNanos(qint64 timestampMs);
+#endif
 }
 
 #endif

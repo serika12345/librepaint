@@ -19,6 +19,7 @@
 #include <KisMpl.h>
 #include <QApplication>
 #include <QCursor>
+#include <QPointingDevice>
 #include <QQueue>
 #include <QTouchEvent>
 #include <QWidget>
@@ -292,15 +293,29 @@ bool KisInputManager::eventFilter(QObject* object, QEvent* event)
 #ifdef Q_OS_ANDROID
         // Qt's Android plugin passes MotionEvent.getEventTime() (milliseconds,
         // CLOCK_MONOTONIC) to handleTabletEvent; QTabletEvent::timestamp()
-        // carries that kernel event time. The mark's own time is the delivery
-        // time, so the analyzer can split input delivery from the app path.
+        // carries that kernel event time. MainActivity recorded the same
+        // event's getEventTimeNanos() before Qt received it, so use that
+        // nanosecond time when it is available. The mark's own time is the
+        // delivery time, so the analyzer can split input delivery from the
+        // app path.
         {
             const QTabletEvent *tabletEvent = static_cast<QTabletEvent *>(event);
             if (tabletEvent->buttons() != Qt::NoButton) {
+                const qint64 timestampMs = qint64(tabletEvent->timestamp());
+                qint64 eventTimeNanos = KisLatencyProbe::takeAndroidTouchEventTimeNanos(timestampMs);
+                if (eventTimeNanos <= 0) {
+                    eventTimeNanos = timestampMs * 1000000;
+                }
                 KisLatencyProbe::mark("android_ink_input",
                                       tabletEvent->position().x(),
                                       tabletEvent->position().y(),
-                                      qint64(tabletEvent->timestamp()) * 1000000);
+                                      eventTimeNanos);
+                if (event->type() == QEvent::TabletPress) {
+                    const QPointingDevice *device = tabletEvent->pointingDevice();
+                    KisLatencyProbe::mark("android_ink_device", tabletEvent->uniqueId(),
+                                          device ? device->uniqueId().numericId() : -1,
+                                          device ? int(device->pointerType()) : -1);
+                }
             }
         }
 #endif

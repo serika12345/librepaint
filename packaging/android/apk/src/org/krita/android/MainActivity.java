@@ -141,14 +141,39 @@ public class MainActivity extends QtActivity {
     public boolean dispatchTouchEvent(MotionEvent event) {
         if (haveLibsLoaded) {
             recordPrediction(event);
+            recordStylusEventTime(event);
         }
         return super.dispatchTouchEvent(event);
+    }
+
+    /**
+     * Passes the nanosecond event time of a stylus touch to the latency probe.
+     * Qt's tablet event only carries MotionEvent.getEventTime() (milliseconds),
+     * so the probe reads the matching nanosecond time from this record.
+     */
+    private void recordStylusEventTime(MotionEvent event) {
+        if (event.getPointerCount() == 0) {
+            return;
+        }
+        final int tool = event.getToolType(0);
+        if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) {
+            JNIWrappers.recordStylusEventTime(event.getEventTime(), event.getEventTimeNanos());
+        }
     }
 
     private void recordPrediction(MotionEvent event) {
         final boolean stylus = event.getPointerCount() > 0
                 && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
         final boolean supported = stylus && Build.VERSION.SDK_INT >= 34;
+
+        // The OS predictor records metrics for every recorded event, and its
+        // metrics code has aborted in libinput on this device (LineageOS
+        // userdebug UBSan). The app only uses those predictions when stroke
+        // prediction is on, so do not feed the predictor in a run that turns
+        // the setting off.
+        if (!osPredictionEnabled()) {
+            return;
+        }
 
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             boolean available = false;
@@ -164,6 +189,16 @@ public class MainActivity extends QtActivity {
             return;
         }
         pushOsPrediction(event);
+    }
+
+    /**
+     * The stroke prediction setting reaches the process as
+     * LIBREPAINT_STROKE_PREDICTION; the app's own config is the default when
+     * the measurement did not set it.
+     */
+    private static boolean osPredictionEnabled() {
+        final String setting = System.getenv("LIBREPAINT_STROKE_PREDICTION");
+        return setting == null || !setting.trim().equals("0");
     }
 
     /**
