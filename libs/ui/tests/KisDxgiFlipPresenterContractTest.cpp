@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <QByteArray>
 #include <QStringList>
 #include <QTest>
 
@@ -101,6 +102,7 @@ private Q_SLOTS:
     void fallsBackWhenPresentFails();
     void fallsBackWhenResizeFails();
     void reportsTheGpuCompletionOfThePresentedFrame();
+    void selectsTheDxgiFlipPathOnlyWhenTheSwitchAsksForIt();
 };
 
 void KisDxgiFlipPresenterContractTest::drawsIntoTheFlipTargetWhenReady()
@@ -284,6 +286,16 @@ void KisDxgiFlipPresenterContractTest::reportsTheGpuCompletionOfThePresentedFram
     QVERIFY(presenter.pollGpuDone(&usFromIssue));
     QVERIFY(usFromIssue >= 0);
     QVERIFY(!presenter.pollGpuDone(&usFromIssue));
+}
+
+void KisDxgiFlipPresenterContractTest::selectsTheDxgiFlipPathOnlyWhenTheSwitchAsksForIt()
+{
+    // The default is the WGL SwapBuffers path: only "1" asks for DXGI.
+    QVERIFY(!KisDxgiFlipPresenter::dxgiFlipEnabled(QByteArray()));
+    QVERIFY(!KisDxgiFlipPresenter::dxgiFlipEnabled(QByteArrayLiteral("0")));
+    QVERIFY(!KisDxgiFlipPresenter::dxgiFlipEnabled(QByteArrayLiteral("true")));
+    QVERIFY(!KisDxgiFlipPresenter::dxgiFlipEnabled(QByteArrayLiteral("01")));
+    QVERIFY(KisDxgiFlipPresenter::dxgiFlipEnabled(QByteArrayLiteral("1")));
 }
 
 QTEST_GUILESS_MAIN(KisDxgiFlipPresenterContractTest)
