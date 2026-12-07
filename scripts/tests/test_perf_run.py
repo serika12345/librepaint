@@ -19,7 +19,7 @@ import tempfile
 import time
 import unittest
 import csv
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -307,6 +307,96 @@ class RunAnomalyTest(unittest.TestCase):
     def test_a_run_without_capture_has_no_anomaly(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(run.run_anomalies(directory), [])
+
+
+class InkDetectionTest(unittest.TestCase):
+    """A run that did not show the ink is an anomaly, not a latency sample."""
+
+    def run_with(self, ink_frames):
+        return {"name": "T-1", "metrics": {"ink.input_to_capture": {"n": ink_frames, "p50": 20.0}}}
+
+    def test_no_ink_is_reported(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(0), None),
+                         ["no ink detected in the capture"])
+
+    def test_a_run_with_ink_is_clean(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(120), None), [])
+
+    def test_half_of_the_baseline_is_enough(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(50), self.run_with(100)), [])
+
+    def test_less_than_half_of_the_baseline_is_reported(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(49), self.run_with(100)),
+                         ["ink detected in 49 frames, less than half of the baseline run's 100"])
+
+    def test_a_baseline_without_ink_does_not_make_a_ratio(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(10), self.run_with(0)), [])
+
+    def test_a_run_without_the_metric_has_no_detection(self):
+        self.assertEqual(run.ink_detection_anomalies({"metrics": {}}, None),
+                         ["no ink detected in the capture"])
+
+    def test_the_before_target_is_the_baseline_of_the_paired_runs(self):
+        summary = {"hosts": {"h": {"targets": {
+            "Old": {"runs": [{"name": "Old-1", "metrics": {"ink.input_to_capture": {"n": 100}}}]},
+            "T": {"runs": [{"name": "T-1", "metrics": {"ink.input_to_capture": {"n": 40}}}]},
+        }}}}
+        hosts = [{"name": "h", "kind": "linux", "targets": [
+            {"name": "Old"}, {"name": "T", "before": "Old"}]}]
+        self.assertEqual(run.ink_anomalies(summary, hosts, SCENARIO),
+                         [("h", "T", "T-1",
+                           "ink detected in 40 frames, less than half of the baseline run's 100")])
+
+    def test_a_healthy_target_has_no_ink_anomaly(self):
+        summary = {"hosts": {"h": {"targets": {
+            "Old": {"runs": [{"name": "Old-1", "metrics": {"ink.input_to_capture": {"n": 100}}}]},
+            "T": {"runs": [{"name": "T-1", "metrics": {"ink.input_to_capture": {"n": 100}}}]},
+        }}}}
+        hosts = [{"name": "h", "kind": "linux", "targets": [
+            {"name": "Old"}, {"name": "T", "before": "Old"}]}]
+        self.assertEqual(run.ink_anomalies(summary, hosts, SCENARIO), [])
+
+
+class InkAnomalyExitTest(unittest.TestCase):
+    """A run without ink fails the command instead of leaving the table ok."""
+
+    def run_main(self, ink_frames):
+        scenario = {"name": "test", "runs": 2,
+                    "metrics": {"hover.input_to_capture": {"regression_ms": 2.0},
+                                "ink.input_to_capture": {"regression_ms": 2.0}}}
+        with tempfile.TemporaryDirectory() as root:
+            run_root = os.path.join(root, "runs")
+            for number in (1, 2):
+                path = os.path.join(run_root, "h", "T-20261108-120000-%d" % number)
+                os.makedirs(path)
+                open(os.path.join(path, "capture.csv"), "w").close()
+            scenario_path = os.path.join(root, "scenario.json")
+            hosts_path = os.path.join(root, "hosts.json")
+            with open(scenario_path, "w") as handle:
+                json.dump(scenario, handle)
+            with open(hosts_path, "w") as handle:
+                json.dump({"hosts": [{"name": "h", "kind": "linux",
+                                      "targets": [{"name": "T"}]}]}, handle)
+            result = fake_run("low", 30.0, 20.0)
+            result["ink.input_to_capture"]["n"] = ink_frames
+            output, error = io.StringIO(), io.StringIO()
+            with mock.patch.object(run.capture_analyze, "analyze_run", return_value=result), \
+                    mock.patch.object(run.subprocess, "run",
+                                      return_value=mock.Mock(stdout="0123456789\n")), \
+                    redirect_stdout(output), redirect_stderr(error):
+                status = run.main(["--scenario", scenario_path, "--hosts", hosts_path,
+                                   "--analyze-only", run_root])
+        return status, error.getvalue()
+
+    def test_a_run_without_ink_fails_the_command(self):
+        status, error = self.run_main(0)
+        self.assertIn("ANOMALY no ink detected in the capture", error)
+        self.assertEqual(status, 3)
+
+    def test_a_run_with_ink_keeps_the_command_ok(self):
+        status, error = self.run_main(100)
+        self.assertNotIn("ANOMALY", error)
+        self.assertEqual(status, 0)
 
 
 class RunnerCommandTest(unittest.TestCase):
@@ -850,7 +940,7 @@ class EarlyStopTest(unittest.TestCase):
         self.assertEqual([fields[5] for fields in failed], ["failed: capture failed"] * 2)
         self.assertEqual([fields[4] for fields in failed], ["1", "2"])
 
-    def measure_device_runs(self, values, rest_seconds=None, runs=2):
+    def measure_device_runs(self, values, rest_seconds=None, runs=2, extra_metrics=None):
         """Run measure_runs where each run records a processor performance."""
         calls = []
 
@@ -875,6 +965,8 @@ class EarlyStopTest(unittest.TestCase):
 
         scenario = dict(self.SCENARIO)
         scenario["runs"] = runs
+        if extra_metrics:
+            scenario["metrics"] = dict(scenario["metrics"], **extra_metrics)
         if rest_seconds is not None:
             scenario["rest_seconds"] = rest_seconds
         with mock.patch.object(run, "runner_for", side_effect=fake_runner), \
@@ -901,6 +993,12 @@ class EarlyStopTest(unittest.TestCase):
         self.assertEqual(len(calls), 2, calls)
         sleep.assert_called_once_with(90.0)
         self.assertEqual(self.kinds(lines).count("rest"), 1)
+
+    def test_a_run_without_ink_stops_the_measurement(self):
+        ink = {"ink.input_to_capture": {"regression_ms": 2.0}}
+        with self.assertRaises(SystemExit) as caught:
+            self.measure_device_runs(["80", "80"], extra_metrics=ink)
+        self.assertEqual(caught.exception.code, 3)
 
 
 class VerdictTest(unittest.TestCase):
