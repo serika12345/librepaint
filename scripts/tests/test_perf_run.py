@@ -356,6 +356,25 @@ class InkDetectionTest(unittest.TestCase):
             {"name": "Old"}, {"name": "T", "before": "Old"}]}]
         self.assertEqual(run.ink_anomalies(summary, hosts, SCENARIO), [])
 
+    def test_the_baseline_run_follows_the_comparison_runs(self):
+        # The comparison pairs the runs before the window is cut. Old-1 has
+        # 10 ink frames and pairs with T-1, so T-1 is clean even though the
+        # window alone would compare it with Old-2.
+        summary = {"hosts": {"h": {"targets": {
+            "Old": {"runs": [
+                {"name": "Old-1", "metrics": {"ink.input_to_capture": {"n": 10}}},
+                {"name": "Old-2", "in_window": True,
+                 "metrics": {"ink.input_to_capture": {"n": 100}}},
+            ]},
+            "T": {"runs": [
+                {"name": "T-1", "in_window": True,
+                 "metrics": {"ink.input_to_capture": {"n": 20}}},
+            ]},
+        }}}}
+        hosts = [{"name": "h", "kind": "linux", "targets": [
+            {"name": "Old"}, {"name": "T", "before": "Old"}]}]
+        self.assertEqual(run.ink_anomalies(summary, hosts, SCENARIO), [])
+
 
 class InkAnomalyExitTest(unittest.TestCase):
     """A run without ink fails the command instead of leaving the table ok."""
@@ -940,9 +959,16 @@ class EarlyStopTest(unittest.TestCase):
         self.assertEqual([fields[5] for fields in failed], ["failed: capture failed"] * 2)
         self.assertEqual([fields[4] for fields in failed], ["1", "2"])
 
-    def measure_device_runs(self, values, rest_seconds=None, runs=2, extra_metrics=None):
-        """Run measure_runs where each run records a processor performance."""
+    def measure_device_runs(self, values, rest_seconds=None, runs=2, extra_metrics=None,
+                            ink_frames=None, excluded=()):
+        """Run measure_runs where each run records a processor performance.
+
+        When ink_frames is given, every run also writes a capture.csv and the
+        analysis reports that many ink frames. excluded names the runs (by
+        their 1-based number) whose result has an exclusion note.
+        """
         calls = []
+        results = {}
 
         def fake_runner(host, target, scenario, run_root):
             return ["true"], {}, None
@@ -961,6 +987,14 @@ class EarlyStopTest(unittest.TestCase):
                 handle.write("surface_state_mode=light\n")
                 if value is not None:
                     handle.write("surface_state_during_min_processor_performance_pct=%s\n" % value)
+            if ink_frames is not None:
+                open(os.path.join(path, "capture.csv"), "w").close()
+                result = fake_run("low", 30.0, 20.0)
+                result["ink.input_to_capture"]["n"] = (
+                    ink_frames[number - 1] if number <= len(ink_frames) else 100)
+                if number <= len(excluded) and excluded[number - 1]:
+                    result["excluded"] = excluded[number - 1]
+                results[path] = result
             return 0
 
         scenario = dict(self.SCENARIO)
@@ -971,6 +1005,8 @@ class EarlyStopTest(unittest.TestCase):
             scenario["rest_seconds"] = rest_seconds
         with mock.patch.object(run, "runner_for", side_effect=fake_runner), \
                 mock.patch.object(run, "run_command", side_effect=fake_command), \
+                mock.patch.object(run.capture_analyze, "analyze_run",
+                                  side_effect=lambda path: results[path]), \
                 mock.patch.object(run.time, "sleep") as sleep:
             failures = run.measure_runs([self.HOST], scenario, self._root, "l1", self.events)
         with open(self.events, encoding="utf-8") as handle:
@@ -997,8 +1033,68 @@ class EarlyStopTest(unittest.TestCase):
     def test_a_run_without_ink_stops_the_measurement(self):
         ink = {"ink.input_to_capture": {"regression_ms": 2.0}}
         with self.assertRaises(SystemExit) as caught:
-            self.measure_device_runs(["80", "80"], extra_metrics=ink)
+            self.measure_device_runs(["80", "80"], extra_metrics=ink,
+                                     ink_frames=[0, 100])
         self.assertEqual(caught.exception.code, 3)
+
+    def test_a_run_without_capture_is_retried_without_an_ink_anomaly(self):
+        ink = {"ink.input_to_capture": {"regression_ms": 2.0}}
+        calls, failures, _, _ = self.measure_device_runs(
+            ["80", "80"], extra_metrics=ink)
+        self.assertEqual(len(calls), 2, calls)
+        self.assertEqual(failures, [])
+
+    def measure_paired_ink_runs(self):
+        """Run a before and after target whose excluded run shifts the pairs."""
+        calls = []
+        results = {}
+        target_runs = {}
+        current = {}
+
+        def fake_runner(host, target, scenario, run_root):
+            current["target"] = target["name"]
+            return ["true"], {}, None
+
+        def fake_command(argv, env=None, cwd=None):
+            calls.append(list(argv))
+            number = len(calls)
+            target = current["target"]
+            target_runs[target] = target_runs.get(target, 0) + 1
+            path = os.path.join(self._root, "w", "%s-20261112-120000-%d" % (
+                target, target_runs[target]))
+            os.makedirs(path)
+            stamp = time.time() + number
+            os.utime(path, (stamp, stamp))
+            open(os.path.join(path, "capture.csv"), "w").close()
+            ink_frames = {"Old": (10, 100), "T": (20, 100, 100)}[target][
+                target_runs[target] - 1]
+            result = fake_run("low", 30.0, 20.0,
+                              excluded="app not foreground" if target == "T"
+                              and target_runs[target] == 1 else None)
+            result["ink.input_to_capture"]["n"] = ink_frames
+            results[path] = result
+            return 0
+
+        host = {"name": "w", "kind": "linux", "capture_offset_ms": 0,
+                "targets": [{"name": "Old"}, {"name": "T", "before": "Old"}]}
+        scenario = dict(self.SCENARIO)
+        scenario["runs"] = 2
+        scenario["metrics"] = dict(scenario["metrics"],
+                                   **{"ink.input_to_capture": {"regression_ms": 2.0}})
+        with mock.patch.object(run, "runner_for", side_effect=fake_runner), \
+                mock.patch.object(run, "run_command", side_effect=fake_command), \
+                mock.patch.object(run.capture_analyze, "analyze_run",
+                                  side_effect=lambda path: results[path]):
+            failures = run.measure_runs([host], scenario, self._root, "l1", self.events)
+        return calls, failures
+
+    def test_the_baseline_run_follows_the_comparison_pairs(self):
+        # T's first run is excluded, so T's first counted run is its second.
+        # It pairs with Old's first counted run (10 frames), not with the last
+        # Old run (100 frames).
+        calls, failures = self.measure_paired_ink_runs()
+        self.assertEqual(len(calls), 5, calls)
+        self.assertEqual(failures, [])
 
 
 class VerdictTest(unittest.TestCase):

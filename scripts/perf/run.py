@@ -267,6 +267,11 @@ def run_detail(run_root, host, target, started):
         state, median("hover.input_to_capture"), median("ink.input_to_capture"))
 
 
+def has_capture(path):
+    """Whether the run wrote the capture.csv that the analysis reads."""
+    return bool(path) and os.path.exists(os.path.join(path, "capture.csv"))
+
+
 def run_anomalies(path):
     """Problems of a run's capture that stop the measurement.
 
@@ -277,7 +282,7 @@ def run_anomalies(path):
     the run's "excluded" note, so --analyze-only keeps the run out of the
     aggregation instead of stopping the measurement.
     """
-    if not path or not os.path.exists(os.path.join(path, "capture.csv")):
+    if not has_capture(path):
         return []
     result = capture_analyze.analyze_run(path)
     found = ["ink missing: %s" % band for band in result.get("ink_missing") or []]
@@ -316,13 +321,25 @@ def ink_detection_anomalies(run, baseline_run):
     return []
 
 
+def comparison_runs(data):
+    """The runs that comparison_units pairs for one target.
+
+    summarize drops the warm-up runs first and then the runs that another
+    reason excluded or that ran at a low processor performance. The ink check
+    uses the same list, so a run that the comparison leaves out does not shift
+    the baseline of the runs that remain.
+    """
+    runs = data.get("runs") if isinstance(data.get("runs"), list) else []
+    return usable_runs({"runs": [run for run in runs if not run.get("warmup")]})
+
+
 def ink_anomalies(summary, hosts, scenario):
     """Return (host, target, run name, message) of the runs with too little ink.
 
-    The baseline of an after target is its before target's counted run at the
-    same index, which is the pairing of comparison_units. A target without a
-    "before" target is judged for the zero case only. A scenario that does not
-    measure ink has no such anomaly.
+    The baseline of an after target is its before target's run at the same
+    index of comparison_runs, which is the pairing of comparison_units. A
+    target without a "before" target is judged for the zero case only. A
+    scenario that does not measure ink has no such anomaly.
     """
     if "ink.input_to_capture" not in scenario["metrics"]:
         return []
@@ -330,7 +347,7 @@ def ink_anomalies(summary, hosts, scenario):
     for host in hosts:
         entry = (summary.get("hosts") or {}).get(host.get("name")) or {}
         pairs = before_pairs(host)
-        counted = {target: valid_runs(data)
+        counted = {target: comparison_runs(data)
                    for target, data in (entry.get("targets") or {}).items()}
         for target, before in pairs.items():
             baseline = counted.get(before) or []
@@ -516,11 +533,19 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                         record = run_record(path, host, scenario)
                         record["start"] = number
                         baseline_run = None
-                        if before_of.get(key) and counted(before_of[key]):
-                            baseline_run = counted(before_of[key])[-1]
+                        will_be_counted = (
+                            successes[key] > warmup_runs
+                            and record.get("excluded") is None
+                            and not device_performance_low(record))
+                        if will_be_counted and before_of.get(key):
+                            baseline_runs = counted(before_of[key])
+                            index = len(counted(key))
+                            if index < len(baseline_runs):
+                                baseline_run = baseline_runs[index]
                         anomalies = (ink_detection_anomalies(record, baseline_run)
-                                     if record.get("excluded") is None
-                                     and "ink.input_to_capture" in scenario["metrics"] else [])
+                                     if has_capture(path)
+                                     and "ink.input_to_capture" in scenario["metrics"]
+                                     and record.get("excluded") is None else [])
                         if anomalies:
                             for anomaly in anomalies:
                                 print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
