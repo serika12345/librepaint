@@ -49,7 +49,12 @@ because a total can hide a stroke that painted only its first dab.
 
 Usage: analyze_latency.py RUN_DIR [RUN_DIR ...] [--json OUT]
        [--include-warmup] [--include-excluded] [--conditions on,off]
+       [--group-env NAME] [--group-values A,B]
        analyze_latency.py --guard RUN_DIR [--package ID]
+
+With --group-env the report groups and pairs the runs by the environment
+value that latency.sh recorded as env.NAME, in the order of --group-values,
+instead of by the prediction condition. The paired difference is B - A.
 """
 
 import argparse
@@ -516,10 +521,16 @@ def pooled(results, mode, links):
     return {link: analyze.describe(combined.get(link, [])) for link in links}
 
 
-def print_pooled(results, conditions):
-    for condition in conditions:
+def group_of(result, group_env):
+    if group_env:
+        return result["meta"].get("env." + group_env, "?")
+    return result["meta"].get("condition", "?")
+
+
+def print_pooled(results, groups, group_env=""):
+    for condition in groups:
         selected = [result for result in results
-                    if result["meta"].get("condition") == condition
+                    if group_of(result, group_env) == condition
                     and result["meta"].get("warmup") != "1"]
         print("## condition=%s runs=%d" % (condition, len(selected)))
         if not selected:
@@ -538,7 +549,7 @@ def run_median(result, mode, link="input_to_present"):
     return stat if stat["n"] else None
 
 
-def print_per_run(results):
+def print_per_run(results, group_env=""):
     """Print one median and P95 per run, before any pooling.
 
     Pooled samples hide that a run stayed in a different frame state: the ink
@@ -556,17 +567,17 @@ def print_per_run(results):
             cells.append("%.2f/%.2f" % (stat["p50"], stat["p95"]) if stat else "-")
         frames = result["frames"]
         print("   %-8s %-3s %-15s %-15s %-15s %-15s %6d %6d" % (
-            result["name"], result["meta"].get("condition", "?"),
+            result["name"], group_of(result, group_env)[:3],
             cells[0], cells[1], cells[2], cells[3],
             frames["missing"], frames["close_swaps"]))
 
 
-def condition_medians(results, mode, link, condition):
+def condition_medians(results, mode, link, condition, group_env=""):
     values = []
     for result in results:
         if result["meta"].get("warmup") == "1":
             continue
-        if result["meta"].get("condition") != condition:
+        if group_of(result, group_env) != condition:
             continue
         stat = run_median(result, mode, link)
         if stat is not None:
@@ -574,19 +585,23 @@ def condition_medians(results, mode, link, condition):
     return values
 
 
-def paired_comparisons(results, modes):
-    """Return {mode: {link: interval}} of the on minus off per-run medians.
+def paired_comparisons(results, modes, group_env="", groups=None):
+    """Return {mode: {link: interval}} of the second group minus the first.
 
-    The runs alternate on and off, and the i-th on run is paired with the
-    i-th off run, as scripts/perf/run.py pairs the runs of a comparison.
+    The runs alternate groups, and the i-th run of the second group is paired
+    with the i-th run of the first group, as scripts/perf/run.py pairs the
+    runs of a comparison. Without group_env the groups are off and on.
     """
+    if groups is None:
+        groups = ("off", "on") if not group_env else ("0", "1")
+    first, second = groups
     paired = {}
     for mode in modes:
         links = HOVER_LINKS if mode == "hover" else INK_LINKS
         paired[mode] = {}
         for link in links + ("input_to_present",):
-            on = condition_medians(results, mode, link, "on")
-            off = condition_medians(results, mode, link, "off")
+            on = condition_medians(results, mode, link, second, group_env)
+            off = condition_medians(results, mode, link, first, group_env)
             interval = perf_run.paired_interval(off, on)
             if interval is not None:
                 interval["on_median"] = statistics.median(on[:interval["pairs"]])
@@ -595,12 +610,14 @@ def paired_comparisons(results, modes):
     return paired
 
 
-def print_paired(results, conditions):
-    if not ("on" in conditions and "off" in conditions):
+def print_paired(results, groups, group_env=""):
+    first, second = (groups[0], groups[1]) if group_env else ("on", "off")
+    if not (first in groups and second in groups):
         return
     paired = paired_comparisons(
-        results, ("hover", "ink", "stroke_start", "contact_move"))
-    print("## paired per-run medians, difference = on - off")
+        results, ("hover", "ink", "stroke_start", "contact_move"),
+        group_env, (first, second))
+    print("## paired per-run medians, difference = %s - %s" % (second, first))
     for mode, links in paired.items():
         print("   %s" % mode)
         for link, interval in links.items():
@@ -752,6 +769,10 @@ def main():
     parser.add_argument("--include-warmup", action="store_true")
     parser.add_argument("--include-excluded", action="store_true")
     parser.add_argument("--conditions", default="on,off")
+    parser.add_argument("--group-env", default="",
+                        help="group and pair by env.NAME recorded per run")
+    parser.add_argument("--group-values", default="0,1",
+                        help="the two env values, A,B; the difference is B - A")
     parser.add_argument("--guard", metavar="RUN_DIR",
                         help="judge one run and print JSON; exit 3 when it fails")
     parser.add_argument("--package", default="")
@@ -776,11 +797,16 @@ def main():
         print_run(result)
 
     conditions = [value for value in args.conditions.split(",") if value]
-    print_per_run(results)
-    print_pooled(results, conditions)
-    print_paired(results, conditions)
+    groups = None
+    if args.group_env:
+        conditions = [value for value in args.group_values.split(",") if value]
+        groups = tuple(conditions)
+    print_per_run(results, args.group_env)
+    print_pooled(results, conditions, args.group_env)
+    print_paired(results, conditions, args.group_env)
     paired = paired_comparisons(
-        results, ("hover", "ink", "stroke_start", "contact_move"))
+        results, ("hover", "ink", "stroke_start", "contact_move"),
+        args.group_env, groups)
 
     if args.json:
         payload = {
@@ -813,7 +839,7 @@ def main():
                     mode: link_stats(
                         collections.defaultdict(list, {
                             link: [value for result in results
-                                   if result["meta"].get("condition") == condition
+                                   if group_of(result, args.group_env) == condition
                                    and result["meta"].get("warmup") != "1"
                                    for value in result[mode].get(link, [])]
                             for link in (HOVER_LINKS if mode == "hover" else INK_LINKS)
@@ -824,6 +850,7 @@ def main():
                 }
                 for condition in conditions
             },
+            "group_env": args.group_env,
             "paired": paired,
         }
         with open(args.json, "w", encoding="utf-8") as handle:

@@ -23,7 +23,8 @@ usage() {
     cat >&2 <<'EOF'
 usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--package ID] [--conditions both|on|off] [--out DIR]
-                  [--env NAME=VALUE] [--trace] [--trace-seconds N]
+                  [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2]
+                  [--trace] [--trace-seconds N]
 EOF
     exit 2
 }
@@ -50,6 +51,8 @@ runs=10
 conditions=both
 result=
 experiment_env=()
+alternate_name=
+alternate_values=()
 do_trace=0
 trace_seconds=0
 
@@ -66,6 +69,12 @@ while (( $# > 0 )); do
             [[ $# -ge 2 && "$2" == *=* ]] || usage
             experiment_env+=("$2")
             shift 2 ;;
+        --alternate)
+            [[ $# -ge 2 && "$2" == *=* ]] || usage
+            alternate_name=${2%%=*}
+            IFS=',' read -r -a alternate_values <<<"${2#*=}"
+            [[ -n "$alternate_name" && ${#alternate_values[@]} -eq 2 ]] || usage
+            shift 2 ;;
         --trace) do_trace=1; shift ;;
         --trace-seconds)
             [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
@@ -80,6 +89,13 @@ done
 [[ -n "$serial" ]] || usage
 [[ "$runs" =~ ^[1-9][0-9]*$ ]] || usage
 case "$conditions" in both|on|off) ;; *) usage ;; esac
+# --alternate varies one environment value over the measured slots. With both
+# prediction conditions it would vary two dimensions at once, so it requires
+# one condition.
+if [[ -n "$alternate_name" && "$conditions" == both ]]; then
+    echo "error: --alternate needs --conditions on or off" >&2
+    usage
+fi
 
 adb=${ADB:-adb}
 command -v "$adb" >/dev/null || {
@@ -196,7 +212,7 @@ start_app() {
     # MainActivity copies debuggable LIBREPAINT_* intent extras into the
     # process environment. The display path experiments are read there.
     local item
-    for item in "${experiment_env[@]}"; do
+    for item in "${slot_env[@]}"; do
         extras+=(--es "${item%%=*}" "${item#*=}")
     done
     "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \
@@ -298,10 +314,23 @@ attempt=0
 failures=0
 good_on=0
 good_off=0
+slot_env=()
 
 for slot in $(seq 1 "$total"); do
     read -r condition prediction warmup \
         < <(python3 "$here/plan.py" slot "$slot" "$conditions")
+
+    # One environment value can vary over the measured slots, alternating in
+    # slot order. The warm-up uses the first value.
+    slot_env=("${experiment_env[@]}")
+    if [[ -n "$alternate_name" ]]; then
+        if (( warmup == 1 )); then
+            alternate_index=0
+        else
+            alternate_index=$(( (slot - 2) % 2 ))
+        fi
+        slot_env+=("$alternate_name=${alternate_values[$alternate_index]}")
+    fi
 
     while true; do
         attempt=$(( attempt + 1 ))
@@ -369,9 +398,12 @@ display=$size
 render_frame_rate=$refresh
 api=$api_level
 EOF
-        for item in "${experiment_env[@]}"; do
+        for item in "${slot_env[@]}"; do
             printf 'env.%s=%s\n' "${item%%=*}" "${item#*=}" >>"$run_dir/meta.txt"
         done
+        if [[ -n "$alternate_name" ]]; then
+            printf 'alternate=%s\n' "$alternate_name" >>"$run_dir/meta.txt"
+        fi
 
         guard_status=0
         python3 "$here/analyze_latency.py" --guard "$run_dir" --package "$package" \

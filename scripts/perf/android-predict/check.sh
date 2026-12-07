@@ -23,6 +23,7 @@ set -euo pipefail
 usage() {
     cat >&2 <<'EOF'
 usage: check.sh --serial SERIAL [--apk PATH] [--skip-build] [--package ID]
+                 [--env NAME=VALUE]
 EOF
     exit 2
 }
@@ -45,6 +46,7 @@ package=io.github.serika12345.librepaint
 serial=${ANDROID_SERIAL:-}
 apk=
 do_build=1
+experiment_env=()
 
 while (( $# > 0 )); do
     case "$1" in
@@ -52,6 +54,10 @@ while (( $# > 0 )); do
         --apk) [[ $# -ge 2 ]] || usage; apk=$2; do_build=0; shift 2 ;;
         --skip-build) do_build=0; shift ;;
         --package) [[ $# -ge 2 ]] || usage; package=$2; shift 2 ;;
+        --env)
+            [[ $# -ge 2 && "$2" == *=* ]] || usage
+            experiment_env+=("$2")
+            shift 2 ;;
         -h|--help) usage ;;
         *) usage ;;
     esac
@@ -310,10 +316,17 @@ PY
 # upper half of the portrait screen, which the swapped axes still reach.
 write_strokes "$result/strokes.json" "$size"
 
+extras=(--es LIBREPAINT_LATENCY_LOG "$device_files/latency.csv"
+        --es LIBREPAINT_STROKE_PREDICTION 1)
+# MainActivity copies debuggable LIBREPAINT_* intent extras into the process
+# environment; the display path experiments are read there.
+for item in "${experiment_env[@]}"; do
+    extras+=(--es "${item%%=*}" "${item#*=}")
+done
+
 "${adb_cmd[@]}" logcat -c
 "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \
-    --es LIBREPAINT_LATENCY_LOG "$device_files/latency.csv" \
-    --es LIBREPAINT_STROKE_PREDICTION 1 >/dev/null
+    "${extras[@]}" >/dev/null
 
 loaded=0
 for _attempt in $(seq 1 120); do
@@ -440,6 +453,7 @@ ink_devices = {(int(row[2]), int(row[3]), int(row[4]))
                for row in rows if row[1] == "android_ink_device"}
 hover_devices = {(int(row[2]), int(row[3]), int(row[4]))
                  for row in rows if row[1] == "android_hover_device"}
+hover_deliveries = [row for row in rows if row[1] == "android_hover_device"]
 
 if not hover:
     sys.exit("bridge contract failed: no android_hover_input marks")
@@ -453,16 +467,24 @@ if hover_devices and ink_devices and not (hover_devices & ink_devices):
     sys.exit("bridge contract failed: hover device %s, ink device %s"
              % (sorted(hover_devices), sorted(ink_devices)))
 
-# Each hover input must claim one tablet move at the canvas. A duplicate
-# delivery would leave a hover without a move at its own position and time.
-claimed = []
+# Each accepted hover must reach the canvas exactly once: the bridge marks
+# android_hover_device when it delivers the tablet event, so a dropped or
+# duplicated delivery changes this count. The moves are then paired in order,
+# because Qt may deliver a burst of hovers after a busy turn and two hovers
+# then share the first move after both marks.
+if len(hover_deliveries) < len(hover):
+    sys.exit("bridge contract failed: %d hovers delivered as %d events"
+             % (len(hover), len(hover_deliveries)))
+claim = 0
+paired = 0
 for row in hover:
-    index = bisect.bisect_left(moves, row[0])
-    if index < len(moves) and moves[index] - row[0] <= 50_000_000:
-        claimed.append(index)
-if len(set(claimed)) < len(hover):
-    sys.exit("bridge contract failed: %d hovers reached the canvas as %d moves"
-             % (len(hover), len(set(claimed))))
+    while claim < len(moves) and moves[claim] < row[0]:
+        claim += 1
+    if claim >= len(moves) or moves[claim] - row[0] > 200_000_000:
+        sys.exit("bridge contract failed: hover %d has no tablet move"
+                 % (len(hover) - 1))
+    claim += 1
+    paired += 1
 
 counts = []
 for start in starts:
@@ -473,7 +495,7 @@ for start in starts:
 if sum(counts) < 2 * (len(starts) - 1):
     sys.exit("bridge contract failed: dabs per stroke %s" % counts)
 print("bridge: hover=%d moves=%d dabs_per_stroke=%s"
-      % (len(hover), len(claimed), counts))
+      % (len(hover), paired, counts))
 PY
 
 # Probe-off hover contract: the bridge is the production path, so hover must
@@ -484,7 +506,14 @@ PY
 write_strokes "$result/hover_probe.json" "$size" hover-probe
 "${adb_cmd[@]}" shell am force-stop "$package"
 "${adb_cmd[@]}" logcat -c
-"${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" >/dev/null
+# The probe-off run keeps the display path switches of the measured run so the
+# outline contract is checked on the same canvas.
+hover_extras=()
+for item in "${experiment_env[@]}"; do
+    hover_extras+=(--es "${item%%=*}" "${item#*=}")
+done
+"${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \
+    "${hover_extras[@]}" >/dev/null
 loaded=0
 for _attempt in $(seq 1 120); do
     if "${adb_cmd[@]}" logcat -d -s krita.MainActivity:* 2>/dev/null | grep -q "setLoaded true"; then
