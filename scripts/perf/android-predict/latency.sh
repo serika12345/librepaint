@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Measure Android stylus hover and ink input-to-display latency.
+#
+# The script installs the debuggable product APK, opens the blank pen-latency
+# canvas, draws the hover passes and ink strokes of
+# scripts/perf/scenarios/pen-light.json with a uinput stylus, and pulls the
+# latency probe record of every run. It alternates prediction on (the app's
+# measurement setting) and off, and skips the first default run as warm-up.
+#
+# Usage:
+#   scripts/perf/android-predict/latency.sh --serial 192.168.100.15:40993
+#   scripts/perf/android-predict/latency.sh --serial ... --runs 10
+#   scripts/perf/android-predict/latency.sh --serial ... --apk APK --skip-build
+#
+# The result directory (build/perf/android-latency/<UTC stamp>/) holds one
+# subdirectory per run with latency.csv, logcat.txt, meta.txt and the uinput
+# recording, the signed APK, and summary.json from analyze_latency.py.
+set -euo pipefail
+
+usage() {
+    cat >&2 <<'EOF'
+usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
+                  [--package ID] [--conditions both|on|off] [--out DIR]
+EOF
+    exit 2
+}
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+repo_root=$(cd "$here/../../.." && pwd -P)
+
+# adb, apksigner and keytool live in the pinned Android environment. Re-enter
+# it when the caller is in another shell, so one command is enough.
+if [[ -z "${LIBREPAINT_ANDROID_INCREMENTAL_SHELL:-}" ]]; then
+    profile="$repo_root/build/nix-profiles/android-incremental/profile"
+    [[ -e "$profile" ]] || {
+        echo "error: run build-incremental android configure first: $profile" >&2
+        exit 1
+    }
+    exec nix develop "$profile" --command "$here/latency.sh" "$@"
+fi
+
+package=io.github.serika12345.librepaint
+serial=${ANDROID_SERIAL:-}
+apk=
+do_build=1
+runs=10
+conditions=both
+result=
+
+while (( $# > 0 )); do
+    case "$1" in
+        --serial) [[ $# -ge 2 ]] || usage; serial=$2; shift 2 ;;
+        --runs) [[ $# -ge 2 ]] || usage; runs=$2; shift 2 ;;
+        --apk) [[ $# -ge 2 ]] || usage; apk=$2; do_build=0; shift 2 ;;
+        --skip-build) do_build=0; shift ;;
+        --package) [[ $# -ge 2 ]] || usage; package=$2; shift 2 ;;
+        --conditions) [[ $# -ge 2 ]] || usage; conditions=$2; shift 2 ;;
+        --out) [[ $# -ge 2 ]] || usage; result=$2; shift 2 ;;
+        -h|--help) usage ;;
+        *) usage ;;
+    esac
+done
+
+[[ -n "$serial" ]] || usage
+[[ "$runs" =~ ^[1-9][0-9]*$ ]] || usage
+case "$conditions" in both|on|off) ;; *) usage ;; esac
+
+adb=${ADB:-adb}
+command -v "$adb" >/dev/null || {
+    echo "error: adb is not on PATH" >&2
+    exit 1
+}
+
+adb_cmd=("$adb" -s "$serial")
+"${adb_cmd[@]}" get-state >/dev/null 2>&1 || {
+    echo "error: no device with serial $serial" >&2
+    exit 1
+}
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+if [[ -z "$result" ]]; then
+    result="$repo_root/build/perf/android-latency/$stamp"
+fi
+mkdir -p "$result/signing"
+result=$(cd "$result" && pwd -P)
+echo "result: $result"
+
+# The device must be awake and unlocked before the app can take input.
+"${adb_cmd[@]}" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+"${adb_cmd[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+
+# Build or locate the product APK.
+if [[ -z "$apk" ]]; then
+    if (( do_build )); then
+        export ORG_GRADLE_PROJECT_librepaintDebuggable=1
+        (cd "$repo_root" && scripts/build-incremental android package-product >/dev/null)
+        build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
+        apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
+            -maxdepth 1 -type f -name '*-release-unsigned.apk' -print -quit)
+    else
+        build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
+        apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
+            -maxdepth 1 -type f -name '*-release-unsigned.apk' -print -quit)
+    fi
+fi
+[[ -f "$apk" ]] || { echo "error: product APK not found: $apk" >&2; exit 1; }
+apk=$(cd "$(dirname "$apk")" && pwd -P)/$(basename "$apk")
+echo "apk: $apk"
+
+aapt2=${ANDROID_SDK_ROOT:+$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2}
+aapt2=${aapt2:-$(command -v aapt2 || true)}
+[[ -x "$aapt2" ]] || { echo "error: aapt2 is unavailable" >&2; exit 1; }
+manifest_dump=$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk") || {
+    echo "error: cannot read the manifest of $apk" >&2
+    exit 1
+}
+if ! grep -q 'android:debuggable' <<<"$manifest_dump"; then
+    echo "error: the APK is not debuggable: $apk" >&2
+    exit 1
+fi
+
+# Sign the release APK with a local test key.
+keystore="$result/signing/librepaint-test.p12"
+keytool=${JAVA_HOME:+$JAVA_HOME/bin/keytool}
+keytool=${keytool:-$(command -v keytool || true)}
+apksigner=${ANDROID_SDK_ROOT:+$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner}
+apksigner=${apksigner:-$(command -v apksigner || true)}
+[[ -x "$keytool" ]] || { echo "error: keytool is unavailable" >&2; exit 1; }
+[[ -x "$apksigner" ]] || { echo "error: apksigner is unavailable" >&2; exit 1; }
+
+"$keytool" -genkeypair -noprompt \
+    -keystore "$keystore" -storetype PKCS12 \
+    -storepass android -keypass android \
+    -alias librepaint-test -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=LibrePaint Android Test, O=LibrePaint, C=JP" >/dev/null
+signed="$result/librepaint-test.apk"
+install -m 0644 "$apk" "$signed"
+"$apksigner" sign --ks "$keystore" --ks-key-alias librepaint-test \
+    --ks-pass pass:android --key-pass pass:android "$signed" >/dev/null
+"$apksigner" verify "$signed" >/dev/null
+echo "signed: $signed"
+
+api_level=$("${adb_cmd[@]}" shell getprop ro.build.version.sdk | tr -d '\r')
+size=$("${adb_cmd[@]}" shell wm size | tr -d '\r' | awk -F': ' '/Physical size/ {print $2; exit}')
+[[ -n "$size" ]] || size=$("${adb_cmd[@]}" shell wm size | tr -d '\r' | awk -F': ' '{print $2; exit}')
+[[ "$size" =~ ^[0-9]+x[0-9]+$ ]] || {
+    echo "error: cannot read the display size from wm size: $size" >&2
+    exit 1
+}
+refresh=$("${adb_cmd[@]}" shell dumpsys display 2>/dev/null \
+    | grep -o 'renderFrameRate [0-9.]*' | head -n 1 | awk '{print $2}')
+echo "device: api=$api_level size=$size render=$refresh"
+
+device_files="/sdcard/Android/data/$package/files"
+
+"${adb_cmd[@]}" uninstall "$package" >/dev/null 2>&1 || true
+"${adb_cmd[@]}" install -r "$signed"
+"${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" >/dev/null
+sleep 4
+"${adb_cmd[@]}" shell am force-stop "$package"
+"${adb_cmd[@]}" shell mkdir -p "$device_files" 2>/dev/null || true
+
+canvas="$result/canvas.png"
+python3 "$repo_root/scripts/perf/pen-latency/canvas.py" "$canvas"
+scenario="$result/scenario.json"
+python3 "$here/scenario.py" --display "$size" --out "$scenario"
+"${adb_cmd[@]}" push "$canvas" "$device_files/canvas.png" >/dev/null
+
+# A notification shade left open covers the canvas and takes the strokes.
+focus_is_app() {
+    "${adb_cmd[@]}" shell dumpsys window 2>/dev/null \
+        | grep -q "mCurrentFocus=.*$package"
+}
+
+start_app() {
+    local prediction=$1
+    local latency=$2
+    "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \
+        --es LIBREPAINT_LATENCY_LOG "$latency" \
+        --es LIBREPAINT_STROKE_PREDICTION "$prediction" >/dev/null
+    local loaded=0
+    for _attempt in $(seq 1 120); do
+        if "${adb_cmd[@]}" logcat -d -s krita.MainActivity:* 2>/dev/null \
+            | grep -q "setLoaded true"; then
+            loaded=1
+            break
+        fi
+        sleep 1
+    done
+    if (( loaded == 0 )); then
+        echo "error: the app did not finish loading" >&2
+        return 1
+    fi
+    "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \
+        -a android.intent.action.VIEW -t image/png \
+        -d "file://$device_files/canvas.png" >/dev/null
+    sleep 8
+    if ! focus_is_app; then
+        "${adb_cmd[@]}" shell cmd statusbar collapse >/dev/null 2>&1 || true
+        "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" >/dev/null
+        sleep 2
+    fi
+    if ! focus_is_app; then
+        echo "error: the document window does not have focus" >&2
+        return 1
+    fi
+}
+
+# The warm-up is the first default run; the measured runs alternate off/on.
+total=$(( runs * 2 + 1 ))
+if [[ "$conditions" == "on" ]]; then
+    total=$(( runs + 1 ))
+elif [[ "$conditions" == "off" ]]; then
+    total=$(( runs + 1 ))
+fi
+echo "runs: $total (measured $runs per condition)"
+
+for index in $(seq 1 "$total"); do
+    if [[ "$conditions" == "both" ]]; then
+        if (( index == 1 )); then
+            condition=on
+            prediction=1
+            warmup=1
+        elif (( index % 2 == 0 )); then
+            condition=off
+            prediction=0
+            warmup=0
+        else
+            condition=on
+            prediction=1
+            warmup=0
+        fi
+    elif [[ "$conditions" == "on" ]]; then
+        condition=on
+        prediction=1
+        warmup=$(( index == 1 ? 1 : 0 ))
+    else
+        condition=off
+        prediction=0
+        warmup=$(( index == 1 ? 1 : 0 ))
+    fi
+
+    run_dir=$(printf "%s/run-%02d" "$result" "$index")
+    mkdir -p "$run_dir"
+    echo "== run $index/$total condition=$condition warmup=$warmup"
+
+    "${adb_cmd[@]}" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+    "${adb_cmd[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+    "${adb_cmd[@]}" shell am force-stop "$package"
+    "${adb_cmd[@]}" shell rm -f "$device_files/latency.csv"
+    "${adb_cmd[@]}" logcat -c
+
+    if ! start_app "$prediction" "$device_files/latency.csv"; then
+        "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+        exit 1
+    fi
+
+    cp "$scenario" "$run_dir/strokes.json"
+    if ! "${adb_cmd[@]}" shell uinput - <"$run_dir/strokes.json"; then
+        "${adb_cmd[@]}" logcat -d -s UINPUT:* >"$run_dir/uinput.log" 2>&1 || true
+        "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+        echo "error: the stylus injection failed; see $run_dir" >&2
+        exit 1
+    fi
+    sleep 2
+
+    "${adb_cmd[@]}" pull "$device_files/latency.csv" "$run_dir/latency.csv" >/dev/null
+    "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+    "${adb_cmd[@]}" shell am force-stop "$package"
+
+    cat >"$run_dir/meta.txt" <<EOF
+run=$index
+condition=$condition
+prediction=$prediction
+warmup=$warmup
+serial=$serial
+display=$size
+render_frame_rate=$refresh
+api=$api_level
+EOF
+    echo "   pulled $(wc -l <"$run_dir/latency.csv") rows"
+done
+
+python3 "$here/analyze_latency.py" "$result"/run-* --json "$result/summary.json" \
+    >"$result/summary.txt"
+cat "$result/summary.txt"
+echo "pass: $result"
