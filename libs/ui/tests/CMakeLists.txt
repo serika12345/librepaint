@@ -343,6 +343,7 @@ kis_add_test(
     KisSelectionActionsPanelContractTest.cpp
     LINK_LIBRARIES
         kritauiselectionactionspanelobjects
+        kritaapplicationui
         Qt${QT_MAJOR_VERSION}::Core
         Qt${QT_MAJOR_VERSION}::Gui
         Qt${QT_MAJOR_VERSION}::Widgets
