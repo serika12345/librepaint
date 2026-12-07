@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Unit tests for scripts/perf/android-predict/analyze_latency.py."""
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -293,6 +295,24 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertAlmostEqual(interval["off_median"], 21.0)
         self.assertAlmostEqual(interval["mean"], 4.0)
         self.assertEqual(interval["verdict"], "regression")
+
+    def test_paired_print_labels_agree_with_the_interval(self):
+        directories = []
+        for index, (condition, latency) in enumerate(
+                (("on", 25), ("off", 21), ("on", 25), ("off", 21))):
+            directory = os.path.join(self.temp.name, "run-3%d" % index)
+            write_run(directory, hover_rows() + ink_stroke_rows(latency_ms=latency),
+                      meta(condition=condition))
+            directories.append(directory)
+        results = [analyze_latency.collect(analyze_latency.load_run(directory))
+                   for directory in directories]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            analyze_latency.print_paired(results, ["on", "off"])
+        text = output.getvalue()
+        self.assertIn("difference = on - off", text)
+        self.assertIn("on= 25.00 off= 21.00 pairs=2 diff= +4.00", text)
+        self.assertNotIn("on= 21.00 off= 25.00", text)
 
     def test_group_env_pairs_the_environment_values(self):
         # The child-window comparison keeps prediction off in both arms and

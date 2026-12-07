@@ -611,7 +611,7 @@ def paired_comparisons(results, modes, group_env="", groups=None):
 
 
 def print_paired(results, groups, group_env=""):
-    first, second = (groups[0], groups[1]) if group_env else ("on", "off")
+    first, second = (groups[0], groups[1]) if group_env else ("off", "on")
     if not (first in groups and second in groups):
         return
     paired = paired_comparisons(
