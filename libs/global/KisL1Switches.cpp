@@ -152,3 +152,16 @@ int androidFrameRate()
     return value;
 }
 }
+
+#ifdef Q_OS_ANDROID
+#include <jni.h>
+
+// MainActivity asks for the resolved prediction setting instead of reading
+// LIBREPAINT_STROKE_PREDICTION itself, so the OS predictor and the application
+// predictor follow one rule: unset is off and only 1/true/on/yes is on.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_krita_android_JNIWrappers_strokePredictionEnabled(JNIEnv *, jclass)
+{
+    return KisL1Switches::strokePrediction() ? JNI_TRUE : JNI_FALSE;
+}
+#endif

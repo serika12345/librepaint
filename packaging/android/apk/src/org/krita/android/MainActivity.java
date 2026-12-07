@@ -192,13 +192,13 @@ public class MainActivity extends QtActivity {
     }
 
     /**
-     * The stroke prediction setting reaches the process as
-     * LIBREPAINT_STROKE_PREDICTION; the app's own config is the default when
-     * the measurement did not set it.
+     * Android records into the OS predictor only while stroke prediction is
+     * on. The C++ side resolves LIBREPAINT_STROKE_PREDICTION (unset values
+     * are off, and only 1/true/on/yes turn it on), so Java asks for that
+     * resolved value instead of reading the environment with another rule.
      */
     private static boolean osPredictionEnabled() {
-        final String setting = System.getenv("LIBREPAINT_STROKE_PREDICTION");
-        return setting == null || !setting.trim().equals("0");
+        return JNIWrappers.strokePredictionEnabled();
     }
 
     /**
