@@ -12,6 +12,9 @@
 
 #include "KisQStringListFwd.h"
 #include "KisWraparoundAxis.h"
+#ifdef Q_OS_ANDROID
+#include "opengl/KisAndroidPresentationProbe.h"
+#endif
 #include "canvas/KisDisplayConfig.h"
 #include "canvas/kis_canvas_resource_provider.h"
 #include "kis_assert.h"
@@ -64,6 +67,9 @@
 #include <qlogging.h>
 #include <qnamespace.h>
 #include <qopengl.h>
+#if defined(QT_OPENGL_ES_3)
+#include <GLES3/gl3.h>
+#endif
 #include <qpainter.h>
 #include <qscopedpointer.h>
 #include <qsharedpointer.h>
@@ -172,6 +178,14 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
     d->container = QWidget::createWindowContainer(d->surface, this);
     d->container->setFocusPolicy(Qt::NoFocus);
     d->container->setFocusProxy(this);
+#ifdef Q_OS_ANDROID
+    // Android has no native child widgets: the container must stay an alien
+    // widget so QWindowContainer reparents the surface to the top-level
+    // QWindow. Otherwise a QAbstractScrollArea in the parent chain would make
+    // the container native and take the native child-widget path, which the
+    // Android platform plugin does not implement.
+    d->container->setAttribute(Qt::WA_DontCreateNativeAncestors, true);
+#endif
 
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -182,9 +196,20 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
 
     connect(d->surface, &KisCanvasSurfaceWindow::frameSwapped, this, [] {
         KisLatencyProbe::mark("frame_swapped");
+#ifdef Q_OS_ANDROID
+        const quint64 frameId = KisAndroidPresentationProbe::frameSwapped();
+        if (frameId != 0) {
+            KisLatencyProbe::mark("android_frame_id", double(frameId));
+        }
+#endif
     });
     connect(d->surface, &KisCanvasSurfaceWindow::frameIssued, this, [this] {
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, 1);
+#ifdef Q_OS_ANDROID
+        // The probe reserves the frame id on the canvas window's own EGL
+        // surface before the swap and reads the timestamps after it.
+        KisAndroidPresentationProbe::aboutToCompose();
+#endif
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
         // This canvas draws in the compositor frame callback and has no
         // pacer, so only the latency log needs the presented time.

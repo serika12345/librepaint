@@ -11,13 +11,14 @@
 /**
  * Records the Android display present time of each swapped canvas frame.
  *
- * The canvas presents through Qt's RHI composition, so the EGL window surface
- * is current when QOpenGLWidget emits frameSwapped(). The probe reads the
- * surface with eglGetCurrentSurface() at that moment, reserves the next frame
- * id with eglGetNextFrameIdANDROID() and later reads the display present,
- * composition latch, first composition start, requested present, rendering
- * complete (GPU finish), dequeue ready and first composition GPU finish times
- * with eglGetFrameTimestampsANDROID().
+ * The probe reads the drawing surface with eglGetCurrentSurface() when the
+ * canvas has just swapped: the Qt RHI surface for the QOpenGLWidget canvas, or
+ * the native child window's own EGL surface for
+ * LIBREPAINT_CANVAS_CHILD_WINDOW=1. It reserves the next frame id with
+ * eglGetNextFrameIdANDROID() before the swap and later reads the display
+ * present, composition latch, first composition start, requested present,
+ * rendering complete (GPU finish), dequeue ready and first composition GPU
+ * finish times with eglGetFrameTimestampsANDROID().
  *
  * Marks (only when LIBREPAINT_LATENCY_LOG is set):
  * - android_present_available: x = 1 when the extension and a window surface

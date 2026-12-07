@@ -1336,6 +1336,13 @@ bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
         tryIssueCanvasUpdates(m_d->coordinatesConverter->imageRectInImagePixels());
     }
 
+    if (dispatch && tookUpdates) {
+        // The immediate canvas (Wayland, Android child window) uploads and
+        // dispatches in the same turn instead of going through
+        // updateCanvasProjection() or pickupPendingProjectionUpdates().
+        KisLatencyProbe::mark("projection_update", 0, 0, 3);
+    }
+
     return tookUpdates;
 }
 

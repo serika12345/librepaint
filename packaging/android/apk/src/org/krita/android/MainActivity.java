@@ -79,6 +79,22 @@ public class MainActivity extends QtActivity {
             copyLibrepaintEnvironment(getIntent());
         }
 
+        // The native child-window canvas needs its own Android SurfaceView so
+        // that the canvas presents as its own SurfaceFlinger layer instead of
+        // through Qt's backing-store composition. Qt 6.12 selects a
+        // TextureView for every window after the first top-level window, and a
+        // TextureView surface does not present the app's direct EGL frames.
+        // TODO(perf): Remove this when Qt selects a SurfaceView for child
+        // windows (see QAndroidPlatformWindow::initialize).
+        if ("1".equals(System.getenv("LIBREPAINT_CANVAS_CHILD_WINDOW"))) {
+            try {
+                Os.setenv("QT_ANDROID_SURFACE_CONTAINER_TYPE", "0", true);
+            } catch (ErrnoException error) {
+                throw new IllegalStateException(
+                        "Unable to select the SurfaceView canvas container", error);
+            }
+        }
+
         currentActivity = this;
 
         // we have to do this before loading main()

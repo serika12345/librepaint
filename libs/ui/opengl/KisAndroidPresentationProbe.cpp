@@ -91,6 +91,18 @@ public:
     void aboutToCompose()
     {
         if (!m_requested || !m_enabled) return;
+        // A rotation or a resize can replace the platform EGL surface. The
+        // timestamps of the old surface do not describe frames of the new one,
+        // so restart the probe: the next swap finds and enables the new
+        // surface, and the frame after it is measured again.
+        const EGLSurface currentSurface = eglGetCurrentSurface(EGL_DRAW);
+        if (currentSurface != EGL_NO_SURFACE && currentSurface != m_surface) {
+            m_surface = EGL_NO_SURFACE;
+            m_enabled = false;
+            m_pending.clear();
+            m_reserved = 0;
+            return;
+        }
         // The id must be requested before the swap of the frame that is being
         // composed. The window surface was cached by the previous swap.
         m_reserved = reserve();
@@ -174,9 +186,12 @@ private:
         }
         KisLatencyProbe::mark("android_timestamp_support", 0, 0, supported);
 
-        recordCompositorTiming();
-        recordSwapInterval();
-        recordFrameRate();
+        if (!m_settingsRecorded) {
+            m_settingsRecorded = true;
+            recordCompositorTiming();
+            recordSwapInterval();
+            recordFrameRate();
+        }
 
         KisLatencyProbe::mark("android_present_available", 1, 0, 1);
         // EGL_ANDROID_get_frame_timestamps reports CLOCK_MONOTONIC.
@@ -336,6 +351,7 @@ private:
 
     bool m_requested = false;
     bool m_enabled = false;
+    bool m_settingsRecorded = false;
     EGLDisplay m_display = EGL_NO_DISPLAY;
     EGLSurface m_surface = EGL_NO_SURFACE;
     PFNEGLGETNEXTFRAMEIDANDROIDPROC m_getNextFrameId = nullptr;

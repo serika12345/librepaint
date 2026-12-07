@@ -35,11 +35,11 @@ QSurfaceFormat surfaceFormatForImmediateDraw(bool immediate)
 
 KisCanvasSurfaceWindow::KisCanvasSurfaceWindow()
 {
-    // On Wayland the canvas draws as soon as an update is pending and keeps
-    // swap interval 0: a commit made when input arrives is the fastest path,
-    // because mutter latches the newest committed buffer before its deadline
-    // (Issue #108, 2026-12-07). Qt 6.12 also waits in swapBuffers only when
-    // the swap interval is above zero.
+    // On Wayland and Android the canvas draws as soon as an update is pending
+    // and keeps swap interval 0: a commit made when input arrives is the
+    // fastest path, because the compositor latches the newest committed buffer
+    // before its deadline (Issue #108, 2026-12-07). Qt 6.12 also waits in
+    // swapBuffers only when the swap interval is above zero.
     m_immediateDraw =
         platformDrawsImmediately(QGuiApplication::platformName());
     setSurfaceType(QSurface::OpenGLSurface);
@@ -116,7 +116,13 @@ void KisCanvasSurfaceWindow::setImmediateDrawForTest(bool enabled)
 
 bool KisCanvasSurfaceWindow::platformDrawsImmediately(const QString &platformName)
 {
-    return platformName.startsWith(QLatin1String("wayland"));
+    // Wayland: a commit made when input arrives is the fastest path, because
+    // mutter latches the newest committed buffer before its deadline. Android:
+    // the canvas surface is its own SurfaceView, so the frame no longer waits
+    // for Qt's backing-store composition; draw at the end of the turn that
+    // received the update, with swap interval 0.
+    return platformName.startsWith(QLatin1String("wayland"))
+        || platformName.startsWith(QLatin1String("android"));
 }
 
 bool KisCanvasSurfaceWindow::drawsImmediately() const
