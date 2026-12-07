@@ -50,6 +50,18 @@ constexpr qint64 latePullThresholdNs = 500'000;
 // later than this is not timer lateness but GUI work before the pull.
 constexpr qint64 maximumPullLeadNs = 2'000'000;
 
+// armTimer() counts whole milliseconds and drops the remainder of the wait.
+// The pull and the issue must be planned on that same grid.
+qint64 floorMs(qint64 ns)
+{
+    return ns >= 0 ? ns / 1'000'000 : -((-ns + 999'999) / 1'000'000);
+}
+
+qint64 ceilMs(qint64 ns)
+{
+    return (ns + 999'999) / 1'000'000;
+}
+
 #ifdef Q_OS_WIN
 // Windows keeps the compositor lead at 0 and never learns it: pace1 showed
 // that a longer lead does not reduce the frames that miss their vertical
@@ -284,20 +296,27 @@ qint64 KisCanvasFramePacer::lastPullPlannedNs() const
     return m_pullTimer.isActive() ? m_pullDeadlineNs : 0;
 }
 
+qint64 KisCanvasFramePacer::planPullDelayMs(qint64 issueAtNs, qint64 nowNs,
+                                            qint64 strokeBudgetNs, qint64 leadNs)
+{
+    // armTimer() drops the sub-millisecond remainder of the wait, so the pull
+    // and the issue can land on the same whole millisecond and wake in one
+    // event-loop turn, which loses the stroke budget (2026-12-07: 129 of the
+    // 139 late chains). Place the pull as many whole milliseconds before the
+    // issue as the budget and the lead need, rounded up. A negative delay
+    // means the issue has too few whole milliseconds left for them, so no pull
+    // can keep the budget and the target must move.
+    const qint64 issueDelayMs = floorMs(issueAtNs - nowNs);
+    const qint64 neededMs = ceilMs(strokeBudgetNs + leadNs);
+    return issueDelayMs - neededMs;
+}
+
 qint64 KisCanvasFramePacer::planPullNs(qint64 issueAtNs, qint64 nowNs,
                                        qint64 strokeBudgetNs, qint64 leadNs)
 {
-    // armTimer() drops the sub-millisecond remainder of a wait, so the pull
-    // and the issue can land on the same whole millisecond and wake in one
-    // event-loop turn, which loses the stroke budget (2026-12-07: 129 of the
-    // 139 late chains). Keep as many whole milliseconds before the issue as
-    // the budget needs, rounded up.
-    const qint64 issueDelayMs = (issueAtNs - nowNs) / 1'000'000;
-    const qint64 neededMs = (strokeBudgetNs + leadNs + 999'999) / 1'000'000;
-    qint64 pullDelayMs = (issueAtNs - strokeBudgetNs - leadNs - nowNs) / 1'000'000;
-    pullDelayMs = std::min(pullDelayMs, issueDelayMs - neededMs);
-    pullDelayMs = std::max<qint64>(0, pullDelayMs);
-    return nowNs + pullDelayMs * 1'000'000;
+    const qint64 delayMs =
+        planPullDelayMs(issueAtNs, nowNs, strokeBudgetNs, leadNs);
+    return nowNs + std::max<qint64>(0, delayMs) * 1'000'000;
 }
 
 void KisCanvasFramePacer::schedule()
@@ -310,22 +329,28 @@ void KisCanvasFramePacer::schedule()
 
     // The issue may already be armed for a blank chosen while no stroke was
     // active, or while the stroke budget was smaller. Keep that target only
-    // when its pull still leaves the budget; otherwise arm the pull now, and
-    // move the target to the next blank when the pull time has already
-    // passed. One refresh still gets at most one issue.
+    // when its pull still leaves the budget on the timers' whole-millisecond
+    // grid; otherwise arm the pull now, and move the target to the next blank
+    // when the issue has too few whole milliseconds left for the budget. One
+    // refresh still gets at most one issue.
     if (m_issueTimer.isActive()) {
         if (!strokesActive || m_pulledForNs == m_targetVBlankNs) return;
         const qint64 armedStrokeBudget =
             std::min(strokeBudgetNs(), m_periodNs / 2);
-        const qint64 pullAt = m_issueAtNs - armedStrokeBudget - pullLead;
-        if (m_pullTimer.isActive() && pullAt >= m_pullPlannedNs) return;
-        if (pullAt <= now) {
+        const qint64 pullDelayMs = planPullDelayMs(m_issueAtNs, now,
+                                                   armedStrokeBudget, pullLead);
+        const qint64 plannedPullAt = m_issueAtNs - armedStrokeBudget - pullLead;
+        if (m_pullTimer.isActive() && pullDelayMs >= 0 &&
+            plannedPullAt >= m_pullPlannedNs) {
+            return;
+        }
+        if (pullDelayMs < 0) {
             m_issueTimer.stop();
         } else {
-            m_pullPlannedNs = pullAt;
-            m_pullDeadlineNs = planPullNs(m_issueAtNs, now,
-                                          armedStrokeBudget, pullLead);
+            m_pullPlannedNs = plannedPullAt;
+            m_pullDeadlineNs = now + pullDelayMs * 1'000'000;
             m_pullLeadAppliedNs = pullLead;
+            markArm(now, -1);
             armTimer(m_pullTimer, m_pullDeadlineNs, now);
             return;
         }
@@ -348,10 +373,13 @@ void KisCanvasFramePacer::schedule()
     // budget and the pull its recent timer lateness before the issue: a
     // schedule that runs late in a refresh would otherwise target a blank
     // whose pull time is already past, and the pull would fire just before
-    // the issue (2026-12-06: 72.5 % of the remaining late ink frames).
+    // the issue (2026-12-06: 72.5 % of the remaining late ink frames). The
+    // timers drop the sub-millisecond remainder of the pull's and the issue's
+    // waits, so the blank must leave a whole millisecond more than the budget
+    // and the lead ask for.
     qint64 earliest = now + paintBudget + m_marginNs;
     if (strokesActive) {
-        earliest += strokeBudget + pullLead;
+        earliest += strokeBudget + pullLead + 1'000'000;
     }
     if (m_issuedForNs) {
         earliest = std::max(earliest, m_issuedForNs + period / 2);
@@ -366,13 +394,8 @@ void KisCanvasFramePacer::schedule()
     m_targetVBlankNs = lastVBlank + steps * period;
 
     const qint64 issueAt = m_targetVBlankNs - paintBudget - m_marginNs;
-    // x = microseconds from now to the planned issue, y = to the target
-    // vertical blank; extra = refreshes from the latest vertical blank.
-    KisLatencyProbe::mark("pacer_arm",
-                          double(issueAt - now) / 1000.0,
-                          double(m_targetVBlankNs - now) / 1000.0,
-                          steps);
     m_issueAtNs = issueAt;
+    markArm(now, steps);
     if (strokesActive && m_pulledForNs != m_targetVBlankNs) {
         m_pullPlannedNs = issueAt - strokeBudget - pullLead;
         m_pullDeadlineNs = planPullNs(issueAt, now, strokeBudget, pullLead);
@@ -392,6 +415,9 @@ void KisCanvasFramePacer::onPullTimer()
     // A pull that wakes after its timer deadline leaves less than the
     // measured stroke budget before the issue; x = microseconds late.
     const qint64 late = now - m_pullDeadlineNs;
+    // The lateness samples this pull was planned with, before its own wake
+    // adds one.
+    const int leadSamples = m_pullLatenessSamples.size();
     // Every pull feeds the lead of the next one, even when it woke early.
     addSample(m_pullLatenessSamples, std::max<qint64>(0, late));
     if (late > latePullThresholdNs) {
@@ -402,7 +428,7 @@ void KisCanvasFramePacer::onPullTimer()
     // extra for the target distance, the paint budget and the stroke budget.
     KisLatencyProbe::mark("pacer_pull_lead",
                           double(m_pullLeadAppliedNs) / 1000.0,
-                          m_pullLatenessSamples.size(), 0);
+                          leadSamples, 0);
     // x = microseconds until the vertical blank, y = the paint budget and
     // extra = the stroke budget, both in microseconds.
     KisLatencyProbe::mark("pacer_pull",
@@ -469,6 +495,17 @@ void KisCanvasFramePacer::issue(IssueReason reason)
     Q_EMIT issueRequested(reason);
 
     schedule();
+}
+
+void KisCanvasFramePacer::markArm(qint64 nowNs, qint64 steps)
+{
+    // x = microseconds from now to the planned issue, y = to the target
+    // vertical blank; extra = refreshes from the latest vertical blank, or -1
+    // when the mark re-plans an issue that was already armed.
+    KisLatencyProbe::mark("pacer_arm",
+                          double(m_issueAtNs - nowNs) / 1000.0,
+                          double(m_targetVBlankNs - nowNs) / 1000.0,
+                          steps);
 }
 
 void KisCanvasFramePacer::armTimer(QTimer &timer, qint64 atNs, qint64 nowNs)

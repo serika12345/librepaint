@@ -114,10 +114,19 @@ private:
     /// when it took an update; extra says which place took it.
     bool pickupProjection(qint64 markExtra);
     void issue(IssueReason reason);
+    /// Record the planned issue and target; steps is the refresh count from
+    /// the latest vertical blank, or -1 for a re-plan of an armed issue.
+    void markArm(qint64 nowNs, qint64 steps);
     void armTimer(QTimer &timer, qint64 atNs, qint64 nowNs);
+    /// The pull's whole-millisecond timer delay: as many milliseconds before
+    /// the issue as the stroke budget and the pull lead need, rounded up. A
+    /// negative delay means the issue has too few whole milliseconds left for
+    /// them, so the target must move instead.
+    static qint64 planPullDelayMs(qint64 issueAtNs, qint64 nowNs,
+                                  qint64 strokeBudgetNs, qint64 leadNs);
     /// The whole-millisecond timer deadline for the pull: Qt drops the
-    /// sub-millisecond remainder, so keep the budget's whole milliseconds
-    /// before the issue.
+    /// sub-millisecond remainder, so keep the budget and the lead their whole
+    /// milliseconds before the issue.
     static qint64 planPullNs(qint64 issueAtNs, qint64 nowNs,
                              qint64 strokeBudgetNs, qint64 leadNs);
 
