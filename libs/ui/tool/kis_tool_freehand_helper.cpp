@@ -1073,6 +1073,7 @@ void KisToolFreehandHelper::paintBezierCurve(int strokeInfoId,
                                              const QPointF &control2,
                                              const KisPaintInformation &pi2)
 {
+    KisLatencyProbe::mark("stroke_paint", pi2.pos().x(), pi2.pos().y());
 
 #ifdef DEBUG_BEZIER_CURVES
     KisPaintInformation tpi1;

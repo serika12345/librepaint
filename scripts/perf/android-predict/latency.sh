@@ -208,22 +208,29 @@ start_app() {
     fi
 }
 
-# The warm-up is the first default run; the measured runs alternate off/on.
+# The warm-up is the first default run; the measured slots alternate off/on.
+# A slot whose guard fails is marked excluded and re-run, so the alternation
+# and the number of measured runs do not depend on a person re-running a run.
 total=$(( runs * 2 + 1 ))
 if [[ "$conditions" == "on" ]]; then
     total=$(( runs + 1 ))
 elif [[ "$conditions" == "off" ]]; then
     total=$(( runs + 1 ))
 fi
-echo "runs: $total (measured $runs per condition)"
+echo "runs: $total slots (measured $runs per condition)"
 
-for index in $(seq 1 "$total"); do
+attempt=0
+failures=0
+good_on=0
+good_off=0
+
+for slot in $(seq 1 "$total"); do
     if [[ "$conditions" == "both" ]]; then
-        if (( index == 1 )); then
+        if (( slot == 1 )); then
             condition=on
             prediction=1
             warmup=1
-        elif (( index % 2 == 0 )); then
+        elif (( slot % 2 == 0 )); then
             condition=off
             prediction=0
             warmup=0
@@ -235,43 +242,47 @@ for index in $(seq 1 "$total"); do
     elif [[ "$conditions" == "on" ]]; then
         condition=on
         prediction=1
-        warmup=$(( index == 1 ? 1 : 0 ))
+        warmup=$(( slot == 1 ? 1 : 0 ))
     else
         condition=off
         prediction=0
-        warmup=$(( index == 1 ? 1 : 0 ))
+        warmup=$(( slot == 1 ? 1 : 0 ))
     fi
 
-    run_dir=$(printf "%s/run-%02d" "$result" "$index")
-    mkdir -p "$run_dir"
-    echo "== run $index/$total condition=$condition warmup=$warmup"
+    while true; do
+        attempt=$(( attempt + 1 ))
+        run_dir=$(printf "%s/run-%02d" "$result" "$attempt")
+        mkdir -p "$run_dir"
+        echo "== slot $slot/$total attempt $attempt condition=$condition warmup=$warmup"
 
-    "${adb_cmd[@]}" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
-    "${adb_cmd[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
-    "${adb_cmd[@]}" shell am force-stop "$package"
-    "${adb_cmd[@]}" shell rm -f "$device_files/latency.csv"
-    "${adb_cmd[@]}" logcat -c
+        "${adb_cmd[@]}" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+        "${adb_cmd[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+        "${adb_cmd[@]}" shell am force-stop "$package"
+        "${adb_cmd[@]}" shell rm -f "$device_files/latency.csv"
+        "${adb_cmd[@]}" logcat -c
 
-    if ! start_app "$prediction" "$device_files/latency.csv"; then
+        if ! start_app "$prediction" "$device_files/latency.csv"; then
+            "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+            exit 1
+        fi
+
+        cp "$scenario" "$run_dir/strokes.json"
+        if ! "${adb_cmd[@]}" shell uinput - <"$run_dir/strokes.json"; then
+            "${adb_cmd[@]}" logcat -d -s UINPUT:* >"$run_dir/uinput.log" 2>&1 || true
+            "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+            echo "error: the stylus injection failed; see $run_dir" >&2
+            exit 1
+        fi
+        sleep 2
+
+        "${adb_cmd[@]}" pull "$device_files/latency.csv" "$run_dir/latency.csv" >/dev/null 2>&1 \
+            || : >"$run_dir/latency.csv"
         "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
-        exit 1
-    fi
+        "${adb_cmd[@]}" shell am force-stop "$package"
 
-    cp "$scenario" "$run_dir/strokes.json"
-    if ! "${adb_cmd[@]}" shell uinput - <"$run_dir/strokes.json"; then
-        "${adb_cmd[@]}" logcat -d -s UINPUT:* >"$run_dir/uinput.log" 2>&1 || true
-        "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
-        echo "error: the stylus injection failed; see $run_dir" >&2
-        exit 1
-    fi
-    sleep 2
-
-    "${adb_cmd[@]}" pull "$device_files/latency.csv" "$run_dir/latency.csv" >/dev/null
-    "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
-    "${adb_cmd[@]}" shell am force-stop "$package"
-
-    cat >"$run_dir/meta.txt" <<EOF
-run=$index
+        cat >"$run_dir/meta.txt" <<EOF
+run=$attempt
+slot=$slot
 condition=$condition
 prediction=$prediction
 warmup=$warmup
@@ -280,10 +291,59 @@ display=$size
 render_frame_rate=$refresh
 api=$api_level
 EOF
-    echo "   pulled $(wc -l <"$run_dir/latency.csv") rows"
+
+        guard_status=0
+        python3 "$here/analyze_latency.py" --guard "$run_dir" --package "$package" \
+            >"$run_dir/guard.json" || guard_status=$?
+        if (( guard_status == 0 )); then
+            echo "   guard passed: $(wc -l <"$run_dir/latency.csv") rows"
+            break
+        fi
+
+        reason=$(python3 - "$run_dir/guard.json" <<'PY'
+import json
+import sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        data = json.load(handle)
+    print("; ".join(data.get("reasons", [])) or "guard failed")
+except Exception as error:
+    print("guard failed: %s" % error)
+PY
+)
+        printf 'excluded=1\nexclude_reason=%s\n' "$reason" >>"$run_dir/meta.txt"
+        failures=$(( failures + 1 ))
+        echo "   excluded: $reason" >&2
+        if (( failures > 3 )); then
+            echo "error: more than 3 runs failed the guard; stopping" >&2
+            exit 1
+        fi
+        echo "   re-running slot $slot"
+    done
+
+    if (( warmup == 0 )); then
+        if [[ "$condition" == on ]]; then
+            good_on=$(( good_on + 1 ))
+        else
+            good_off=$(( good_off + 1 ))
+        fi
+    fi
 done
+
+if [[ "$conditions" == "both" ]]; then
+    if (( good_on < runs || good_off < runs )); then
+        echo "error: guarded runs on=$good_on off=$good_off, expected $runs each" >&2
+        exit 1
+    fi
+elif [[ "$conditions" == "on" ]] && (( good_on < runs )); then
+    echo "error: guarded runs on=$good_on, expected $runs" >&2
+    exit 1
+elif [[ "$conditions" == "off" ]] && (( good_off < runs )); then
+    echo "error: guarded runs off=$good_off, expected $runs" >&2
+    exit 1
+fi
 
 python3 "$here/analyze_latency.py" "$result"/run-* --json "$result/summary.json" \
     >"$result/summary.txt"
 cat "$result/summary.txt"
-echo "pass: $result"
+echo "pass: $result (failures=$failures)"

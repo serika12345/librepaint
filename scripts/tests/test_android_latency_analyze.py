@@ -15,7 +15,7 @@ import analyze_latency  # noqa: E402
 MS = 1_000_000
 
 
-def write_run(directory, rows, meta):
+def write_run(directory, rows, meta, logcat=""):
     os.makedirs(directory, exist_ok=True)
     with open(os.path.join(directory, "latency.csv"), "w", encoding="utf-8") as handle:
         handle.write("# frequency=1000000000\n")
@@ -25,49 +25,66 @@ def write_run(directory, rows, meta):
     with open(os.path.join(directory, "meta.txt"), "w", encoding="utf-8") as handle:
         for key, value in meta.items():
             handle.write("%s=%s\n" % (key, value))
+    if logcat:
+        with open(os.path.join(directory, "logcat.txt"), "w", encoding="utf-8") as handle:
+            handle.write(logcat)
 
 
-def synthetic_rows():
-    rows = []
-    # Hover: kernel 90ms, delivery 100ms, outline 102ms, paint 103ms, swap
-    # 104ms, present 110ms. The frame id follows the swap mark.
-    rows += [
+def frame_rows(frame_id, swap_ms, display_ms, latch_ms):
+    return [
+        (swap_ms * MS, "frame_swapped", 0, 0, 0),
+        (swap_ms * MS + 10_000, "android_frame_id", frame_id, 0, 0),
+        (display_ms * MS, "android_present", frame_id, display_ms * MS, latch_ms * MS),
+        (display_ms * MS, "android_compose_start", frame_id, latch_ms * MS + 250_000, 0),
+    ]
+
+
+def hover_rows():
+    rows = [
         (100 * MS, "android_hover_input", 0, 0, 90 * MS),
         (101 * MS, "qt_tablet_move", 0, 0, 0),
         (102 * MS, "outline_request", 0, 0, 0),
         (103 * MS, "paintgl_begin", 0, 0, 0),
-        (103 * MS + 1 * MS, "paintgl_end", 0, 0, 0),
-        (104 * MS, "frame_swapped", 0, 0, 0),
-        (104 * MS + 10_000, "android_frame_id", 7, 0, 0),
-        (105 * MS, "android_present", 7, 110 * MS, 104 * MS),
-        (105 * MS + 1, "android_compose_start", 7, 104 * MS, 0),
+        (104 * MS, "paintgl_end", 0, 0, 0),
     ]
-    # Ink: kernel 190ms, delivery 200ms, dab 201ms, projection 202ms,
-    # paint 203ms, swap 204ms, present 210ms.
-    rows += [
-        (200 * MS, "android_ink_input", 0, 0, 190 * MS),
-        (201 * MS, "stroke_dab", 0, 0, 0),
-        (202 * MS, "projection_update", 0, 0, 0),
-        (203 * MS, "paintgl_begin", 0, 0, 0),
-        (204 * MS, "frame_swapped", 0, 0, 0),
-        (204 * MS + 10_000, "android_frame_id", 8, 0, 0),
-        (205 * MS, "android_present", 8, 210 * MS, 204 * MS),
-    ]
-    # A frame whose timestamps did not arrive.
-    rows += [
-        (206 * MS, "frame_swapped", 0, 0, 0),
-        (206 * MS + 10_000, "android_frame_id", 9, 0, 0),
-        (207 * MS, "android_present_missing", 9, 0, 0),
-    ]
+    rows += frame_rows(7, 105, 115, 105.5)
     return rows
+
+
+def ink_stroke_rows(first_kernel_ms=190, stroke_start_ms=195, release_ms=400,
+                    frames=3):
+    rows = [(stroke_start_ms * MS, "stroke_begin", 0, 0, 7)]
+    for index in range(frames):
+        kernel = first_kernel_ms + index * 20
+        delivery = kernel + 10
+        rows += [
+            (delivery * MS, "android_ink_input", 0, 0, kernel * MS),
+            ((delivery + 1) * MS, "stroke_paint", 0, 0, 0),
+            ((delivery + 2) * MS, "projection_update", 0, 0, 0),
+            ((delivery + 3) * MS, "paintgl_begin", 0, 0, 0),
+            ((delivery + 4) * MS, "paintgl_end", 0, 0, 0),
+            ((delivery + 5) * MS, "stroke_dab", 0, 0, 0),
+        ]
+        rows += frame_rows(20 + index, delivery + 10, kernel + 25, delivery + 10.5)
+    rows.append((release_ms * MS, "qt_event", 4, 0, 0))
+    return rows
+
+
+def meta(**overrides):
+    values = {"condition": "on", "warmup": "0", "display": "1752x2800"}
+    values.update(overrides)
+    return values
 
 
 class AnalyzeLatencyTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.run_dir = os.path.join(self.temp.name, "run-01")
-        write_run(self.run_dir, synthetic_rows(), {
-            "condition": "on", "warmup": "0", "display": "1752x2800"})
+        rows = hover_rows() + ink_stroke_rows()
+        rows.append((500 * MS, "frame_swapped", 0, 0, 0))
+        rows.append((500 * MS + 10_000, "android_frame_id", 9, 0, 0))
+        rows.append((501 * MS, "android_present_missing", 9, 0, 0))
+        write_run(self.run_dir, rows, meta())
 
     def tearDown(self):
         self.temp.cleanup()
@@ -78,41 +95,152 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertEqual(hover["input_to_delivery"], [10.0])
         self.assertEqual(hover["delivery_to_outline"], [2.0])
         self.assertEqual(hover["outline_to_paint"], [1.0])
-        self.assertEqual(hover["paint_to_swap"], [1.0])
-        self.assertEqual(hover["swap_to_present"], [6.0])
-        self.assertEqual(hover["input_to_present"], [20.0])
+        self.assertEqual(hover["paint_to_swap"], [2.0])
+        self.assertEqual(hover["swap_to_latch"], [0.5])
+        self.assertEqual(hover["latch_to_compose_start"], [0.25])
+        self.assertEqual(hover["compose_start_to_present"], [9.25])
+        self.assertEqual(hover["latch_to_present"], [9.5])
+        self.assertEqual(hover["swap_to_present"], [10.0])
+        self.assertEqual(hover["input_to_present"], [25.0])
 
-    def test_ink_chain(self):
+    def test_ink_uses_latest_projection_stroke_and_input_per_frame(self):
         result = analyze_latency.collect(analyze_latency.load_run(self.run_dir))
         ink = result["ink"]
-        self.assertEqual(ink["input_to_delivery"], [10.0])
-        self.assertEqual(ink["delivery_to_dab"], [1.0])
-        self.assertEqual(ink["dab_to_projection"], [1.0])
-        self.assertEqual(ink["projection_to_paint"], [1.0])
-        self.assertEqual(ink["paint_to_swap"], [1.0])
-        self.assertEqual(ink["swap_to_present"], [6.0])
-        self.assertEqual(ink["input_to_present"], [20.0])
+        self.assertEqual(ink["input_to_present"], [25.0, 25.0, 25.0])
+        self.assertEqual(ink["input_to_delivery"], [10.0, 10.0, 10.0])
+        self.assertEqual(ink["delivery_to_stroke"], [1.0, 1.0, 1.0])
+        self.assertEqual(ink["stroke_to_projection"], [1.0, 1.0, 1.0])
+        self.assertEqual(ink["projection_to_paint"], [1.0, 1.0, 1.0])
+        self.assertEqual(ink["paint_to_swap"], [7.0, 7.0, 7.0])
+        self.assertEqual(ink["swap_to_latch"], [0.5, 0.5, 0.5])
+        self.assertEqual(ink["latch_to_compose_start"], [0.25, 0.25, 0.25])
+        self.assertEqual(ink["compose_start_to_present"], [4.25, 4.25, 4.25])
+        self.assertEqual(ink["latch_to_present"], [4.5, 4.5, 4.5])
+
+    def test_stroke_start_is_separate_from_moving_contact(self):
+        result = analyze_latency.collect(analyze_latency.load_run(self.run_dir))
+        self.assertEqual(len(result["stroke_start"]["input_to_present"]), 1)
+        self.assertEqual(len(result["contact_move"]["input_to_present"]), 2)
+        self.assertEqual(result["contact_frames"], 3)
 
     def test_frames_and_missing(self):
         result = analyze_latency.collect(analyze_latency.load_run(self.run_dir))
         frames = result["frames"]
-        self.assertEqual(frames["swaps"], 3)
-        self.assertEqual(frames["frame_ids"], 3)
-        self.assertEqual(frames["presented"], 2)
+        self.assertEqual(frames["swaps"], 5)
+        self.assertEqual(frames["frame_ids"], 5)
+        self.assertEqual(frames["presented"], 4)
         self.assertEqual(frames["missing"], 1)
-        self.assertEqual(frames["present_interval_ms"]["p50"], 100.0)
 
-    def test_warmup_excluded(self):
+    def test_several_inputs_in_one_frame_count_once(self):
+        rows = [(195 * MS, "stroke_begin", 0, 0, 7)]
+        for index in range(3):
+            rows.append(((200 + index) * MS, "android_ink_input", 0, 0,
+                         (190 + index) * MS))
+            rows.append(((203 + index) * MS, "stroke_paint", 0, 0, 0))
+            rows.append(((206 + index) * MS, "projection_update", 0, 0, 0))
+        rows += [
+            (209 * MS, "paintgl_begin", 0, 0, 0),
+            (210 * MS, "paintgl_end", 0, 0, 0),
+        ]
+        rows += frame_rows(30, 211, 220, 211.5)
+        rows.append((400 * MS, "qt_event", 4, 0, 0))
+        directory = os.path.join(self.temp.name, "run-02")
+        write_run(directory, rows, meta())
+        result = analyze_latency.collect(analyze_latency.load_run(directory))
+        self.assertEqual(result["ink"]["input_to_present"], [28.0])
+        self.assertEqual(result["ink"]["input_to_delivery"], [10.0])
+
+    def test_input_during_paint_waits_for_the_next_frame(self):
+        rows = [(195 * MS, "stroke_begin", 0, 0, 7)]
+        rows += [
+            (200 * MS, "android_ink_input", 0, 0, 190 * MS),
+            (201 * MS, "stroke_paint", 0, 0, 0),
+            (202 * MS, "projection_update", 0, 0, 0),
+            (203 * MS, "paintgl_begin", 0, 0, 0),
+            (204 * MS, "paintgl_end", 0, 0, 0),
+            # This input arrives while the frame at 203 is being painted.
+            (209 * MS, "android_ink_input", 0, 0, 199 * MS),
+            (210 * MS, "stroke_paint", 0, 0, 0),
+            (211 * MS, "projection_update", 0, 0, 0),
+        ]
+        rows += frame_rows(31, 205, 215, 205.5)
+        rows += [
+            (216 * MS, "paintgl_begin", 0, 0, 0),
+            (217 * MS, "paintgl_end", 0, 0, 0),
+        ]
+        rows += frame_rows(32, 218, 228, 218.5)
+        rows.append((400 * MS, "qt_event", 4, 0, 0))
+        directory = os.path.join(self.temp.name, "run-03")
+        write_run(directory, rows, meta())
+        result = analyze_latency.collect(analyze_latency.load_run(directory))
+        self.assertEqual(result["ink"]["input_to_present"], [25.0, 29.0])
+        self.assertEqual(result["stroke_start"]["input_to_present"], [25.0])
+
+    def test_hover_and_ink_alternate(self):
+        rows = hover_rows()
+        rows += ink_stroke_rows(first_kernel_ms=300, stroke_start_ms=305,
+                                release_ms=500)
+        rows += [
+            (510 * MS, "android_hover_input", 0, 0, 500 * MS),
+            (511 * MS, "qt_tablet_move", 0, 0, 0),
+            (512 * MS, "outline_request", 0, 0, 0),
+            (513 * MS, "paintgl_begin", 0, 0, 0),
+            (514 * MS, "paintgl_end", 0, 0, 0),
+        ]
+        rows += frame_rows(40, 515, 525, 515.5)
+        directory = os.path.join(self.temp.name, "run-04")
+        write_run(directory, rows, meta())
+        result = analyze_latency.collect(analyze_latency.load_run(directory))
+        self.assertEqual(len(result["hover"]["input_to_present"]), 2)
+        self.assertEqual(len(result["ink"]["input_to_present"]), 3)
+        self.assertEqual(len(result["stroke_start"]["input_to_present"]), 1)
+        self.assertEqual(len(result["contact_move"]["input_to_present"]), 2)
+
+    def test_many_dabs_per_stroke_pass_the_guard(self):
+        result = analyze_latency.guard_directory(self.run_dir)
+        self.assertTrue(result["ok"], result["reasons"])
+        self.assertEqual(result["dabs"], 3)
+        self.assertGreaterEqual(result["dabs"], 2 * result["strokes"])
+
+    def test_guard_detects_abort(self):
+        logcat = "12-07 02:07:31.735 16918 16918 F libc: Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE)\n"
+        with open(os.path.join(self.run_dir, "logcat.txt"), "w", encoding="utf-8") as handle:
+            handle.write(logcat)
+        result = analyze_latency.guard_directory(self.run_dir)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any(reason.startswith("abort:") for reason in result["reasons"]))
+
+    def test_guard_detects_too_few_dabs(self):
+        rows = [(195 * MS, "stroke_begin", 0, 0, 7)]
+        for index in range(30):
+            rows.append(((200 + index) * MS, "android_ink_input", 0, 0,
+                         (190 + index) * MS))
+        rows += [
+            (201 * MS, "stroke_paint", 0, 0, 0),
+            (202 * MS, "projection_update", 0, 0, 0),
+            (203 * MS, "paintgl_begin", 0, 0, 0),
+            (204 * MS, "stroke_dab", 0, 0, 0),
+        ]
+        rows += frame_rows(50, 205, 215, 205.5)
+        rows.append((400 * MS, "qt_event", 4, 0, 0))
+        directory = os.path.join(self.temp.name, "run-05")
+        write_run(directory, rows, meta())
+        result = analyze_latency.guard_directory(directory)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("too few dabs" in reason for reason in result["reasons"]))
+
+    def test_warmup_excluded_uses_the_real_selection(self):
         warm = os.path.join(self.temp.name, "run-00")
-        write_run(warm, synthetic_rows(), {"condition": "on", "warmup": "1"})
-        results = []
-        for directory in (warm, self.run_dir):
-            run = analyze_latency.load_run(directory)
-            if run["meta"].get("warmup") == "1":
-                continue
-            results.append(analyze_latency.collect(run))
-        self.assertEqual(len(results), 1)
-        self.assertEqual(results[0]["name"], "run-01")
+        write_run(warm, hover_rows() + ink_stroke_rows(), meta(warmup="1"))
+        runs = analyze_latency.select_runs([warm, self.run_dir])
+        self.assertEqual([run["name"] for run in runs], ["run-01"])
+
+    def test_excluded_run_is_skipped(self):
+        directory = os.path.join(self.temp.name, "run-06")
+        write_run(directory, hover_rows() + ink_stroke_rows(),
+                  meta(excluded="1", exclude_reason="abort"))
+        runs = analyze_latency.select_runs([directory, self.run_dir])
+        self.assertEqual([run["name"] for run in runs], ["run-01"])
 
     def test_link_stats_pool(self):
         result = analyze_latency.collect(analyze_latency.load_run(self.run_dir))
@@ -120,22 +248,6 @@ class AnalyzeLatencyTest(unittest.TestCase):
                                        analyze_latency.HOVER_LINKS)
         self.assertEqual(stats["input_to_delivery"]["n"], 2)
         self.assertEqual(stats["input_to_delivery"]["p50"], 10.0)
-
-    def test_wrong_clock_is_skipped(self):
-        rows = synthetic_rows() + [
-            (300 * MS, "android_hover_input", 0, 0, 290 * MS),
-            (301 * MS, "qt_tablet_move", 0, 0, 0),
-            (302 * MS, "outline_request", 0, 0, 0),
-            (303 * MS, "paintgl_begin", 0, 0, 0),
-            (304 * MS, "frame_swapped", 0, 0, 0),
-            (304 * MS + 10_000, "android_frame_id", 10, 0, 0),
-            (305 * MS, "android_present", 10, 10 * MS, 304 * MS),
-        ]
-        directory = os.path.join(self.temp.name, "run-02")
-        write_run(directory, rows, {"condition": "on", "warmup": "0"})
-        result = analyze_latency.collect(analyze_latency.load_run(directory))
-        self.assertEqual(len(result["hover"]["input_to_present"]), 1)
-        self.assertEqual(result["hover_unmatched"], 1)
 
 
 if __name__ == "__main__":

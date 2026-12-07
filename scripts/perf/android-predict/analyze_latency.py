@@ -3,7 +3,8 @@
 """Report Android stylus hover and ink input-to-display latency.
 
 A run directory written by latency.sh contains ``latency.csv`` (the
-KisLatencyProbe record) and ``meta.txt``. The probe marks used here are:
+KisLatencyProbe record), ``logcat.txt`` and ``meta.txt``. The probe marks used
+here are:
 
 - android_hover_input: written when the Activity receives a stylus hover
   generic motion event. The mark's own time is app delivery; extra is the
@@ -11,19 +12,27 @@ KisLatencyProbe record) and ``meta.txt``. The probe marks used here are:
   CLOCK_MONOTONIC).
 - android_ink_input: written when QTabletEvent reaches the input manager. The
   mark's own time is app delivery; extra is the kernel event time in
-  nanoseconds (MotionEvent.getEventTime(), converted to nanoseconds).
-- qt_tablet_move, outline_request, stroke_dab, projection_update,
-  paintgl_begin, paintgl_end, frame_swapped: the partly existing canvas path.
+  nanoseconds (MotionEvent.getEventTimeNanos, recorded by MainActivity).
+- qt_tablet_move, outline_request, stroke_begin, stroke_paint, stroke_dab,
+  projection_update, paintgl_begin, paintgl_end, frame_swapped.
 - android_frame_id: x = the EGL frame id of the frame just swapped.
 - android_present: x = frame id, y = EGL display present time in nanoseconds,
   extra = composition latch time; android_compose_start: x = frame id,
   y = first composition start time.
 - android_present_missing: x = a frame id whose timestamps did not arrive.
 
-The input is matched to the first frame whose paint started after the change
-(outline for hover, stroke dab for ink) and whose swap followed that paint.
+Hover keeps the input-centric chain: an input is matched to the first frame
+whose paint started after the outline change. Ink follows the desktop
+analyzer (scripts/perf/pen-latency/analyze.py, analyze_probe): for every
+presented frame during contact, take the latest projection_update, the latest
+stroke_paint before it and the ink input that produced that paint, and report
+kernel input -> display. Stroke start is a separate secondary sample: the
+first contact frame of each stroke. The breakdown also separates swap ->
+composition latch -> display.
 
-Usage: analyze_latency.py RUN_DIR [RUN_DIR ...] [--json OUT] [--include-warmup]
+Usage: analyze_latency.py RUN_DIR [RUN_DIR ...] [--json OUT]
+       [--include-warmup] [--include-excluded] [--conditions on,off]
+       analyze_latency.py --guard RUN_DIR [--package ID]
 """
 
 import argparse
@@ -31,6 +40,7 @@ import bisect
 import collections
 import json
 import os
+import re
 import statistics
 import sys
 
@@ -41,6 +51,7 @@ import analyze  # noqa: E402
 
 LINK_LIMIT_NS = 200_000_000  # 200 ms
 MATCH_LIMIT_NS = 50_000_000  # 50 ms for adjacent app-path marks
+PAINT_TO_PRESENT_NS = 100_000_000  # 100 ms, the desktop analyzer's limit
 FRAME_ID_DELAY_NS = 2_000_000  # android_frame_id follows frame_swapped
 
 HOVER_LINKS = (
@@ -48,15 +59,30 @@ HOVER_LINKS = (
     "delivery_to_outline",
     "outline_to_paint",
     "paint_to_swap",
+    "swap_to_latch",
+    "latch_to_compose_start",
+    "compose_start_to_present",
+    "latch_to_present",
     "swap_to_present",
 )
 INK_LINKS = (
     "input_to_delivery",
-    "delivery_to_dab",
-    "dab_to_projection",
+    "delivery_to_stroke",
+    "stroke_to_projection",
     "projection_to_paint",
     "paint_to_swap",
+    "swap_to_latch",
+    "latch_to_compose_start",
+    "compose_start_to_present",
+    "latch_to_present",
     "swap_to_present",
+)
+INK_MODES = ("ink", "stroke_start", "contact_move")
+
+ABORT_PATTERNS = (
+    re.compile(r"Fatal signal \d+ \(SIGABRT\)"),
+    re.compile(r"Abort message:"),
+    re.compile(r"has died:"),
 )
 
 
@@ -73,11 +99,70 @@ def read_meta(directory):
     return meta
 
 
+def read_text(path):
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+
 def first_at_or_after(entries, time, limit=MATCH_LIMIT_NS):
-    index = bisect.bisect_left([entry[0] for entry in entries], time)
+    times = [entry[0] for entry in entries]
+    index = bisect.bisect_left(times, time)
     if index < len(entries) and entries[index][0] - time <= limit:
         return entries[index]
     return None
+
+
+def entry_before(entries, times, limit):
+    index = bisect.bisect_right(times, limit) - 1
+    return entries[index] if index >= 0 else None
+
+
+def contact_spans(events):
+    """Return [(start, end)] of contact from stroke_begin to pen release."""
+    starts = [entry[0] for entry in events.get("stroke_begin", [])]
+    releases = [entry[0] for entry in events.get("qt_event", [])
+                if int(entry[1]) == 4]  # TabletRelease
+    spans = []
+    for index, start in enumerate(starts):
+        next_start = starts[index + 1] if index + 1 < len(starts) else None
+        release_index = bisect.bisect_right(releases, start)
+        release = releases[release_index] if release_index < len(releases) else None
+        if next_start is not None and (release is None or next_start < release):
+            end = next_start
+        elif release is not None:
+            end = release
+        else:
+            end = start + 5_000_000_000
+        spans.append((start, end))
+    return spans
+
+
+def in_contact(spans, time):
+    starts = [span[0] for span in spans]
+    index = bisect.bisect_right(starts, time) - 1
+    return index >= 0 and time < spans[index][1]
+
+
+def stroke_index(spans, time):
+    starts = [span[0] for span in spans]
+    return bisect.bisect_right(starts, time) - 1
+
+
+def swaps_by_frame(run):
+    """Map frame id -> swap time from the frame_swapped/android_frame_id pair."""
+    swaps = run["frame_swaps"]
+    swap_times = [entry[0] for entry in swaps]
+    result = {}
+    for entry in run["frame_ids"]:
+        frame_id = int(entry[1])
+        index = bisect.bisect_right(swap_times, entry[0]) - 1
+        if index < 0:
+            continue
+        if entry[0] - swap_times[index] <= FRAME_ID_DELAY_NS:
+            result[frame_id] = swap_times[index]
+    return result
 
 
 def load_run(directory):
@@ -88,26 +173,35 @@ def load_run(directory):
     for entry in events.get("android_present", []):
         frame_id = int(entry[1])
         presents[frame_id] = {
+            "frame_id": frame_id,
             "time": entry[0],
             "present_ns": int(entry[2]),
-            "latch_ns": entry[3],
+            "latch_ns": int(entry[3]),
         }
+    compose_starts = {}
+    for entry in events.get("android_compose_start", []):
+        compose_starts[int(entry[1])] = int(entry[2])
 
     frame_ids = events.get("android_frame_id", [])
     frame_swaps = events.get("frame_swapped", [])
     missing = len(events.get("android_present_missing", []))
 
-    return {
+    run = {
         "directory": directory,
         "name": os.path.basename(os.path.normpath(directory)),
         "meta": read_meta(directory),
         "events": events,
+        "times": {event: [entry[0] for entry in entries]
+                  for event, entries in events.items()},
         "ticks_per_ms": ticks_per_ms,
         "presents": presents,
+        "compose_starts": compose_starts,
         "frame_swaps": frame_swaps,
         "frame_ids": frame_ids,
         "missing": missing,
     }
+    run["swaps_by_frame"] = swaps_by_frame(run)
+    return run
 
 
 def frame_for_swap(run, swap_time):
@@ -155,49 +249,107 @@ def match_hover(run):
         samples["outline_to_paint"].append((paint[0] - outline[0]) / 1e6)
         samples["paint_to_swap"].append((swap[0] - paint[0]) / 1e6)
         samples["swap_to_present"].append((present_ns - swap[0]) / 1e6)
+        latch = present["latch_ns"]
+        compose = run["compose_starts"].get(present["frame_id"])
+        if 0 < latch and swap[0] <= latch <= present_ns:
+            samples["swap_to_latch"].append((latch - swap[0]) / 1e6)
+            samples["latch_to_present"].append((present_ns - latch) / 1e6)
+            if compose is not None and latch <= compose <= present_ns:
+                samples["latch_to_compose_start"].append((compose - latch) / 1e6)
+                samples["compose_start_to_present"].append((present_ns - compose) / 1e6)
         samples["input_to_present"].append((present_ns - kernel_ns) / 1e6)
     return samples, unmatched
 
 
 def match_ink(run):
+    """Match every presented contact frame to the input that its paint shows.
+
+    This is the rule of scripts/perf/pen-latency/analyze.py:638-647: latest
+    projection_update before the paint, latest stroke_paint before the
+    projection, and the ink input that produced that paint. The first frame of
+    each stroke is kept separately as the stroke-start sample.
+    """
     events = run["events"]
-    dabs = events.get("stroke_dab", [])
-    projections = events.get("projection_update", [])
+    spans = contact_spans(events)
     paints = events.get("paintgl_begin", [])
-    swaps = run["frame_swaps"]
+    projections = events.get("projection_update", [])
+    strokes = events.get("stroke_paint", [])
+    inputs = events.get("android_ink_input", [])
+    times = run["times"]
 
     samples = collections.defaultdict(list)
+    start_samples = collections.defaultdict(list)
+    move_samples = collections.defaultdict(list)
+    starts_seen = set()
     unmatched = 0
-    for entry in events.get("android_ink_input", []):
-        delivery, kernel_ns = entry[0], entry[3]
-        dab = first_at_or_after(dabs, delivery)
-        if dab is None:
-            continue
-        projection = first_at_or_after(projections, dab[0], LINK_LIMIT_NS)
-        if projection is None:
-            continue
-        paint = first_at_or_after(paints, projection[0])
-        if paint is None:
-            continue
-        swap = first_at_or_after(swaps, paint[0])
+    frames = 0
+    last_paint = None
+
+    for frame_id, present in sorted(run["presents"].items(),
+                                    key=lambda item: item[1]["present_ns"]):
+        display = present["present_ns"]
+        swap = run["swaps_by_frame"].get(frame_id)
         if swap is None:
             continue
-        present = frame_for_swap(run, swap[0])
-        if present is None:
+        # The frame shows the newest paint that finished before its swap. The
+        # next frame's paint can start before this frame is displayed, so the
+        # display time cannot be the boundary for choosing the paint.
+        paint = entry_before(paints, times.get("paintgl_begin", []), swap)
+        if paint is None or swap - paint[0] > PAINT_TO_PRESENT_NS:
+            continue
+        begin = paint[0]
+        if last_paint == begin:
+            # A later composition without a new paint shows the same content.
+            continue
+        if not in_contact(spans, begin):
+            continue
+        last_paint = begin
+
+        update = entry_before(projections, times.get("projection_update", []), begin)
+        if update is None or begin - update[0] > LINK_LIMIT_NS:
+            continue
+        job = entry_before(strokes, times.get("stroke_paint", []), update[0])
+        if job is None:
+            continue
+        delivery = entry_before(inputs, times.get("android_ink_input", []), job[0])
+        if delivery is None or job[0] - delivery[0] > LINK_LIMIT_NS:
+            continue
+        kernel_ns = delivery[3]
+        if not 0 <= display - kernel_ns <= LINK_LIMIT_NS:
             unmatched += 1
             continue
-        present_ns = present["present_ns"]
-        if not 0 <= present_ns - kernel_ns <= LINK_LIMIT_NS:
-            unmatched += 1
-            continue
-        samples["input_to_delivery"].append((delivery - kernel_ns) / 1e6)
-        samples["delivery_to_dab"].append((dab[0] - delivery) / 1e6)
-        samples["dab_to_projection"].append((projection[0] - dab[0]) / 1e6)
-        samples["projection_to_paint"].append((paint[0] - projection[0]) / 1e6)
-        samples["paint_to_swap"].append((swap[0] - paint[0]) / 1e6)
-        samples["swap_to_present"].append((present_ns - swap[0]) / 1e6)
-        samples["input_to_present"].append((present_ns - kernel_ns) / 1e6)
-    return samples, unmatched
+
+        values = {
+            "input_to_delivery": (delivery[0] - kernel_ns) / 1e6,
+            "delivery_to_stroke": (job[0] - delivery[0]) / 1e6,
+            "stroke_to_projection": (update[0] - job[0]) / 1e6,
+            "projection_to_paint": (begin - update[0]) / 1e6,
+            "paint_to_swap": (swap - begin) / 1e6,
+            "swap_to_present": (display - swap) / 1e6,
+            "input_to_present": (display - kernel_ns) / 1e6,
+        }
+        latch = present["latch_ns"]
+        compose = run["compose_starts"].get(frame_id)
+        if 0 < latch and swap <= latch <= display:
+            values["swap_to_latch"] = (latch - swap) / 1e6
+            values["latch_to_present"] = (display - latch) / 1e6
+            if compose is not None and latch <= compose <= display:
+                values["latch_to_compose_start"] = (compose - latch) / 1e6
+                values["compose_start_to_present"] = (display - compose) / 1e6
+
+        index = stroke_index(spans, begin)
+        for link, value in values.items():
+            samples[link].append(value)
+        if index not in starts_seen:
+            starts_seen.add(index)
+            for link, value in values.items():
+                start_samples[link].append(value)
+        else:
+            for link, value in values.items():
+                move_samples[link].append(value)
+        frames += 1
+
+    return samples, start_samples, move_samples, unmatched, frames
 
 
 def summarize_frames(run):
@@ -215,14 +367,17 @@ def summarize_frames(run):
 
 def collect(run):
     hover, hover_unmatched = match_hover(run)
-    ink, ink_unmatched = match_ink(run)
+    ink, stroke_start, contact_move, ink_unmatched, frames = match_ink(run)
     return {
         "name": run["name"],
         "meta": run["meta"],
         "hover": hover,
         "ink": ink,
+        "stroke_start": stroke_start,
+        "contact_move": contact_move,
         "hover_unmatched": hover_unmatched,
         "ink_unmatched": ink_unmatched,
+        "contact_frames": frames,
         "frames": summarize_frames(run),
     }
 
@@ -239,11 +394,12 @@ def print_run(result):
     print("   frames: swaps=%d ids=%d presented=%d missing=%d interval=%s" % (
         frames["swaps"], frames["frame_ids"], frames["presented"], frames["missing"],
         analyze.format_stat(frames["present_interval_ms"])))
-    for mode, links in (("hover", HOVER_LINKS), ("ink", INK_LINKS)):
+    for mode in ("hover", "ink", "stroke_start", "contact_move"):
+        links = HOVER_LINKS if mode == "hover" else INK_LINKS
         stats = link_stats(result[mode], links + ("input_to_present",))
-        print("   %-5s input_to_present %s unmatched=%d" % (
-            mode, analyze.format_stat(stats["input_to_present"]),
-            result[mode + "_unmatched"]))
+        unmatched = result["hover_unmatched"] if mode == "hover" else result["ink_unmatched"]
+        print("   %-12s input_to_present %s unmatched=%d" % (
+            mode, analyze.format_stat(stats["input_to_present"]), unmatched))
         for link in links:
             print("         %-22s %s" % (link, analyze.format_stat(stats[link])))
 
@@ -264,31 +420,147 @@ def print_pooled(results, conditions):
         print("## condition=%s runs=%d" % (condition, len(selected)))
         if not selected:
             continue
-        for mode, links in (("hover", HOVER_LINKS), ("ink", INK_LINKS)):
-            stats = pooled(selected, mode, links + ("input_to_present",))
-            print("   %-5s input_to_present %s" % (
-                mode, analyze.format_stat(stats["input_to_present"])))
+        for mode in ("hover", "ink", "stroke_start", "contact_move"):
+            links = HOVER_LINKS if mode == "hover" else INK_LINKS
+            print("   %-12s input_to_present %s" % (
+                mode, analyze.format_stat(pooled(selected, mode, ["input_to_present"])["input_to_present"])))
+            stats = pooled(selected, mode, links)
             for link in links:
                 print("         %-22s %s" % (link, analyze.format_stat(stats[link])))
 
 
+def select_runs(directories, include_warmup=False, include_excluded=False):
+    selected = []
+    for directory in directories:
+        run = load_run(directory)
+        if run["meta"].get("excluded") == "1" and not include_excluded:
+            continue
+        if run["meta"].get("warmup") == "1" and not include_warmup:
+            continue
+        selected.append(run)
+    return selected
+
+
+def guard_run(run, logcat_text, package=""):
+    """Judge one run. Return (metrics, reasons); an empty list of reasons passes."""
+    reasons = []
+    for pattern in ABORT_PATTERNS:
+        for line in logcat_text.splitlines():
+            if not pattern.search(line):
+                continue
+            # The SIGABRT and "Abort message:" lines of an app crash do not
+            # always carry the package name, so accept them directly. A
+            # process death line is accepted only for this app.
+            if pattern.pattern == r"has died:" and package \
+                    and package not in line and "librepaint" not in line:
+                continue
+            reasons.append("abort: %s" % line.strip()[:160])
+            break
+        if reasons:
+            break
+
+    events = run["events"]
+    strokes = len(events.get("stroke_begin", []))
+    dabs = len(events.get("stroke_dab", []))
+    paints = len(events.get("stroke_paint", []))
+    ink_inputs = len(events.get("android_ink_input", []))
+    if strokes == 0:
+        reasons.append("no stroke started")
+    else:
+        required = max(2 * strokes, ink_inputs // 4)
+        if dabs < required:
+            reasons.append("too few dabs: %d for %d strokes and %d ink inputs"
+                           % (dabs, strokes, ink_inputs))
+        if paints < strokes:
+            reasons.append("too few stroke paints: %d for %d strokes" % (paints, strokes))
+
+    frames = summarize_frames(run)
+    if frames["presented"] == 0:
+        reasons.append("no display present times")
+    elif frames["frame_ids"] and frames["presented"] < frames["frame_ids"] // 2:
+        # Isolated swaps without a present time are frames the compositor
+        # dropped; they are not displayed, so they do not enter the metric.
+        # Only a mostly missing record, or a long consecutive run, means the
+        # presentation probe failed.
+        reasons.append("present times missing for most frames: %d of %d" % (
+            frames["presented"], frames["frame_ids"]))
+    missing_ids = sorted(int(entry[1]) for entry in events.get("android_present_missing", []))
+    longest_missing = 0
+    run_length = 0
+    previous = None
+    for frame_id in missing_ids:
+        run_length = run_length + 1 if previous is not None and frame_id == previous + 1 else 1
+        previous = frame_id
+        longest_missing = max(longest_missing, run_length)
+    if longest_missing > 30:
+        reasons.append("present times missing for %d consecutive frames" % longest_missing)
+
+    hover, hover_unmatched = match_hover(run)
+    ink, _start, _move, ink_unmatched, contact_frames = match_ink(run)
+    if not hover.get("input_to_present"):
+        reasons.append("no matched hover frames")
+    if not ink.get("input_to_present"):
+        reasons.append("no matched contact frames")
+    if ink_unmatched > max(5, contact_frames // 10):
+        reasons.append("unmatched contact frames: %d" % ink_unmatched)
+
+    metrics = {
+        "strokes": strokes,
+        "dabs": dabs,
+        "stroke_paints": paints,
+        "ink_inputs": ink_inputs,
+        "contact_frames": contact_frames,
+        "hover_samples": len(hover.get("input_to_present", [])),
+        "ink_unmatched": ink_unmatched,
+        "longest_missing_run": longest_missing,
+        "frames": {key: value for key, value in frames.items()
+                   if key != "present_times_ns"},
+    }
+    return metrics, reasons
+
+
+def guard_directory(directory, package=""):
+    logcat = read_text(os.path.join(directory, "logcat.txt"))
+    try:
+        run = load_run(directory)
+    except Exception as error:
+        return {
+            "ok": False,
+            "reasons": ["cannot read the probe record: %s" % error],
+            "frames": {},
+        }
+    metrics, reasons = guard_run(run, logcat, package)
+    metrics["ok"] = not reasons
+    metrics["reasons"] = reasons
+    return metrics
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runs", nargs="+")
+    parser.add_argument("runs", nargs="*")
     parser.add_argument("--json")
     parser.add_argument("--include-warmup", action="store_true")
     parser.add_argument("--include-excluded", action="store_true")
     parser.add_argument("--conditions", default="on,off")
+    parser.add_argument("--guard", metavar="RUN_DIR",
+                        help="judge one run and print JSON; exit 3 when it fails")
+    parser.add_argument("--package", default="")
     args = parser.parse_args()
 
-    results = []
+    if args.guard:
+        metrics = guard_directory(args.guard, args.package)
+        print(json.dumps(metrics, indent=2, sort_keys=True))
+        sys.exit(0 if metrics["ok"] else 3)
+
     for directory in args.runs:
-        run = load_run(directory)
-        if run["meta"].get("excluded") == "1" and not args.include_excluded:
-            print("-- %s excluded: %s" % (run["name"], run["meta"].get("exclude_reason", "")))
-            continue
-        if not args.include_warmup and run["meta"].get("warmup") == "1":
-            continue
+        meta = read_meta(directory)
+        if meta.get("excluded") == "1" and not args.include_excluded:
+            print("-- %s excluded: %s" % (
+                os.path.basename(os.path.normpath(directory)),
+                meta.get("exclude_reason", "")))
+
+    results = []
+    for run in select_runs(args.runs, args.include_warmup, args.include_excluded):
         result = collect(run)
         results.append(result)
         print_run(result)
@@ -304,8 +576,13 @@ def main():
                     "meta": result["meta"],
                     "hover": link_stats(result["hover"], HOVER_LINKS + ("input_to_present",)),
                     "ink": link_stats(result["ink"], INK_LINKS + ("input_to_present",)),
+                    "stroke_start": link_stats(
+                        result["stroke_start"], INK_LINKS + ("input_to_present",)),
+                    "contact_move": link_stats(
+                        result["contact_move"], INK_LINKS + ("input_to_present",)),
                     "hover_unmatched": result["hover_unmatched"],
                     "ink_unmatched": result["ink_unmatched"],
+                    "contact_frames": result["contact_frames"],
                     "frames": {
                         key: value for key, value in result["frames"].items()
                         if key != "present_times_ns"
@@ -321,10 +598,11 @@ def main():
                                    if result["meta"].get("condition") == condition
                                    and result["meta"].get("warmup") != "1"
                                    for value in result[mode].get(link, [])]
-                            for link in (HOVER_LINKS if mode == "hover" else INK_LINKS) + ("input_to_present",)
+                            for link in (HOVER_LINKS if mode == "hover" else INK_LINKS)
+                            + ("input_to_present",)
                         }),
                         (HOVER_LINKS if mode == "hover" else INK_LINKS) + ("input_to_present",))
-                    for mode in ("hover", "ink")
+                    for mode in ("hover", "ink", "stroke_start", "contact_move")
                 }
                 for condition in conditions
             },

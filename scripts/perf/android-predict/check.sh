@@ -87,8 +87,10 @@ if [[ -z "$apk" ]]; then
         # a debuggable process, so this build marks the release APK debuggable
         # through the Gradle property read by packaging/android/apk/build.gradle.
         export ORG_GRADLE_PROJECT_librepaintDebuggable=1
-        mapfile -t product < <(cd "$repo_root" && scripts/build-incremental android package-product)
-        apk=${product[-2]}
+        (cd "$repo_root" && scripts/build-incremental android package-product >/dev/null)
+        build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
+        apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
+            -maxdepth 1 -type f -name '*-release-unsigned.apk' -print -quit)
     else
         build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
         apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
@@ -244,7 +246,24 @@ with open(out, "w", encoding="utf-8") as handle:
     def release():
         inject(["0x1", "0x14a", "0", "0x1", "0x140", "0", "0x0", "0x0", "0"])
 
+    def hover(x, y):
+        # BTN_TOOL_PEN without BTN_TOUCH is an in-range, not in-contact pen.
+        inject(["0x1", "0x140", "1", "0x3", "0x0", x, "0x3", "0x1", y,
+                "0x0", "0x0", "0"])
+
+    def hover_to(x, y):
+        hover(x, y)
+
     delay(1000)
+    # A stylus in range without contact exercises the production hover bridge.
+    # A hover before every press also keeps the input device stable: the first
+    # press on a new device only switches the tool and ends that stroke.
+    hover(x_at(20), y_at(30))
+    for percent in range(25, 75, 5):
+        delay(16)
+        hover_to(x_at(percent), y_at(30))
+    delay(50)
+
     # Warm-up tap: the first press switches the tool to this stylus device.
     press(x_at(30), y_at(30))
     release()
@@ -253,6 +272,8 @@ with open(out, "w", encoding="utf-8") as handle:
     for x1p, y1p, x2p, y2p, moves, pause_ms in PERCENTAGES:
         x1, y1 = x_at(x1p), y_at(y1p)
         x2, y2 = x_at(x2p), y_at(y2p)
+        hover_to(x1, y1)
+        delay(20)
         press(x1, y1)
         for index in range(1, moves + 1):
             delay(9)
@@ -262,7 +283,9 @@ with open(out, "w", encoding="utf-8") as handle:
         if pause_ms > 0:
             delay(pause_ms)
         release()
+        hover_to(x2, y2)
         delay(300)
+    inject(["0x1", "0x140", "0", "0x0", "0x0", "0"])
 PY
 }
 
@@ -366,4 +389,46 @@ if (( judge_status != 0 )); then
     echo "error: the Android prediction check failed; see $result" >&2
     exit 1
 fi
+
+# Contract check for the production hover bridge: the hover must reach the app,
+# and a hover before each press must leave the ink input device unchanged so
+# every measured stroke paints (a separate hover device would make each press
+# the first press on a new device, which Krita ends after one dab).
+python3 - "$result/latency.csv" <<'PY'
+import bisect
+import sys
+
+path = sys.argv[1]
+events = []
+with open(path, encoding="utf-8") as handle:
+    for line in handle:
+        if line.startswith("#") or line.startswith("time,"):
+            continue
+        fields = line.split(",")
+        events.append((int(fields[0]), fields[1], int(float(fields[2]))))
+
+def times(name):
+    return [time for time, event, _x in events if event == name]
+
+starts = times("stroke_begin")
+releases = [time for time, event, x in events if event == "qt_event" and x == 4]
+dabs = times("stroke_dab")
+hover = times("android_hover_input")
+
+if not hover:
+    sys.exit("bridge contract failed: no android_hover_input marks")
+if not starts:
+    sys.exit("bridge contract failed: no stroke started")
+
+counts = []
+for start in starts:
+    index = bisect.bisect_right(releases, start)
+    end = releases[index] if index < len(releases) else start + 10_000_000_000
+    counts.append(sum(1 for dab in dabs if start <= dab < end))
+
+if sum(counts) < 2 * (len(starts) - 1):
+    sys.exit("bridge contract failed: dabs per stroke %s" % counts)
+print("bridge: hover=%d dabs_per_stroke=%s" % (len(hover), counts))
+PY
+
 echo "pass: $result"
