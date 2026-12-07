@@ -379,14 +379,14 @@ void KisOpenGLChildWindowCanvas::paintFrame()
     const QSize windowSize = (QSizeF(d->surface->size()) * devicePixelRatioF()).toSize();
     gl->glViewport(0, 0, windowSize.width(), windowSize.height());
 
-    const GLuint defaultFramebuffer = context->defaultFramebufferObject();
+    const GLuint frameTarget = d->surface->frameTargetFramebuffer();
 #if defined(GL_READ_FRAMEBUFFER) && defined(GL_DRAW_FRAMEBUFFER)
     gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, d->fbo->handle());
-    gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, defaultFramebuffer);
+    gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameTarget);
     gl->glBlitFramebuffer(0, 0, fboSize.width(), fboSize.height(),
                           0, 0, fboSize.width(), fboSize.height(),
                           GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    gl->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebuffer);
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, frameTarget);
 #else
     QOpenGLFramebufferObject::blitFramebuffer(nullptr, QRect(QPoint(), fboSize),
                                               d->fbo.data(), QRect(QPoint(), fboSize),

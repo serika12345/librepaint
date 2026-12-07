@@ -13,6 +13,10 @@
 #include <QSurfaceFormat>
 #include <QWidget>
 
+#ifdef Q_OS_WIN
+#include "opengl/KisDxgiFlipPresenter.h"
+#endif
+
 KisCanvasSurfaceWindow::KisCanvasSurfaceWindow()
 {
     // Wayland reports update times through the frame callback of the surface
@@ -36,6 +40,15 @@ KisCanvasSurfaceWindow::KisCanvasSurfaceWindow()
 
 KisCanvasSurfaceWindow::~KisCanvasSurfaceWindow()
 {
+#ifdef Q_OS_WIN
+    if (m_presenter) {
+        // Unregistering the interop objects needs the canvas context.
+        if (m_context && m_context->isValid() && m_context->makeCurrent(this)) {
+            m_presenter->release();
+        }
+        m_presenter.reset();
+    }
+#endif
     if (m_context) {
         if (m_context->surface() == this && QOpenGLContext::currentContext() == m_context) {
             m_context->doneCurrent();
@@ -121,6 +134,16 @@ void KisCanvasSurfaceWindow::doneCurrent()
     }
 }
 
+GLuint KisCanvasSurfaceWindow::frameTargetFramebuffer() const
+{
+#ifdef Q_OS_WIN
+    if (m_presenter && m_presenter->isFrameLocked()) {
+        return m_presenter->targetFramebuffer();
+    }
+#endif
+    return m_context ? m_context->defaultFramebufferObject() : 0;
+}
+
 void KisCanvasSurfaceWindow::requestFrame()
 {
     if (!isExposed()) {
@@ -149,16 +172,52 @@ bool KisCanvasSurfaceWindow::beginFrame()
     if (m_beginFrameHook) {
         return m_beginFrameHook();
     }
-    return makeCurrent();
+    if (!makeCurrent()) {
+        return false;
+    }
+
+#ifdef Q_OS_WIN
+    if (!m_presenterChecked) {
+        m_presenterChecked = true;
+        m_presenter = KisDxgiFlipPresenter::createForWindow(this);
+    }
+    if (m_presenter) {
+        switch (m_presenter->beginFrame()) {
+        case KisDxgiFlipPresenter::BeginResult::Ready:
+            return true;
+        case KisDxgiFlipPresenter::BeginResult::Skip:
+            // The previous frame still waits for its display. Draw nothing
+            // here; the pacer aims the next frame at a later blank.
+            doneCurrent();
+            return false;
+        case KisDxgiFlipPresenter::BeginResult::Fallback:
+            // The presenter stopped and released its device; the rest of the
+            // session presents with the WGL SwapBuffers path.
+            m_presenter.reset();
+            break;
+        }
+    }
+#endif
+
+    return true;
 }
 
 void KisCanvasSurfaceWindow::endFrame()
 {
     if (m_endFrameHook) {
         m_endFrameHook();
-    } else if (m_context && QOpenGLContext::currentContext() == m_context) {
-        m_context->swapBuffers(this);
+        return;
     }
+    if (!m_context || QOpenGLContext::currentContext() != m_context) {
+        return;
+    }
+#ifdef Q_OS_WIN
+    if (m_presenter && m_presenter->isFrameLocked()) {
+        m_presenter->endFrame();
+        return;
+    }
+#endif
+    m_context->swapBuffers(this);
 }
 
 void KisCanvasSurfaceWindow::drawFrame()

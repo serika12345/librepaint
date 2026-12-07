@@ -7,13 +7,16 @@
 #define KIS_CANVAS_SURFACE_WINDOW_H
 
 #include <QWindow>
+#include <qopengl.h>
 
 #include <functional>
+#include <memory>
 
 #include "kritaui_export.h"
 
 class QOpenGLContext;
 class QWidget;
+class KisDxgiFlipPresenter;
 
 /**
  * The native child window that shows the canvas with OpenGL.
@@ -48,6 +51,13 @@ public:
     QOpenGLContext *context();
     bool makeCurrent();
     void doneCurrent();
+
+    /**
+     * The framebuffer that the canvas draws this frame into. On Windows this
+     * is the DXGI flip swap chain's interop framebuffer while that presents,
+     * and the window's default framebuffer otherwise.
+     */
+    GLuint frameTargetFramebuffer() const;
 
     void requestFrame();
 
@@ -94,6 +104,10 @@ private:
     bool m_compositorFrameCallbacks = false;
     bool m_drawing = false;
     bool m_pending = false;
+#ifdef Q_OS_WIN
+    std::unique_ptr<KisDxgiFlipPresenter> m_presenter;
+    bool m_presenterChecked = false;
+#endif
 };
 
 #endif // KIS_CANVAS_SURFACE_WINDOW_H

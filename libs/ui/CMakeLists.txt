@@ -2000,6 +2000,7 @@ set(kritaui_LIB_SRCS
     opengl/kis_opengl_canvas2.cpp
     opengl/KisOpenGLChildWindowCanvas.cpp
     opengl/KisCanvasSurfaceWindow.cpp
+    opengl/KisDxgiFlipPresenter.cpp
     opengl/kis_opengl_canvas_debugger.cpp
     opengl/kis_opengl_image_textures.cpp
     opengl/kis_texture_tile.cpp
@@ -2223,6 +2224,7 @@ if(WIN32)
     set(kritaui_LIB_SRCS
         ${kritaui_LIB_SRCS}
         dialogs/KisDlgCustomTabletResolution.cpp
+        opengl/KisDxgiFlipPresenterWindows.cpp
         )
 endif()
 
@@ -2471,8 +2473,9 @@ endif()
 
 if(WIN32)
     # d3d11 supplies ID3D11Device1 for the L1 H1 (frames queued ahead) switch;
-    # dwmapi reports the display refresh for KisCanvasFramePacer.
-    target_link_libraries(kritaapplicationui PRIVATE dxgi d3d11 dwmapi)
+    # dwmapi reports the display refresh for KisCanvasFramePacer. The DXGI
+    # flip presenter resolves wglGetProcAddress from opengl32.
+    target_link_libraries(kritaapplicationui PRIVATE dxgi d3d11 dwmapi opengl32)
 
     # Private headers are needed for:
     #    * KisDlgCustomTabletResolution
