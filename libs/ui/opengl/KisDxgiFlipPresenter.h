@@ -8,6 +8,7 @@
 
 #include "kritaui_export.h"
 
+#include <QByteArray>
 #include <QElapsedTimer>
 #include <QSize>
 #include <qopengl.h>
@@ -100,11 +101,19 @@ public:
     ~KisDxgiFlipPresenter();
 
     /**
-     * A presenter for the window when the platform, the WGL extension and
-     * D3D11 allow it, or null. The GL context of the window must be current.
-     * LIBREPAINT_WINDOWS_DXGI_FLIP=0 forces the WGL path.
+     * A presenter for the window when LIBREPAINT_WINDOWS_DXGI_FLIP=1 selects
+     * the DXGI flip path and the platform, the WGL extension and D3D11 allow
+     * it, or null. The default is the WGL SwapBuffers path. The GL context of
+     * the window must be current.
      */
     static std::unique_ptr<KisDxgiFlipPresenter> createForWindow(QWindow *window);
+
+    /**
+     * True when the LIBREPAINT_WINDOWS_DXGI_FLIP value selects the DXGI flip
+     * path. Only "1" selects it; an unset value or any other value keeps the
+     * WGL path.
+     */
+    static bool dxgiFlipEnabled(const QByteArray &switchValue);
 
     /**
      * Locks the back buffer when the frame latency waitable object is already

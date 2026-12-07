@@ -64,15 +64,25 @@ KisDxgiFlipPresenter::~KisDxgiFlipPresenter()
     release();
 }
 
+bool KisDxgiFlipPresenter::dxgiFlipEnabled(const QByteArray &switchValue)
+{
+    return switchValue == "1";
+}
+
 std::unique_ptr<KisDxgiFlipPresenter> KisDxgiFlipPresenter::createForWindow(QWindow *window)
 {
 #ifdef Q_OS_WIN
-    if (qEnvironmentVariableIsSet("LIBREPAINT_WINDOWS_DXGI_FLIP")
-        && qgetenv("LIBREPAINT_WINDOWS_DXGI_FLIP") == "0") {
-        // x = 1 selects the DXGI flip path; extra bit 1 = the switch forced
-        // the WGL path and bit 2 = the platform lacked the path.
+    // TODO(perf): The DXGI flip path is a prototype kept behind the switch
+    // and the WGL SwapBuffers path is the default: the 2026-12-07 comparison
+    // with ac power measured this path 18.5 ms slower in the hover median
+    // and 9.0 ms slower in the ink median. Delete the path when no
+    // measurement at the end of Windows stage 3 (shortening the ink path)
+    // shows it beating WGL in both the median and the P95.
+    if (!dxgiFlipEnabled(qgetenv("LIBREPAINT_WINDOWS_DXGI_FLIP"))) {
+        // x = 1 selects the DXGI flip path; extra bit 1 = the switch did not
+        // select it and bit 2 = the platform lacked the path.
         KisLatencyProbe::mark("dxgi_present_path", 0, 0, 1);
-        qInfo() << "Canvas present path: WGL SwapBuffers (LIBREPAINT_WINDOWS_DXGI_FLIP=0)";
+        qInfo() << "Canvas present path: WGL SwapBuffers (LIBREPAINT_WINDOWS_DXGI_FLIP=1 selects the DXGI flip)";
         return {};
     }
 

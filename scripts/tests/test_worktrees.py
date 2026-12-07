@@ -322,6 +322,16 @@ class StoreHygieneWorktreeTests(RepositoryCase):
             problems = hygiene.worktree_problems(self.repo)
         self.assertTrue(any("worktree inside-repo" in message for message, _ in problems))
 
+    def test_linked_worktree_is_not_inside_itself(self):
+        # A command run in a linked worktree inspects that worktree as its
+        # root; the worktree is outside the main repository, so it must not be
+        # reported as inside it.
+        path = self.ready_worktree("linked")
+        with mock.patch.dict(os.environ, self.env):
+            report = worktree_gc.classify(root=path, proc_entries=lambda: [])
+        entries = {entry["path"]: entry for entry in report["entries"]}
+        self.assertNotEqual(entries[path]["category"], "inside-repo")
+
     def test_eligible_is_only_a_warning(self):
         self.ready_worktree("eligible")
         with mock.patch.dict(os.environ, self.env):
