@@ -374,11 +374,52 @@ class BatteryPowerTest(unittest.TestCase):
         path = os.path.join(ROOT, "scripts", "perf", "pen-latency", "surface_state.ps1")
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
-        for column in ("battery_status", "battery_charge_pct", "power_plan", "power_saving"):
+        for column in ("battery_status", "battery_charge_pct", "power_plan",
+                       "power_plan_guid", "power_saving"):
             self.assertIn("'" + column + "'", text)
         self.assertIn("Win32_Battery", text)
         self.assertIn("Win32_PowerPlan", text)
         self.assertIn("GetSystemPowerStatus", text)
+        self.assertIn("UTF8Encoding $false", text)
+
+
+class PowerPlanColumnTest(unittest.TestCase):
+    """A localized plan name is UTF-8 text and its GUID is a separate column."""
+
+    HEADER = ("time,phase,max_temp_c,processor_performance_pct,total_cpu_pct,"
+              "top_processes,battery_status,battery_charge_pct,power_plan,"
+              "power_plan_guid,power_saving")
+    PLAN = "\u30d0\u30e9\u30f3\u30b9"
+    GUID = "381b4222-f694-41f0-9685-ff5bb260df2e"
+
+    def write_run(self, path):
+        with open(os.path.join(path, "surface-state.csv"), "w", encoding="utf-8",
+                  newline="") as handle:
+            handle.write(self.HEADER + "\n")
+            handle.write("2026-12-08T12:00:00,during,40,90,10,none,2,90,%s,%s,off\n"
+                         % (self.PLAN, self.GUID))
+
+    def test_a_japanese_plan_name_and_guid_reach_the_summary(self):
+        with tempfile.TemporaryDirectory() as root:
+            for number in (1, 2):
+                path = os.path.join(root, "h", "T-20261208-120000-%d" % number)
+                os.makedirs(path)
+                open(os.path.join(path, "capture.csv"), "w").close()
+                with open(os.path.join(path, "meta.txt"), "w") as handle:
+                    handle.write("surface_state_mode=light\n")
+                self.write_run(path)
+            host = {"name": "h", "kind": "windows", "capture_offset_ms": 0,
+                    "targets": [{"name": "T"}]}
+            with mock.patch.object(run.capture_analyze, "analyze_run",
+                                   side_effect=[fake_run("low", 55.0, 61.0) for _ in (1, 2)]):
+                summary = run.summarize(root, [host], SCENARIO)
+        data = summary["hosts"]["h"]["targets"]["T"]
+        self.assertEqual(data["metrics"]["hover.input_to_capture"]["runs"], 2)
+        self.assertEqual(data["battery_off_ac"], 0)
+        self.assertEqual(data["device_readings_missing"], 0)
+        for entry in data["runs"]:
+            self.assertEqual(
+                entry["surface_state"]["during_min_processor_performance_pct"], "90")
 
 
 class InkDetectionTest(unittest.TestCase):
