@@ -1357,6 +1357,12 @@ void KisCanvas2::requestCanvasUpdateMaybeCompressed()
     m_d->canvasUpdateCompressor.start();
 }
 
+bool KisCanvas2::defersCanvasUpdateForBusyWidget(bool drawsImmediately,
+                                                 bool canvasBusy)
+{
+    return !drawsImmediately && canvasBusy;
+}
+
 void KisCanvas2::slotDoCanvasUpdate()
 {
     KisLatencyProbe::mark("canvas_update_dispatch");
@@ -1371,7 +1377,8 @@ void KisCanvas2::slotDoCanvasUpdate()
      * context current. We hope that currently active context will be Qt's one,
      * which is shared with our own.
      */
-    if (m_d->canvasWidget->isBusy()) {
+    if (defersCanvasUpdateForBusyWidget(m_d->canvasDrawsImmediately,
+                                        m_d->canvasWidget->isBusy())) {
         KisLatencyProbe::mark("canvas_busy_defer");
         // just restarting the timer
         m_d->canvasUpdateCompressor.start();

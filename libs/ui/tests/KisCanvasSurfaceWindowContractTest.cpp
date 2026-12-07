@@ -20,6 +20,8 @@
 
 #include "opengl/KisCanvasSurfaceWindow.h"
 
+#include "canvas/kis_canvas2.h"
+
 namespace
 {
 
@@ -135,6 +137,10 @@ private Q_SLOTS:
     void reportsAFrameThatTheTargetDidNotTake();
     void drawsOneFrameForUpdatesPendingInOneTurn();
     void doesNotDrawWithoutPendingWork();
+    void drawsImmediatelyOnWaylandOnly();
+    void keepsSwapIntervalZeroForImmediateDraw();
+    void drawsRequestDuringImmediatePaintAfterIt();
+    void doesNotDeferABusyCanvasForImmediateDraw();
 };
 
 void KisCanvasSurfaceWindowContractTest::forwardsPointerEventsWithTheWidgetLocalPosition()
@@ -323,6 +329,65 @@ void KisCanvasSurfaceWindowContractTest::doesNotDrawWithoutPendingWork()
 
     QCOMPARE(paints, 0);
     QCOMPARE(swapped.count(), 0);
+}
+
+void KisCanvasSurfaceWindowContractTest::drawsImmediatelyOnWaylandOnly()
+{
+    QVERIFY(KisCanvasSurfaceWindow::platformDrawsImmediately(QStringLiteral("wayland")));
+    QVERIFY(!KisCanvasSurfaceWindow::platformDrawsImmediately(QStringLiteral("xcb")));
+}
+
+void KisCanvasSurfaceWindowContractTest::keepsSwapIntervalZeroForImmediateDraw()
+{
+    KisCanvasSurfaceWindow window;
+    window.setImmediateDrawForTest(true);
+
+    QVERIFY(window.drawsImmediately());
+    QCOMPARE(window.format().swapInterval(), 0);
+}
+
+void KisCanvasSurfaceWindowContractTest::drawsRequestDuringImmediatePaintAfterIt()
+{
+    KisCanvasSurfaceWindow window;
+    window.setImmediateDrawForTest(true);
+    window.setFrameHooksForTest([] { return true; }, [] {});
+    window.setFrameWorkCallback([] { return true; });
+
+    QList<int> frames;
+    int paints = 0;
+    bool paintedDuringPaint = false;
+    window.setPaintCallback([&] {
+        frames.append(++paints);
+        if (paints == 1) {
+            window.requestFrame();
+            paintedDuringPaint = paints != 1;
+        }
+    });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::processEvents();
+
+    paints = 0;
+    frames.clear();
+    QSignalSpy swapped(&window, &KisCanvasSurfaceWindow::frameSwapped);
+
+    window.requestFrame();
+    QCOMPARE(paints, 0);
+    QTRY_COMPARE(paints, 2);
+
+    QVERIFY(!paintedDuringPaint);
+    QCOMPARE(swapped.count(), 2);
+    QCOMPARE(frames, (QList<int>{1, 2}));
+}
+
+void KisCanvasSurfaceWindowContractTest::doesNotDeferABusyCanvasForImmediateDraw()
+{
+    QVERIFY(!KisCanvas2::defersCanvasUpdateForBusyWidget(true, true));
+    QVERIFY(!KisCanvas2::defersCanvasUpdateForBusyWidget(true, false));
+    QVERIFY(KisCanvas2::defersCanvasUpdateForBusyWidget(false, true));
+    QVERIFY(!KisCanvas2::defersCanvasUpdateForBusyWidget(false, false));
 }
 
 int main(int argc, char *argv[])

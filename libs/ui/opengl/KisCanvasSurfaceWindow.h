@@ -99,6 +99,12 @@ public:
     /// Test seam: force the immediate Wayland draw on another platform.
     void setImmediateDrawForTest(bool enabled);
 
+    /**
+     * True when a window on the given platform name draws as soon as an
+     * update is pending. Wayland is the platform that does.
+     */
+    static bool platformDrawsImmediately(const QString &platformName);
+
 Q_SIGNALS:
     void frameIssued();
     void frameSwapped();
@@ -123,6 +129,7 @@ private:
     bool beginFrame();
     void endFrame();
     void drawFrame();
+    void requestImmediateRetry();
 #ifdef Q_OS_WIN
     void ensurePresenter();
     void pollGpuDone();
@@ -138,6 +145,7 @@ private:
     std::function<void()> m_endFrameHook;
     bool m_immediateDraw = false;
     bool m_frameScheduled = false;
+    bool m_retryingFrame = false;
     bool m_drawing = false;
     bool m_pending = false;
 #ifdef Q_OS_WIN
