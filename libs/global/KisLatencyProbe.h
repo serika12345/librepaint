@@ -44,11 +44,19 @@ class QCoreApplication;
  * taken from the record that recordAndroidTouchEventTime stores for the
  * platform touch event, and android_ink_device records the same device
  * identity at a press. KisAndroidPresentationProbe (libs/ui/opengl) adds
- * android_present_available, android_present_clock, android_egl_surface,
- * android_timestamps_enabled, android_frame_id (x = frame id),
- * android_present (x = frame id, y = EGL display present time in nanoseconds,
- * extra = composition latch time), android_compose_start and
- * android_present_missing.
+ * android_present_available, android_present_clock, android_timestamp_support,
+ * android_compositor_timing (x = composite interval, y = composite-to-present
+ * latency, extra = composite deadline, all in nanoseconds),
+ * android_swap_interval (x = requested interval, y = EGL_SWAP_BEHAVIOR,
+ * extra = the eglSwapInterval result), android_swap_interval_context,
+ * android_frame_rate_request (x = requested Hz, y = 1 when the SurfaceView was
+ * found, extra = 1 when setFrameRate was called), android_egl_surface,
+ * android_timestamps_enabled, android_frame_id (x = frame id), android_present
+ * (x = frame id, y = EGL display present time in nanoseconds, extra =
+ * composition latch time), android_compose_start, android_requested_present,
+ * android_render_complete (GPU finish), android_dequeue_ready,
+ * android_compose_gpu_finished and android_present_missing (all frame marks
+ * carry the frame id in x and the timestamp in y, in nanoseconds).
  *
  * The canvas update path records where an update stopped before a paint.
  * outline_state (one per outline request) uses extra bit 1 = the tool supports

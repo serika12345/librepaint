@@ -19,6 +19,13 @@ here are:
 - android_present: x = frame id, y = EGL display present time in nanoseconds,
   extra = composition latch time; android_compose_start: x = frame id,
   y = first composition start time.
+- android_render_complete, android_requested_present, android_dequeue_ready
+  and android_compose_gpu_finished: x = frame id, y = the timestamp in
+  nanoseconds. They separate the GPU finish, the queue time, the buffer
+  handoff and the composition GPU finish inside swap -> latch -> present.
+- android_compositor_timing, android_swap_interval, android_timestamp_support
+  and android_frame_rate_request: one mark per process with the display path
+  settings of that run.
 - android_present_missing: x = a frame id whose timestamps did not arrive.
 
 Hover keeps the input-centric chain: an input is matched to the first frame
@@ -59,11 +66,20 @@ HOVER_LINKS = (
     "delivery_to_outline",
     "outline_to_paint",
     "paint_to_swap",
+    "swap_to_render_complete",
+    "render_complete_to_latch",
+    "requested_present_to_latch",
     "swap_to_latch",
     "latch_to_compose_start",
     "compose_start_to_present",
     "latch_to_present",
     "swap_to_present",
+    "dequeue_ready_to_swap",
+    "dequeue_ready_to_render_complete",
+    "swap_to_requested_present",
+    "requested_present_to_present",
+    "latch_to_compose_gpu_finished",
+    "compose_gpu_finished_to_present",
 )
 INK_LINKS = (
     "input_to_delivery",
@@ -71,6 +87,9 @@ INK_LINKS = (
     "stroke_to_projection",
     "projection_to_paint",
     "paint_to_swap",
+    "swap_to_render_complete",
+    "render_complete_to_latch",
+    "requested_present_to_latch",
     "swap_to_latch",
     "latch_to_compose_start",
     "compose_start_to_present",
@@ -181,6 +200,13 @@ def load_run(directory):
     compose_starts = {}
     for entry in events.get("android_compose_start", []):
         compose_starts[int(entry[1])] = int(entry[2])
+    # Frame timestamps added for the swap -> latch investigation. Runs
+    # recorded before these marks have empty maps and the links are skipped.
+    frame_times = {}
+    for event in ("android_render_complete", "android_requested_present",
+                  "android_dequeue_ready", "android_compose_gpu_finished"):
+        frame_times[event] = {int(entry[1]): int(entry[2])
+                              for entry in events.get(event, [])}
 
     frame_ids = events.get("android_frame_id", [])
     frame_swaps = events.get("frame_swapped", [])
@@ -196,9 +222,14 @@ def load_run(directory):
         "ticks_per_ms": ticks_per_ms,
         "presents": presents,
         "compose_starts": compose_starts,
+        "frame_times": frame_times,
         "frame_swaps": frame_swaps,
         "frame_ids": frame_ids,
         "missing": missing,
+        "settings": {name: events.get(name, [])[-1] if events.get(name) else None
+                     for name in ("android_compositor_timing", "android_swap_interval",
+                                  "android_swap_interval_context", "android_timestamp_support",
+                                  "android_frame_rate_request", "android_present_clock")},
     }
     run["swaps_by_frame"] = swaps_by_frame(run)
     return run
@@ -211,6 +242,43 @@ def frame_for_swap(run, swap_time):
         return None
     frame_id = int(id_entry[1])
     return run["presents"].get(frame_id)
+
+
+def frame_links(run, swap, present):
+    """Return the buffer handoff links of one presented frame.
+
+    The timeline is dequeue (the app got a buffer), rendering complete (the
+    GPU fence signalled), swap (the app queued the frame), requested present
+    (the platform's target present time), composition latch and display
+    present. A link is kept only when both ends are known and ordered.
+    """
+    display = present["present_ns"]
+    latch = present["latch_ns"]
+    frame_id = present["frame_id"]
+    dequeue = run["frame_times"]["android_dequeue_ready"].get(frame_id, 0)
+    render = run["frame_times"]["android_render_complete"].get(frame_id, 0)
+    requested = run["frame_times"]["android_requested_present"].get(frame_id, 0)
+    compose_gpu = run["frame_times"]["android_compose_gpu_finished"].get(frame_id, 0)
+
+    values = {}
+
+    def add(name, start, end):
+        if start > 0 and end > 0 and end >= start:
+            values[name] = (end - start) / 1e6
+
+    add("dequeue_ready_to_swap", dequeue, swap)
+    add("dequeue_ready_to_render_complete", dequeue, render)
+    add("swap_to_render_complete", swap, render)
+    if latch > 0:
+        add("render_complete_to_latch", render, latch)
+    add("swap_to_requested_present", swap, requested)
+    if requested > 0:
+        add("requested_present_to_latch", requested, latch)
+        add("requested_present_to_present", requested, display)
+    if latch > 0:
+        add("latch_to_compose_gpu_finished", latch, compose_gpu)
+        add("compose_gpu_finished_to_present", compose_gpu, display)
+    return values
 
 
 def match_hover(run):
@@ -257,6 +325,8 @@ def match_hover(run):
             if compose is not None and latch <= compose <= present_ns:
                 samples["latch_to_compose_start"].append((compose - latch) / 1e6)
                 samples["compose_start_to_present"].append((present_ns - compose) / 1e6)
+        for name, value in frame_links(run, swap[0], present).items():
+            samples[name].append(value)
         samples["input_to_present"].append((present_ns - kernel_ns) / 1e6)
     return samples, unmatched
 
@@ -336,6 +406,7 @@ def match_ink(run):
             if compose is not None and latch <= compose <= display:
                 values["latch_to_compose_start"] = (compose - latch) / 1e6
                 values["compose_start_to_present"] = (display - compose) / 1e6
+        values.update(frame_links(run, swap, present))
 
         index = stroke_index(spans, begin)
         for link, value in values.items():
@@ -362,6 +433,8 @@ def summarize_frames(run):
         "missing": run["missing"],
         "present_interval_ms": analyze.describe(intervals),
         "present_times_ns": presents,
+        "timestamp_marks": {name: len(values)
+                            for name, values in run["frame_times"].items()},
     }
 
 
@@ -379,6 +452,7 @@ def collect(run):
         "ink_unmatched": ink_unmatched,
         "contact_frames": frames,
         "frames": summarize_frames(run),
+        "settings": run["settings"],
     }
 
 
@@ -394,6 +468,15 @@ def print_run(result):
     print("   frames: swaps=%d ids=%d presented=%d missing=%d interval=%s" % (
         frames["swaps"], frames["frame_ids"], frames["presented"], frames["missing"],
         analyze.format_stat(frames["present_interval_ms"])))
+    if any(frames.get("timestamp_marks", {}).values()):
+        print("   timestamps: %s" % " ".join(
+            "%s=%d" % (name.replace("android_", ""), count)
+            for name, count in sorted(frames["timestamp_marks"].items())))
+    for name, entry in sorted(result["settings"].items()):
+        if entry is None:
+            continue
+        print("   setting %s: x=%s y=%s extra=%s" % (
+            name.replace("android_", ""), entry[1], entry[2], entry[3]))
     for mode in ("hover", "ink", "stroke_start", "contact_move"):
         links = HOVER_LINKS if mode == "hover" else INK_LINKS
         stats = link_stats(result[mode], links + ("input_to_present",))
@@ -475,6 +558,13 @@ def guard_run(run, logcat_text, package=""):
             reasons.append("too few stroke paints: %d for %d strokes" % (paints, strokes))
 
     frames = summarize_frames(run)
+    # The frame pipeline marks are what separates the GPU finish, the queue
+    # time and the composition latch; a run without them cannot answer where
+    # the frame waited.
+    if frames["presented"] and not events.get("android_render_complete"):
+        reasons.append("no rendering complete timestamps")
+    if frames["presented"] and not events.get("android_requested_present"):
+        reasons.append("no requested present timestamps")
     if frames["presented"] == 0:
         reasons.append("no display present times")
     elif frames["frame_ids"] and frames["presented"] < frames["frame_ids"] // 2:
@@ -583,6 +673,10 @@ def main():
                     "hover_unmatched": result["hover_unmatched"],
                     "ink_unmatched": result["ink_unmatched"],
                     "contact_frames": result["contact_frames"],
+                    "settings": {
+                        name: entry[1:] if entry else None
+                        for name, entry in result["settings"].items()
+                    },
                     "frames": {
                         key: value for key, value in result["frames"].items()
                         if key != "present_times_ns"

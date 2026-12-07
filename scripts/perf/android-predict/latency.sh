@@ -23,6 +23,7 @@ usage() {
     cat >&2 <<'EOF'
 usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--package ID] [--conditions both|on|off] [--out DIR]
+                  [--env NAME=VALUE] [--trace] [--trace-seconds N]
 EOF
     exit 2
 }
@@ -48,6 +49,9 @@ do_build=1
 runs=10
 conditions=both
 result=
+experiment_env=()
+do_trace=0
+trace_seconds=0
 
 while (( $# > 0 )); do
     case "$1" in
@@ -58,6 +62,16 @@ while (( $# > 0 )); do
         --package) [[ $# -ge 2 ]] || usage; package=$2; shift 2 ;;
         --conditions) [[ $# -ge 2 ]] || usage; conditions=$2; shift 2 ;;
         --out) [[ $# -ge 2 ]] || usage; result=$2; shift 2 ;;
+        --env)
+            [[ $# -ge 2 && "$2" == *=* ]] || usage
+            experiment_env+=("$2")
+            shift 2 ;;
+        --trace) do_trace=1; shift ;;
+        --trace-seconds)
+            [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
+            do_trace=1
+            trace_seconds=$2
+            shift 2 ;;
         -h|--help) usage ;;
         *) usage ;;
     esac
@@ -177,9 +191,16 @@ focus_is_app() {
 start_app() {
     local prediction=$1
     local latency=$2
+    local extras=(--es LIBREPAINT_LATENCY_LOG "$latency"
+                  --es LIBREPAINT_STROKE_PREDICTION "$prediction")
+    # MainActivity copies debuggable LIBREPAINT_* intent extras into the
+    # process environment. The display path experiments are read there.
+    local item
+    for item in "${experiment_env[@]}"; do
+        extras+=(--es "${item%%=*}" "${item#*=}")
+    done
     "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \
-        --es LIBREPAINT_LATENCY_LOG "$latency" \
-        --es LIBREPAINT_STROKE_PREDICTION "$prediction" >/dev/null
+        "${extras[@]}" >/dev/null
     local loaded=0
     for _attempt in $(seq 1 120); do
         if "${adb_cmd[@]}" logcat -d -s krita.MainActivity:* 2>/dev/null \
@@ -206,6 +227,63 @@ start_app() {
         echo "error: the document window does not have focus" >&2
         return 1
     fi
+}
+
+trace_config=/data/misc/perfetto-configs/librepaint-trace.cfg
+trace_output=/data/misc/perfetto-traces/librepaint-trace.pftrace
+trace_pid=
+traced=0
+trace_stopped=0
+
+# The trace records the buffer lifecycle of the first (warm-up) hover run: the
+# SurfaceFlinger layers, the atrace categories of the display path and the
+# per-layer frame timeline. The warm-up is not part of the metric, so the
+# dumpsys sampling does not disturb a measured run.
+start_trace() {
+    local run_dir=$1
+    cat >"$run_dir/perfetto.cfg" <<EOF
+buffers { size_kb: 65536 }
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      ftrace_events: "sched/sched_switch"
+      ftrace_events: "sched/sched_wakeup"
+      atrace_categories: "sched"
+      atrace_categories: "gfx"
+      atrace_categories: "view"
+      atrace_categories: "input"
+      atrace_categories: "surfaceflinger"
+      atrace_apps: "$package"
+      buffer_size_kb: 65536
+      drain_period_ms: 100
+    }
+  }
+}
+data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+duration_ms: 120000
+EOF
+    "${adb_cmd[@]}" push "$run_dir/perfetto.cfg" "$trace_config" >/dev/null
+    trace_pid=$("${adb_cmd[@]}" shell perfetto --txt -c "$trace_config" \
+        -o "$trace_output" --background | tr -d '\r' | tail -n 1)
+    echo "   trace started: pid=$trace_pid"
+}
+
+stop_trace() {
+    local run_dir=$1
+    [[ -n "$trace_pid" ]] || return 0
+    "${adb_cmd[@]}" shell kill -TERM "$trace_pid" >/dev/null 2>&1 || true
+    sleep 3
+    "${adb_cmd[@]}" pull "$trace_output" "$run_dir/perfetto.pftrace" >/dev/null 2>&1 || true
+    "${adb_cmd[@]}" shell rm -f "$trace_output" >/dev/null 2>&1 || true
+    trace_pid=
+}
+
+sample_display_state() {
+    local run_dir=$1
+    "${adb_cmd[@]}" shell dumpsys SurfaceFlinger >"$run_dir/surfaceflinger-during.txt" 2>/dev/null || true
+    "${adb_cmd[@]}" shell dumpsys display >"$run_dir/display-during.txt" 2>/dev/null || true
+    "${adb_cmd[@]}" shell dumpsys SurfaceFlinger --list >"$run_dir/layers-during.txt" 2>/dev/null || true
 }
 
 # The warm-up is the first default run; the measured slots alternate off/on.
@@ -267,11 +345,35 @@ for slot in $(seq 1 "$total"); do
         fi
 
         cp "$scenario" "$run_dir/strokes.json"
-        if ! "${adb_cmd[@]}" shell uinput - <"$run_dir/strokes.json"; then
+        if (( do_trace )) && (( warmup == 1 )) && (( traced == 0 )); then
+            start_trace "$run_dir"
+            traced=1
+            trace_stopped=0
+            traced_run=$run_dir
+        fi
+
+        # The injection runs in the background so the display state can be
+        # sampled while the stylus moves.
+        "${adb_cmd[@]}" shell uinput - <"$run_dir/strokes.json" &
+        uinput_pid=$!
+        if [[ "${traced_run:-}" == "$run_dir" ]]; then
+            sleep 3
+            sample_display_state "$run_dir"
+            if (( trace_seconds > 3 )); then
+                sleep $((trace_seconds - 3))
+                stop_trace "$run_dir"
+                trace_stopped=1
+            fi
+        fi
+        if ! wait "$uinput_pid"; then
+            stop_trace "$run_dir"
             "${adb_cmd[@]}" logcat -d -s UINPUT:* >"$run_dir/uinput.log" 2>&1 || true
             "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
             echo "error: the stylus injection failed; see $run_dir" >&2
             exit 1
+        fi
+        if [[ "${traced_run:-}" == "$run_dir" ]] && (( trace_stopped == 0 )); then
+            stop_trace "$run_dir"
         fi
         sleep 2
 
@@ -291,6 +393,9 @@ display=$size
 render_frame_rate=$refresh
 api=$api_level
 EOF
+        for item in "${experiment_env[@]}"; do
+            printf 'env.%s=%s\n' "${item%%=*}" "${item#*=}" >>"$run_dir/meta.txt"
+        done
 
         guard_status=0
         python3 "$here/analyze_latency.py" --guard "$run_dir" --package "$package" \

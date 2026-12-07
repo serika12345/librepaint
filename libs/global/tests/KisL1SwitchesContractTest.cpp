@@ -22,6 +22,8 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION");
         qunsetenv("LIBREPAINT_L1_OPENGL_RENDERER");
         qunsetenv("LIBREPAINT_STROKE_PREDICTION");
+        qunsetenv("LIBREPAINT_ANDROID_SWAP_INTERVAL");
+        qunsetenv("LIBREPAINT_ANDROID_FRAME_RATE");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -71,6 +73,26 @@ private Q_SLOTS:
         }
         qputenv("LIBREPAINT_STROKE_PREDICTION", "0");
         QCOMPARE(KisL1Switches::Detail::readStrokePrediction(), false);
+    }
+
+    void androidExperimentValuesAcceptTheirDocumentedRanges()
+    {
+        QCOMPARE(KisL1Switches::Detail::readAndroidSwapInterval(), -1);
+        QCOMPARE(KisL1Switches::Detail::readAndroidFrameRate(), 0);
+        for (const char *value : {"0", "1"}) {
+            qputenv("LIBREPAINT_ANDROID_SWAP_INTERVAL", value);
+            QCOMPARE(KisL1Switches::Detail::readAndroidSwapInterval(), value[0] - '0');
+        }
+        for (const char *value : {"2", "-1", "on", ""}) {
+            qputenv("LIBREPAINT_ANDROID_SWAP_INTERVAL", value);
+            QCOMPARE(KisL1Switches::Detail::readAndroidSwapInterval(), -1);
+        }
+        qputenv("LIBREPAINT_ANDROID_FRAME_RATE", "120");
+        QCOMPARE(KisL1Switches::Detail::readAndroidFrameRate(), 120);
+        for (const char *value : {"0", "241", "-60", "fixed", ""}) {
+            qputenv("LIBREPAINT_ANDROID_FRAME_RATE", value);
+            QCOMPARE(KisL1Switches::Detail::readAndroidFrameRate(), 0);
+        }
     }
 
     void openGLRendererAcceptsTheThreeConfigNames()

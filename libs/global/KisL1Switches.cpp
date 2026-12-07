@@ -77,6 +77,20 @@ bool readStrokePrediction()
     return flagValue("LIBREPAINT_STROKE_PREDICTION");
 }
 
+int readAndroidSwapInterval()
+{
+    if (!isSet("LIBREPAINT_ANDROID_SWAP_INTERVAL")) return -1;
+    const int value = integerValue("LIBREPAINT_ANDROID_SWAP_INTERVAL", -1);
+    return value == 0 || value == 1 ? value : -1;
+}
+
+int readAndroidFrameRate()
+{
+    if (!isSet("LIBREPAINT_ANDROID_FRAME_RATE")) return 0;
+    const int value = integerValue("LIBREPAINT_ANDROID_FRAME_RATE", 0);
+    return value > 0 && value <= 240 ? value : 0;
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -123,6 +137,18 @@ int framePacingMarginUs()
 bool strokePrediction()
 {
     static const bool value = Detail::readStrokePrediction();
+    return value;
+}
+
+int androidSwapInterval()
+{
+    static const int value = Detail::readAndroidSwapInterval();
+    return value;
+}
+
+int androidFrameRate()
+{
+    static const int value = Detail::readAndroidFrameRate();
     return value;
 }
 }

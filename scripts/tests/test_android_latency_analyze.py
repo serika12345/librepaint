@@ -36,6 +36,8 @@ def frame_rows(frame_id, swap_ms, display_ms, latch_ms):
         (swap_ms * MS + 10_000, "android_frame_id", frame_id, 0, 0),
         (display_ms * MS, "android_present", frame_id, display_ms * MS, latch_ms * MS),
         (display_ms * MS, "android_compose_start", frame_id, latch_ms * MS + 250_000, 0),
+        (swap_ms * MS, "android_requested_present", frame_id, swap_ms * MS, 0),
+        (swap_ms * MS, "android_render_complete", frame_id, (swap_ms + 2) * MS, 0),
     ]
 
 
@@ -195,6 +197,30 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertEqual(len(result["ink"]["input_to_present"]), 3)
         self.assertEqual(len(result["stroke_start"]["input_to_present"]), 1)
         self.assertEqual(len(result["contact_move"]["input_to_present"]), 2)
+
+    def test_buffer_handoff_links_separate_the_frame_timestamps(self):
+        rows = hover_rows()
+        rows += [
+            (103.5 * MS, "android_dequeue_ready", 7, 103.5 * MS, 0),
+            (106 * MS, "android_render_complete", 7, 106 * MS, 0),
+            (105.1 * MS, "android_requested_present", 7, 105.1 * MS, 0),
+            (115.2 * MS, "android_compose_gpu_finished", 7, 115.2 * MS, 0),
+        ]
+        directory = os.path.join(self.temp.name, "run-07")
+        write_run(directory, rows, meta())
+        result = analyze_latency.collect(analyze_latency.load_run(directory))
+        hover = result["hover"]
+        self.assertAlmostEqual(hover["dequeue_ready_to_swap"][0], 1.5)
+        self.assertAlmostEqual(hover["dequeue_ready_to_render_complete"][0], 2.5)
+        self.assertAlmostEqual(hover["swap_to_render_complete"][0], 1.0)
+        self.assertAlmostEqual(hover["swap_to_requested_present"][0], 0.1)
+        self.assertAlmostEqual(hover["requested_present_to_latch"][0], 0.4)
+        self.assertAlmostEqual(hover["requested_present_to_present"][0], 9.9)
+        self.assertAlmostEqual(hover["latch_to_compose_gpu_finished"][0], 9.7)
+        # A negative render-complete -> latch and GPU-finish -> present pair is
+        # not a time the frame spent waiting, so it is left out.
+        self.assertNotIn("render_complete_to_latch", hover)
+        self.assertNotIn("compose_gpu_finished_to_present", hover)
 
     def test_many_dabs_per_stroke_pass_the_guard(self):
         result = analyze_latency.guard_directory(self.run_dir)

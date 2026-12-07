@@ -14,16 +14,29 @@
  * The canvas presents through Qt's RHI composition, so the EGL window surface
  * is current when QOpenGLWidget emits frameSwapped(). The probe reads the
  * surface with eglGetCurrentSurface() at that moment, reserves the next frame
- * id with eglGetNextFrameIdANDROID() and later reads
- * EGL_DISPLAY_PRESENT_TIME_ANDROID, EGL_COMPOSITION_LATCH_TIME_ANDROID and
- * EGL_FIRST_COMPOSITION_START_TIME_ANDROID with
- * eglGetFrameTimestampsANDROID().
+ * id with eglGetNextFrameIdANDROID() and later reads the display present,
+ * composition latch, first composition start, requested present, rendering
+ * complete (GPU finish), dequeue ready and first composition GPU finish times
+ * with eglGetFrameTimestampsANDROID().
  *
  * Marks (only when LIBREPAINT_LATENCY_LOG is set):
  * - android_present_available: x = 1 when the extension and a window surface
  *   were found, 0 otherwise;
  * - android_present_clock: extra = the clock id of the present times
  *   (CLOCK_MONOTONIC);
+ * - android_timestamp_support: extra = bit 1 present, bit 2 latch, bit 4
+ *   first composition start, bit 8 requested present, bit 16 rendering
+ *   complete, bit 32 dequeue ready, bit 64 first composition GPU finish;
+ * - android_compositor_timing: x = composite interval in nanoseconds, y =
+ *   composite-to-present latency in nanoseconds, extra = composite deadline
+ *   in nanoseconds relative to the query;
+ * - android_swap_interval: x = the requested interval (-1 when unset),
+ *   y = EGL_SWAP_BEHAVIOR of the surface, extra = the eglSwapInterval result;
+ * - android_swap_interval_context: x = the value eglQueryContext returns for
+ *   EGL_SWAP_INTERVAL_EXT, y = 1 when the query succeeded, extra = EGL error;
+ * - android_frame_rate_request: x = the requested rate (LIBREPAINT_ANDROID_FRAME_RATE),
+ *   y = 1 when the top-level SurfaceView was found, extra = 1 when
+ *   setFrameRate was called;
  * - android_egl_surface: x/y = the surface size in physical pixels;
  * - android_frame_id: x = the frame id of the frame just swapped, written
  *   right after the frame_swapped mark of that frame;
@@ -31,6 +44,14 @@
  *   extra = composition latch time in nanoseconds;
  * - android_compose_start: x = frame id, y = first composition start time in
  *   nanoseconds;
+ * - android_requested_present: x = frame id, y = requested present time in
+ *   nanoseconds;
+ * - android_render_complete: x = frame id, y = rendering complete (GPU
+ *   finish) time in nanoseconds;
+ * - android_dequeue_ready: x = frame id, y = dequeue ready time in
+ *   nanoseconds;
+ * - android_compose_gpu_finished: x = frame id, y = first composition GPU
+ *   finish time in nanoseconds;
  * - android_present_missing: x = frame id when the timestamps did not arrive.
  *
  * The present times are CLOCK_MONOTONIC nanoseconds, the clock of the latency

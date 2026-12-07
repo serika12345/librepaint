@@ -55,6 +55,18 @@ KRITAGLOBAL_EXPORT int framePacingMarginUs();
 /// the app setting, or when the prediction is always on and the check no
 /// longer needs the switch.
 KRITAGLOBAL_EXPORT bool strokePrediction();
+/// Android swap experiment (LIBREPAINT_ANDROID_SWAP_INTERVAL): 0 or 1 asks the
+/// context that swaps the window surface for that interval; -1 keeps the
+/// normal setting. Removal condition: remove after the frame wait between
+/// swap and composition latch is explained and the chosen interval is the
+/// default.
+KRITAGLOBAL_EXPORT int androidSwapInterval();
+/// Android frame rate experiment (LIBREPAINT_ANDROID_FRAME_RATE): a frame
+/// rate in Hz that is requested for the top-level SurfaceView with
+/// FRAME_RATE_COMPATIBILITY_FIXED_SOURCE; 0 keeps the normal vote.
+/// Removal condition: remove after the frame rate vote is known to matter or
+/// not, and the decision is in the default path.
+KRITAGLOBAL_EXPORT int androidFrameRate();
 
 namespace Detail
 {
@@ -68,6 +80,8 @@ KRITAGLOBAL_EXPORT QString readOpenGLRenderer();
 KRITAGLOBAL_EXPORT int readFramePacing();
 KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
 KRITAGLOBAL_EXPORT bool readStrokePrediction();
+KRITAGLOBAL_EXPORT int readAndroidSwapInterval();
+KRITAGLOBAL_EXPORT int readAndroidFrameRate();
 }
 }
 
