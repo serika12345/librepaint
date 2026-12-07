@@ -53,7 +53,11 @@ the early stop of a target that failed twice in a row for the same reason, the
 settle of every window and the exit code at the end (format:
 scripts/perf/events_log.py). A target whose window counted fewer runs than the
 scenario's "runs" is reported on standard error as an anomaly, and the exit
-code is 4. A run whose recorded % Processor Performance stayed below 70 % is
+code is 4. A run that detected no ink, or fewer than half of the ink frames of
+the baseline run of its "before" target, measured a canvas that did not show
+the strokes; it is reported as an anomaly and the measurement stops with the
+exit code 3 (--analyze-only reports the same anomaly). A run whose recorded
+% Processor Performance stayed below 70 % is
 counted; when three such runs arrive in a row across targets, the group stops
 with an anomaly on standard error and the exit code 5.
 
@@ -283,6 +287,66 @@ def run_anomalies(path):
     return found
 
 
+def ink_detections(run):
+    """The number of capture frames of one run that showed the injected ink.
+
+    A run whose canvas does not show the image, for example a checkerboard
+    instead of the white paper, records no ink frame for the stroke bands.
+    Such a run measures no pen path, so its latency must not be judged.
+    """
+    stat = (run.get("metrics") or {}).get("ink.input_to_capture") or {}
+    return number_or_none(stat.get("n")) or 0
+
+
+def ink_detection_anomalies(run, baseline_run):
+    """Return why a run's ink detection is too low to judge, or [].
+
+    A run without any ink detection, or with fewer than half of the ink frames
+    of the baseline run it is paired with, did not draw the strokes. The
+    baseline run is the counted run of the target's "before" target; a target
+    without one is only judged for the zero case.
+    """
+    detections = ink_detections(run)
+    if detections == 0:
+        return ["no ink detected in the capture"]
+    baseline = ink_detections(baseline_run) if baseline_run is not None else 0
+    if baseline and detections * 2 < baseline:
+        return ["ink detected in %d frames, less than half of the baseline run's %d" % (
+            detections, baseline)]
+    return []
+
+
+def ink_anomalies(summary, hosts, scenario):
+    """Return (host, target, run name, message) of the runs with too little ink.
+
+    The baseline of an after target is its before target's counted run at the
+    same index, which is the pairing of comparison_units. A target without a
+    "before" target is judged for the zero case only. A scenario that does not
+    measure ink has no such anomaly.
+    """
+    if "ink.input_to_capture" not in scenario["metrics"]:
+        return []
+    found = []
+    for host in hosts:
+        entry = (summary.get("hosts") or {}).get(host.get("name")) or {}
+        pairs = before_pairs(host)
+        counted = {target: valid_runs(data)
+                   for target, data in (entry.get("targets") or {}).items()}
+        for target, before in pairs.items():
+            baseline = counted.get(before) or []
+            for index, run in enumerate(counted.get(target) or []):
+                for message in ink_detection_anomalies(
+                        run, baseline[index] if index < len(baseline) else None):
+                    found.append((host.get("name"), target, run.get("name", "?"), message))
+        for target, runs in counted.items():
+            if target in pairs:
+                continue
+            for run in runs:
+                for message in ink_detection_anomalies(run, None):
+                    found.append((host.get("name"), target, run.get("name", "?"), message))
+    return found
+
+
 def settle_settings(scenario):
     """Return the scenario's (runs, warmup_runs, max_runs).
 
@@ -451,6 +515,17 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                     if path:
                         record = run_record(path, host, scenario)
                         record["start"] = number
+                        baseline_run = None
+                        if before_of.get(key) and counted(before_of[key]):
+                            baseline_run = counted(before_of[key])[-1]
+                        anomalies = (ink_detection_anomalies(record, baseline_run)
+                                     if record.get("excluded") is None
+                                     and "ink.input_to_capture" in scenario["metrics"] else [])
+                        if anomalies:
+                            for anomaly in anomalies:
+                                print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
+                                      file=sys.stderr)
+                            raise SystemExit(3)
                         if successes[key] > warmup_runs:
                             records[key].append(record)
                         low_streak = device_low_streak(low_streak, record)
@@ -1956,6 +2031,11 @@ def main(argv):
               file=sys.stderr)
     if short:
         status = 4
+    ink_found = ink_anomalies(summary, hosts, scenario)
+    for host, target, run, message in ink_found:
+        print("ANOMALY %s (%s/%s %s)" % (message, host, target, run), file=sys.stderr)
+    if ink_found and status < 3:
+        status = 3
     if events:
         events_log.write(events, "run-done", args.label, "-", "-", str(status))
     return status

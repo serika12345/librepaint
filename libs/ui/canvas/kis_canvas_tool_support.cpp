@@ -21,6 +21,7 @@
 #include "kis_icon_utils.h"
 #include "kis_types.h"
 #include "opengl/kis_opengl_canvas2.h"
+#include "opengl/KisOpenGLChildWindowCanvas.h"
 
 KisSelectionSP KisCanvas2::currentSelectionForTool() const
 {
@@ -67,9 +68,16 @@ void KisCanvas2::drawToolOutline(QPainter *painter,
                                  int thickness)
 {
     KisOpenGLCanvas2 *openGLCanvas = dynamic_cast<KisOpenGLCanvas2 *>(canvasWidget());
+    KisOpenGLChildWindowCanvas *childWindowCanvas = dynamic_cast<KisOpenGLChildWindowCanvas *>(canvasWidget());
     if (openGLCanvas) {
         painter->beginNativePainting();
         openGLCanvas->paintToolOutline(path, thickness);
+        painter->endNativePainting();
+        return;
+    }
+    if (childWindowCanvas) {
+        painter->beginNativePainting();
+        childWindowCanvas->paintToolOutline(path, thickness);
         painter->endNativePainting();
         return;
     }

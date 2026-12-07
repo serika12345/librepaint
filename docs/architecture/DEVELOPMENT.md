@@ -406,9 +406,10 @@ L1の仮説は、同じ版のまま環境変数で切り替える。変数がな
 | `LIBREPAINT_L1_SWAP_INTERVAL` | H3（垂直同期） | 0または1 | サーフェスの交換間隔を上書きする |
 | `LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION` | H5（ホバーの間引き） | 1 | 10msの移動イベントの圧縮を通さない（`tabletEventsDelay=0`はkritarcで設定する） |
 | `LIBREPAINT_L1_OPENGL_RENDERER` | H7（フォークなし・ANGLEを使わないOpenGL） | `desktop`/`angle`/`auto` | kritarcの`OpenGLRenderer`を上書きする。正式版Qtの版は別の構築で測る |
-| `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSでは切り替えに関係なく元の動作になる。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_issue`、`dwm_timing`を出す |
+| `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSとLinuxのWaylandでは、切り替えに関係なくペーサーを作らない。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_pull_lead`、`pacer_pull_late`、`pacer_issue`、`dwm_timing`を出す。`pacer_pull_late`のxには、タイマーの期限より0.5msを超えて遅れた引き込みの遅れをマイクロ秒で出し、extraにはGUIスレッドが期限の時点でイベントループで待っていたとき0、GUIスレッドが作業中だったとき1を出す。`pacer_pull_lead`のxには、その引き込みを計画するときに期限より早めた量をマイクロ秒で出し、yにはその量の元にしたタイマーだけの起き遅れの標本の数を出す。リードはGUIスレッドが期限の時点でイベントループで待っていた引き込みの起き遅れだけのP90から求め、GUIスレッドが作業中だった引き込みの遅れは除く。`pacer_arm`のextraには、最後の垂直同期から目標までの周期の数を出し、発行の予定を組み直したときは-1を出す |
 | `LIBREPAINT_FRAME_PACING_MARGIN_US` | 表示の周期に合わせた描画 | 0〜16000 | 描画の終わりの見込みと垂直同期の間に空ける時間をマイクロ秒で上書きする。既定は1000である |
 | `LIBREPAINT_FRAME_PACING_TEST_PERIOD_US` | 表示の周期に合わせた描画の検査 | 正の整数 | 指定した周期をマイクロ秒で持つ擬似の垂直同期を単調時計の上に作り、周期を読めないOSでもペーサーを動かす。開発機でメモリの検査ツールを使ってペーサーを検査するために使う。LinuxとmacOSで表示の周期を読むようになったら削除する |
+| `LIBREPAINT_CANVAS_CHILD_WINDOW` | キャンバスの子ウィンドウ | `1` | OpenGLのキャンバスをQOpenGLWidgetの代わりにネイティブの子ウィンドウへ描く。子ウィンドウは`KisOpenGLChildWindowCanvas`が持ち、`KisCanvasSurfaceWindow`がそのサーフェスになる。LinuxのWaylandでは、この子ウィンドウのキャンバスを更新が届くとすぐに描く。1回のイベントループのターンで届いた複数の更新は1回の描画にまとめ、フレームコールバックとペーサーを待たない。交換間隔は0にする。既定ではQOpenGLWidgetの経路を使う。iOSではこの切り替えを用意しない。Windows、macOS、LinuxのWaylandで子ウィンドウのキャンバスを計測して既定にした時点でこの切り替えとQOpenGLWidgetの経路を削除する |
 
 
 `LIBREPAINT_LATENCY_LOG`がある起動では、コンテキストとGPUオブジェクトの回数を`probe.csv`の印で数える。`gl_make_current`と`gl_done_current`はアプリが呼んだ回である。`gl_make_current`のextraは、bit 1が既にcurrent、bit 2がキャンバスのロック、bit 4が元のコンテキストへの復帰を表す。`gl_done_current`のextraは、bit 1が元のコンテキストがない場合の`doneCurrent`を表す。Qtの中の`makeCurrent`は印を置けないため、`paintgl_begin`を描画の1回、`canvas_about_to_compose`を合成の1回として数える。`gpu_texture_create`/`destroy`/`image`、`gpu_buffer_create`/`destroy`/`allocate`、`gpu_fbo_recreate`、`gpu_sync_create`/`destroy`は、GPUメモリーとオブジェクトの作成・破棄である。カラーセレクタは`color_selector_update`と`color_selector_paint`で数える。`analyze.py`は`gpu_objects`の1行に、フレーム数、フレームあたりの`make_current`と`done_current`の回数、内訳、GPUオブジェクトの回数を出す。
@@ -639,6 +640,8 @@ macOSの取り込みと入力には、実行する端末アプリへ画面収録
 インクの端は、1列に`--dense`個以上の濃い画素がある列の右端として検出する。ブラシの輪郭の輪は黒で、1列に濃い画素が12個あるため、既定の`--dense 6`では輪もインクの列に数えられる。動いている区間では輪がインクの先に出るので、インクの遅れが短く出る。輪を外す値はブラシが取り込みの画素で占める高さの4分の3に当たり、2026-11-23の計測用のブラシではmacOSが18、Linuxが12、Windowsが16である。macOSとLinuxのtargetは`capture_dense`で、Windowsのtargetは`env`の`LIBREPAINT_CAPTURE_DENSE`で指定する。`run.py`では、参照アプリでないtargetにこの指定がないと、計測を起動せずに止まる。輪を含めて比べる計測では、指定の代わりに`capture_dense_off`へ理由の文字列を書く。同じ軌跡で輪を外すと、主指標はmacOSで12.1msから26.6ms、Linuxで10.6ms、Windowsで13.7ms増えた。輪を含む値は、予測なしのインクの遅れを短く見せる。
 
 インクの較正では、各静止区間の終わりの線の端とペンの位置の差を求め、その中央値を補正量にする。静止中に予測線が線の端に残ると、その区間の差だけがペンより先に出て、中央値も動く。2026-12-02のWindowsでは、残った予測線によって補正量が回ごとに3.6〜50.6pxに変わり、インクの中央値が5〜40msの間で揺れた。残りのない回では、静止区間どうしの差の幅は7px以内である。`capture_analyze.py`では、幅が10pxを超える回を`ink dwell offsets disagree`として集計から外す。`run.py`では、その回の後に`ANOMALY`行を標準エラーへ書いて、終了コード3で止まる。ホバーの輪郭の中心は予測線で動かないので、ホバーの較正はこの検査の対象外である。
+
+キャンバスが透明の市松模様を出していると、取り込みのインクの検出は0件になる。`run.py`では、インクの検出が0件の回と、変更前の対象の同じ番号の回の半分未満の回を`ANOMALY`行として標準エラーへ書き、終了コード3で止まる。`--analyze-only`でも集計の後に同じ検査をして、同じ終了コードを返す。
 
 ```sh
 # Linux（デスクトップにログインしたセッションで）
@@ -913,6 +916,21 @@ python3 scripts/perf/ui-check/check_ui.py ~/pen-latency/ui-check-wayland/states.
 `check_ui.py`では、アプリが受け取ったペンの事象の筆圧と傾きの範囲、Qtの座標でポップアップがボタンの直下に出たか、パネルが切り離されて
 表示されたか、2つの窓が表示されたかが判定される。Waylandではコンポジタが窓の位置を
 決めるため、出力先の`<状態>.png`で画面上の配置を確かめる。
+
+ペンの事象は、届いたウィジェットのクラス名ごとに数える。`check_ui.py`は`KisOpenGLCanvas2`、`KisOpenGLChildWindowCanvas`、`KisQPainterCanvas`のいずれかが
+受け取った事象が1つ以上あることを確かめ、ストロークがキャンバスの入力の経路を
+通ったことを判定する。子ウィンドウのキャンバスに切り替えても、同じ判定で入力の
+経路を検査できる。
+
+ポップアップパレットと選択の操作パネルでは、キャンバスの上に重ねて描かれたことを
+画面の画素で確かめる。パレットの状態では、既定の入力の割り当てで右ボタンに
+割り当てられたポップアップウィジェットの表示を開くために、キャンバスへ右ボタンの
+押下と解放を送る。選択の操作パネルの状態では、パレットを閉じ、選択の操作パネルを
+有効にする設定を切り替え、文書の中央の半分を矩形で選択する。パレットでは状態が可視で、
+記録した矩形の中心の画素が、その隣で取ったキャンバスの背景の画素と違うことを
+`check_ui.py`が確かめる。選択の操作パネルでは、状態が可視で、`select-all`のボタンの画素が
+キャンバスの背景と違うことを確かめる。重ねた物の位置は、記録した矩形の近くを縦に探し、
+背景と違う画素が続く最も長い区間の中央として取る。
 
 GNOME 50ではXorgのセッションが廃止されたため、xcbの経路を実際のXサーバーで確かめる検査は、
 `UI_CHECK_SESSION=xorg`を指定してDockerのコンテナの中のXorgで行う。`xorg-server.sh`を実行すると
@@ -1190,6 +1208,14 @@ systemctl --user list-units "q*" "librepaint-*" "l1-*" "l2-*" "win-*" --no-legen
 `.cache/librepaint/ccache/windows`を共有する。初回だけ`configure`が
 ソース配置とCMake構成を作り、以後は`build krita`が変更された翻訳単位とDLLだけを更新する。
 `nix/windows`を変えたときは新しい木が作られる。
+
+端末へ構築物をコピーするときは、`./scripts/build-incremental windows build`を対象なしで実行する。
+`krita`ターゲットは`krita.dll`と`libkrita*.dll`だけを更新するため、
+`kritadefaultpaintops.dll`などのプラグインは古いまま残る。
+続いて`python3 scripts/platform/check-windows-dll-imports.py`を実行し、
+`bin`の`krita*.dll`、`libkrita*.dll`、`LibrePaint.exe`が同じディレクトリーのDLLから
+取り込む名前をすべて輸出していることを確認する。検査が0件の欠落を報告してから端末へコピーする。
+スクリプトは引数を省くと`build-incremental windows path`が示す木の`bin`を検査する。
 
 Windowsは正式版Qtだけを使う。Qtの定義は`nix/windows/krita.nix`の`qt`
 （nixpkgsの`qt6Packages`のMinGW交差構築）を使う。依存だけの出力

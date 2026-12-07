@@ -28,6 +28,7 @@
 #include "application/kis_config.h"
 #include "application/ui/workspace/KisViewManager.h"
 #include "kis_popup_palette.h"
+#include "opengl/KisOpenGLChildWindowCanvas.h"
 #include "kis_favorite_resource_manager.h"
 #include "kis_global.h"
 #include "kis_icon_utils.h"
@@ -590,6 +591,10 @@ void KisPopupPalette::showBottomBarWidget(bool visible)
 
 void KisPopupPalette::setParent(QWidget *parent) {
     QWidget::setParent(parent);
+    if (qobject_cast<KisOpenGLChildWindowCanvas *>(parent)) {
+        setAttribute(Qt::WA_NativeWindow);
+        raise();
+    }
 }
 
 

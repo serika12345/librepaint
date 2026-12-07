@@ -54,6 +54,7 @@
 #include <QOpenGLBuffer>
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFramebufferObjectFormat>
+#include <QOpenGLExtraFunctions>
 #include <QMessageBox>
 #include <QVector3D>
 #include <KoCompositeOpRegistry.h>
@@ -403,8 +404,33 @@ void KisOpenGLCanvasRenderer::paintCanvasOnly(const QRect &canvasImageDirtyRect,
             const QTransform scale = QTransform::fromScale(1.0, -1.0) * QTransform::fromTranslate(0, d->pixelAlignedWidgetSize.height()) * QTransform::fromScale(devicePixelRatioF(), devicePixelRatioF());
             blitRect = scale.mapRect(QRectF(viewportUpdateRect)).toAlignedRect();
         }
-        QOpenGLFramebufferObject::blitFramebuffer(nullptr, blitRect, d->canvasFBO.data(), blitRect, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        QOpenGLFramebufferObject::bindDefault();
+
+        const GLuint targetFramebuffer = d->canvasBridge->targetFramebuffer();
+        QOpenGLContext *context = d->canvasBridge->openglContext();
+
+        if (targetFramebuffer == context->defaultFramebufferObject()) {
+            QOpenGLFramebufferObject::blitFramebuffer(nullptr, blitRect, d->canvasFBO.data(), blitRect, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            QOpenGLFramebufferObject::bindDefault();
+        } else {
+#if defined(GL_READ_FRAMEBUFFER) && defined(GL_DRAW_FRAMEBUFFER)
+            QOpenGLExtraFunctions *gl = context->extraFunctions();
+            gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, d->canvasFBO->handle());
+            gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer);
+            gl->glBlitFramebuffer(blitRect.x(), blitRect.y(),
+                                  blitRect.x() + blitRect.width(),
+                                  blitRect.y() + blitRect.height(),
+                                  blitRect.x(), blitRect.y(),
+                                  blitRect.x() + blitRect.width(),
+                                  blitRect.y() + blitRect.height(),
+                                  GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            gl->glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
+#else
+            // A GL version without glBlitFramebuffer cannot drive the child
+            // window canvas; the default target keeps the old canvas working.
+            QOpenGLFramebufferObject::blitFramebuffer(nullptr, blitRect, d->canvasFBO.data(), blitRect, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            QOpenGLFramebufferObject::bindDefault();
+#endif
+        }
     } else {
         QRect fullUpdateRect = canvasImageDirtyRect | viewportUpdateRect;
         if (fullUpdateRect.isEmpty()) {

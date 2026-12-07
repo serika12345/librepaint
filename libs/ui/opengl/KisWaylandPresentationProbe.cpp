@@ -1,4 +1,5 @@
 /*
+ *  SPDX-FileCopyrightText: 2026 LibrePaint contributors
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "KisWaylandPresentationProbe.h"
@@ -11,41 +12,69 @@
 
 #include <cstdint>
 #include <cstring>
+#include <memory>
 
+#include <poll.h>
 #include <wayland-client.h>
 
 #include "wayland-presentation-time-client-protocol.h"
 
 namespace
 {
+// The listener data of one feedback object: the request number the latency
+// log uses to pair request and reply.
+struct FeedbackRequest {
+    quint64 number;
+};
+
 class Feedback
 {
 public:
-    static Feedback *instance()
+    static Feedback &instance()
     {
         static Feedback feedback;
-        return feedback.m_presentation ? &feedback : nullptr;
+        return feedback;
     }
+
+    bool active() const { return m_presentation; }
 
     void request(QWindow *window)
     {
         dispatch();
-        auto *surface = static_cast<wl_surface *>(
-            QGuiApplication::platformNativeInterface()->nativeResourceForWindow("surface", window));
+        wl_surface *surface = surfaceForWindow(window);
         if (!surface) return;
-        const quint64 number = ++m_requests;
+        auto *request = new FeedbackRequest{++m_requests};
         // The feedback object is created on m_queue (the queue of m_presentation),
         // so Qt's own event dispatch never runs these listeners.
         struct wp_presentation_feedback *feedback = wp_presentation_feedback(m_presentation, surface);
-        wp_presentation_feedback_add_listener(feedback, &s_feedbackListener,
-                                              reinterpret_cast<void *>(static_cast<uintptr_t>(number)));
-        KisLatencyProbe::mark("present_request", double(number));
+        wp_presentation_feedback_add_listener(feedback, &s_feedbackListener, request);
+        KisLatencyProbe::mark("present_request", double(request->number));
+    }
+
+    /// Take the presentation events the compositor has already sent without
+    /// blocking the GUI thread.
+    void dispatch()
+    {
+        if (!m_display || !m_queue) return;
+        wl_display_dispatch_queue_pending(m_display, m_queue);
+        if (wl_display_prepare_read_queue(m_display, m_queue) != 0) return;
+        wl_display_flush(m_display);
+        pollfd fd = {wl_display_get_fd(m_display), POLLIN, 0};
+        if (::poll(&fd, 1, 0) > 0 && (fd.revents & POLLIN)) {
+            wl_display_read_events(m_display);
+            wl_display_dispatch_queue_pending(m_display, m_queue);
+        } else {
+            wl_display_cancel_read(m_display);
+        }
     }
 
 private:
     Feedback()
     {
-        if (!KisLatencyProbe::enabled() || QGuiApplication::platformName() != QLatin1String("wayland")) return;
+        // No canvas keeps a pacer on Wayland, so only the latency log needs
+        // the presented time.
+        if (QGuiApplication::platformName() != QLatin1String("wayland")) return;
+        if (!KisLatencyProbe::enabled()) return;
         auto *app = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
         if (!app || !app->display()) return;
         m_display = app->display();
@@ -64,7 +93,12 @@ private:
         KisLatencyProbe::mark("present_available", m_presentation ? 1 : 0);
     }
 
-    void dispatch() { wl_display_dispatch_queue_pending(m_display, m_queue); }
+    static wl_surface *surfaceForWindow(QWindow *window)
+    {
+        if (!window) return nullptr;
+        return static_cast<wl_surface *>(
+            QGuiApplication::platformNativeInterface()->nativeResourceForWindow("surface", window));
+    }
 
     static void global(void *data, wl_registry *registry, uint32_t name, const char *interface, uint32_t)
     {
@@ -80,15 +114,18 @@ private:
     }
     static void syncOutput(void *, struct wp_presentation_feedback *, wl_output *) {}
     static void presented(void *data, struct wp_presentation_feedback *feedback, uint32_t secHi, uint32_t secLo,
-                          uint32_t nsec, uint32_t, uint32_t, uint32_t, uint32_t flags)
+                          uint32_t nsec, uint32_t refresh, uint32_t, uint32_t, uint32_t flags)
     {
+        Q_UNUSED(refresh);
+        std::unique_ptr<FeedbackRequest> request(static_cast<FeedbackRequest *>(data));
         const qint64 time = qint64((quint64(secHi) << 32) | secLo) * 1000000000 + nsec;
-        KisLatencyProbe::mark("present_feedback", double(reinterpret_cast<uintptr_t>(data)), flags, time);
+        KisLatencyProbe::mark("present_feedback", double(request->number), flags, time);
         wp_presentation_feedback_destroy(feedback);
     }
     static void discarded(void *data, struct wp_presentation_feedback *feedback)
     {
-        KisLatencyProbe::mark("present_discarded", double(reinterpret_cast<uintptr_t>(data)));
+        std::unique_ptr<FeedbackRequest> request(static_cast<FeedbackRequest *>(data));
+        KisLatencyProbe::mark("present_discarded", double(request->number));
         wp_presentation_feedback_destroy(feedback);
     }
 
@@ -107,7 +144,9 @@ namespace KisWaylandPresentationProbe
 {
 void requestFeedback(QWindow *window)
 {
-    if (!window || !KisLatencyProbe::enabled()) return;
-    if (Feedback *feedback = Feedback::instance()) feedback->request(window);
+    if (!window) return;
+    Feedback &feedback = Feedback::instance();
+    if (!feedback.active()) return;
+    feedback.request(window);
 }
-}
+} // namespace

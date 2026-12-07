@@ -180,6 +180,8 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
         KisAndroidPresentationProbe::aboutToCompose();
 #endif
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+        // No canvas keeps a pacer on Wayland, so only the latency log needs
+        // the presented time.
         if (KisLatencyProbe::enabled()) {
             KisWaylandPresentationProbe::requestFeedback(windowHandle() ? windowHandle() : window()->windowHandle());
         }

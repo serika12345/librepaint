@@ -143,6 +143,14 @@ void KisOpenGLImageTextures::initGL(QOpenGLFunctions *f)
     m_glFuncs->glGenTextures(1, &(*m_checkerTexture));
     recreateImageTextureTiles();
 
+    refetchImage();
+}
+
+void KisOpenGLImageTextures::refetchImage()
+{
+    if (!m_initialized) {
+        return;
+    }
     KisOpenGLUpdateInfoSP info = updateCache(m_image->bounds(), m_image);
     recalculateCache(info, false);
 }

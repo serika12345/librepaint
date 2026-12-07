@@ -30,8 +30,14 @@ class QCoreApplication;
  * stroke_paint, stroke_dab (the stroke job has painted its dab into the paint
  * device), stroke_dirty_issued (the stroke asks the canvas to redraw; x/y =
  * the newest painted point in image pixels, extra = its event time in ms),
- * projection_update, canvas_update_dispatch, canvas_busy_defer,
- * canvas_update_issued, outline_state, canvas_outline_doc,
+ * projection_update (extra 0 = the frameRenderStartCompressor timer, 2 = a
+ * paced canvas pickup), projection_pickup (extra 0 = taken at the event loop
+ * turn that coalesces the notifications, 1 = taken just before the pacer
+ * issues a frame), canvas_projection_upload (x/y = the combined dirty
+ * viewport rect, extra = the number of updates uploaded in one call; a paced
+ * canvas records one mark per upload), canvas_update_dispatch,
+ * canvas_busy_defer, canvas_update_issued, outline_state,
+ * canvas_outline_doc,
  * canvas_outline_wdg, canvas_paint_event, canvas_initialize_gl,
  * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped. On Wayland,
  * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
@@ -57,6 +63,22 @@ class QCoreApplication;
  * android_render_complete (GPU finish), android_dequeue_ready,
  * android_compose_gpu_finished and android_present_missing (all frame marks
  * carry the frame id in x and the timestamp in y, in nanoseconds).
+ *
+ * On Windows the child window canvas presents through a DXGI flip swap chain
+ * when that path is available. dxgi_present_path records the choice once
+ * (x = 1 for the flip path, 0 for WGL SwapBuffers; extra bit 1 = the
+ * LIBREPAINT_WINDOWS_DXGI_FLIP=0 switch forced WGL and bit 2 = the platform
+ * lacked the path). Each flip frame records dxgi_lock, dxgi_unlock and
+ * dxgi_present with the call duration in microseconds in x; dxgi_lock's extra
+ * is 1 when the pacer's preparation wake locked before the issue and 0 when
+ * beginFrame locked inside it. dxgi_gpu_done marks the GPU completion of a
+ * presented frame with the time from the issue in x. dxgi_not_ready marks a
+ * frame that the waitable object made the canvas skip.
+ * dxgi_fallback records a device failure that moved the session back to WGL
+ * (x = 1 resize, 2 lock, 3 unlock, 4 Present). The queue order is
+ * canvas_about_to_compose (frameIssued), then dxgi_unlock and dxgi_present,
+ * then frame_swapped, the same positions that WGL SwapBuffers takes;
+ * dxgi_gpu_done follows the frame's display.
  *
  * The canvas update path records where an update stopped before a paint.
  * outline_state (one per outline request) uses extra bit 1 = the tool supports

@@ -21,6 +21,7 @@
 #include <numeric>
 
 #include <QApplication>
+#include <QPointer>
 #include <QWidget>
 #include <QVBoxLayout>
 #include <QTime>
@@ -86,6 +87,8 @@
 #include "KisCanvasAnimationState.h"
 #include <animation/kis_animation_frame_cache.h>
 #include "opengl/kis_opengl_canvas2.h"
+#include "opengl/KisOpenGLChildWindowCanvas.h"
+#include "opengl/KisCanvasSurfaceWindow.h"
 #include "opengl/kis_opengl_image_textures.h"
 #include "opengl/kis_opengl.h"
 #include "canvas/kis_fps_decoration.h"
@@ -280,6 +283,10 @@ public:
     // supplier needs its device pixel ratio.
     QScopedPointer<KisScreenMigrationTracker> screenMigrationTracker;
 
+    // The Wayland child window canvas draws as soon as an update is pending.
+    // No pacer and no rate-limiting compressor delays its frames.
+    bool canvasDrawsImmediately = false;
+
     KisSignalCompressor regionOfInterestUpdateCompressor;
     KisSignalCompressor referencesBoundsUpdateCompressor;
     QRect regionOfInterest;
@@ -417,7 +424,7 @@ void KisCanvas2::setup()
 
     connect(&m_d->canvasUpdateCompressor, SIGNAL(timeout()), SLOT(slotDoCanvasUpdate()));
 
-    connect(this, SIGNAL(sigCanvasCacheUpdated()), &m_d->frameRenderStartCompressor, SLOT(start()));
+    connect(this, SIGNAL(sigCanvasCacheUpdated()), SLOT(slotCanvasCacheUpdated()));
     connect(&m_d->frameRenderStartCompressor, SIGNAL(timeout()), SLOT(updateCanvasProjection()));
 
     connect(this, SIGNAL(sigContinueResizeImage(qint32,qint32)), SLOT(finishResizingImage(qint32,qint32)));
@@ -520,7 +527,13 @@ void KisCanvas2::setCanvasWidget(KisAbstractCanvasWidget *widget)
         m_d->surfaceColorManager.reset();
 
         QWindow *mainWindowNativeWindow = m_d->view->mainWindow()->windowHandle();
-        QWindow *nativeWindow = widget->widget()->windowHandle();
+        QWindow *nativeWindow = nullptr;
+        if (KisOpenGLChildWindowCanvas *childCanvas =
+                dynamic_cast<KisOpenGLChildWindowCanvas *>(widget)) {
+            nativeWindow = childCanvas->surfaceWindow();
+        } else {
+            nativeWindow = widget->widget()->windowHandle();
+        }
 
         if (nativeWindow && nativeWindow != mainWindowNativeWindow) {
             std::unique_ptr<KisSurfaceColorManagerInterface> iface(
@@ -796,26 +809,108 @@ void KisCanvas2::createOpenGLCanvas()
         KisOpenGLCanvas2::BitDepthMode::Depth10Bit :
         KisOpenGLCanvas2::BitDepthMode::Depth8Bit;
 
-    KisOpenGLCanvas2 *canvasWidget = new KisOpenGLCanvas2(this,
-                                                          m_d->coordinatesConverter,
-                                                          0,
-                                                          m_d->view->image(),
-                                                          m_d->multiSurfaceState->multiConfig.canvasDisplayConfig(),
-                                                          m_d->displayColorConverter.displayFilter(),
-                                                          bitDepthMode);
-    m_d->frameCache = KisAnimationFrameCache::getFrameCache(canvasWidget->openGLImageTextures());
+    KisAbstractCanvasWidget *canvasWidget = nullptr;
+    KisOpenGLCanvas2 *openGLCanvas = nullptr;
+    KisOpenGLChildWindowCanvas *childCanvas = nullptr;
+#ifndef Q_OS_IOS
+    // TODO(perf): Remove this switch and the QOpenGLWidget path when the
+    // child window canvas is measured on Windows, macOS and Linux Wayland and
+    // becomes the default.
+    if (qEnvironmentVariableIntValue("LIBREPAINT_CANVAS_CHILD_WINDOW") == 1) {
+        childCanvas = new KisOpenGLChildWindowCanvas(this,
+                                                     m_d->coordinatesConverter,
+                                                     0,
+                                                     m_d->view->image(),
+                                                     m_d->multiSurfaceState->multiConfig.canvasDisplayConfig(),
+                                                     m_d->displayColorConverter.displayFilter(),
+                                                     bitDepthMode);
+    }
+#endif
+
+    KisOpenGLImageTexturesSP imageTextures;
+    if (childCanvas) {
+        canvasWidget = childCanvas;
+        imageTextures = childCanvas->openGLImageTextures();
+    } else {
+        openGLCanvas = new KisOpenGLCanvas2(this,
+                                            m_d->coordinatesConverter,
+                                            0,
+                                            m_d->view->image(),
+                                            m_d->multiSurfaceState->multiConfig.canvasDisplayConfig(),
+                                            m_d->displayColorConverter.displayFilter(),
+                                            bitDepthMode);
+        canvasWidget = openGLCanvas;
+        imageTextures = openGLCanvas->openGLImageTextures();
+    }
+
+    m_d->frameCache = KisAnimationFrameCache::getFrameCache(imageTextures);
 
     setCanvasWidget(canvasWidget);
 
-    m_d->framePacer = KisCanvasFramePacer::createForPlatform();
+#ifndef Q_OS_IOS
+    if (childCanvas) {
+        if (QWindow *window = childCanvas->surfaceWindow()) {
+            if (KisCanvasSurfaceWindow *surface =
+                    qobject_cast<KisCanvasSurfaceWindow *>(window)) {
+                m_d->canvasDrawsImmediately = surface->drawsImmediately();
+            }
+        }
+    }
+#endif
+
+    if (!m_d->canvasDrawsImmediately) {
+        m_d->framePacer = KisCanvasFramePacer::createForPlatform();
+    }
     if (m_d->framePacer) {
+        m_d->framePacer->setProjectionPickupHandler([this] {
+            return pickupPendingProjectionUpdates();
+        });
+
         connect(m_d->framePacer.get(), &KisCanvasFramePacer::issueRequested, this, [this] {
             m_d->issuingPacedUpdate = true;
             slotDoCanvasUpdate();
             m_d->issuingPacedUpdate = false;
         });
-        connect(canvasWidget, &QOpenGLWidget::aboutToCompose,
-                m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+
+        if (openGLCanvas) {
+            connect(openGLCanvas, &QOpenGLWidget::aboutToCompose,
+                    m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+        }
+#ifndef Q_OS_IOS
+        else if (childCanvas) {
+            KisCanvasSurfaceWindow *surface =
+                qobject_cast<KisCanvasSurfaceWindow *>(childCanvas->surfaceWindow());
+            if (surface) {
+                connect(surface, &KisCanvasSurfaceWindow::frameIssued,
+                        m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+                // The flip path reports the GPU completion of the frame, which
+                // includes the unlock, the present and the GPU work after it.
+                connect(surface, &KisCanvasSurfaceWindow::frameGpuDone,
+                        m_d->framePacer.get(), [pacer = m_d->framePacer.get()](qint64 usFromIssue) {
+                            pacer->notifyFrameGpuDone(usFromIssue * 1000);
+                        });
+                // A frame that the canvas did not draw or present keeps its
+                // update. Repaint the whole canvas with the next issue, which
+                // shows it at a later blank.
+                connect(surface, &KisCanvasSurfaceWindow::frameSkipped, this, [this] {
+                    m_d->updateSceneRequested = true;
+                    if (m_d->framePacer) {
+                        m_d->framePacer->notifyFrameSkipped();
+                    }
+                });
+#ifdef Q_OS_WIN
+                // Lock the flip back buffer before the issue, so the interop
+                // lock's wait stays out of the issue to present path.
+                m_d->framePacer->setIssuePreparationHandler(
+                    [surface = QPointer<KisCanvasSurfaceWindow>(surface)] {
+                        if (surface) {
+                            surface->preparePresent();
+                        }
+                    });
+#endif
+            }
+        }
+#endif
     }
 }
 
@@ -824,6 +919,8 @@ void KisCanvas2::createCanvas(bool useOpenGL)
     // deinitialize previous canvas structures
     m_d->prescaledProjection = 0;
     m_d->frameCache = 0;
+    m_d->framePacer.reset();
+    m_d->canvasDrawsImmediately = false;
 
     KisConfig cfg(true);
 
@@ -917,10 +1014,17 @@ void KisCanvas2::resetCanvas(bool useOpenGL)
 
     KisConfig cfg(true);
 
-    const bool canvasHasNativeSurface = bool(m_d->canvasWidget->widget()->windowHandle());
+    bool canvasHasNativeSurface = bool(m_d->canvasWidget->widget()->windowHandle());
     const bool canvasNeedsNativeSurface =
         cfg.enableCanvasSurfaceColorSpaceManagement() &&
         KisPlatformPluginInterfaceFactory::instance()->surfaceColorManagedByOS();
+
+    // The child window canvas always has a native surface. It does not take
+    // part in the native canvas surface switch, so it must not make resetCanvas()
+    // recreate it on every call.
+    if (dynamic_cast<KisOpenGLChildWindowCanvas *>(m_d->canvasWidget)) {
+        canvasHasNativeSurface = canvasNeedsNativeSurface;
+    }
 
     bool needReset = (m_d->currentCanvasIsOpenGL != useOpenGL) ||
         (m_d->currentCanvasIsOpenGL &&
@@ -1104,26 +1208,71 @@ void KisCanvas2::startUpdateCanvasProjection(const QRect & rc)
 {
     KisUpdateInfoSP info = m_d->canvasWidget->startUpdateCanvasProjection(rc);
     if (m_d->projectionUpdatesCompressor.putUpdateInfo(info)) {
-        Q_EMIT sigCanvasCacheUpdated();
+        notifyCanvasCacheUpdated();
     }
+}
+
+void KisCanvas2::notifyCanvasCacheUpdated()
+{
+    Q_EMIT sigCanvasCacheUpdated();
+}
+
+void KisCanvas2::slotCanvasCacheUpdated()
+{
+    // The Wayland child window canvas draws as soon as an update is pending.
+    // Upload the waiting projection updates now, so the queued frame carries
+    // them; the 10 ms frameRenderStartCompressor would only delay it
+    // (Issue #108).
+    if (m_d->canvasDrawsImmediately) {
+        uploadPendingProjectionUpdates(true);
+        return;
+    }
+
+    // A paced canvas already limits the frames to one per refresh, so the
+    // compressor's 10 ms rate limit would only add delay (Issue #108).
+    if (m_d->framePacer) {
+        m_d->framePacer->requestProjectionPickup();
+        return;
+    }
+
+    m_d->frameRenderStartCompressor.start();
 }
 
 void KisCanvas2::updateCanvasProjection()
 {
-    KisLatencyProbe::mark("projection_update");
-    auto tryIssueCanvasUpdates = [this](const QRect &vRect) {
+    // Reached from the frameRenderStartCompressor. slotCanvasCacheUpdated()
+    // starts it only while no pacer exists, so a paced canvas takes its
+    // updates through pickupPendingProjectionUpdates(); a timer armed just
+    // before the canvas became paced can still fire here.
+    KisLatencyProbe::mark("projection_update", 0, 0, 0);
+    uploadPendingProjectionUpdates(true);
+}
+
+bool KisCanvas2::pickupPendingProjectionUpdates()
+{
+    const bool tookUpdates = uploadPendingProjectionUpdates(false);
+    if (tookUpdates) {
+        KisLatencyProbe::mark("projection_update", 0, 0, 2);
+    }
+    return tookUpdates;
+}
+
+bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
+{
+    bool tookUpdates = false;
+    auto tryIssueCanvasUpdates = [this, dispatch, &tookUpdates](const QRect &vRect) {
         if (!m_d->isBatchUpdateActive) {
             // TODO: Implement info->dirtyViewportRect() for KisOpenGLCanvas2 to avoid updating whole canvas
             if (m_d->currentCanvasIsOpenGL) {
                 m_d->savedCanvasProjectionUpdateRect |= vRect;
+                tookUpdates = true;
 
-                // we already had a compression in frameRenderStartCompressor, so force the update directly
-                slotDoCanvasUpdate();
+                if (dispatch) slotDoCanvasUpdate();
             } else if (/* !m_d->currentCanvasIsOpenGL && */ !vRect.isEmpty()) {
                 m_d->savedCanvasProjectionUpdateRect |= m_d->coordinatesConverter->viewportToWidget(vRect).toAlignedRect();
+                tookUpdates = true;
 
-                // we already had a compression in frameRenderStartCompressor, so force the update directly
-                slotDoCanvasUpdate();
+                if (dispatch) slotDoCanvasUpdate();
             }
         }
     };
@@ -1132,6 +1281,13 @@ void KisCanvas2::updateCanvasProjection()
         QVector<QRect> viewportRects = m_d->canvasWidget->updateCanvasProjection(infoObjects);
         const QRect vRect = std::accumulate(viewportRects.constBegin(), viewportRects.constEnd(),
                                             QRect(), std::bit_or<QRect>());
+        if (m_d->framePacer) {
+            // x/y = the combined dirty viewport rect; extra = the number of
+            // updates uploaded in this call, so a paced canvas shows how many
+            // projection uploads each frame carries.
+            KisLatencyProbe::mark("canvas_projection_upload", vRect.width(), vRect.height(),
+                                  infoObjects.size());
+        }
 
         tryIssueCanvasUpdates(vRect);
     };
@@ -1159,7 +1315,7 @@ void KisCanvas2::updateCanvasProjection()
                 m_d->isBatchUpdateActive++;
             } else if (batchInfo->type() == KisMarkerUpdateInfo::EndBatch) {
                 m_d->isBatchUpdateActive--;
-                KIS_SAFE_ASSERT_RECOVER_RETURN(m_d->isBatchUpdateActive >= 0);
+                KIS_SAFE_ASSERT_RECOVER_RETURN_VALUE(m_d->isBatchUpdateActive >= 0, false);
                 if (m_d->isBatchUpdateActive == 0) {
                     shouldExplicitlyIssueUpdates = true;
                 }
@@ -1180,9 +1336,7 @@ void KisCanvas2::updateCanvasProjection()
         tryIssueCanvasUpdates(m_d->coordinatesConverter->imageRectInImagePixels());
     }
 
-    if (m_d->framePacer) {
-        m_d->framePacer->notifyProjectionUpdated();
-    }
+    return tookUpdates;
 }
 
 void KisCanvas2::slotBeginUpdatesBatch()
@@ -1191,7 +1345,7 @@ void KisCanvas2::slotBeginUpdatesBatch()
         new KisMarkerUpdateInfo(KisMarkerUpdateInfo::StartBatch,
                                       m_d->coordinatesConverter->imageRectInImagePixels());
     m_d->projectionUpdatesCompressor.putUpdateInfo(info);
-    Q_EMIT sigCanvasCacheUpdated();
+    notifyCanvasCacheUpdated();
 }
 
 void KisCanvas2::slotEndUpdatesBatch()
@@ -1200,7 +1354,7 @@ void KisCanvas2::slotEndUpdatesBatch()
         new KisMarkerUpdateInfo(KisMarkerUpdateInfo::EndBatch,
                                       m_d->coordinatesConverter->imageRectInImagePixels());
     m_d->projectionUpdatesCompressor.putUpdateInfo(info);
-    Q_EMIT sigCanvasCacheUpdated();
+    notifyCanvasCacheUpdated();
 }
 
 void KisCanvas2::slotSetLodUpdatesBlocked(bool value)
@@ -1211,7 +1365,7 @@ void KisCanvas2::slotSetLodUpdatesBlocked(bool value)
                                 KisMarkerUpdateInfo::UnblockLodUpdates,
                                 m_d->coordinatesConverter->imageRectInImagePixels());
     m_d->projectionUpdatesCompressor.putUpdateInfo(info);
-    Q_EMIT sigCanvasCacheUpdated();
+    notifyCanvasCacheUpdated();
 }
 
 void KisCanvas2::requestCanvasUpdateMaybeCompressed()
@@ -1220,7 +1374,19 @@ void KisCanvas2::requestCanvasUpdateMaybeCompressed()
     * Qt's own update compression is not part of the Qt fork anymore, so the
     * canvas keeps its own compressor here.
     */
+    if (m_d->canvasDrawsImmediately) {
+        // The Wayland child window draws once per event-loop turn; a 10 ms
+        // compressor here would only delay hover and outline updates.
+        slotDoCanvasUpdate();
+        return;
+    }
     m_d->canvasUpdateCompressor.start();
+}
+
+bool KisCanvas2::defersCanvasUpdateForBusyWidget(bool drawsImmediately,
+                                                 bool canvasBusy)
+{
+    return !drawsImmediately && canvasBusy;
 }
 
 void KisCanvas2::slotDoCanvasUpdate()
@@ -1237,7 +1403,8 @@ void KisCanvas2::slotDoCanvasUpdate()
      * context current. We hope that currently active context will be Qt's one,
      * which is shared with our own.
      */
-    if (m_d->canvasWidget->isBusy()) {
+    if (defersCanvasUpdateForBusyWidget(m_d->canvasDrawsImmediately,
+                                        m_d->canvasWidget->isBusy())) {
         KisLatencyProbe::mark("canvas_busy_defer");
         // just restarting the timer
         m_d->canvasUpdateCompressor.start();
