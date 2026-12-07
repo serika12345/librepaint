@@ -6,7 +6,6 @@
 #ifndef KIS_ANDROID_PRESENTATION_PROBE_H
 #define KIS_ANDROID_PRESENTATION_PROBE_H
 
-#include <QSize>
 #include <QtGlobal>
 
 /**

@@ -6,24 +6,33 @@
 #ifndef KIS_ANDROID_INPUT_BRIDGE_H
 #define KIS_ANDROID_INPUT_BRIDGE_H
 
+#include <QtGlobal>
+
 class QWidget;
 
 /**
- * Delivers Android stylus hover to the Qt canvas and records its event time.
+ * Deliver Android stylus hover to the Qt canvas.
  *
- * Qt 6.12's Android platform plugin forwards generic motion events to
- * QtInputDelegate, but its view only turns mouse hovers into Qt mouse moves.
- * A stylus hover is delivered to the window as a generic motion event and is
- * not turned into a Qt event, so the canvas never receives it. The bridge is
- * registered as a QtAndroidPrivate generic motion listener; it records the
- * kernel event time (MotionEvent.getEventTimeNanos, CLOCK_MONOTONIC) as
- * android_hover_input and sends the hover to the canvas as a QTabletEvent
- * TabletMove with that same timestamp. A mouse event would be suppressed by
- * the input manager while the stylus is in proximity, so the tablet hover
- * path is the one that reaches the tool.
+ * Qt 6.12's Android view does not turn a stylus hover into a Qt event. A
+ * stylus hover arrives as a generic motion event; the bridge registers a
+ * QtAndroidPrivate generic motion listener and sends the hover to the canvas
+ * as a QTabletEvent TabletMove. A mouse event would be suppressed by the
+ * input manager while the stylus is in proximity, so the tablet hover path is
+ * the one that reaches the tool.
  *
- * The bridge is installed only when the latency probe is enabled, so a normal
- * session keeps Qt's input handling.
+ * This is the production path for stylus hover on Android, not a measurement
+ * switch. The event source and tool type decide whether an event is a stylus
+ * hover; the latency probe only adds the android_hover_input mark that
+ * records the kernel event time.
+ *
+ * The forwarded hover uses Qt's QPointingDevice of the same Android input
+ * device as the ink events. The unique id and the pointer type must match the
+ * ink event: Qt's Android tablet path passes the raw MotionEvent tool type
+ * (1 for a stylus, 3 for an eraser) as QPointingDevice::PointerType, so the
+ * hover uses those values rather than PointerType::Pen. A different pointer
+ * type is a different KoInputDevice; the input manager then switches the
+ * canvas to a second device between hover and contact, and Krita treats the
+ * first press on a new device as a tool switch and ends that stroke.
  */
 namespace KisAndroidInputBridge
 {

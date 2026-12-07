@@ -2489,14 +2489,20 @@ if(WIN32)
 endif()
 
 if (ANDROID)
-    # The Android input bridge turns a stylus hover into a Qt mouse move
-    # through QWindowSystemInterface and registers a
-    # QtAndroidPrivate generic motion listener; both need private headers.
+    # The Android input bridge forwards a stylus hover as a QTabletEvent and
+    # registers a QtAndroidPrivate generic motion listener, so it needs the
+    # QtCore private header qjnihelpers_p.h and the QtGui private headers.
+    set(android_bridge_private_include_dirs
+        "${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS}")
+    if (Qt${QT_MAJOR_VERSION}Core_PRIVATE_INCLUDE_DIRS)
+        list(APPEND android_bridge_private_include_dirs
+            "${Qt${QT_MAJOR_VERSION}Core_PRIVATE_INCLUDE_DIRS}")
+    endif()
     set_source_files_properties(
         canvas/KisAndroidInputBridge.cpp
         TARGET_DIRECTORY kritaapplicationui
         PROPERTIES
-        INCLUDE_DIRECTORIES "${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS}"
+        INCLUDE_DIRECTORIES "${android_bridge_private_include_dirs}"
         )
 endif()
 
