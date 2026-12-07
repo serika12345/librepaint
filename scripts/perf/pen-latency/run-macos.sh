@@ -69,5 +69,9 @@ for n in $(seq 1 "$runs"); do
   kill -KILL "$app" 2> /dev/null || true
   wait "$app" 2> /dev/null || true
   [ "$status" -eq 0 ] || { echo "run $n: capture failed: $(cat "$run/capture.log")" >&2; exit 1; }
+  if grep -qF "Icon SVG support missing" "$run/app.log"; then
+    echo "run $n: Icon SVG support missing; the application cannot render SVG icons" >&2
+    exit 1
+  fi
   echo "run $n: $run"
 done
