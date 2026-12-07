@@ -11,10 +11,12 @@
 
 #include <KisLatencyProbe.h>
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QHash>
 #include <QInputDevice>
 #include <QJniObject>
+#include <QList>
 #include <QMetaObject>
 #include <QPointingDevice>
 #include <QPointer>
@@ -26,13 +28,9 @@
 
 namespace
 {
-// android.view.MotionEvent constants.
 constexpr jint ActionHoverEnter = 9;
+constexpr jint ActionHoverExit = 10;
 constexpr jint ActionHoverMove = 7;
-constexpr jint ToolTypeMouse = 3;
-constexpr jint ToolTypeStylus = 2;
-constexpr jint ToolTypeEraser = 4;
-constexpr jint SourceStylus = 0x00004002;
 
 const QPointingDevice *pointingDeviceById(jint deviceId, QPointingDevice::PointerType pointerType)
 {
@@ -50,8 +48,9 @@ const QPointingDevice *pointingDeviceById(jint deviceId, QPointingDevice::Pointe
         if (device->type() != QInputDevice::DeviceType::Stylus) {
             continue;
         }
-        if (device->systemId() != deviceId
-            && device->uniqueId().numericId() != deviceId) {
+        // Qt's fallback devices all report system id 2, so only the unique id
+        // identifies the Android device.
+        if (device->uniqueId().numericId() != deviceId) {
             continue;
         }
         if (device->pointerType() == pointerType) return device;
@@ -83,20 +82,32 @@ const QPointingDevice *pointingDeviceById(jint deviceId, QPointingDevice::Pointe
 class Bridge : public QtAndroidPrivate::GenericMotionEventListener
 {
 public:
-    void setCanvas(QWidget *canvas) { m_canvas = canvas; }
+    void addCanvas(QWidget *canvas)
+    {
+        if (!canvas) return;
+        for (int index = m_canvases.size() - 1; index >= 0; --index) {
+            if (m_canvases.at(index).isNull()) {
+                m_canvases.removeAt(index);
+                continue;
+            }
+            if (m_canvases.at(index).data() == canvas) return;
+        }
+        m_canvases.append(QPointer<QWidget>(canvas));
+    }
 
     bool handleGenericMotionEvent(jobject event) override
     {
         const QJniObject motion(event);
         const jint action = motion.callMethod<jint>("getActionMasked", "()I");
-        if (action != ActionHoverMove && action != ActionHoverEnter) return false;
+        const bool exiting = action == ActionHoverExit;
+        if (action != ActionHoverMove && action != ActionHoverEnter && !exiting) return false;
 
         // The uinput stylus reports tool type MOUSE with an empty source on
         // its generic motion events, while its InputDevice carries
-        // SOURCE_STYLUS. Accept that combination only when the device is a
-        // stylus by those source bits, so a real mouse never reaches this
-        // path. A real pen reports tool type STYLUS or ERASER, or a stylus
-        // source, and is accepted directly.
+        // SOURCE_STYLUS. Detail::isStylusHover accepts that combination only
+        // when the device is a stylus by those source bits, so a real mouse
+        // never reaches this path. A real pen reports tool type STYLUS or
+        // ERASER, or a stylus source, and is accepted directly.
         const jint toolType = motion.callMethod<jint>("getToolType", "(I)I", 0);
         const jint source = motion.callMethod<jint>("getSource", "()I");
         const jint deviceId = motion.callMethod<jint>("getDeviceId", "()I");
@@ -106,30 +117,53 @@ public:
         const jint deviceSources = device.isValid()
             ? device.callMethod<jint>("getSources", "()I") : 0;
 
-        const bool stylusTool = toolType == ToolTypeStylus || toolType == ToolTypeEraser;
-        const bool stylusSource = (source & SourceStylus) == SourceStylus
-            || (deviceSources & SourceStylus) == SourceStylus;
-        const bool syntheticStylus = toolType == ToolTypeMouse && source == 0
-            && (deviceSources & SourceStylus) == SourceStylus;
-        if (!stylusTool && !stylusSource && !syntheticStylus) return false;
+        if (!KisAndroidInputBridge::Detail::isStylusHover(
+                toolType, source, deviceSources)) {
+            return false;
+        }
 
         const jfloat x = motion.callMethod<jfloat>("getX", "()F");
         const jfloat y = motion.callMethod<jfloat>("getY", "()F");
         const jlong eventTimeNanos = motion.callMethod<jlong>("getEventTimeNanos", "()J");
         if (eventTimeNanos <= 0) return false;
 
-        // Android Qt's tablet path passes the raw MotionEvent tool type (1 for
-        // a stylus, 3 for an eraser) as QPointingDevice::PointerType, so the
-        // ink device is PointerType(1) and not PointerType::Pen. Use the same
-        // values here; a hover with a different pointer type is a different
-        // KoInputDevice and switches the tool before the press.
-        // TODO(perf): The Android plugin should map the tool type to the
-        // pointer enum. While it passes the raw value, this bridge must use
-        // the same value to keep one device. Revisit when the pinned Qt maps
+        // Android reports MotionEvent.TOOL_TYPE_STYLUS = 2 and
+        // TOOL_TYPE_ERASER = 4. Qt's Java layer maps them to the legacy
+        // QTabletEvent pointer values 1 and 3 before the C++ plugin casts the
+        // int to QPointingDevice::PointerType, so the ink device is
+        // PointerType(1) and not Qt 6's PointerType::Pen (4). Use the value
+        // that arrives from the ink path; a hover with a different pointer
+        // type is a different KoInputDevice and switches the tool before the
+        // press.
+        // TODO(perf): The Android plugin should name Qt 6 pointer types.
+        // While it passes the legacy values, this bridge must use the same
+        // values to keep one device. Revisit when the pinned Qt maps
         // MotionEvent.TOOL_TYPE_STYLUS to QPointingDevice::PointerType::Pen.
         const QPointingDevice::PointerType pointerType =
             static_cast<QPointingDevice::PointerType>(
-                toolType == ToolTypeEraser ? 3 : 1);
+                KisAndroidInputBridge::Detail::pointerTypeForTool(toolType));
+
+        if (exiting) {
+            // Proximity out goes to the canvas that received the last hover.
+            // Without a canvas there is nothing to leave, so let Qt handle
+            // the event.
+            QWidget *canvas = m_lastCanvas.data();
+            if (!canvas) return false;
+            m_lastCanvas = nullptr;
+            deliver(canvas, x, y, eventTimeNanos, deviceId, pointerType,
+                    QEvent::TabletLeaveProximity);
+            return true;
+        }
+
+        QWidget *canvas = canvasAt(x, y);
+        if (!canvas) {
+            // No canvas is under the pointer in the active window. Return
+            // false so Qt's own path handles the event: a real pen hover
+            // becomes the 5 px mouseMove fallback, and a hover outside the
+            // canvas is not swallowed.
+            return false;
+        }
+        m_lastCanvas = canvas;
 
         // The mark's own time is the app delivery time; extra is the kernel
         // event time (MotionEvent.getEventTimeNanos, CLOCK_MONOTONIC).
@@ -137,13 +171,57 @@ public:
             KisLatencyProbe::mark("android_hover_input", x, y, eventTimeNanos);
         }
 
+        deliver(canvas, x, y, eventTimeNanos, deviceId, pointerType,
+                QEvent::TabletMove);
+        return true;
+    }
+
+    static Bridge &instance()
+    {
+        static Bridge bridge;
+        return bridge;
+    }
+
+private:
+    /// Route to the canvas under the pointer in the active window. The list
+    /// is walked newest first so the active view wins when two canvases
+    /// overlap.
+    QWidget *canvasAt(qreal x, qreal y) const
+    {
+        const QWidget *activeWindow = QApplication::activeWindow();
+        for (int index = m_canvases.size() - 1; index >= 0; --index) {
+            QWidget *canvas = m_canvases.at(index).data();
+            if (!canvas || !canvas->isVisible()) continue;
+            QWidget *window = canvas->window();
+            if (activeWindow ? window != activeWindow
+                             : !window->isActiveWindow()) {
+                continue;
+            }
+            const qreal ratio = canvas->devicePixelRatioF();
+            if (ratio <= 0) continue;
+            const QPoint global = QPointF(x / ratio, y / ratio).toPoint();
+            if (canvas->rect().contains(canvas->mapFromGlobal(global))) {
+                return canvas;
+            }
+        }
+        return nullptr;
+    }
+
+    void deliver(QWidget *canvas, qreal x, qreal y, qint64 eventTimeNanos,
+                 jint deviceId, QPointingDevice::PointerType pointerType,
+                 QEvent::Type type)
+    {
+        // The event coordinates are physical pixels of the Android view;
+        // Qt's widget geometry is in device-independent pixels.
         const ulong timestampMs = ulong(eventTimeNanos / 1000000);
-        QMetaObject::invokeMethod(qApp, [x, y, timestampMs, deviceId, pointerType] {
-            QWidget *canvas = instance().m_canvas;
+        QPointer<QWidget> target(canvas);
+        QMetaObject::invokeMethod(qApp, [target, x, y, timestampMs, deviceId,
+                                         pointerType, type] {
+            QWidget *canvas = target.data();
             if (!canvas) return;
 
             const QPointingDevice *device = pointingDeviceById(deviceId, pointerType);
-            if (KisLatencyProbe::enabled() && device) {
+            if (KisLatencyProbe::enabled() && device && type == QEvent::TabletMove) {
                 KisLatencyProbe::mark("android_hover_device", deviceId,
                                       device->uniqueId().numericId(),
                                       int(device->pointerType()));
@@ -154,26 +232,17 @@ public:
             // A QTabletEvent, not a mouse event: the input manager suppresses
             // mouse events while a stylus is in proximity, and the brush
             // outline path is the tablet hover path.
-            auto *hover = new QTabletEvent(QEvent::TabletMove, device, local, global,
+            auto *hover = new QTabletEvent(type, device, local, global,
                                            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Qt::NoModifier,
                                            Qt::NoButton, Qt::NoButton);
             hover->setTimestamp(timestampMs);
             QCoreApplication::sendEvent(canvas, hover);
             delete hover;
         }, Qt::QueuedConnection);
-
-        // Consume the hover so neither Qt's 5 px mouseMove path nor another
-        // listener delivers the same hover to the canvas.
-        return true;
     }
 
-    static Bridge &instance()
-    {
-        static Bridge bridge;
-        return bridge;
-    }
-
-    QPointer<QWidget> m_canvas;
+    QList<QPointer<QWidget>> m_canvases;
+    QPointer<QWidget> m_lastCanvas;
 };
 } // namespace
 
@@ -184,7 +253,7 @@ void install(QWidget *canvasWidget)
     if (!canvasWidget) return;
 
     Bridge &bridge = Bridge::instance();
-    bridge.setCanvas(canvasWidget);
+    bridge.addCanvas(canvasWidget);
     if (KisLatencyProbe::enabled()) {
         KisLatencyProbe::mark("android_bridge_installed", 0, 0, 1);
     }

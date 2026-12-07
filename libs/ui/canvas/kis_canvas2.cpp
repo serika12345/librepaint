@@ -504,8 +504,9 @@ void KisCanvas2::setCanvasWidget(KisAbstractCanvasWidget *widget)
             this,
             [](QScreen *screen) { KisAndroidPrediction::setCanvasScreen(screen); });
     KisAndroidPrediction::setCanvasScreen(m_d->screenMigrationTracker->currentScreenSafe());
-    // Qt 6.12's Android view does not turn stylus hover into a Qt event; the
-    // bridge records its kernel event time and forwards it to the canvas.
+    // Qt 6.12's Android view turns a real-pen hover into a 5 px mouseMove and
+    // a synthetic stylus hover into no Qt event at all. The bridge forwards
+    // the hover as a tablet event to the canvas under the pointer.
     KisAndroidInputBridge::install(widget->widget());
 #endif
 
