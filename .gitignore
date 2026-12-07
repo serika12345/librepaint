@@ -56,3 +56,9 @@ logs/ios/
 env
 env_deactivate
 krita-deps-management/
+
+# Build products of the black screen activity for the OLED tablet.
+/scripts/perf/android-predict/blank/out/
+/scripts/perf/android-predict/blank/blank.apk
+/scripts/perf/android-predict/blank/blank.apk.idsig
+/scripts/perf/android-predict/blank/blank.keystore

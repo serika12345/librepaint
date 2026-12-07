@@ -109,6 +109,23 @@ adb_cmd=("$adb" -s "$serial")
     exit 1
 }
 
+# Leave the tablet on the black screen when the measurement ends, including
+# when it fails or is interrupted. The tablet uses an OLED panel and a static
+# image would burn in; putting the screen to sleep makes it ask for a PIN.
+blank_activity=io.github.serika12345.librepaint.blank/.BlankActivity
+screen_restored=0
+restore_blank_screen() {
+    if (( screen_restored )); then
+        return 0
+    fi
+    screen_restored=1
+    "${adb_cmd[@]}" shell am force-stop "$package" >/dev/null 2>&1 || true
+    "${adb_cmd[@]}" shell am start -n "$blank_activity" >/dev/null 2>&1 || true
+}
+trap restore_blank_screen EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 if [[ -z "$result" ]]; then
     result="$repo_root/build/perf/android-latency/$stamp"
