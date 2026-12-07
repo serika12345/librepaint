@@ -51,11 +51,15 @@ inline CanvasLeaveAction canvasLeaveAction(const CanvasPointerState &state,
 /**
  * After the stylus leaves the tablet's proximity, confirm the Leave only when
  * the cursor is outside the canvas. Otherwise the mouse events that follow
- * the proximity carry the real Enter/Leave pair.
+ * the proximity carry the real Enter/Leave pair. On a platform where the
+ * cursor follows the stylus hover (Android's synthetic stylus), the cursor
+ * still reports the canvas after the pen left, so the proximity out is the
+ * only leave signal and is always confirmed.
  */
-inline bool confirmLeaveAfterProximity(bool pointerInsideCanvas)
+inline bool confirmLeaveAfterProximity(bool pointerInsideCanvas,
+                                       bool cursorFollowsStylusHover = true)
 {
-    return !pointerInsideCanvas;
+    return !cursorFollowsStylusHover || !pointerInsideCanvas;
 }
 
 } // namespace KisInputManagerDetail

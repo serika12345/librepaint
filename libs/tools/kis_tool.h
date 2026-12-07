@@ -51,6 +51,13 @@ public:
 
     virtual int flags() const { return 0; }
 
+    /**
+     * Show or hide the brush outline of a hovering stylus. Tools without a
+     * hover outline ignore it. Android uses it when the stylus leaves
+     * proximity, because no pointer move follows to recompute the outline.
+     */
+    virtual void setHoverOutlineVisible(bool visible) { Q_UNUSED(visible); }
+
     void deleteSelection() override;
 // KoToolBase Implementation.
 

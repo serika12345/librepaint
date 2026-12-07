@@ -243,6 +243,15 @@ int KisToolProxy::activeToolMode() const
     return activeTool ? activeTool->latencyProbeToolMode() : -1;
 }
 
+void KisToolProxy::setHoverOutlineVisible(bool visible)
+{
+    KisTool *activeTool = dynamic_cast<KisTool*>(
+        const_cast<KisToolProxy*>(this)->priv()->activeTool);
+    if (activeTool) {
+        activeTool->setHoverOutlineVisible(visible);
+    }
+}
+
 void KisToolProxy::setActiveTool(KoToolBase *tool)
 {
     if (!tool) return;

@@ -873,6 +873,9 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         // Qt dropped the Enter event. Synthesize the Enter for the hover the
         // same way as for the press (41adadd8db with public Qt events).
         d->synthesizeCanvasEnter();
+        if (d->toolProxy) {
+            d->toolProxy->setHoverOutlineVisible(true);
+        }
 
         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
         KisLatencyProbe::mark("qt_tablet_move", tabletEvent->position().x(), tabletEvent->position().y(), int(tabletEvent->buttons()));
