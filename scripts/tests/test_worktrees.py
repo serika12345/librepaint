@@ -265,6 +265,20 @@ class WorktreeGcTests(RepositoryCase):
         self.assertEqual(entries[inside]["category"], "inside-repo")
         self.assertEqual(entries[prunable]["category"], "prunable")
 
+    def test_classify_from_linked_worktree_is_not_inside_repo(self):
+        linked = self.ready_worktree("linked")
+        inside = self.add_inside_repo("inside")
+
+        report = worktree_gc.classify(
+            root=linked,
+            environ=self.env,
+            proc_entries=lambda: [],
+        )
+        self.assertEqual(report["main"], os.path.realpath(self.repo))
+        entries = {entry["path"]: entry for entry in report["entries"]}
+        self.assertNotEqual(entries[linked]["category"], "inside-repo")
+        self.assertEqual(entries[inside]["category"], "inside-repo")
+
     def test_apply_removes_only_eligible_and_prunable(self):
         eligible = self.ready_worktree("eligible")
         modified = self.ready_worktree("modified", dirty=True)
