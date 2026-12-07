@@ -7,6 +7,7 @@
 #include <QEnterEvent>
 #include <QEvent>
 #include <QExposeEvent>
+#include <QFile>
 #include <QMouseEvent>
 #include <QNativeGestureEvent>
 #include <QPointingDevice>
@@ -141,6 +142,10 @@ private Q_SLOTS:
     void keepsSwapIntervalZeroForImmediateDraw();
     void drawsRequestDuringImmediatePaintAfterIt();
     void doesNotDeferABusyCanvasForImmediateDraw();
+    void retriesAFailedFrameOnce();
+    void stopsAfterAFailedRetry();
+    void doesNotRetryWhileNotExposed();
+    void keepsThePendingUpdateForAFailedFrame();
 };
 
 void KisCanvasSurfaceWindowContractTest::forwardsPointerEventsWithTheWidgetLocalPosition()
@@ -339,11 +344,15 @@ void KisCanvasSurfaceWindowContractTest::drawsImmediatelyOnWaylandOnly()
 
 void KisCanvasSurfaceWindowContractTest::keepsSwapIntervalZeroForImmediateDraw()
 {
-    KisCanvasSurfaceWindow window;
-    window.setImmediateDrawForTest(true);
+    // The offscreen platform never draws immediately, so the window takes the
+    // platform name that Wayland reports. The production constructor turns it
+    // into the immediate draw and applies the format along that path.
+    KisCanvasSurfaceWindow waylandWindow(QStringLiteral("wayland"));
+    QVERIFY(waylandWindow.drawsImmediately());
+    QCOMPARE(waylandWindow.format().swapInterval(), 0);
 
-    QVERIFY(window.drawsImmediately());
-    QCOMPARE(window.format().swapInterval(), 0);
+    KisCanvasSurfaceWindow xcbWindow(QStringLiteral("xcb"));
+    QVERIFY(!xcbWindow.drawsImmediately());
 }
 
 void KisCanvasSurfaceWindowContractTest::drawsRequestDuringImmediatePaintAfterIt()
@@ -355,13 +364,18 @@ void KisCanvasSurfaceWindowContractTest::drawsRequestDuringImmediatePaintAfterIt
 
     QList<int> frames;
     int paints = 0;
-    bool paintedDuringPaint = false;
+    int paintDepth = 0;
+    bool drewInsidePaint = false;
     window.setPaintCallback([&] {
+        paintDepth++;
+        if (paintDepth > 1) {
+            drewInsidePaint = true;
+        }
         frames.append(++paints);
         if (paints == 1) {
             window.requestFrame();
-            paintedDuringPaint = paints != 1;
         }
+        paintDepth--;
     });
 
     window.resize(120, 80);
@@ -377,7 +391,9 @@ void KisCanvasSurfaceWindowContractTest::drawsRequestDuringImmediatePaintAfterIt
     QCOMPARE(paints, 0);
     QTRY_COMPARE(paints, 2);
 
-    QVERIFY(!paintedDuringPaint);
+    // The request made during the first paint drew once, after that paint
+    // returned, instead of re-entering it.
+    QVERIFY2(!drewInsidePaint, "the request during paint drew inside that paint");
     QCOMPARE(swapped.count(), 2);
     QCOMPARE(frames, (QList<int>{1, 2}));
 }
@@ -388,6 +404,183 @@ void KisCanvasSurfaceWindowContractTest::doesNotDeferABusyCanvasForImmediateDraw
     QVERIFY(!KisCanvas2::defersCanvasUpdateForBusyWidget(true, false));
     QVERIFY(KisCanvas2::defersCanvasUpdateForBusyWidget(false, true));
     QVERIFY(!KisCanvas2::defersCanvasUpdateForBusyWidget(false, false));
+
+    // The decision is only as good as the argument at its call site. Building
+    // a KisCanvas2 needs a full view, so inspect the dispatch function and pin
+    // that it passes the canvas's own immediate-draw flag.
+    QFile source(QStringLiteral(LIBREPAINT_SOURCE_DIR "/libs/ui/canvas/kis_canvas2.cpp"));
+    QVERIFY2(source.open(QIODevice::ReadOnly | QIODevice::Text),
+             qPrintable(source.fileName()));
+    const QString text = QString::fromUtf8(source.readAll());
+    const int start = text.indexOf(QStringLiteral("void KisCanvas2::slotDoCanvasUpdate()"));
+    QVERIFY2(start >= 0, "slotDoCanvasUpdate() is missing");
+    const int end = text.indexOf(QStringLiteral("\nvoid KisCanvas2::"), start + 1);
+    const QString body = text.mid(start, end < 0 ? -1 : end - start);
+    QVERIFY2(body.contains(QStringLiteral(
+                 "defersCanvasUpdateForBusyWidget(m_d->canvasDrawsImmediately")),
+             "slotDoCanvasUpdate() does not pass canvasDrawsImmediately");
+}
+
+void KisCanvasSurfaceWindowContractTest::retriesAFailedFrameOnce()
+{
+    KisCanvasSurfaceWindow window;
+    window.setImmediateDrawForTest(true);
+
+    int beginCalls = 0;
+    bool failBegin = false;
+    window.setFrameHooksForTest([&] { ++beginCalls; return !failBegin; }, [] {});
+    window.setFrameWorkCallback([] { return true; });
+
+    int paints = 0;
+    window.setPaintCallback([&] { paints++; });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::processEvents();
+
+    beginCalls = 0;
+    paints = 0;
+    QSignalSpy skipped(&window, &KisCanvasSurfaceWindow::frameSkipped);
+
+    // The first frame fails and asks for one redraw in the next event-loop
+    // turn. That redraw then draws the update that is still pending.
+    failBegin = true;
+    QMetaObject::Connection succeedOnSkip =
+        connect(&window, &KisCanvasSurfaceWindow::frameSkipped,
+                [&] { failBegin = false; });
+    window.requestFrame();
+    QTRY_COMPARE(paints, 1);
+    disconnect(succeedOnSkip);
+
+    QCOMPARE(beginCalls, 2);
+    QCOMPARE(skipped.count(), 1);
+}
+
+void KisCanvasSurfaceWindowContractTest::stopsAfterAFailedRetry()
+{
+    KisCanvasSurfaceWindow window;
+    window.setImmediateDrawForTest(true);
+
+    int beginCalls = 0;
+    bool failBegin = false;
+    window.setFrameHooksForTest([&] { ++beginCalls; return !failBegin; }, [] {});
+    window.setFrameWorkCallback([] { return true; });
+
+    int paints = 0;
+    window.setPaintCallback([&] { paints++; });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::processEvents();
+
+    beginCalls = 0;
+    paints = 0;
+    QSignalSpy skipped(&window, &KisCanvasSurfaceWindow::frameSkipped);
+
+    // The retry fails too. A persistent failure must not schedule another
+    // retry, or the surface would spin.
+    failBegin = true;
+    window.requestFrame();
+    QTRY_COMPARE(skipped.count(), 2);
+    QCOMPARE(beginCalls, 2);
+    QCOMPARE(paints, 0);
+
+    QTest::qWait(20);
+    QCOMPARE(beginCalls, 2);
+    QCOMPARE(skipped.count(), 2);
+}
+
+void KisCanvasSurfaceWindowContractTest::doesNotRetryWhileNotExposed()
+{
+    KisCanvasSurfaceWindow window;
+    window.setImmediateDrawForTest(true);
+
+    int beginCalls = 0;
+    bool failBegin = false;
+    bool hideInBegin = false;
+    window.setFrameHooksForTest([&] {
+        ++beginCalls;
+        if (hideInBegin) {
+            // A compositor can withdraw the surface while the frame is being
+            // prepared. Process the lost exposure before the failure returns,
+            // so requestImmediateRetry() sees the hidden surface.
+            window.hide();
+            QCoreApplication::processEvents();
+        }
+        return !failBegin;
+    }, [] {});
+    window.setFrameWorkCallback([] { return true; });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::processEvents();
+
+    beginCalls = 0;
+    bool retryWasQueued = true;
+    bool checked = false;
+
+    failBegin = true;
+    hideInBegin = true;
+
+    // Runs after requestImmediateRetry() decided whether to queue the retry.
+    connect(&window, &KisCanvasSurfaceWindow::frameSkipped,
+            &window, [&] {
+                retryWasQueued = window.retryScheduledForTest();
+                checked = true;
+            }, Qt::QueuedConnection);
+
+    window.requestFrame();
+    QTRY_VERIFY(checked);
+    QVERIFY2(!retryWasQueued, "a hidden surface queued a retry");
+    QCOMPARE(beginCalls, 1);
+}
+
+void KisCanvasSurfaceWindowContractTest::keepsThePendingUpdateForAFailedFrame()
+{
+    KisCanvasSurfaceWindow window;
+    window.setImmediateDrawForTest(true);
+
+    bool failBegin = false;
+    window.setFrameHooksForTest([&] { return !failBegin; }, [] {});
+
+    bool updatePending = false;
+    int paints = 0;
+    // The canvas consumes its pending update inside the paint, as
+    // KisOpenGLChildWindowCanvas::paintFrame() does with takeUpdateRect().
+    window.setPaintCallback([&] {
+        paints++;
+        updatePending = false;
+    });
+    window.setFrameWorkCallback([&] { return updatePending; });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::processEvents();
+
+    paints = 0;
+    updatePending = true;
+    failBegin = true;
+    QSignalSpy skipped(&window, &KisCanvasSurfaceWindow::frameSkipped);
+    QSignalSpy swapped(&window, &KisCanvasSurfaceWindow::frameSwapped);
+
+    // A frame that fails before the paint leaves the update pending, so the
+    // one retry still has work to draw. KisCanvas2 connects frameSkipped only
+    // while a pacer exists, so on Wayland that handler is absent; the pending
+    // update must survive the failure without it.
+    QMetaObject::Connection succeedOnSkip =
+        connect(&window, &KisCanvasSurfaceWindow::frameSkipped,
+                [&] { failBegin = false; });
+    window.requestFrame();
+    QTRY_COMPARE(paints, 1);
+    disconnect(succeedOnSkip);
+
+    QVERIFY2(!updatePending, "the failed frame consumed the pending update");
+    QCOMPARE(skipped.count(), 1);
+    QCOMPARE(swapped.count(), 1);
 }
 
 int main(int argc, char *argv[])

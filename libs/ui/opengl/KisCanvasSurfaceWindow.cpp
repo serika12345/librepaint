@@ -33,15 +33,15 @@ QSurfaceFormat surfaceFormatForImmediateDraw(bool immediate)
 
 } // namespace
 
-KisCanvasSurfaceWindow::KisCanvasSurfaceWindow()
+KisCanvasSurfaceWindow::KisCanvasSurfaceWindow(const QString &platformName)
 {
     // On Wayland the canvas draws as soon as an update is pending and keeps
     // swap interval 0: a commit made when input arrives is the fastest path,
     // because mutter latches the newest committed buffer before its deadline
     // (Issue #108, 2026-12-07). Qt 6.12 also waits in swapBuffers only when
     // the swap interval is above zero.
-    m_immediateDraw =
-        platformDrawsImmediately(QGuiApplication::platformName());
+    m_immediateDraw = platformDrawsImmediately(
+        platformName.isEmpty() ? QGuiApplication::platformName() : platformName);
     setSurfaceType(QSurface::OpenGLSurface);
     setFormat(surfaceFormatForImmediateDraw(m_immediateDraw));
     // Without this flag QWindowContainer clears the focus of the canvas widget
@@ -112,6 +112,11 @@ void KisCanvasSurfaceWindow::setImmediateDrawForTest(bool enabled)
     // The contract ties immediate drawing to swap interval 0, so the seam
     // applies the same format that the constructor applies on Wayland.
     setFormat(surfaceFormatForImmediateDraw(enabled));
+}
+
+bool KisCanvasSurfaceWindow::retryScheduledForTest() const
+{
+    return m_retryingFrame;
 }
 
 bool KisCanvasSurfaceWindow::platformDrawsImmediately(const QString &platformName)

@@ -32,7 +32,12 @@ class KRITAUI_EXPORT KisCanvasSurfaceWindow : public QWindow
     Q_OBJECT
 
 public:
-    explicit KisCanvasSurfaceWindow();
+    /**
+     * platformName overrides the platform that the immediate draw is chosen
+     * for. A test passes a platform name because the offscreen platform never
+     * draws immediately; an empty name uses the application platform.
+     */
+    explicit KisCanvasSurfaceWindow(const QString &platformName = QString());
     ~KisCanvasSurfaceWindow() override;
 
     void setInputTarget(QWidget *target);
@@ -98,6 +103,10 @@ public:
 
     /// Test seam: force the immediate Wayland draw on another platform.
     void setImmediateDrawForTest(bool enabled);
+
+    /// Test seam: true while the retry after a failed frame waits for the
+    /// next event-loop turn.
+    bool retryScheduledForTest() const;
 
     /**
      * True when a window on the given platform name draws as soon as an
