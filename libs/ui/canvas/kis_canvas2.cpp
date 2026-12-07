@@ -11,6 +11,9 @@
 #include <KisL1Switches.h>
 #include <KisScreenMigrationTracker.h>
 #include "canvas/KisAndroidPrediction.h"
+#ifdef Q_OS_ANDROID
+#include "canvas/KisAndroidInputBridge.h"
+#endif
 #include "kis_canvas2.h"
 #include <klocalizedstring.h>
 
@@ -501,6 +504,9 @@ void KisCanvas2::setCanvasWidget(KisAbstractCanvasWidget *widget)
             this,
             [](QScreen *screen) { KisAndroidPrediction::setCanvasScreen(screen); });
     KisAndroidPrediction::setCanvasScreen(m_d->screenMigrationTracker->currentScreenSafe());
+    // Qt 6.12's Android view does not turn stylus hover into a Qt event; the
+    // bridge records its kernel event time and forwards it to the canvas.
+    KisAndroidInputBridge::install(widget->widget());
 #endif
 
 

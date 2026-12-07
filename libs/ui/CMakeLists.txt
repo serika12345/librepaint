@@ -2224,6 +2224,14 @@ if(WIN32)
         )
 endif()
 
+if (ANDROID)
+    set(kritaui_LIB_SRCS
+        ${kritaui_LIB_SRCS}
+        canvas/KisAndroidInputBridge.cpp
+        opengl/KisAndroidPresentationProbe.cpp
+    )
+endif()
+
     set(kritaui_LIB_SRCS
         ${kritaui_LIB_SRCS}
         animation/kis_animation_frame_cache.cpp
@@ -2474,6 +2482,18 @@ if(WIN32)
     set_source_files_properties(
         dialogs/KisDlgCustomTabletResolution.cpp
         dialogs/kis_dlg_preferences.cc # for WinTab switching API
+        TARGET_DIRECTORY kritaapplicationui
+        PROPERTIES
+        INCLUDE_DIRECTORIES "${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS}"
+        )
+endif()
+
+if (ANDROID)
+    # The Android input bridge turns a stylus hover into a Qt mouse move
+    # through QWindowSystemInterface and registers a
+    # QtAndroidPrivate generic motion listener; both need private headers.
+    set_source_files_properties(
+        canvas/KisAndroidInputBridge.cpp
         TARGET_DIRECTORY kritaapplicationui
         PROPERTIES
         INCLUDE_DIRECTORIES "${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS}"

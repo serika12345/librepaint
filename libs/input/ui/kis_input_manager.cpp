@@ -288,6 +288,22 @@ bool KisInputManager::eventFilter(QObject* object, QEvent* event)
 
         KisLatencyProbe::mark("pointer_time", retimed ? 1 : 0, 0,
                               retimed ? retimedDeltaMs : 0);
+
+#ifdef Q_OS_ANDROID
+        // Qt's Android plugin passes MotionEvent.getEventTime() (milliseconds,
+        // CLOCK_MONOTONIC) to handleTabletEvent; QTabletEvent::timestamp()
+        // carries that kernel event time. The mark's own time is the delivery
+        // time, so the analyzer can split input delivery from the app path.
+        {
+            const QTabletEvent *tabletEvent = static_cast<QTabletEvent *>(event);
+            if (tabletEvent->buttons() != Qt::NoButton) {
+                KisLatencyProbe::mark("android_ink_input",
+                                      tabletEvent->position().x(),
+                                      tabletEvent->position().y(),
+                                      qint64(tabletEvent->timestamp()) * 1000000);
+            }
+        }
+#endif
     }
 
     if (!d->matcher.hasRunningShortcut()) {

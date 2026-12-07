@@ -36,6 +36,15 @@ class QCoreApplication;
  * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped. On Wayland,
  * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
  * present_clock, present_request, present_feedback and present_discarded.
+ * On Android, KisAndroidInputBridge (libs/ui/canvas) adds
+ * android_bridge_installed, android_hover_input (the kernel event time is in
+ * extra) and android_ink_input (extra = QTabletEvent timestamp in
+ * nanoseconds); KisAndroidPresentationProbe (libs/ui/opengl) adds
+ * android_present_available, android_present_clock, android_egl_surface,
+ * android_timestamps_enabled, android_frame_id (x = frame id),
+ * android_present (x = frame id, y = EGL display present time in nanoseconds,
+ * extra = composition latch time), android_compose_start and
+ * android_present_missing.
  *
  * The canvas update path records where an update stopped before a paint.
  * outline_state (one per outline request) uses extra bit 1 = the tool supports

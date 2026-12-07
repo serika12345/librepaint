@@ -61,6 +61,9 @@
 
 #include "KisOpenGLModeProber.h"
 #include "KisOpenGLContextSwitchLock.h"
+#ifdef Q_OS_ANDROID
+#include "opengl/KisAndroidPresentationProbe.h"
+#endif
 #include <application/ui/orchestration/KisPlatformPluginInterfaceFactory.h>
 #include <canvas/KisDisplayConfig.h>
 
@@ -153,7 +156,15 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     cfg.setCanvasState("OPENGL_STARTED");
 
     d->renderer = new KisOpenGLCanvasRenderer(new CanvasBridge(this), image, displayConfig, displayFilter);
-    connect(this, &QOpenGLWidget::frameSwapped, this, [] { KisLatencyProbe::mark("frame_swapped"); });
+    connect(this, &QOpenGLWidget::frameSwapped, this, [] {
+        KisLatencyProbe::mark("frame_swapped");
+#ifdef Q_OS_ANDROID
+        const quint64 frameId = KisAndroidPresentationProbe::frameSwapped();
+        if (frameId != 0) {
+            KisLatencyProbe::mark("android_frame_id", double(frameId));
+        }
+#endif
+    });
     connect(this, &QOpenGLWidget::aboutToResize, this, [] { KisLatencyProbe::mark("gpu_fbo_recreate"); });
     // Qt emits this after paintGL and before the backing store is composited.
     // The gap from paintgl_end to here is Qt's composition setup; the gap
@@ -165,6 +176,9 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     // that commit.
     connect(this, &QOpenGLWidget::aboutToCompose, this, [this] {
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, windowHandle() ? 1 : 0);
+#ifdef Q_OS_ANDROID
+        KisAndroidPresentationProbe::aboutToCompose();
+#endif
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
         if (KisLatencyProbe::enabled()) {
             KisWaylandPresentationProbe::requestFeedback(windowHandle() ? windowHandle() : window()->windowHandle());
