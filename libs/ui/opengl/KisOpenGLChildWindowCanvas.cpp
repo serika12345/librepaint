@@ -424,11 +424,16 @@ void KisOpenGLChildWindowCanvas::paintFrame()
     gl->glViewport(0, 0, windowSize.width(), windowSize.height());
 
     const GLuint frameTarget = d->surface->frameTargetFramebuffer();
+    // The DXGI flip back buffer stores its first row at the top of the
+    // window. The canvas framebuffer's first row is the bottom of the canvas,
+    // so the blit into the interop target swaps the two rows.
+    const bool flipY = d->surface->frameTargetIsFlipped();
 #if defined(GL_READ_FRAMEBUFFER) && defined(GL_DRAW_FRAMEBUFFER)
     gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, d->fbo->handle());
     gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameTarget);
     gl->glBlitFramebuffer(0, 0, fboSize.width(), fboSize.height(),
-                          0, 0, fboSize.width(), fboSize.height(),
+                          0, flipY ? fboSize.height() : 0,
+                          fboSize.width(), flipY ? 0 : fboSize.height(),
                           GL_COLOR_BUFFER_BIT, GL_NEAREST);
     gl->glBindFramebuffer(GL_FRAMEBUFFER, frameTarget);
 #else

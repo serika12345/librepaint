@@ -150,6 +150,7 @@ private Q_SLOTS:
     void forwardsPointerEventsWithTheWidgetLocalPosition();
     void doesNotForwardExposeAndResize();
     void queuesOneExtraFrameForARequestDuringPaint();
+    void reportsAFrameThatTheTargetDidNotTake();
     void coalescesTwoRequestsIntoOneDrawBeforeOneUpdateRequest();
     void skipsAnUpdateRequestWithoutPendingWork();
     void preparesTheProjectionForTheFrameBeforeDrawing();
@@ -260,6 +261,31 @@ void KisCanvasSurfaceWindowContractTest::queuesOneExtraFrameForARequestDuringPai
 
     QCOMPARE(paints, 2);
     QCOMPARE(swapped.count(), 2);
+}
+
+void KisCanvasSurfaceWindowContractTest::reportsAFrameThatTheTargetDidNotTake()
+{
+    KisCanvasSurfaceWindow window;
+    bool canDraw = false;
+    window.setFrameHooksForTest([&] { return canDraw; }, [] {});
+
+    int paints = 0;
+    window.setPaintCallback([&] { paints++; });
+
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    paints = 0;
+    QSignalSpy skipped(&window, &KisCanvasSurfaceWindow::frameSkipped);
+    window.requestFrame();
+    QCOMPARE(skipped.count(), 1);
+    QCOMPARE(paints, 0);
+
+    // The update still belongs to the canvas: the next request draws it.
+    canDraw = true;
+    window.requestFrame();
+    QCOMPARE(paints, 1);
 }
 
 void KisCanvasSurfaceWindowContractTest::coalescesTwoRequestsIntoOneDrawBeforeOneUpdateRequest()

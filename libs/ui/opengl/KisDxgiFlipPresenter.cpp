@@ -20,6 +20,11 @@ enum FailureStage {
     PresentFailed = 4
 };
 
+// extra of dxgi_lock: 0 when beginFrame() locked inside the issue, 1 when
+// prepareFrame() locked before it.
+constexpr qint64 LockedInIssue = 0;
+constexpr qint64 LockedBeforeIssue = 1;
+
 const char *stageName(int stage)
 {
     switch (stage) {
@@ -47,6 +52,11 @@ KisDxgiFlipBackend::~KisDxgiFlipBackend() = default;
 KisDxgiFlipPresenter::KisDxgiFlipPresenter(std::unique_ptr<KisDxgiFlipBackend> backend)
     : m_backend(std::move(backend))
 {
+    // The backend created the swap chain at this size, so the first frame
+    // does not need a ResizeBuffers.
+    if (m_backend) {
+        m_size = m_backend->frameSize();
+    }
 }
 
 KisDxgiFlipPresenter::~KisDxgiFlipPresenter()
@@ -83,13 +93,46 @@ std::unique_ptr<KisDxgiFlipPresenter> KisDxgiFlipPresenter::createForWindow(QWin
 #endif
 }
 
+void KisDxgiFlipPresenter::prepareFrame()
+{
+    if (!m_backend || m_state != State::Ready) {
+        return;
+    }
+    if (m_backend->frameSize() != m_size) {
+        // beginFrame() resizes; the target is not registered for this size.
+        return;
+    }
+    if (!m_backend->waitReady()) {
+        return;
+    }
+
+    QElapsedTimer timer;
+    timer.start();
+    if (!m_backend->lock()) {
+        fail(LockFailed);
+        return;
+    }
+    KisLatencyProbe::mark("dxgi_lock", double(elapsedUs(timer)), 0,
+                          LockedBeforeIssue);
+    m_state = State::Frame;
+}
+
 KisDxgiFlipPresenter::BeginResult KisDxgiFlipPresenter::beginFrame()
 {
     if (!m_backend || m_state == State::Failed) {
         return BeginResult::Fallback;
     }
     if (m_state == State::Frame) {
-        return BeginResult::Skip;
+        if (m_backend->frameSize() == m_size) {
+            m_frameTimer.start();
+            m_frameTimerRunning = true;
+            m_gpuQueryPending = false;
+            return BeginResult::Ready;
+        }
+        // The window changed size while the early lock was held. Release the
+        // lock before the swap chain buffers are resized and re-registered.
+        m_backend->unlock();
+        m_state = State::Ready;
     }
 
     const QSize size = m_backend->frameSize();
@@ -119,9 +162,13 @@ KisDxgiFlipPresenter::BeginResult KisDxgiFlipPresenter::beginFrame()
         fail(LockFailed);
         return BeginResult::Fallback;
     }
-    KisLatencyProbe::mark("dxgi_lock", double(elapsedUs(timer)));
+    KisLatencyProbe::mark("dxgi_lock", double(elapsedUs(timer)), 0,
+                          LockedInIssue);
 
     m_state = State::Frame;
+    m_frameTimer.start();
+    m_frameTimerRunning = true;
+    m_gpuQueryPending = false;
     return BeginResult::Ready;
 }
 
@@ -138,7 +185,6 @@ void KisDxgiFlipPresenter::endFrame()
 
     QElapsedTimer timer;
     timer.start();
-    m_backend->flush();
     const bool unlocked = m_backend->unlock();
     KisLatencyProbe::mark("dxgi_unlock", double(elapsedUs(timer)));
     m_state = State::Ready;
@@ -162,8 +208,45 @@ bool KisDxgiFlipPresenter::isFrameLocked() const
     return m_state == State::Frame;
 }
 
+bool KisDxgiFlipPresenter::startGpuQuery()
+{
+    if (!m_backend || !m_frameTimerRunning) {
+        return false;
+    }
+    m_gpuQueryPending = m_backend->beginGpuQuery();
+    return m_gpuQueryPending;
+}
+
+bool KisDxgiFlipPresenter::pollGpuDone(qint64 *usFromIssue)
+{
+    if (!m_backend || !m_frameTimerRunning || !m_gpuQueryPending
+        || m_state != State::Ready) {
+        return false;
+    }
+    if (!m_backend->gpuQueryDone()) {
+        return false;
+    }
+
+    const qint64 us = elapsedUs(m_frameTimer);
+    m_frameTimerRunning = false;
+    m_gpuQueryPending = false;
+    // x = microseconds from the issue of this frame to the GPU completion.
+    KisLatencyProbe::mark("dxgi_gpu_done", double(us));
+    if (usFromIssue) {
+        *usFromIssue = us;
+    }
+    return true;
+}
+
+bool KisDxgiFlipPresenter::hasFailed() const
+{
+    return m_state == State::Failed;
+}
+
 void KisDxgiFlipPresenter::release()
 {
+    m_frameTimerRunning = false;
+    m_gpuQueryPending = false;
     if (!m_backend) {
         return;
     }
@@ -179,6 +262,8 @@ void KisDxgiFlipPresenter::release()
 void KisDxgiFlipPresenter::fail(int stage)
 {
     m_state = State::Failed;
+    m_frameTimerRunning = false;
+    m_gpuQueryPending = false;
     // x = the stage that failed: 1 resize, 2 lock, 3 unlock, 4 Present.
     KisLatencyProbe::mark("dxgi_fallback", double(stage));
     qWarning() << "DXGI flip presenter stopped at" << stageName(stage)

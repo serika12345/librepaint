@@ -8,6 +8,7 @@
 
 #include "kritaui_export.h"
 
+#include <QElapsedTimer>
 #include <QSize>
 #include <qopengl.h>
 
@@ -39,10 +40,23 @@ public:
     virtual bool waitReady() = 0;
     virtual bool lock() = 0;
     virtual GLuint framebuffer() const = 0;
-    virtual void flush() = 0;
     virtual bool unlock() = 0;
-    /// Presents the back buffer and waits for the vertical blank.
+    /**
+     * Presents the back buffer with sync interval 1. The call returns after
+     * the frame is queued; the display happens later.
+     */
     virtual bool present() = 0;
+    /**
+     * Enqueues the GPU completion query after the presented frame. Returns
+     * false when the query could not be enqueued, for example because the
+     * previous frame's query is still active.
+     */
+    virtual bool beginGpuQuery() = 0;
+    /**
+     * True when the GPU finished the frame that beginGpuQuery() follows.
+     * Never blocks.
+     */
+    virtual bool gpuQueryDone() = 0;
     /// Releases the interop and device resources.
     virtual void release() = 0;
 };
@@ -59,11 +73,13 @@ std::unique_ptr<KisDxgiFlipBackend> createDxgiFlipBackend(QWindow *window);
  * Presents the child window canvas through a DXGI flip swap chain on Windows.
  *
  * The canvas renders with OpenGL into the FBO that the backend registers as
- * the swap chain back buffer through WGL_NV_DX_interop2. A frame waits for the
- * frame latency waitable object without blocking the GUI thread, then locks,
- * renders, flushes, unlocks and presents. A frame whose waitable object is not
- * signaled is skipped and recorded as dxgi_not_ready; the canvas draws it with
- * the next frame.
+ * the swap chain back buffer through WGL_NV_DX_interop2. The pacer calls
+ * prepareFrame() shortly before a frame is issued: when the frame latency
+ * waitable object is signaled, the back buffer is locked there, so the
+ * interop lock's wait stays out of the issue to present path. A frame then
+ * renders, unlocks and presents; beginFrame() locks as a fallback when the
+ * early check did not lock. A frame whose waitable object is not signaled at
+ * the issue is skipped and recorded as dxgi_not_ready.
  *
  * Any device failure logs once and returns BeginResult::Fallback for the rest
  * of the session, so the surface presents with WGL SwapBuffers again.
@@ -90,10 +106,31 @@ public:
      */
     static std::unique_ptr<KisDxgiFlipPresenter> createForWindow(QWindow *window);
 
+    /**
+     * Locks the back buffer when the frame latency waitable object is already
+     * signaled, and does nothing otherwise. The canvas calls this before the
+     * issue of the frame so the lock does not delay the present. The size is
+     * checked again in beginFrame(), which resizes first when it changed.
+     */
+    void prepareFrame();
     BeginResult beginFrame();
     GLuint targetFramebuffer() const;
     void endFrame();
     bool isFrameLocked() const;
+
+    /**
+     * Starts the GPU completion query after the presented frame. Returns
+     * false when the device could not enqueue it.
+     */
+    bool startGpuQuery();
+    /**
+     * True when the GPU finished the presented frame. usFromIssue receives
+     * the time from beginFrame() until the completion was seen.
+     */
+    bool pollGpuDone(qint64 *usFromIssue);
+    /// True when a device failure stopped the presenter.
+    bool hasFailed() const;
+
     /// Releases the device resources; the caller holds the GL context current.
     void release();
 
@@ -110,6 +147,9 @@ private:
     std::unique_ptr<KisDxgiFlipBackend> m_backend;
     QSize m_size;
     State m_state = State::Ready;
+    QElapsedTimer m_frameTimer;
+    bool m_frameTimerRunning = false;
+    bool m_gpuQueryPending = false;
 };
 
 #endif // KIS_DXGI_FLIP_PRESENTER_H

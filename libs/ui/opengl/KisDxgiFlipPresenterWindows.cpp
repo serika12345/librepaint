@@ -61,9 +61,10 @@ public:
     bool waitReady() override;
     bool lock() override;
     GLuint framebuffer() const override;
-    void flush() override;
     bool unlock() override;
     bool present() override;
+    bool beginGpuQuery() override;
+    bool gpuQueryDone() override;
     void release() override;
 
 private:
@@ -72,8 +73,11 @@ private:
     bool createSwapChain();
     bool registerBackBuffer();
     void unregisterInterop();
+    bool makeCanvasContextCurrent();
 
+    QWindow *m_window = nullptr;
     HWND m_hwnd = nullptr;
+    QOpenGLContext *m_glContext = nullptr;
     QOpenGLExtraFunctions *m_gl = nullptr;
     QSize m_size;
 
@@ -82,6 +86,7 @@ private:
     IDXGISwapChain1 *m_swapChain = nullptr;
     IDXGISwapChain2 *m_swapChain2 = nullptr;
     ID3D11Texture2D *m_backBuffer = nullptr;
+    ID3D11Query *m_gpuQuery = nullptr;
     HANDLE m_dxInterop = nullptr;
     HANDLE m_interopObject = nullptr;
     HANDLE m_waitable = nullptr;
@@ -90,6 +95,7 @@ private:
     GLuint m_glObject = 0;
     GLuint m_fbo = 0;
 
+    PfnWglDXOpenDeviceNV m_openDevice = nullptr;
     PfnWglDXRegisterObjectNV m_registerObject = nullptr;
     PfnWglDXUnregisterObjectNV m_unregisterObject = nullptr;
     PfnWglDXLockObjectsNV m_lockObjects = nullptr;
@@ -98,7 +104,8 @@ private:
 };
 
 DxgiFlipBackend::DxgiFlipBackend(QWindow *window)
-    : m_hwnd(reinterpret_cast<HWND>(window->winId()))
+    : m_window(window)
+    , m_hwnd(reinterpret_cast<HWND>(window->winId()))
 {
 }
 
@@ -125,6 +132,7 @@ bool DxgiFlipBackend::initialize()
         return false;
     }
     m_gl->initializeOpenGLFunctions();
+    m_glContext = context;
 
     m_size = frameSize();
     if (m_size.isEmpty()) {
@@ -165,7 +173,7 @@ bool DxgiFlipBackend::resolveInterop()
         return false;
     }
 
-    auto openDevice = reinterpret_cast<PfnWglDXOpenDeviceNV>(
+    m_openDevice = reinterpret_cast<PfnWglDXOpenDeviceNV>(
         wglGetProcAddress("wglDXOpenDeviceNV"));
     m_registerObject = reinterpret_cast<PfnWglDXRegisterObjectNV>(
         wglGetProcAddress("wglDXRegisterObjectNV"));
@@ -177,7 +185,7 @@ bool DxgiFlipBackend::resolveInterop()
         wglGetProcAddress("wglDXUnlockObjectsNV"));
     m_closeDevice = reinterpret_cast<PfnWglDXCloseDeviceNV>(
         wglGetProcAddress("wglDXCloseDeviceNV"));
-    if (!openDevice || !m_registerObject || !m_unregisterObject
+    if (!m_openDevice || !m_registerObject || !m_unregisterObject
         || !m_lockObjects || !m_unlockObjects || !m_closeDevice) {
         qWarning() << "DXGI flip unavailable: WGL_NV_DX_interop entry points are missing";
         return false;
@@ -205,9 +213,7 @@ bool DxgiFlipBackend::createDevice()
         return false;
     }
 
-    auto openDevice = reinterpret_cast<PfnWglDXOpenDeviceNV>(
-        wglGetProcAddress("wglDXOpenDeviceNV"));
-    m_dxInterop = openDevice(m_device);
+    m_dxInterop = m_openDevice(m_device);
     if (!m_dxInterop) {
         qWarning() << "DXGI flip unavailable: wglDXOpenDeviceNV failed";
         return false;
@@ -389,20 +395,19 @@ GLuint DxgiFlipBackend::framebuffer() const
     return m_fbo;
 }
 
-void DxgiFlipBackend::flush()
-{
-    m_gl->glFlush();
-}
-
 bool DxgiFlipBackend::unlock()
 {
+    // The unlock completes the GL rendering into the interop object, so no
+    // separate glFlush() is needed before it.
     return m_unlockObjects(m_dxInterop, 1, &m_interopObject) != FALSE;
 }
 
 bool DxgiFlipBackend::present()
 {
-    // Sync interval 1 waits for the vertical blank; the waitable object above
-    // keeps a second frame from queueing behind it.
+    // Sync interval 1 queues the frame for the next vertical blank and
+    // returns; it does not wait for the display (MsInPresentAPI P50 0.15 ms on
+    // the Surface). The frame latency waitable object keeps a second frame
+    // from queueing behind it.
     const HRESULT hr = m_swapChain->Present(1, 0);
     if (hr == DXGI_STATUS_OCCLUDED) {
         return true;
@@ -414,20 +419,89 @@ bool DxgiFlipBackend::present()
     return true;
 }
 
+bool DxgiFlipBackend::beginGpuQuery()
+{
+    if (!m_deviceContext) {
+        return false;
+    }
+    if (!m_gpuQuery) {
+        D3D11_QUERY_DESC desc = {};
+        desc.Query = D3D11_QUERY_EVENT;
+        const HRESULT hr = m_device->CreateQuery(&desc, &m_gpuQuery);
+        if (FAILED(hr)) {
+            qWarning() << "DXGI flip: CreateQuery" << hrText(hr);
+            return false;
+        }
+    } else if (m_deviceContext->GetData(m_gpuQuery, nullptr, 0, 0) == S_FALSE) {
+        // An event query holds one End at a time; the previous frame's
+        // completion has not been seen yet.
+        return false;
+    }
+    // The event query completes when the GPU has finished the commands that
+    // lead to the presented frame.
+    m_deviceContext->End(m_gpuQuery);
+    return true;
+}
+
+bool DxgiFlipBackend::gpuQueryDone()
+{
+    if (!m_deviceContext || !m_gpuQuery) {
+        return false;
+    }
+    // GetData with no flags never blocks; S_FALSE means the GPU is still busy.
+    return m_deviceContext->GetData(m_gpuQuery, nullptr, 0, 0) == S_OK;
+}
+
+bool DxgiFlipBackend::makeCanvasContextCurrent()
+{
+    if (!m_glContext) {
+        return false;
+    }
+    if (QOpenGLContext::currentContext() == m_glContext) {
+        return true;
+    }
+    return m_window && m_glContext->makeCurrent(m_window);
+}
+
 void DxgiFlipBackend::release()
 {
-    if (m_gl && QOpenGLContext::currentContext()) {
-        unregisterInterop();
-    } else {
-        m_interopObject = nullptr;
-        m_glObject = 0;
-        m_fbo = 0;
-        if (m_backBuffer) {
-            m_backBuffer->Release();
-            m_backBuffer = nullptr;
+    bool leakedInterop = false;
+    if (m_interopObject) {
+        if (makeCanvasContextCurrent()) {
+            unregisterInterop();
+        } else {
+            // Unregistering without the GL context would leave a dangling
+            // object in the driver. Leak the interop object and everything
+            // that holds it; process exit reclaims them.
+            qWarning() << "DXGI flip: the canvas context is unavailable; leaking"
+                       << "the interop object instead of unregistering it";
+            leakedInterop = true;
         }
     }
 
+    if (leakedInterop) {
+        m_interopObject = nullptr;
+        m_glObject = 0;
+        m_fbo = 0;
+        m_backBuffer = nullptr;
+        m_dxInterop = nullptr;
+        m_waitable = nullptr;
+        m_swapChain2 = nullptr;
+        m_swapChain = nullptr;
+        m_gpuQuery = nullptr;
+        m_deviceContext = nullptr;
+        m_device = nullptr;
+        m_gl = nullptr;
+        m_glContext = nullptr;
+        m_hwnd = nullptr;
+        m_window = nullptr;
+        return;
+    }
+
+    if (m_gpuQuery) {
+        m_gpuQuery->Release();
+        m_gpuQuery = nullptr;
+    }
     if (m_dxInterop) {
         if (m_closeDevice) {
             m_closeDevice(m_dxInterop);
@@ -455,7 +529,9 @@ void DxgiFlipBackend::release()
         m_device = nullptr;
     }
     m_gl = nullptr;
+    m_glContext = nullptr;
     m_hwnd = nullptr;
+    m_window = nullptr;
 }
 }
 

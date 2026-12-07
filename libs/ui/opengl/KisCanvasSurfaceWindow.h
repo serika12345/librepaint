@@ -6,6 +6,7 @@
 #ifndef KIS_CANVAS_SURFACE_WINDOW_H
 #define KIS_CANVAS_SURFACE_WINDOW_H
 
+#include <QTimer>
 #include <QWindow>
 #include <qopengl.h>
 
@@ -59,6 +60,20 @@ public:
      */
     GLuint frameTargetFramebuffer() const;
 
+    /**
+     * True when the frame target stores its first row at the top, as the DXGI
+     * flip back buffer does, so the canvas must flip the final blit.
+     */
+    bool frameTargetIsFlipped() const;
+
+    /**
+     * Locks the DXGI flip back buffer when the frame latency waitable object
+     * is signaled. The pacer calls this shortly before the issue of a frame,
+     * so the interop lock's wait stays out of the issue to present path.
+     * No-op when the window presents with WGL.
+     */
+    void preparePresent();
+
     void requestFrame();
 
     /**
@@ -83,6 +98,17 @@ public:
 Q_SIGNALS:
     void frameIssued();
     void frameSwapped();
+    /**
+     * A frame that the canvas asked for was not drawn or not presented: the
+     * flip waitable object was not ready, or the presenter failed after the
+     * paint. The update is still pending and belongs to a later blank.
+     */
+    void frameSkipped();
+    /**
+     * The GPU finished the frame that the latest issue started. usFromIssue
+     * is the time from the issue until the completion was seen.
+     */
+    void frameGpuDone(qint64 usFromIssue);
 
 protected:
     bool event(QEvent *e) override;
@@ -93,6 +119,10 @@ private:
     bool beginFrame();
     void endFrame();
     void drawFrame();
+#ifdef Q_OS_WIN
+    void ensurePresenter();
+    void pollGpuDone();
+#endif
 
 private:
     QWidget *m_inputTarget = nullptr;
@@ -109,6 +139,8 @@ private:
 #ifdef Q_OS_WIN
     std::unique_ptr<KisDxgiFlipPresenter> m_presenter;
     bool m_presenterChecked = false;
+    QTimer m_gpuQueryTimer;
+    int m_gpuQueryTries = 0;
 #endif
 };
 

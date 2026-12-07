@@ -867,6 +867,31 @@ void KisCanvas2::createOpenGLCanvas()
             if (surface) {
                 connect(surface, &KisCanvasSurfaceWindow::frameIssued,
                         m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+                // The flip path reports the GPU completion of the frame, which
+                // includes the unlock, the present and the GPU work after it.
+                connect(surface, &KisCanvasSurfaceWindow::frameGpuDone,
+                        m_d->framePacer.get(), [pacer = m_d->framePacer.get()](qint64 usFromIssue) {
+                            pacer->notifyFrameGpuDone(usFromIssue * 1000);
+                        });
+                // A frame that the canvas did not draw or present keeps its
+                // update. Repaint the whole canvas with the next issue, which
+                // shows it at a later blank.
+                connect(surface, &KisCanvasSurfaceWindow::frameSkipped, this, [this] {
+                    m_d->updateSceneRequested = true;
+                    if (m_d->framePacer) {
+                        m_d->framePacer->notifyFrameSkipped();
+                    }
+                });
+#ifdef Q_OS_WIN
+                // Lock the flip back buffer before the issue, so the interop
+                // lock's wait stays out of the issue to present path.
+                m_d->framePacer->setIssuePreparationHandler(
+                    [surface = QPointer<KisCanvasSurfaceWindow>(surface)] {
+                        if (surface) {
+                            surface->preparePresent();
+                        }
+                    });
+#endif
             }
         }
 #endif
