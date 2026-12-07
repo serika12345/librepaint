@@ -137,7 +137,7 @@ private Q_SLOTS:
     void reportsAFrameThatTheTargetDidNotTake();
     void drawsOneFrameForUpdatesPendingInOneTurn();
     void doesNotDrawWithoutPendingWork();
-    void drawsImmediatelyOnWaylandAndAndroid();
+    void drawsImmediatelyOnWaylandOnly();
     void keepsSwapIntervalZeroForImmediateDraw();
     void drawsRequestDuringImmediatePaintAfterIt();
     void doesNotDeferABusyCanvasForImmediateDraw();
@@ -331,10 +331,11 @@ void KisCanvasSurfaceWindowContractTest::doesNotDrawWithoutPendingWork()
     QCOMPARE(swapped.count(), 0);
 }
 
-void KisCanvasSurfaceWindowContractTest::drawsImmediatelyOnWaylandAndAndroid()
+void KisCanvasSurfaceWindowContractTest::drawsImmediatelyOnWaylandOnly()
 {
     QVERIFY(KisCanvasSurfaceWindow::platformDrawsImmediately(QStringLiteral("wayland")));
-    QVERIFY(KisCanvasSurfaceWindow::platformDrawsImmediately(QStringLiteral("android")));
+    // Android draws through the frame pacer, like Windows.
+    QVERIFY(!KisCanvasSurfaceWindow::platformDrawsImmediately(QStringLiteral("android")));
     QVERIFY(!KisCanvasSurfaceWindow::platformDrawsImmediately(QStringLiteral("xcb")));
     QVERIFY(!KisCanvasSurfaceWindow::platformDrawsImmediately(QStringLiteral("windows")));
 }

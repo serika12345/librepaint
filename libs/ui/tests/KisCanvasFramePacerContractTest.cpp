@@ -172,6 +172,9 @@ private Q_SLOTS:
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
     void notificationsBeforeTheTurnCauseOnePickup();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
+    void androidFramePeriodWaitsForEightDifferences();
+    void androidFramePeriodIsTheMedianOfTheRecentDifferences();
+    void androidFramePeriodSkipsACallbackThatMissedFrames();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -1032,6 +1035,83 @@ void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnc
     state->manualNowNs += 7'000'000;
     pacer.notifyFrameComposing();
     QCOMPARE(pacer.paintBudgetNs(), qint64(7'000'000));
+}
+
+void KisCanvasFramePacerContractTest::androidFramePeriodWaitsForEightDifferences()
+{
+    KisFramePeriodTracker tracker;
+    // The 120 Hz panel of the measurement device reports a 8.33 ms period.
+    const qint64 periodNs = 8'333'333;
+    qint64 frameNs = 1'000'000'000;
+    for (int i = 0; i < 8; ++i) {
+        tracker.addFrameTimeNs(frameNs);
+        frameNs += periodNs;
+    }
+
+    // Seven differences are not enough to name a grid.
+    QCOMPARE(tracker.sampleCount(), 7);
+    qint64 vblankNs = 0;
+    qint64 measuredPeriodNs = 0;
+    QVERIFY(!tracker.nextVBlankNs(frameNs, &vblankNs, &measuredPeriodNs));
+
+    tracker.addFrameTimeNs(frameNs);
+    QCOMPARE(tracker.sampleCount(), 8);
+    QVERIFY(tracker.nextVBlankNs(frameNs + 3'000'000, &vblankNs,
+                                 &measuredPeriodNs));
+    QCOMPARE(measuredPeriodNs, periodNs);
+    QCOMPARE(vblankNs, frameNs + periodNs);
+}
+
+void KisCanvasFramePacerContractTest::androidFramePeriodIsTheMedianOfTheRecentDifferences()
+{
+    KisFramePeriodTracker tracker;
+    qint64 frameNs = 1'000'000'000;
+    tracker.addFrameTimeNs(frameNs);
+    // Twenty differences from 8.0 to 9.9 ms. The window keeps the last
+    // sixteen, 8.4 to 9.9 ms; their upper median is 9.2 ms.
+    for (int i = 0; i < 20; ++i) {
+        frameNs += 8'000'000 + qint64(i) * 100'000;
+        tracker.addFrameTimeNs(frameNs);
+    }
+    QCOMPARE(tracker.sampleCount(), KisFramePeriodTracker::SampleWindow);
+
+    qint64 vblankNs = 0;
+    qint64 periodNs = 0;
+    QVERIFY(tracker.nextVBlankNs(frameNs, &vblankNs, &periodNs));
+    QCOMPARE(periodNs, qint64(9'200'000));
+    QCOMPARE(vblankNs, frameNs);
+}
+
+void KisCanvasFramePacerContractTest::androidFramePeriodSkipsACallbackThatMissedFrames()
+{
+    KisFramePeriodTracker tracker;
+    const qint64 periodNs = 8'000'000;
+    qint64 frameNs = 1'000'000'000;
+    tracker.addFrameTimeNs(frameNs);
+    for (int i = 0; i < 8; ++i) {
+        frameNs += periodNs;
+        tracker.addFrameTimeNs(frameNs);
+    }
+    QCOMPARE(tracker.sampleCount(), 8);
+
+    // The callback missed one frame, so its difference is two periods. Its
+    // time is still a vertical blank, but the difference must not move the
+    // period.
+    frameNs += 2 * periodNs;
+    tracker.addFrameTimeNs(frameNs);
+    QCOMPARE(tracker.sampleCount(), 8);
+
+    qint64 vblankNs = 0;
+    qint64 measuredPeriodNs = 0;
+    QVERIFY(tracker.nextVBlankNs(frameNs + 1'000'000, &vblankNs,
+                                 &measuredPeriodNs));
+    QCOMPARE(measuredPeriodNs, periodNs);
+    QCOMPARE(vblankNs, frameNs + periodNs);
+
+    // The next normal difference enters the window again.
+    frameNs += periodNs;
+    tracker.addFrameTimeNs(frameNs);
+    QCOMPARE(tracker.sampleCount(), 9);
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)

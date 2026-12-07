@@ -2538,7 +2538,9 @@ if (Mlt7_FOUND)
 endif()
 
 if (ANDROID)
-    target_link_libraries(kritaapplicationui PRIVATE GLESv3)
+    # android carries ALooper and AChoreographer, which the frame pacer reads
+    # the display refresh from.
+    target_link_libraries(kritaapplicationui PRIVATE GLESv3 android)
     target_link_libraries(kritaapplicationui PUBLIC Qt${QT_MAJOR_VERSION}::Gui)
     if(TARGET LibAV)
         target_link_libraries(kritaapplicationui PRIVATE LibAV)

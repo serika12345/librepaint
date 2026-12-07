@@ -12,12 +12,21 @@
 #include <QAbstractEventDispatcher>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <mutex>
+#include <thread>
 #include <utility>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
+#endif
+
+#ifdef Q_OS_ANDROID
+#include <android/choreographer.h>
+#include <android/looper.h>
+#include <time.h>
 #endif
 
 namespace
@@ -125,6 +134,99 @@ private:
 };
 #endif
 
+#ifdef Q_OS_ANDROID
+// Android reports every vertical blank to a choreographer callback on the
+// thread that posted it. A dedicated thread prepares a looper, posts a
+// callback that re-posts itself, and waits on the looper; the GUI thread only
+// reads the frame times. Both the callback time and nowNs() are
+// CLOCK_MONOTONIC, the clock that the EGL frame timestamps use as well.
+class AndroidDisplayTiming : public KisDisplayTiming
+{
+public:
+    AndroidDisplayTiming()
+        : m_thread([this] { run(); })
+    {
+    }
+
+    ~AndroidDisplayTiming() override
+    {
+        m_stop.store(true);
+        if (ALooper *looper = m_looper.load()) {
+            ALooper_wake(looper);
+        }
+        if (m_thread.joinable()) {
+            m_thread.join();
+        }
+    }
+
+    qint64 nowNs() const override
+    {
+        timespec time;
+        clock_gettime(CLOCK_MONOTONIC, &time);
+        return qint64(time.tv_sec) * 1'000'000'000LL + time.tv_nsec;
+    }
+
+    bool vblank(qint64 *lastVBlankNs, qint64 *periodNs) const override
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_tracker.nextVBlankNs(nowNs(), lastVBlankNs, periodNs)) {
+            *lastVBlankNs = 0;
+            *periodNs = 0;
+            return false;
+        }
+        return true;
+    }
+
+private:
+    // The frame time is nanoseconds on CLOCK_MONOTONIC. The 64-bit callback
+    // entry point needs API 29, while the application still runs on API 28.
+    // The older entry point takes a long, which is 64 bits on the arm64-v8a
+    // and x86_64 ABIs that this build ships, so the time keeps its width there.
+#if __ANDROID_API__ >= 29
+    using FrameTime = int64_t;
+    static constexpr auto postFrameCallback = AChoreographer_postFrameCallback64;
+#else
+    using FrameTime = long;
+    static constexpr auto postFrameCallback = AChoreographer_postFrameCallback;
+#endif
+
+    static void frameCallback(FrameTime frameTimeNanos, void *data)
+    {
+        auto *self = static_cast<AndroidDisplayTiming *>(data);
+        {
+            std::lock_guard<std::mutex> lock(self->m_mutex);
+            self->m_tracker.addFrameTimeNs(frameTimeNanos);
+        }
+        if (!self->m_stop.load()) {
+            postFrameCallback(self->m_choreographer, frameCallback, self);
+        }
+    }
+
+    void run()
+    {
+        ALooper *looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+        m_looper.store(looper);
+        if (!looper || m_stop.load()) return;
+
+        m_choreographer = AChoreographer_getInstance();
+        if (!m_choreographer || m_stop.load()) return;
+
+        postFrameCallback(m_choreographer, frameCallback, this);
+        while (!m_stop.load()) {
+            ALooper_pollOnce(-1, nullptr, nullptr, nullptr);
+        }
+    }
+
+    // Declared before m_thread: the thread reads them from its first turn.
+    std::atomic<bool> m_stop{false};
+    std::atomic<ALooper *> m_looper{nullptr};
+    AChoreographer *m_choreographer = nullptr;
+    mutable std::mutex m_mutex;
+    KisFramePeriodTracker m_tracker;
+    std::thread m_thread;
+};
+#endif
+
 // A refresh grid with the period from LIBREPAINT_FRAME_PACING_TEST_PERIOD_US
 // on the steady clock. Memory checkers on the development host use it to cover
 // the paced canvas on platforms whose display timing is not read yet. Remove
@@ -157,6 +259,56 @@ private:
 };
 }
 
+void KisFramePeriodTracker::addFrameTimeNs(qint64 frameTimeNs)
+{
+    if (m_hasFrame) {
+        const qint64 difference = frameTimeNs - m_lastFrameNs;
+        if (difference > 0) {
+            const qint64 median = medianPeriodNs();
+            if (m_periods.isEmpty() || difference * 2 <= median * 3) {
+                if (m_periods.size() >= SampleWindow) m_periods.removeFirst();
+                m_periods.append(difference);
+            }
+        }
+    }
+    // A skipped frame's time is still a vertical blank, so the phase follows
+    // the newest callback even when its difference stays out of the median.
+    m_lastFrameNs = frameTimeNs;
+    m_hasFrame = true;
+}
+
+bool KisFramePeriodTracker::nextVBlankNs(qint64 nowNs, qint64 *vBlankNs,
+                                         qint64 *periodNs) const
+{
+    if (m_periods.size() < MinimumSamples) return false;
+    const qint64 period = medianPeriodNs();
+    if (period <= 0) return false;
+
+    qint64 steps = 0;
+    if (nowNs > m_lastFrameNs) {
+        const qint64 distance = nowNs - m_lastFrameNs;
+        steps = distance / period;
+        if (steps * period < distance) steps++;
+    }
+    *vBlankNs = m_lastFrameNs + steps * period;
+    *periodNs = period;
+    return true;
+}
+
+int KisFramePeriodTracker::sampleCount() const
+{
+    return m_periods.size();
+}
+
+qint64 KisFramePeriodTracker::medianPeriodNs() const
+{
+    if (m_periods.isEmpty()) return 0;
+    QVector<qint64> sorted = m_periods;
+    const int index = sorted.size() / 2;
+    std::nth_element(sorted.begin(), sorted.begin() + index, sorted.end());
+    return sorted.at(index);
+}
+
 KisDisplayTiming::~KisDisplayTiming() = default;
 
 std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
@@ -171,11 +323,16 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
     qint64 period = 0;
     if (timing->vblank(&vblank, &period)) return timing;
 #endif
-    // Other platforms keep the unpaced canvas until their display timing is
-    // read (Core Video display link). Linux Wayland keeps it unpaced: waiting
-    // for the compositor's frame callback or pacer target added about one
-    // refresh (Issue #108, 2026-12-07), and drawing as soon as input arrives
-    // is the fastest path there.
+#ifdef Q_OS_ANDROID
+    // AChoreographer callbacks arrive after the first frames, so the pacer
+    // draws unpaced until the tracker names a grid.
+    return std::make_unique<AndroidDisplayTiming>();
+#endif
+    // The remaining platforms keep the unpaced canvas until their display
+    // timing is read (Core Video display link). Linux Wayland keeps it
+    // unpaced: waiting for the compositor's frame callback or pacer target
+    // added about one refresh (Issue #108, 2026-12-07), and drawing as soon
+    // as input arrives is the fastest path there.
     return nullptr;
 }
 

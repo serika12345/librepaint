@@ -16,6 +16,40 @@
 #include <memory>
 
 /**
+ * The refresh period and phase from the platform's frame callbacks.
+ *
+ * Platform frame callbacks report one vertical blank per refresh. The period
+ * is the median of the recent frame-time differences, so an occasional late
+ * callback does not move it. A difference well over the median means the
+ * callback missed frames; its time is still a vertical blank, so the phase
+ * follows the newest one while the difference stays out of the median.
+ */
+class KRITAUI_EXPORT KisFramePeriodTracker
+{
+public:
+    /// The number of recent frame-time differences the median reads.
+    static constexpr int SampleWindow = 16;
+    /// The differences needed before nextVBlankNs() names a grid.
+    static constexpr int MinimumSamples = 8;
+
+    /// Add one frame time, a vertical blank on the monotonic clock. A
+    /// difference over 1.5 times the current median is a skipped frame and
+    /// does not enter the window.
+    void addFrameTimeNs(qint64 frameTimeNs);
+    /// The first vertical blank on the grid at or after @p nowNs and the
+    /// refresh period; false until MinimumSamples differences exist.
+    bool nextVBlankNs(qint64 nowNs, qint64 *vBlankNs, qint64 *periodNs) const;
+    int sampleCount() const;
+
+private:
+    qint64 medianPeriodNs() const;
+
+    QVector<qint64> m_periods;
+    qint64 m_lastFrameNs = 0;
+    bool m_hasFrame = false;
+};
+
+/**
  * The display refresh as the platform reports it. Times are nanoseconds on
  * one monotonic clock.
  */
