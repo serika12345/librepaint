@@ -818,6 +818,12 @@ void KisCanvas2::createOpenGLCanvas()
         imageTextures = openGLCanvas->openGLImageTextures();
     }
 
+    if (childCanvas) {
+        qInfo() << "Canvas widget: child window";
+    } else {
+        qInfo() << "Canvas widget: QOpenGLWidget";
+    }
+
     m_d->frameCache = KisAnimationFrameCache::getFrameCache(imageTextures);
 
     setCanvasWidget(canvasWidget);
