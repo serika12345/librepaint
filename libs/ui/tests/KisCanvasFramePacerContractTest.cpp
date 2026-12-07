@@ -9,7 +9,10 @@
 #include <QTest>
 #include <QTimer>
 
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
 
 #include <KisFramePullClock.h>
 
@@ -24,7 +27,7 @@ constexpr qint64 marginNs = 5'000'000;
 struct TimingState {
     QElapsedTimer clock;
     bool manualClock = false;
-    qint64 manualNowNs = 0;
+    std::atomic<qint64> manualNowNs{0};
     bool knowsVBlank = true;
 };
 
@@ -38,7 +41,8 @@ public:
 
     qint64 nowNs() const override
     {
-        return m_state->manualClock ? m_state->manualNowNs : m_state->clock.nsecsElapsed() + periodNs;
+        return m_state->manualClock ? m_state->manualNowNs.load()
+                                    : m_state->clock.nsecsElapsed() + periodNs;
     }
 
     bool vblank(qint64 *lastVBlankNs, qint64 *period) const override
@@ -95,6 +99,53 @@ bool measureStrokeBudget(KisCanvasFramePacer &pacer, KisFramePullClock *clock,
     runEventLoop(30);
     return pulled && pacer.strokeBudgetNs() == budgetNs;
 }
+
+// Leaves the pacer with one pull wake that came @p lateNs after its planned
+// deadline. With @p guiWork the manual clock moves from a zero-delay timer,
+// as when GUI work outlasts the deadline and the loop only waits afterwards;
+// without it the clock moves from another thread, so the loop waits across
+// the deadline and the wake is timer lateness.
+bool measureLatePull(KisCanvasFramePacer &pacer, KisFramePullClock *clock,
+                     const std::shared_ptr<TimingState> &state,
+                     qint64 lateNs, bool guiWork)
+{
+    bool pulled = false;
+    QEventLoop loop;
+    const QMetaObject::Connection pullMark =
+        QObject::connect(clock, &KisFramePullClock::pullRequested, &loop, [&] {
+            pulled = true;
+            loop.quit();
+        });
+
+    clock->strokeStarted();
+    pacer.requestFrame();
+    const qint64 deadlineNs = pacer.lastPullPlannedNs();
+    if (deadlineNs <= state->manualNowNs.load()) {
+        clock->strokeEnded();
+        QObject::disconnect(pullMark);
+        return false;
+    }
+
+    std::thread advance;
+    if (guiWork) {
+        QTimer::singleShot(0, &loop, [state, deadlineNs, lateNs] {
+            state->manualNowNs = deadlineNs + lateNs;
+        });
+    } else {
+        advance = std::thread([state, deadlineNs, lateNs] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            state->manualNowNs = deadlineNs + lateNs;
+        });
+    }
+    QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+    loop.exec();
+    if (advance.joinable()) advance.join();
+
+    clock->strokeEnded();
+    QObject::disconnect(pullMark);
+    runEventLoop(30);
+    return pulled;
+}
 }
 
 class KisCanvasFramePacerContractTest : public QObject
@@ -112,6 +163,8 @@ private Q_SLOTS:
     void growingBudgetMovesAnArmedPullEarlier();
     void theLeadMovesTheTargetWhenTheBudgetAloneFits();
     void thePullIsPlannedBeforeTheRecentWakeLateness();
+    void timerOnlyPullWakeRaisesTheLead();
+    void guiBusyPullWakeDoesNotRaiseTheLead();
     void hoverFramesKeepTheNextVBlank();
     void projectionArrivingAfterThePullIsPickedUpBeforeTheIssue();
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
@@ -568,24 +621,12 @@ void KisCanvasFramePacerContractTest::theLeadMovesTheTargetWhenTheBudgetAloneFit
     KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
     KisFramePullClock *clock = KisFramePullClock::instance();
 
-    // Let one pull wake 5 ms after its deadline, so the next pull is planned
-    // 2 ms earlier than its budget alone.
-    bool pulled = false;
-    QMetaObject::Connection pullMark =
-        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
-            pulled = true;
-        });
-    clock->strokeStarted();
-    state->manualNowNs = 1'015'000'000;
+    // Let one pull wake 10 ms after its deadline while the GUI thread waits,
+    // so the wake is timer lateness and the next pull is planned 2 ms earlier
+    // than its budget alone (the 2 ms cap).
     QElapsedTimer wait;
-    wait.start();
-    while (!pulled && wait.elapsed() < 1000) {
-        runEventLoop(5);
-    }
-    disconnect(pullMark);
-    clock->strokeEnded();
-    QVERIFY(pulled);
-    runEventLoop(50);
+    QVERIFY(measureLatePull(pacer, clock, state, 10'000'000, false));
+    QCOMPARE(pacer.pullLeadSamples(), 1);
     QCOMPARE(pacer.pullLeadNs(), qint64(2'000'000));
 
     // A hover frame arms the blank 11 ms after now, 3 ms before its issue. The
@@ -626,27 +667,12 @@ void KisCanvasFramePacerContractTest::thePullIsPlannedBeforeTheRecentWakeLatenes
     QCOMPARE(clock->activeStrokes(), 0);
     QCOMPARE(pacer.pullLeadNs(), qint64(0));
 
-    // Let one pull wake 10 ms after its planned time: the real timer expires
-    // while the manual clock jumps past the plan.
-    qint64 issuedVBlankNs = 0;
-    QMetaObject::Connection issueMark =
-        connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
-            issuedVBlankNs = pacer.lastIssuedVBlankNs();
-            clock->strokeEnded();
-        });
-    clock->strokeStarted();
-    pacer.requestFrame();
-    QTest::qSleep(20);
-    state->manualNowNs = 2'020'000'000;
+    // Let one pull wake 10 ms after its planned time while the GUI thread
+    // waits for events, so the wake is timer lateness rather than GUI work.
     QElapsedTimer wait;
-    wait.start();
-    while (issuedVBlankNs == 0 && wait.elapsed() < 1000) {
-        runEventLoop(5);
-    }
-    disconnect(issueMark);
-    if (issuedVBlankNs == 0) clock->strokeEnded();
-    QVERIFY(issuedVBlankNs != 0);
+    QVERIFY(measureLatePull(pacer, clock, state, 10'000'000, false));
     // The 10 ms wake is capped at the 2 ms that a timer can lose.
+    QCOMPARE(pacer.pullLeadSamples(), 1);
     QCOMPARE(pacer.pullLeadNs(), qint64(2'000'000));
 
     // The next stroke frame plans the pull 2 ms before the budget alone:
@@ -686,6 +712,52 @@ void KisCanvasFramePacerContractTest::thePullIsPlannedBeforeTheRecentWakeLatenes
     QVERIFY2(nextIssueAtNs - pullAtNs >= 1'500'000,
              qPrintable(QString("%1 ms from pull to issue")
                             .arg((nextIssueAtNs - pullAtNs) / 1'000'000)));
+}
+
+void KisCanvasFramePacerContractTest::timerOnlyPullWakeRaisesTheLead()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 2'012'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+    QCOMPARE(pacer.pullLeadSamples(), 0);
+
+    // The GUI thread waits for events across the deadline and wakes 10 ms
+    // late: the sample is timer lateness, so it raises the lead to its cap.
+    QVERIFY(measureLatePull(pacer, clock, state, 10'000'000, false));
+    QCOMPARE(pacer.pullLeadSamples(), 1);
+    QCOMPARE(pacer.pullLeadNs(), qint64(2'000'000));
+
+    // The lead is the 90th percentile of the timer-only samples, so a second
+    // timer-only wake of 3 ms keeps it at the capped 10 ms sample.
+    state->manualNowNs = 2'011'000'000;
+    QVERIFY(measureLatePull(pacer, clock, state, 3'000'000, false));
+    QCOMPARE(pacer.pullLeadSamples(), 2);
+    QCOMPARE(pacer.pullLeadNs(), qint64(2'000'000));
+}
+
+void KisCanvasFramePacerContractTest::guiBusyPullWakeDoesNotRaiseTheLead()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 2'012'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+    QCOMPARE(pacer.pullLeadNs(), qint64(0));
+
+    // The GUI thread works past the deadline and the loop waits only
+    // afterwards, so the 10 ms wake is that work, not timer lateness.
+    QVERIFY(measureLatePull(pacer, clock, state, 10'000'000, true));
+    QCOMPARE(pacer.pullLeadSamples(), 0);
+    QCOMPARE(pacer.pullLeadNs(), qint64(0));
+
+    // A timer-only wake raises the lead afterwards: the busy sample does not
+    // fill the window against the timer-only ones.
+    state->manualNowNs = 2'011'000'000;
+    QVERIFY(measureLatePull(pacer, clock, state, 1'000'000, false));
+    QCOMPARE(pacer.pullLeadSamples(), 1);
+    QCOMPARE(pacer.pullLeadNs(), qint64(1'000'000));
 }
 
 void KisCanvasFramePacerContractTest::hoverFramesKeepTheNextVBlank()

@@ -9,6 +9,8 @@
 #include <KisL1Switches.h>
 #include <KisLatencyProbe.h>
 
+#include <QAbstractEventDispatcher>
+
 #include <algorithm>
 #include <chrono>
 #include <utility>
@@ -197,6 +199,21 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     connect(&m_issueTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onIssueTimer);
     connect(&m_pickupTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onPickupTimer);
 
+    // A pull wake is timer lateness only when the GUI thread was idle in the
+    // event loop at the pull's deadline. The dispatcher brackets its wait with
+    // aboutToBlock and awake on Windows, glib and CoreFoundation, so two
+    // timestamps tell whether the thread was waiting at the deadline and
+    // whether any event processing ran between the deadline and the wake.
+    // The timestamps cost one clock read per event loop turn; the recorded
+    // latency marks are present only in measurement builds, and the thread's
+    // CPU time needs an OS call per check.
+    if (QAbstractEventDispatcher *dispatcher = QAbstractEventDispatcher::instance()) {
+        connect(dispatcher, &QAbstractEventDispatcher::aboutToBlock, this,
+                &KisCanvasFramePacer::noteEventLoopBlocked);
+        connect(dispatcher, &QAbstractEventDispatcher::awake, this,
+                &KisCanvasFramePacer::noteEventLoopWoke);
+    }
+
     KisFramePullClock *clock = KisFramePullClock::instance();
     clock->addPacingCanvas();
     connect(clock, &KisFramePullClock::strokesBecameActive, this, &KisCanvasFramePacer::schedule);
@@ -281,9 +298,66 @@ qint64 KisCanvasFramePacer::strokeBudgetNs() const
 
 qint64 KisCanvasFramePacer::pullLeadNs() const
 {
-    // The samples are clamped at zero: an early wake shortens no budget.
-    return std::min(maximumPullLeadNs,
-                    upperSample(m_pullLatenessSamples, 0, 0));
+    // The samples are clamped at zero: an early wake shortens no budget. A
+    // wake with GUI work at the deadline (2026-12-07 inkana1: P90 1.60 ms
+    // against 0.72 ms for timer-only wakes) measures that work, not the
+    // timer, and would hold the pull earlier than the timer needs.
+    QVector<qint64> timerOnly;
+    timerOnly.reserve(m_pullWakeSamples.size());
+    for (const PullWakeSample &sample : m_pullWakeSamples) {
+        if (sample.timerOnly) timerOnly.append(sample.latenessNs);
+    }
+    if (timerOnly.isEmpty()) return 0;
+    const int index = std::min<int>(timerOnly.size() - 1,
+                                    int(timerOnly.size() * budgetQuantile));
+    std::nth_element(timerOnly.begin(), timerOnly.begin() + index,
+                     timerOnly.end());
+    return std::min(maximumPullLeadNs, timerOnly.at(index));
+}
+
+int KisCanvasFramePacer::pullLeadSamples() const
+{
+    return timerOnlySampleCount();
+}
+
+int KisCanvasFramePacer::timerOnlySampleCount() const
+{
+    return int(std::count_if(m_pullWakeSamples.cbegin(), m_pullWakeSamples.cend(),
+                             [](const PullWakeSample &sample) {
+                                 return sample.timerOnly;
+                             }));
+}
+
+void KisCanvasFramePacer::addPullWakeSample(qint64 latenessNs, bool timerOnly)
+{
+    if (m_pullWakeSamples.size() >= sampleWindow) m_pullWakeSamples.removeFirst();
+    m_pullWakeSamples.append({latenessNs, timerOnly});
+}
+
+void KisCanvasFramePacer::noteEventLoopBlocked()
+{
+    m_loopBlockedAtNs = m_timing->nowNs();
+    m_loopWokeAtNs = 0;
+}
+
+void KisCanvasFramePacer::noteEventLoopWoke()
+{
+    // The dispatcher also emits awake at the start of every processEvents
+    // call; keep the first awake after a block as the wait's end.
+    if (m_loopBlockedAtNs != 0 && m_loopWokeAtNs == 0) {
+        m_loopWokeAtNs = m_timing->nowNs();
+    }
+}
+
+bool KisCanvasFramePacer::eventLoopIdleAt(qint64 deadlineNs) const
+{
+    if (m_loopBlockedAtNs == 0 || deadlineNs < m_loopBlockedAtNs) return false;
+    // A dispatcher that reports the end of its wait also tells that GUI work
+    // ran between the deadline and the wake (Windows, glib, CoreFoundation).
+    // The plain UNIX dispatcher emits awake only before its wait, so there the
+    // wait start alone decides.
+    if (m_loopWokeAtNs != 0 && m_loopWokeAtNs < deadlineNs) return false;
+    return true;
 }
 
 qint64 KisCanvasFramePacer::lastIssuedVBlankNs() const
@@ -413,19 +487,25 @@ void KisCanvasFramePacer::onPullTimer()
     m_pulledForNs = m_targetVBlankNs;
     m_pullTimeNs = now;
     // A pull that wakes after its timer deadline leaves less than the
-    // measured stroke budget before the issue; x = microseconds late.
+    // measured stroke budget before the issue; x = microseconds late and
+    // extra = 1 when the GUI thread was busy at the deadline rather than
+    // waiting for the timer.
     const qint64 late = now - m_pullDeadlineNs;
-    // The lateness samples this pull was planned with, before its own wake
+    const bool guiBusy = late > 0 && !eventLoopIdleAt(m_pullDeadlineNs);
+    // The timer-only samples this pull was planned with, before its own wake
     // adds one.
-    const int leadSamples = m_pullLatenessSamples.size();
-    // Every pull feeds the lead of the next one, even when it woke early.
-    addSample(m_pullLatenessSamples, std::max<qint64>(0, late));
+    const int leadSamples = timerOnlySampleCount();
+    // Every pull feeds the lead of the next one, even when it woke early; the
+    // GUI-busy ones are kept in the window for the count only.
+    addPullWakeSample(std::max<qint64>(0, late), !guiBusy);
     if (late > latePullThresholdNs) {
-        KisLatencyProbe::mark("pacer_pull_late", double(late) / 1000.0);
+        KisLatencyProbe::mark("pacer_pull_late", double(late) / 1000.0, 0,
+                              guiBusy ? 1 : 0);
     }
-    // x = microseconds of the recent wake lateness this pull was planned
-    // before, y = the lateness samples behind it. pacer_pull keeps x, y and
-    // extra for the target distance, the paint budget and the stroke budget.
+    // x = microseconds of the recent timer-only wake lateness this pull was
+    // planned before, y = the timer-only lateness samples behind it.
+    // pacer_pull keeps x, y and extra for the target distance, the paint
+    // budget and the stroke budget.
     KisLatencyProbe::mark("pacer_pull_lead",
                           double(m_pullLeadAppliedNs) / 1000.0,
                           leadSamples, 0);

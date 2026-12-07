@@ -92,9 +92,14 @@ public:
 
     qint64 paintBudgetNs() const;
     qint64 strokeBudgetNs() const;
-    /// The recent pull wake lateness (now minus the pull's timer deadline)
-    /// that the next pull is planned before, capped at 2 ms.
+    /// The recent timer-only pull wake lateness (now minus the pull's timer
+    /// deadline) that the next pull is planned before, capped at 2 ms. A wake
+    /// where the GUI thread was busy at the deadline measures that work, not
+    /// the timer, and does not raise the lead (Issue #108, 2026-12-07).
     qint64 pullLeadNs() const;
+    /// The timer-only wake samples in the window that pullLeadNs() reads;
+    /// this is the y of pacer_pull_lead.
+    int pullLeadSamples() const;
     /// The timer deadline that the latest schedule planned for the pull, on
     /// the timing clock, or 0 when it planned no pull.
     qint64 lastPullPlannedNs() const;
@@ -106,6 +111,14 @@ Q_SIGNALS:
     void issueRequested(int reason);
 
 private:
+    /// One pull wake: the lateness against the timer deadline and whether the
+    /// GUI thread was idle in the event loop at the deadline. Only the
+    /// timer-only samples feed the lead.
+    struct PullWakeSample {
+        qint64 latenessNs;
+        bool timerOnly;
+    };
+
     void schedule();
     void onPullTimer();
     void onIssueTimer();
@@ -118,6 +131,16 @@ private:
     /// the latest vertical blank, or -1 for a re-plan of an armed issue.
     void markArm(qint64 nowNs, qint64 steps);
     void armTimer(QTimer &timer, qint64 atNs, qint64 nowNs);
+    /// The event dispatcher started waiting for events at this time.
+    void noteEventLoopBlocked();
+    /// The event dispatcher woke from that wait at this time.
+    void noteEventLoopWoke();
+    /// True when the GUI thread was idle in the event loop at @p deadlineNs:
+    /// it had started waiting before the deadline and no event processing ran
+    /// between the deadline and the wake.
+    bool eventLoopIdleAt(qint64 deadlineNs) const;
+    void addPullWakeSample(qint64 latenessNs, bool timerOnly);
+    int timerOnlySampleCount() const;
     /// The pull's whole-millisecond timer delay: as many milliseconds before
     /// the issue as the stroke budget and the pull lead need, rounded up. A
     /// negative delay means the issue has too few whole milliseconds left for
@@ -154,10 +177,16 @@ private:
     qint64 m_pullLeadAppliedNs = 0;
     qint64 m_issueAtNs = 0;
     qint64 m_issueTimeNs = 0;
+    /// When the event dispatcher started waiting for events, 0 when the
+    /// dispatcher reports no wait yet.
+    qint64 m_loopBlockedAtNs = 0;
+    /// When the event dispatcher woke from the last wait, 0 while it is
+    /// waiting.
+    qint64 m_loopWokeAtNs = 0;
 
     QVector<qint64> m_paintSamples;
     QVector<qint64> m_strokeSamples;
-    QVector<qint64> m_pullLatenessSamples;
+    QVector<PullWakeSample> m_pullWakeSamples;
 };
 
 #endif // KIS_CANVAS_FRAME_PACER_H
