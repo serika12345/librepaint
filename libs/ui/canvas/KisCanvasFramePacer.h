@@ -92,6 +92,12 @@ public:
 
     qint64 paintBudgetNs() const;
     qint64 strokeBudgetNs() const;
+    /// The recent pull wake lateness (now minus the pull's timer deadline)
+    /// that the next pull is planned before, capped at 2 ms.
+    qint64 pullLeadNs() const;
+    /// The timer deadline that the latest schedule planned for the pull, on
+    /// the timing clock, or 0 when it planned no pull.
+    qint64 lastPullPlannedNs() const;
     /// The vertical blank that the latest issued update was meant for.
     qint64 lastIssuedVBlankNs() const;
 
@@ -109,9 +115,15 @@ private:
     bool pickupProjection(qint64 markExtra);
     void issue(IssueReason reason);
     void armTimer(QTimer &timer, qint64 atNs, qint64 nowNs);
+    /// The whole-millisecond timer deadline for the pull: Qt drops the
+    /// sub-millisecond remainder, so keep the budget's whole milliseconds
+    /// before the issue.
+    static qint64 planPullNs(qint64 issueAtNs, qint64 nowNs,
+                             qint64 strokeBudgetNs, qint64 leadNs);
 
     static void addSample(QVector<qint64> &samples, qint64 value);
-    static qint64 upperSample(const QVector<qint64> &samples, qint64 fallback);
+    static qint64 upperSample(const QVector<qint64> &samples, qint64 fallback,
+                              qint64 minimum);
 
 private:
     std::unique_ptr<KisDisplayTiming> m_timing;
@@ -129,10 +141,14 @@ private:
     qint64 m_issuedForNs = 0;
     qint64 m_pullTimeNs = 0;
     qint64 m_pullPlannedNs = 0;
+    qint64 m_pullDeadlineNs = 0;
+    qint64 m_pullLeadAppliedNs = 0;
+    qint64 m_issueAtNs = 0;
     qint64 m_issueTimeNs = 0;
 
     QVector<qint64> m_paintSamples;
     QVector<qint64> m_strokeSamples;
+    QVector<qint64> m_pullLatenessSamples;
 };
 
 #endif // KIS_CANVAS_FRAME_PACER_H
