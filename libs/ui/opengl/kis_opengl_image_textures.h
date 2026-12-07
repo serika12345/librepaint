@@ -82,6 +82,15 @@ public:
      */
     void initGL(QOpenGLFunctions *f);
 
+    /**
+     * Upload the whole image into the texture tiles.
+     *
+     * Recreating the tiles, for example after a monitor profile change or an
+     * image resize, starts them transparent and drops the pixels the earlier
+     * tiles carried. Call this with a current OpenGL context to refill them.
+     */
+    void refetchImage();
+
     void setChannelFlags(const QBitArray &channelFlags);
     void setProofingConfig(KisProofingConfigurationSP);
 
