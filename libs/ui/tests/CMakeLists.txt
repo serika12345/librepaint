@@ -135,6 +135,15 @@ target_compile_definitions(KisOpenGLUpdateInfoBuilderContractTest PRIVATE
     kritapigment_EXPORTS
 )
 
+kis_add_test(
+    KisOpenGLDeferredCanvasSetupContractTest.cpp
+    TEST_NAME KisOpenGLDeferredCanvasSetupContractTest
+    LINK_LIBRARIES
+        kritaapplicationui
+        kritatestsdk
+        Qt${QT_MAJOR_VERSION}::Test
+)
+
 kis_add_tests(
     kis_doc2_test.cpp
     kis_file_layer_test.cpp

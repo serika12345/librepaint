@@ -264,14 +264,14 @@ WrapAroundAxis KisOpenGLCanvasRenderer::wrapAroundViewingModeAxis() const
     return d->wrapAroundModeAxis;
 }
 
-void KisOpenGLCanvasRenderer::initializeGL()
+void KisOpenGLCanvasRenderer::initializeGL(bool uploadImage)
 {
     KisOpenGL::initializeContext(context());
     initializeOpenGLFunctions();
 
     KisConfig cfg(true);
     d->openGLImageTextures->setProofingConfig(canvas()->proofingConfiguration());
-    d->openGLImageTextures->initGL(context()->functions());
+    d->openGLImageTextures->initGL(context()->functions(), uploadImage);
     d->openGLImageTextures->generateCheckerTexture(KisCanvasWidgetBase::createCheckersImage(cfg.checkSize()));
 
     initializeShaders();
