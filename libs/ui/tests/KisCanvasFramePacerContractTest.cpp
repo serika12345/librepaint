@@ -28,6 +28,9 @@ struct TimingState {
     bool manualClock = false;
     std::atomic<qint64> manualNowNs{0};
     bool knowsVBlank = true;
+    // The compositor deadline sits this long before the reported vertical
+    // blank, as Android's frame timeline reports it.
+    qint64 deadlineLeadNs = 0;
 };
 
 class FakeTiming : public KisDisplayTiming
@@ -47,9 +50,10 @@ public:
     bool vblank(qint64 *lastVBlankNs, qint64 *period) const override
     {
         if (!m_state->knowsVBlank) return false;
-        // Windows reports the next vertical blank, ahead of now.
+        // Windows reports the next vertical blank, ahead of now; Android's
+        // deadline timing reports it earlier by the deadline lead.
         const qint64 now = nowNs();
-        *lastVBlankNs = now - now % periodNs + periodNs;
+        *lastVBlankNs = now - now % periodNs + periodNs - m_state->deadlineLeadNs;
         *period = periodNs;
         return true;
     }
@@ -168,6 +172,7 @@ private Q_SLOTS:
     void timerOnlyPullWakeRaisesTheLead();
     void guiBusyPullWakeDoesNotRaiseTheLead();
     void hoverFramesKeepTheNextVBlank();
+    void issuePrecedesTheCompositorDeadlineByThePaintBudget();
     void projectionArrivingAfterThePullIsPickedUpBeforeTheIssue();
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
     void notificationsBeforeTheTurnCauseOnePickup();
@@ -872,6 +877,45 @@ void KisCanvasFramePacerContractTest::hoverFramesKeepTheNextVBlank()
     // Without a stroke the hover frame keeps the next blank 9 ms after now.
     QCOMPARE(issuedVBlankNs, qint64(2'020'000'000));
     QVERIFY(!pulled);
+}
+
+void KisCanvasFramePacerContractTest::issuePrecedesTheCompositorDeadlineByThePaintBudget()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    // Android's frame timeline puts the compositor deadline 4 ms before the
+    // vertical blank.
+    state->deadlineLeadNs = 4'000'000;
+    // The 3 ms initial paint budget and this margin put the issue at now when
+    // the target is the deadline 16 ms after now, so the timer fires at once
+    // and the manual clock does not move before the issue handler reads it.
+    constexpr qint64 deadlineMarginNs = 13'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), deadlineMarginNs);
+
+    qint64 issueTimeNs = 0;
+    qint64 deadlineNs = 0;
+    QMetaObject::Connection issueMark =
+        connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+            issueTimeNs = state->manualNowNs.load();
+            deadlineNs = pacer.lastIssuedVBlankNs();
+        });
+
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issueTimeNs == 0 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    disconnect(issueMark);
+
+    // The target is the deadline, not the vertical blank 20 ms after now.
+    QCOMPARE(deadlineNs, qint64(1'016'000'000));
+    QVERIFY(issueTimeNs > 0);
+    QVERIFY2(issueTimeNs <= deadlineNs - pacer.paintBudgetNs(),
+             qPrintable(QString("issue %1 us after the deadline minus the %2 us paint budget")
+                            .arg((issueTimeNs - (deadlineNs - pacer.paintBudgetNs())) / 1000)
+                            .arg(pacer.paintBudgetNs() / 1000)));
 }
 
 void KisCanvasFramePacerContractTest::projectionArrivingAfterThePullIsPickedUpBeforeTheIssue()

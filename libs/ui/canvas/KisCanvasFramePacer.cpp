@@ -10,6 +10,7 @@
 #include <KisLatencyProbe.h>
 
 #include <QAbstractEventDispatcher>
+#include <QDebug>
 
 #include <algorithm>
 #include <atomic>
@@ -26,6 +27,7 @@
 #ifdef Q_OS_ANDROID
 #include <android/choreographer.h>
 #include <android/looper.h>
+#include <dlfcn.h>
 #include <time.h>
 #endif
 
@@ -37,6 +39,9 @@ constexpr qint64 initialPaintBudgetNs = 3'000'000;
 constexpr qint64 initialStrokeBudgetNs = 2'000'000;
 constexpr qint64 minimumBudgetNs = 500'000;
 constexpr int sampleWindow = 32;
+// The startup line reports the median distance from the frame time to the
+// compositor deadline once this many frames have reported both.
+constexpr int deadlineLeadSamples = 16;
 // The pull and the issue budgets take the 90th percentile of the recent
 // samples, so one slow frame in ten may miss its refresh.
 constexpr double budgetQuantile = 0.9;
@@ -140,6 +145,13 @@ private:
 // callback that re-posts itself, and waits on the looper; the GUI thread only
 // reads the frame times. Both the callback time and nowNs() are
 // CLOCK_MONOTONIC, the clock that the EGL frame timestamps use as well.
+//
+// API 33 and later report the compositor's deadline for the frame along with
+// its frame time. The compositor takes a frame only when it is handed over
+// before that deadline, which is earlier than the vertical blank; pacing to
+// the blank made a late frame wait a whole refresh. The timeline functions are
+// looked up at run time because the minimum SDK is 28; a device without them
+// keeps the frame-time path.
 class AndroidDisplayTiming : public KisDisplayTiming
 {
 public:
@@ -169,15 +181,29 @@ public:
     bool vblank(qint64 *lastVBlankNs, qint64 *periodNs) const override
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        if (!m_tracker.nextVBlankNs(nowNs(), lastVBlankNs, periodNs)) {
+        qint64 gridNs = 0;
+        qint64 period = 0;
+        if (!m_tracker.nextVBlankNs(nowNs(), &gridNs, &period)) {
             *lastVBlankNs = 0;
             *periodNs = 0;
             return false;
         }
+        // The compositor's deadline replaces the vertical blank as the target
+        // while the period still comes from the frame times. The pacer rounds
+        // the target up its own grid, so the latest deadline anchors it.
+        *lastVBlankNs = m_deadlineNs != 0 ? m_deadlineNs : gridNs;
+        *periodNs = period;
         return true;
     }
 
 private:
+    using PostVsyncCallback =
+        void (*)(AChoreographer *, AChoreographer_vsyncCallback, void *);
+    using FrameTimeNanos = int64_t (*)(const AChoreographerFrameCallbackData *);
+    using PreferredTimelineIndex = size_t (*)(const AChoreographerFrameCallbackData *);
+    using TimelineDeadlineNanos =
+        int64_t (*)(const AChoreographerFrameCallbackData *, size_t);
+
     // The frame time is nanoseconds on CLOCK_MONOTONIC. The 64-bit callback
     // entry point needs API 29, while the application still runs on API 28.
     // The older entry point takes a long, which is 64 bits on the arm64-v8a
@@ -202,6 +228,47 @@ private:
         }
     }
 
+    static qint64 medianNs(QVector<qint64> samples)
+    {
+        const int index = samples.size() / 2;
+        std::nth_element(samples.begin(), samples.begin() + index, samples.end());
+        return samples.at(index);
+    }
+
+    static void vsyncCallback(const AChoreographerFrameCallbackData *callbackData,
+                              void *data)
+    {
+        auto *self = static_cast<AndroidDisplayTiming *>(data);
+        const int64_t frameTimeNs = self->m_frameTimeNanos(callbackData);
+        const size_t index = self->m_preferredTimelineIndex(callbackData);
+        const int64_t deadlineNs = self->m_timelineDeadlineNanos(callbackData, index);
+        bool logLead = false;
+        qint64 leadNs = 0;
+        {
+            std::lock_guard<std::mutex> lock(self->m_mutex);
+            self->m_tracker.addFrameTimeNs(frameTimeNs);
+            if (deadlineNs > frameTimeNs) {
+                self->m_deadlineNs = deadlineNs;
+                if (!self->m_deadlineLeadLogged) {
+                    self->m_deadlineLeads.append(deadlineNs - frameTimeNs);
+                    if (self->m_deadlineLeads.size() >= deadlineLeadSamples) {
+                        leadNs = medianNs(self->m_deadlineLeads);
+                        self->m_deadlineLeadLogged = true;
+                        logLead = true;
+                    }
+                }
+            }
+        }
+        if (logLead) {
+            qInfo().noquote()
+                << QStringLiteral("Canvas pacer deadline lead: %1 ms")
+                       .arg(double(leadNs) / 1'000'000.0, 0, 'f', 2);
+        }
+        if (!self->m_stop.load()) {
+            self->m_postVsyncCallback(self->m_choreographer, vsyncCallback, self);
+        }
+    }
+
     void run()
     {
         ALooper *looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
@@ -211,7 +278,23 @@ private:
         m_choreographer = AChoreographer_getInstance();
         if (!m_choreographer || m_stop.load()) return;
 
-        postFrameCallback(m_choreographer, frameCallback, this);
+        m_postVsyncCallback = reinterpret_cast<PostVsyncCallback>(
+            dlsym(RTLD_DEFAULT, "AChoreographer_postVsyncCallback"));
+        m_frameTimeNanos = reinterpret_cast<FrameTimeNanos>(
+            dlsym(RTLD_DEFAULT, "AChoreographerFrameCallbackData_getFrameTimeNanos"));
+        m_preferredTimelineIndex = reinterpret_cast<PreferredTimelineIndex>(
+            dlsym(RTLD_DEFAULT,
+                  "AChoreographerFrameCallbackData_getPreferredFrameTimelineIndex"));
+        m_timelineDeadlineNanos = reinterpret_cast<TimelineDeadlineNanos>(
+            dlsym(RTLD_DEFAULT,
+                  "AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos"));
+
+        if (m_postVsyncCallback && m_frameTimeNanos && m_preferredTimelineIndex &&
+            m_timelineDeadlineNanos) {
+            m_postVsyncCallback(m_choreographer, vsyncCallback, this);
+        } else {
+            postFrameCallback(m_choreographer, frameCallback, this);
+        }
         while (!m_stop.load()) {
             ALooper_pollOnce(-1, nullptr, nullptr, nullptr);
         }
@@ -221,8 +304,16 @@ private:
     std::atomic<bool> m_stop{false};
     std::atomic<ALooper *> m_looper{nullptr};
     AChoreographer *m_choreographer = nullptr;
+    // Set by run() on the callback thread before the first callback.
+    PostVsyncCallback m_postVsyncCallback = nullptr;
+    FrameTimeNanos m_frameTimeNanos = nullptr;
+    PreferredTimelineIndex m_preferredTimelineIndex = nullptr;
+    TimelineDeadlineNanos m_timelineDeadlineNanos = nullptr;
     mutable std::mutex m_mutex;
     KisFramePeriodTracker m_tracker;
+    qint64 m_deadlineNs = 0;
+    QVector<qint64> m_deadlineLeads;
+    bool m_deadlineLeadLogged = false;
     std::thread m_thread;
 };
 #endif
