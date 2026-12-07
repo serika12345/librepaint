@@ -370,27 +370,25 @@ qint64 KisCanvasFramePacer::lastPullPlannedNs() const
     return m_pullTimer.isActive() ? m_pullDeadlineNs : 0;
 }
 
-qint64 KisCanvasFramePacer::planPullDelayMs(qint64 issueAtNs, qint64 nowNs,
+qint64 KisCanvasFramePacer::planPullDelayMs(qint64 issueFireNs, qint64 nowNs,
                                             qint64 strokeBudgetNs, qint64 leadNs)
 {
-    // armTimer() drops the sub-millisecond remainder of the wait, so the pull
-    // and the issue can land on the same whole millisecond and wake in one
-    // event-loop turn, which loses the stroke budget (2026-12-07: 129 of the
-    // 139 late chains). Place the pull as many whole milliseconds before the
-    // issue as the budget and the lead need, rounded up. A negative delay
-    // means the issue has too few whole milliseconds left for them, so no pull
-    // can keep the budget and the target must move.
-    const qint64 issueDelayMs = floorMs(issueAtNs - nowNs);
-    const qint64 neededMs = ceilMs(strokeBudgetNs + leadNs);
-    return issueDelayMs - neededMs;
+    // The issue timer also drops the sub-millisecond remainder of its wait, so
+    // plan the pull from the time the issue really fires. A negative delay
+    // means that fire leaves too few whole milliseconds for the budget and the
+    // lead, so the target must move.
+    return floorMs(issueFireNs - nowNs - strokeBudgetNs - leadNs);
 }
 
-qint64 KisCanvasFramePacer::planPullNs(qint64 issueAtNs, qint64 nowNs,
+qint64 KisCanvasFramePacer::planPullNs(qint64 issueFireNs, qint64 nowNs,
                                        qint64 strokeBudgetNs, qint64 leadNs)
 {
     const qint64 delayMs =
-        planPullDelayMs(issueAtNs, nowNs, strokeBudgetNs, leadNs);
-    return nowNs + std::max<qint64>(0, delayMs) * 1'000'000;
+        planPullDelayMs(issueFireNs, nowNs, strokeBudgetNs, leadNs);
+    // The target selection keeps the issue far enough ahead for the budget and
+    // the lead; the re-plan path moves the target when the delay goes below 0.
+    Q_ASSERT(delayMs >= 0);
+    return nowNs + delayMs * 1'000'000;
 }
 
 void KisCanvasFramePacer::schedule()
@@ -411,7 +409,7 @@ void KisCanvasFramePacer::schedule()
         if (!strokesActive || m_pulledForNs == m_targetVBlankNs) return;
         const qint64 armedStrokeBudget =
             std::min(strokeBudgetNs(), m_periodNs / 2);
-        const qint64 pullDelayMs = planPullDelayMs(m_issueAtNs, now,
+        const qint64 pullDelayMs = planPullDelayMs(m_issueFireNs, now,
                                                    armedStrokeBudget, pullLead);
         const qint64 plannedPullAt = m_issueAtNs - armedStrokeBudget - pullLead;
         if (m_pullTimer.isActive() && pullDelayMs >= 0 &&
@@ -449,11 +447,11 @@ void KisCanvasFramePacer::schedule()
     // whose pull time is already past, and the pull would fire just before
     // the issue (2026-12-06: 72.5 % of the remaining late ink frames). The
     // timers drop the sub-millisecond remainder of the pull's and the issue's
-    // waits, so the blank must leave a whole millisecond more than the budget
-    // and the lead ask for.
+    // waits, so the blank must leave the budget and the lead rounded up to
+    // whole milliseconds.
     qint64 earliest = now + paintBudget + m_marginNs;
     if (strokesActive) {
-        earliest += strokeBudget + pullLead + 1'000'000;
+        earliest += ceilMs(strokeBudget + pullLead) * 1'000'000;
     }
     if (m_issuedForNs) {
         earliest = std::max(earliest, m_issuedForNs + period / 2);
@@ -469,10 +467,13 @@ void KisCanvasFramePacer::schedule()
 
     const qint64 issueAt = m_targetVBlankNs - paintBudget - m_marginNs;
     m_issueAtNs = issueAt;
+    // armTimer() counts whole milliseconds, so the issue really fires at this
+    // rounded time; the pull must leave its budget before that time.
+    m_issueFireNs = now + floorMs(issueAt - now) * 1'000'000;
     markArm(now, steps);
     if (strokesActive && m_pulledForNs != m_targetVBlankNs) {
         m_pullPlannedNs = issueAt - strokeBudget - pullLead;
-        m_pullDeadlineNs = planPullNs(issueAt, now, strokeBudget, pullLead);
+        m_pullDeadlineNs = planPullNs(m_issueFireNs, now, strokeBudget, pullLead);
         m_pullLeadAppliedNs = pullLead;
         armTimer(m_pullTimer, m_pullDeadlineNs, now);
     }

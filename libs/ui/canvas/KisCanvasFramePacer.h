@@ -142,15 +142,15 @@ private:
     void addPullWakeSample(qint64 latenessNs, bool timerOnly);
     int timerOnlySampleCount() const;
     /// The pull's whole-millisecond timer delay: as many milliseconds before
-    /// the issue as the stroke budget and the pull lead need, rounded up. A
-    /// negative delay means the issue has too few whole milliseconds left for
-    /// them, so the target must move instead.
-    static qint64 planPullDelayMs(qint64 issueAtNs, qint64 nowNs,
+    /// the issue's real fire time as the stroke budget and the pull lead need,
+    /// rounded down. A negative delay means the issue has too few whole
+    /// milliseconds left for them, so the target must move instead.
+    static qint64 planPullDelayMs(qint64 issueFireNs, qint64 nowNs,
                                   qint64 strokeBudgetNs, qint64 leadNs);
     /// The whole-millisecond timer deadline for the pull: Qt drops the
     /// sub-millisecond remainder, so keep the budget and the lead their whole
-    /// milliseconds before the issue.
-    static qint64 planPullNs(qint64 issueAtNs, qint64 nowNs,
+    /// milliseconds before the issue's fire time.
+    static qint64 planPullNs(qint64 issueFireNs, qint64 nowNs,
                              qint64 strokeBudgetNs, qint64 leadNs);
 
     static void addSample(QVector<qint64> &samples, qint64 value);
@@ -176,6 +176,9 @@ private:
     qint64 m_pullDeadlineNs = 0;
     qint64 m_pullLeadAppliedNs = 0;
     qint64 m_issueAtNs = 0;
+    /// When the issue timer really fires: the issue time rounded down to the
+    /// timer's whole-millisecond grid.
+    qint64 m_issueFireNs = 0;
     qint64 m_issueTimeNs = 0;
     /// When the event dispatcher started waiting for events, 0 when the
     /// dispatcher reports no wait yet.
