@@ -279,11 +279,18 @@ void KisOpenGLChildWindowCanvas::ensureGlResources()
         if (d->pendingDisplayConfig) {
             d->renderer->setDisplayConfig(*d->pendingDisplayConfig);
             d->pendingDisplayConfig.reset();
+            // The display config recreates the texture tiles with transparent
+            // data and drops the upload that arrived before initializeGL().
+            // Refill them now, or the first frames show the transparency
+            // checkers instead of the image.
+            d->renderer->openGLImageTextures()->refetchImage();
         }
         if (d->pendingFinishResize) {
             d->renderer->finishResizingImage(d->pendingFinishResize->width(),
                                              d->pendingFinishResize->height());
             d->pendingFinishResize.reset();
+            // The image size change recreates the tiles the same way.
+            d->renderer->openGLImageTextures()->refetchImage();
         }
     }
 
