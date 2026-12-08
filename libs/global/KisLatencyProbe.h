@@ -28,7 +28,19 @@ class QCoreApplication;
  * flags), native_wintab, native_mouse, qt_tablet_move, qt_mouse_move,
  * move_compressed, compressed_dispatch, outline_request, stroke_begin,
  * stroke_paint, stroke_job_start (a stroke job starts to run on an updater
- * thread), stroke_job_end (the stroke job returned), stroke_dab (the stroke
+ * thread), stroke_job_end (the stroke job returned), update_enqueue (a dirty
+ * request of a stroke job reached the update queue; extra = the number of
+ * walkers it added, 0 when it was collected into a queued walker),
+ * update_hold (a queued walker was not taken although an updater slot was
+ * free; extra bit 1 = the level of detail differs, bit 2 = a running merge
+ * job intersects its access rect), projection_merge_queued (a walker left the
+ * update queue for an updater slot; extra = the number of walkers that were
+ * queued), projection_merge_enter (the merge job reached an updater thread,
+ * before it takes the exclusive lock), update_deferred (an update was still
+ * queued when a scheduler pass ended; extra bit 1 = the updates lock was
+ * held, bit 2 = every slot was running, bit 4 = the pass served the strokes
+ * queue first, bits 8 and above = the stroke jobs queued),
+ * stroke_dab (the stroke
  * job has painted its dab into the paint device), stroke_dirty_issued (the
  * stroke asks the canvas to redraw; x/y = the newest painted point in image
  * pixels, extra = its event time in ms), projection_merge_start (an update

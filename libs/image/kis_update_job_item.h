@@ -75,6 +75,12 @@ private:
         while (1) {
             KIS_SAFE_ASSERT_RECOVER_RETURN(isRunning());
 
+            // The merge job reached an updater thread and is about to take the
+            // exclusive lock that the stroke jobs also use.
+            if (m_atomicType == Type::MERGE) {
+                KisLatencyProbe::mark("projection_merge_enter");
+            }
+
             if(m_exclusive) {
                 m_updaterContext->m_exclusiveJobLock.lockForWrite();
             } else {
