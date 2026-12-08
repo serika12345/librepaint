@@ -148,6 +148,12 @@ def run_command(argv, env=None, cwd=None):
 
 FAILED_LINE = re.compile(r"^\s*failed:\s*(.*)$")
 
+# run-surface.ps1 reports this reason when %LOCALAPPDATA%\kritacrash.log
+# gained "Error occurred on" records during the run: the application crashed
+# without exiting, so the run's values cannot enter the aggregation.
+CRASH_LOG_FAILURE = "crash log grew during the run"
+CRASH_LOG_STOP_EXIT = 7
+
 
 def status_files(run_root, host, target, since=None):
     """Return the possible status.txt files of one target, newest run first.
@@ -599,6 +605,12 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                         events_log.write(events, "target-failed", label, target["name"], number,
                                          line or "no status.txt")
                     if reason is not None and previous_reason.get(key) == reason:
+                        if reason == CRASH_LOG_FAILURE:
+                            # A crash that leaves the process alive repeats
+                            # while the application keeps drawing with a broken
+                            # state; stop the measurement instead of measuring
+                            # more values that cannot be compared.
+                            raise SystemExit(CRASH_LOG_STOP_EXIT)
                         abandoned.add(key)
                         if events:
                             events_log.write(events, "target-abandoned", label, target["name"], number,

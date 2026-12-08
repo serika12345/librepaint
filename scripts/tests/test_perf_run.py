@@ -1084,6 +1084,52 @@ class EarlyStopTest(unittest.TestCase):
         self.assertEqual([fields[5] for fields in failed], ["failed: capture failed"] * 2)
         self.assertEqual([fields[4] for fields in failed], ["1", "2"])
 
+    def test_the_crash_log_failure_twice_stops_the_measurement(self):
+        with self.assertRaises(SystemExit) as stopped:
+            self.measure(["failed: crash log grew during the run"] * 5)
+        self.assertEqual(stopped.exception.code, 7)
+        with open(self.events, encoding="utf-8") as handle:
+            kinds = [line.split("\t")[1] for line in handle.read().splitlines()]
+        self.assertEqual(kinds.count("target-failed"), 2)
+
+    def test_a_crash_log_failure_is_left_out_of_the_aggregation(self):
+        calls = []
+
+        def fake_runner(host, target, scenario, run_root):
+            return ["true"], {}, None
+
+        def fake_command(argv, env=None, cwd=None):
+            calls.append(list(argv))
+            number = len(calls)
+            host_dir = os.path.join(self._root, "w")
+            os.makedirs(host_dir, exist_ok=True)
+            path = os.path.join(host_dir, "LibrePaint-20261112-120000-%d" % number)
+            os.makedirs(path)
+            open(os.path.join(path, "capture.csv"), "w").close()
+            with open(os.path.join(path, "status.txt"), "w") as handle:
+                if number == 1:
+                    handle.write("failed: crash log grew during the run\n")
+                else:
+                    handle.write("done\n")
+            return 1 if number == 1 else 0
+
+        scenario = dict(self.SCENARIO)
+        scenario["runs"] = 2
+        scenario["max_runs"] = 2
+        with mock.patch.object(run, "runner_for", side_effect=fake_runner), \
+                mock.patch.object(run, "run_command", side_effect=fake_command), \
+                mock.patch.object(run.capture_analyze, "analyze_run",
+                                  return_value=fake_run("low", 40.0, 40.0)):
+            failures = run.measure_runs([self.HOST], scenario, self._root, "l1", self.events)
+            summary = run.summarize(self._root, [self.HOST], scenario)
+        self.assertEqual(failures, ["w/LibrePaint round 1"])
+        self.assertEqual(os.listdir(os.path.join(self._root, "_unmeasured", "w")),
+                         ["LibrePaint-20261112-120000-1"])
+        names = [item["name"] for item in
+                 summary["hosts"]["w"]["targets"]["LibrePaint"]["runs"]]
+        self.assertNotIn("LibrePaint-20261112-120000-1", names)
+        self.assertEqual(len(names), 2, names)
+
     def measure_device_runs(self, values, rest_seconds=None, runs=2, extra_metrics=None,
                             ink_frames=None, excluded=(), battery_statuses=None):
         """Run measure_runs where each run records a processor performance.

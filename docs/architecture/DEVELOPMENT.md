@@ -704,6 +704,9 @@ scripts/perf/run.py --scenario ... --hosts ... --analyze-only <計測結果の�
 手順の開始と終了。詳細に手順の名前）、`step-timeout`、`run-done`（終了コード）である。
 同じ対象で、同じ理由（`status.txt`の最後の行の`failed: `から後ろ）の失敗が2回続いたら、
 `run.py`はその対象の残りの回を回さずに`target-abandoned`を書き、ほかの対象は続ける。
+`run-surface.ps1`は`%LOCALAPPDATA%\kritacrash.log`の「Error occurred on」の件数を回の前後で比べ、
+増えた回を`crash log grew during the run`として失敗にし、この失敗が2回続いたときは`run.py`が
+終了コード7で計測を止める。
 すべての対象を打ち切ったら計測の組を終える。自動の確認の各手順は、`run-surface.ps1`が
 600秒の見張りとは別に上限を持つ（クリップボード60秒、タブ60秒、日本語配列60秒、ちらつき180秒、
 ペンの各項目120秒）。上限を超えた手順は`status.txt`に`step <名前> end timeout`と記録し、
