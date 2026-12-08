@@ -257,7 +257,7 @@ private:
             // refresh one period before the preferred one when the preferred
             // deadline is still out of reach.
             const size_t count = self->m_timelineCount(callbackData);
-            QVarLengthArray<qint64, 8> deadlines{int(count)};
+            QVarLengthArray<qint64, 8> deadlines(static_cast<int>(count));
             for (size_t timeline = 0; timeline < count; ++timeline) {
                 deadlines[int(timeline)] =
                     self->m_timelineDeadlineNanos(callbackData, timeline);
