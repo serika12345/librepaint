@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Write the Xcode project of the iPad probe: PencilProbe (an application that
-logs the touches it receives and flashes its window for the clock calibration)
-and PencilProbeUITests (the UI test bundle whose runner sends synthesized
-Apple Pencil strokes to testmanagerd).
+logs the touches it receives, flashes its window for the clock calibration and
+shows the pen display reference canvas with -reference <mode>) and
+PencilProbeUITests (the UI test bundle whose runner sends synthesized Apple
+Pencil strokes to testmanagerd).
 
 Usage: genproj.py PROJECT_DIR DEVELOPMENT_TEAM
   PROJECT_DIR receives PencilProbe.xcodeproj and must contain App/ and
@@ -14,8 +15,8 @@ import os
 import sys, itertools
 c = itertools.count(1)
 def i(): return "A0%022X" % next(c)
-ids = {k: i() for k in """proj main grpApp grpTests grpProducts appSwift appPlist testM appRef testRef
-appBF testBF appTarget testTarget appSrcPhase appFwPhase appResPhase testSrcPhase testFwPhase testResPhase
+ids = {k: i() for k in """proj main grpApp grpTests grpProducts appSwift refSwift appPlist testM appRef testRef
+appBF refBF testBF appTarget testTarget appSrcPhase appFwPhase appResPhase testSrcPhase testFwPhase testResPhase
 appCfgList testCfgList projCfgList appDbg appRel testDbg testRel projDbg projRel dep proxy""".split()}
 d = ids
 team = sys.argv[2]
@@ -26,17 +27,19 @@ testS = 'PRODUCT_NAME = PencilProbeUITests; PRODUCT_BUNDLE_IDENTIFIER = local.li
 out = f"""// !$*UTF8*$!
 {{ archiveVersion = 1; classes = {{}}; objectVersion = 56; objects = {{
 {d['appSwift']} = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; }};
+{d['refSwift']} = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PenReference.swift; sourceTree = "<group>"; }};
 {d['appPlist']} = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; }};
 {d['testM']} = {{isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PencilProbeTests.m; sourceTree = "<group>"; }};
 {d['appRef']} = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PencilProbe.app; sourceTree = BUILT_PRODUCTS_DIR; }};
 {d['testRef']} = {{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PencilProbeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};
 {d['appBF']} = {{isa = PBXBuildFile; fileRef = {d['appSwift']}; }};
+{d['refBF']} = {{isa = PBXBuildFile; fileRef = {d['refSwift']}; }};
 {d['testBF']} = {{isa = PBXBuildFile; fileRef = {d['testM']}; }};
 {d['main']} = {{isa = PBXGroup; children = ({d['grpApp']}, {d['grpTests']}, {d['grpProducts']}); sourceTree = "<group>"; }};
-{d['grpApp']} = {{isa = PBXGroup; children = ({d['appSwift']}, {d['appPlist']}); path = App; sourceTree = "<group>"; }};
+{d['grpApp']} = {{isa = PBXGroup; children = ({d['appSwift']}, {d['refSwift']}, {d['appPlist']}); path = App; sourceTree = "<group>"; }};
 {d['grpTests']} = {{isa = PBXGroup; children = ({d['testM']}); path = UITests; sourceTree = "<group>"; }};
 {d['grpProducts']} = {{isa = PBXGroup; children = ({d['appRef']}, {d['testRef']}); name = Products; sourceTree = "<group>"; }};
-{d['appSrcPhase']} = {{isa = PBXSourcesBuildPhase; files = ({d['appBF']}); }};
+{d['appSrcPhase']} = {{isa = PBXSourcesBuildPhase; files = ({d['appBF']}, {d['refBF']}); }};
 {d['appFwPhase']} = {{isa = PBXFrameworksBuildPhase; files = (); }};
 {d['appResPhase']} = {{isa = PBXResourcesBuildPhase; files = (); }};
 {d['testSrcPhase']} = {{isa = PBXSourcesBuildPhase; files = ({d['testBF']}); }};

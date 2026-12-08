@@ -5,6 +5,9 @@
 // and the system time) in its status label, which testCalibrate reads, and
 // writes each stroke's touches to Documents/touches-<time>.txt. With the
 // launch argument -flash the window flashes for the clock calibration.
+// With -reference <mode> the window shows the pen display reference canvas of
+// scripts/perf/ipad-pen/reference/PenReference.swift instead; that source is
+// compiled into this target so the device keeps three applications.
 import UIKit
 
 // Logs every touch the canvas receives: kind, force, angles and timestamps,
@@ -138,6 +141,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         window = UIWindow(frame: UIScreen.main.bounds)
+        if let mode = PenReference.mode(in: ProcessInfo.processInfo.arguments) {
+            window?.rootViewController = PenReference.root(mode: mode)
+            window?.makeKeyAndVisible()
+            application.isIdleTimerDisabled = true
+            return true
+        }
         window?.rootViewController = ViewController()
         window?.makeKeyAndVisible()
         return true

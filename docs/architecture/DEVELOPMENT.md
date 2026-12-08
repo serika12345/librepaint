@@ -1672,7 +1672,7 @@ python3 scripts/perf/pen-latency/capture_analyze.py OUT_DIR/NAME-*
 
 1. 試験用のアプリPencilProbeとそのUIの試験を構築し、3点を叩く較正でパネル本来の縦向きの座標からウィンドウの座標への写像を求める。
 2. LibrePaintを新しい2048×1536の画像と計測の記録で起動し、取り込んだ画面からキャンバスを見つける。キャンバスの中に`trajectory.py`の線を置いた計画を作る。
-3. 回ごとにLibrePaintを起動し直す。取り込みを始め、PencilProbeの点滅、線の再生、2回目の点滅の順に進める。
+3. 回ごとにLibrePaintを起動し直す。取り込みを始め、PencilProbeの点滅、線の再生、2回目の点滅の順に進める。計測するアプリがPencilProbe自身の場合は、1回目の点滅を起動の前に置く。点滅で同じアプリが終了するため、記録を2回目の点滅の前に回収する。
 4. LibrePaintの記録からApple Pencilの各点の時刻と位置を読む。時計の差で時刻をMacの時計に直して`inject.csv`を書く。
 
 線を描くには、Recapで合成したペンのイベントの列を試験の実行役からtestmanagerdの再生の受け口へ直接渡す。
@@ -1691,6 +1691,19 @@ LibrePaintではApple Pencilのタッチを受けるたびに計測の記録へ`
 ハイスピードカメラとの突き合わせによる絶対値の確認は、まだ行っていない。
 `ANOMALY`行は点滅の組が足りない場合、時計の差の動きが100万分の200を超える場合、
 LibrePaintの記録の点が計画より少ない場合に出る。
+
+### ペン表示の参照アプリの計測
+
+iPadOSが許す最速のペン表示をLibrePaintと同じ取り込みと解析で測る。参照の4方式を試験用のアプリPencilProbeに組み込み、起動引数`-reference <mode>`で選ぶ。方式は`metal-immediate`、`metal-displaylink`、`metal-predicted`、`pencilkit`である。無料の開発プロファイルで実機に入るアプリは3つまでのため、参照のための別のアプリは作らない。`-reference`のない起動と`-flash`の起動では、従来のタッチの記録と時計の較正の動作を保つ。
+
+```sh
+IPAD_DEVELOPMENT_TEAM=<チーム> scripts/perf/ipad-pen/run-reference.sh NAME OUT_DIR [計測する回数]
+python3 scripts/perf/ipad-pen/ipad_reference.py --json OUT_JSON OUT_DIR/NAME-*
+```
+
+`run-reference.sh`では、LibrePaintと4方式を1ラウンドずつ交互に測り、暖機の1回に続けて既定で10回を測る。方式ごとの実行ディレクトリは`OUT_DIR/NAME-<日時>-<回>-<方式>`になる。`ipad_reference.py`では、方式ごとに`inject.csv`と`capture.csv`から入力から表示までを求め、`ref_commit`の行がある方式では入力から描画の受け渡しまでと、受け渡しから表示までに分ける。`pencilkit`では描画の受け渡しの時刻を記録しないため、この2つを記録なしとする。取り込みは1秒あたり60回なので、表示の時刻には最大16.7ミリ秒の量子化が入る。
+
+計測するアプリがPencilProbe自身の回では、時計の較正の点滅で同じアプリが終了する。そのため、点滅のバンドル識別子と計測するアプリのバンドル識別子が一致する回では、線の前の点滅を起動の前に置き、記録を線の後の点滅の前に回収する。LibrePaintの回では順序を変えない。
 
 ### LiveContainerへの導入
 

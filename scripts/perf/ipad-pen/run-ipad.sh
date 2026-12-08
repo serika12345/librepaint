@@ -145,6 +145,9 @@ stage setup probe-copy
 rm -rf "$probe"
 mkdir -p "$probe"
 cp -R "$here/probe/App" "$here/probe/UITests" "$probe/"
+# The reference canvas is compiled into the probe application, so the device
+# keeps the three applications the free development profile allows.
+cp "$here/reference/PenReference.swift" "$probe/App/PenReference.swift"
 python3 -I "$here/probe/genproj.py" "$probe" "$team"
 stage setup probe-build
 (cd "$probe" && xcodebuild build-for-testing -scheme PencilProbe -destination "id=$udid" \
