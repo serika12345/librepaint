@@ -60,6 +60,16 @@
  */
 namespace KisAndroidPresentationProbe
 {
+/// The composition latch state of the frame that was swapped last.
+enum class LatchState {
+    /// The compositor has latched the frame.
+    Latched,
+    /// The compositor has not latched the frame yet.
+    Pending,
+    /// The extension is missing, no surface is tracked, or the query failed.
+    Unknown
+};
+
 /// Called when the canvas is about to compose, before the window swap. It
 /// reserves the frame id of the frame that is being swapped.
 void aboutToCompose();
@@ -67,6 +77,12 @@ void aboutToCompose();
 /// Called right after frame_swapped was marked. Returns the frame id of the
 /// frame that was just swapped, or 0 when the id is unknown.
 quint64 frameSwapped();
+
+/// The latch state of the frame that frameSwapped() returned last, read with
+/// eglGetFrameTimestampsANDROID without waiting for the latch. Returns
+/// Pending while the latch timestamp is EGL_TIMESTAMP_PENDING_ANDROID and
+/// Unknown when the probe tracks no surface or the query fails.
+LatchState lastSwapLatchState();
 }
 
 #endif // KIS_ANDROID_PRESENTATION_PROBE_H

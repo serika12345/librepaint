@@ -121,9 +121,26 @@ public:
         const quint64 completed = m_reserved;
         m_reserved = 0;
         if (completed == 0) return 0;
+        m_lastSwappedId = completed;
         m_pending.append(Pending{completed, 0});
         startPolling();
         return completed;
+    }
+
+    KisAndroidPresentationProbe::LatchState lastSwapLatchState()
+    {
+        using KisAndroidPresentationProbe::LatchState;
+        if (!m_requested || !m_enabled || m_lastSwappedId == 0) {
+            return LatchState::Unknown;
+        }
+        const EGLint name = EGL_COMPOSITION_LATCH_TIME_ANDROID;
+        EGLnsecsANDROID latch = EGL_TIMESTAMP_PENDING_ANDROID;
+        if (m_getFrameTimestamps(m_display, m_surface, m_lastSwappedId, 1,
+                                 &name, &latch) != EGL_TRUE) {
+            return LatchState::Unknown;
+        }
+        if (latch == EGL_TIMESTAMP_PENDING_ANDROID) return LatchState::Pending;
+        return hasTimestamp(latch) ? LatchState::Latched : LatchState::Unknown;
     }
 
 private:
@@ -360,6 +377,8 @@ private:
     PFNEGLGETCOMPOSITORTIMINGANDROIDPROC m_getCompositorTiming = nullptr;
     QTimer *m_timer = nullptr;
     quint64 m_reserved = 0;
+    /// The frame id that frameSwapped() reported last.
+    quint64 m_lastSwappedId = 0;
     QList<Pending> m_pending;
 };
 
@@ -380,6 +399,11 @@ void aboutToCompose()
 quint64 frameSwapped()
 {
     return probe().frameSwapped();
+}
+
+KisAndroidPresentationProbe::LatchState lastSwapLatchState()
+{
+    return probe().lastSwapLatchState();
 }
 } // namespace KisAndroidPresentationProbe
 
