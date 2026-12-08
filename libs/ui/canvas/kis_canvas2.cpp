@@ -1198,7 +1198,14 @@ void KisCanvas2::slotCanvasCacheUpdated()
     // them; the 10 ms frameRenderStartCompressor would only delay it
     // (Issue #108).
     if (m_d->canvasDrawsImmediately) {
-        uploadPendingProjectionUpdates(true);
+        // This canvas takes the updates in the turn the stroke asks for a
+        // frame, without the compressor or the pacer. Record the pickup here,
+        // where the other two paths record theirs, so the ink intervals exist
+        // on this canvas as well.
+        const bool tookUpdates = uploadPendingProjectionUpdates(true);
+        if (tookUpdates) {
+            KisLatencyProbe::mark("projection_update", 0, 0, 1);
+        }
         return;
     }
 

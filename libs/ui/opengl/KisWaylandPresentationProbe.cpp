@@ -114,11 +114,16 @@ private:
     }
     static void syncOutput(void *, struct wp_presentation_feedback *, wl_output *) {}
     static void presented(void *data, struct wp_presentation_feedback *feedback, uint32_t secHi, uint32_t secLo,
-                          uint32_t nsec, uint32_t refresh, uint32_t, uint32_t, uint32_t flags)
+                          uint32_t nsec, uint32_t refresh, uint32_t seqHi, uint32_t seqLo, uint32_t flags)
     {
-        Q_UNUSED(refresh);
         std::unique_ptr<FeedbackRequest> request(static_cast<FeedbackRequest *>(data));
         const qint64 time = qint64((quint64(secHi) << 32) | secLo) * 1000000000 + nsec;
+        // The sequence number is the output's vertical retrace counter and
+        // refresh is the number of nanoseconds to the next refresh. Both
+        // describe how many display periods the commit waited.
+        const qint64 sequence = qint64((quint64(seqHi) << 32) | seqLo);
+        KisLatencyProbe::mark("present_sequence", double(request->number), 0, sequence);
+        KisLatencyProbe::mark("present_refresh", double(request->number), 0, qint64(refresh));
         KisLatencyProbe::mark("present_feedback", double(request->number), flags, time);
         wp_presentation_feedback_destroy(feedback);
     }

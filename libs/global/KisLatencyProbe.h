@@ -30,8 +30,8 @@ class QCoreApplication;
  * stroke_paint, stroke_dab (the stroke job has painted its dab into the paint
  * device), stroke_dirty_issued (the stroke asks the canvas to redraw; x/y =
  * the newest painted point in image pixels, extra = its event time in ms),
- * projection_update (extra 0 = the frameRenderStartCompressor timer, 2 = a
- * paced canvas pickup), projection_pickup (extra 0 = taken at the event loop
+ * projection_update (extra 0 = the frameRenderStartCompressor timer, 1 = the
+ * immediate child window canvas, 2 = a paced canvas pickup), projection_pickup (extra 0 = taken at the event loop
  * turn that coalesces the notifications, 1 = taken just before the pacer
  * issues a frame), canvas_projection_upload (x/y = the combined dirty
  * viewport rect, extra = the number of updates uploaded in one call; a paced
@@ -42,6 +42,10 @@ class QCoreApplication;
  * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped. On Wayland,
  * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
  * present_clock, present_request, present_feedback and present_discarded.
+ * present_sequence (x = the request number, extra = the compositor's
+ * presentation sequence number) and present_refresh (x = the request number,
+ * extra = the refresh interval in nanoseconds) carry the values of the
+ * same reply that present_feedback reports.
  *
  * On Windows the child window canvas presents with WGL SwapBuffers and
  * through a DXGI flip swap chain when LIBREPAINT_WINDOWS_DXGI_FLIP=1 selects
