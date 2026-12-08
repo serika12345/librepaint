@@ -29,8 +29,9 @@ struct KisAppleDisplayLinkState;
  * The class is built only for iOS and macOS. On iOS the link is created with
  * +[CADisplayLink displayLinkWithTarget:selector:] and asks for the maximum
  * frame rate of the screen. On macOS the link comes from the NSView of the
- * window and needs macOS 14 or later. Without a display link, create()
- * returns null and the canvas keeps the unpaced path.
+ * window, or from the main screen when no window is given, and needs macOS 14
+ * or later. Without a display link, create() returns null and the canvas
+ * keeps the unpaced path.
  */
 class KRITAUI_EXPORT KisAppleDisplayTiming : public KisDisplayTiming
 {

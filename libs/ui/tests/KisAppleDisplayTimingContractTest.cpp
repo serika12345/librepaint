@@ -24,6 +24,21 @@ void runEventLoop(int ms)
     QTimer::singleShot(ms, Qt::PreciseTimer, &loop, &QEventLoop::quit);
     loop.exec();
 }
+
+// Wait up to 200 ms for a callback, then read the reported blank and period.
+bool waitForRefresh(KisDisplayTiming &timing, qint64 *vblankNs, qint64 *periodNs)
+{
+    *vblankNs = 0;
+    *periodNs = 0;
+    bool knowVBlank = timing.vblank(vblankNs, periodNs);
+    QElapsedTimer callbackWait;
+    callbackWait.start();
+    while (!knowVBlank && callbackWait.elapsed() < 200) {
+        runEventLoop(5);
+        knowVBlank = timing.vblank(vblankNs, periodNs);
+    }
+    return knowVBlank;
+}
 }
 
 class KisAppleDisplayTimingContractTest : public QObject
@@ -32,6 +47,7 @@ class KisAppleDisplayTimingContractTest : public QObject
 
 private Q_SLOTS:
     void displayLinkReportsVBlank();
+    void displayLinkWithoutWindowReportsVBlank();
 };
 
 void KisAppleDisplayTimingContractTest::displayLinkReportsVBlank()
@@ -60,17 +76,34 @@ void KisAppleDisplayTimingContractTest::displayLinkReportsVBlank()
         QSKIP("CADisplayLink is unavailable here (macOS 14 or later needed)");
     }
 
-    // Wait up to 200 ms for a callback, then read the reported blank.
     qint64 vblankNs = 0;
     qint64 periodNs = 0;
-    bool knowVBlank = timing->vblank(&vblankNs, &periodNs);
-    QElapsedTimer callbackWait;
-    callbackWait.start();
-    while (!knowVBlank && callbackWait.elapsed() < 200) {
-        runEventLoop(5);
-        knowVBlank = timing->vblank(&vblankNs, &periodNs);
+    if (!waitForRefresh(*timing, &vblankNs, &periodNs)) {
+        QSKIP("no CADisplayLink callback arrived without a display");
     }
-    if (!knowVBlank) {
+
+    QVERIFY(periodNs >= 1'000'000);
+    QVERIFY(periodNs <= 50'000'000);
+    const qint64 sinceBlankNs = timing->nowNs() - vblankNs;
+    QVERIFY(qAbs(sinceBlankNs) <= 2 * periodNs);
+}
+
+void KisAppleDisplayTimingContractTest::displayLinkWithoutWindowReportsVBlank()
+{
+    const QString platform = QGuiApplication::platformName();
+    if (platform == QLatin1String("offscreen")
+        || platform == QLatin1String("minimal")) {
+        QSKIP("CADisplayLink needs a window server; this session has none");
+    }
+
+    std::unique_ptr<KisDisplayTiming> timing = KisAppleDisplayTiming::create();
+    if (!timing) {
+        QSKIP("CADisplayLink is unavailable here (macOS 14 or later needed)");
+    }
+
+    qint64 vblankNs = 0;
+    qint64 periodNs = 0;
+    if (!waitForRefresh(*timing, &vblankNs, &periodNs)) {
         QSKIP("no CADisplayLink callback arrived without a display");
     }
 

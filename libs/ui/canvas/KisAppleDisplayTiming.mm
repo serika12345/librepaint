@@ -140,6 +140,11 @@ std::unique_ptr<KisDisplayTiming> KisAppleDisplayTiming::create(
                 link = [view displayLinkWithTarget:target
                                           selector:@selector(tick:)];
             }
+        } else {
+            // The pacer asks for the timing before a canvas window exists.
+            // The link of the main screen still gives the refresh grid.
+            link = [NSScreen.mainScreen displayLinkWithTarget:target
+                                                     selector:@selector(tick:)];
         }
     }
 #endif
