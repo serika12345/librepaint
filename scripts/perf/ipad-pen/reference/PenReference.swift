@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// PenReference: a small iPad application that shows the fastest pen drawing
-// iPadOS allows, measured with the same capture as LibrePaint
-// (scripts/perf/ipad-pen/run-ipad.sh).
+// PenReference: the fastest pen drawing iPadOS allows, measured with the same
+// capture as LibrePaint (scripts/perf/ipad-pen/run-ipad.sh). The source is
+// compiled into the PencilProbe application (scripts/perf/ipad-pen/probe) so
+// the device keeps three applications under the free development profile.
 //
-// The launch argument -mode selects the drawing path:
+// The launch argument -reference <mode> selects the drawing path:
 //   metal-immediate  draw every coalesced touch and present at once
 //   metal-displaylink  collect the touches and draw them in the CADisplayLink
 //                    callback, once per frame
 //   metal-predicted  metal-immediate plus a line to the last predicted touch
 //   pencilkit        PKCanvasView with the system pen ink
+//
+// Without -reference, and with -flash, the probe application keeps its touch
+// log and its clock calibration.
 //
 // The appearance follows scripts/perf/pen-latency/macos_metal_reference_app.m:
 // a black 21 point square at the hover position on white and a 20 point black
@@ -41,7 +45,7 @@ final class Probe {
     private var rows = [String]()
     private var file: UnsafeMutablePointer<FILE>?
     private var timer: DispatchSourceTimer?
-    private let queue = DispatchQueue(label: "local.librepaint.penref.probe")
+    private let queue = DispatchQueue(label: "local.librepaint.pencilprobe.probe")
 
     func start() {
         let name = ProcessInfo.processInfo.environment["LIBREPAINT_LATENCY_LOG"]
@@ -88,7 +92,7 @@ final class Probe {
     }
 }
 
-enum Mode: String {
+enum ReferenceMode: String {
     case metalImmediate = "metal-immediate"
     case metalDisplaylink = "metal-displaylink"
     case metalPredicted = "metal-predicted"
@@ -96,11 +100,24 @@ enum Mode: String {
 }
 
 // A gesture recognizer that reports every pencil touch without taking the
-// touches away from the view that draws them.
-final class PencilRecognizer: UIGestureRecognizer {
+// touches away from the view that draws them. PencilKit's own recognizers
+// would otherwise cancel this one after the first touch of a stroke, so it
+// recognizes simultaneously with them.
+final class PencilRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
     var onBegan: (([UITouch], UIEvent?) -> Void)?
     var onMoved: (([UITouch], UIEvent?) -> Void)?
     var onEnded: (([UITouch], UIEvent?) -> Void)?
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        delegate = self
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         state = .began
@@ -296,12 +313,12 @@ final class MetalCanvas: UIView {
 }
 
 final class RootController: UIViewController {
-    private let mode: Mode
+    private let mode: ReferenceMode
     private var metal: MetalCanvas?
     private var displayLink: CADisplayLink?
     private var pending = [CGPoint]()
 
-    init(mode: Mode) {
+    init(mode: ReferenceMode) {
         self.mode = mode
         super.init(nibName: nil, bundle: nil)
     }
@@ -470,29 +487,22 @@ final class RootController: UIViewController {
     }
 }
 
-@main
-final class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+// The entry the probe application calls: -reference <mode> selects a drawing
+// path, and the probe log holds the mode it ran in (0 metal-immediate,
+// 1 metal-displaylink, 2 metal-predicted, 3 pencilkit), so a run that lost
+// its launch argument is visible in the analysis.
+enum PenReference {
+    static func mode(in arguments: [String]) -> ReferenceMode? {
+        guard let index = arguments.firstIndex(of: "-reference"),
+              arguments.indices.contains(index + 1) else { return nil }
+        return ReferenceMode(rawValue: arguments[index + 1]) ?? .metalImmediate
+    }
+
+    static func root(mode: ReferenceMode) -> UIViewController {
         Probe.shared.start()
-        let arguments = ProcessInfo.processInfo.arguments
-        var name = Mode.metalImmediate.rawValue
-        if let index = arguments.firstIndex(of: "-mode"), arguments.indices.contains(index + 1) {
-            name = arguments[index + 1]
-        }
-        let mode = Mode(rawValue: name) ?? .metalImmediate
-        // The probe names the mode it ran in (0 metal-immediate, 1
-        // metal-displaylink, 2 metal-predicted, 3 pencilkit), so a run that
-        // lost its launch argument is visible in the analysis.
-        let codes: [Mode: Int64] = [.metalImmediate: 0, .metalDisplaylink: 1,
-                                    .metalPredicted: 2, .pencilkit: 3]
+        let codes: [ReferenceMode: Int64] = [.metalImmediate: 0, .metalDisplaylink: 1,
+                                             .metalPredicted: 2, .pencilkit: 3]
         Probe.shared.mark("ref_mode", 0, 0, codes[mode] ?? -1)
-        let root = RootController(mode: mode)
-        window = UIWindow(frame: UIScreen.main.bounds)
-        window?.rootViewController = root
-        window?.makeKeyAndVisible()
-        application.isIdleTimerDisabled = true
-        return true
+        return RootController(mode: mode)
     }
 }

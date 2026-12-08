@@ -116,6 +116,9 @@ launch_app() { # bundle arguments wait_seconds
 rm -rf "$probe"
 mkdir -p "$probe"
 cp -R "$here/probe/App" "$here/probe/UITests" "$probe/"
+# The reference canvas is compiled into the probe application, so the device
+# keeps the three applications the free development profile allows.
+cp "$here/reference/PenReference.swift" "$probe/App/PenReference.swift"
 python3 -I "$here/probe/genproj.py" "$probe" "$team"
 (cd "$probe" && xcodebuild build-for-testing -scheme PencilProbe -destination "id=$udid" \
    -derivedDataPath "$derived" -allowProvisioningUpdates -quiet) > "$work/probe-build.log" 2>&1 ||
@@ -182,17 +185,39 @@ for n in $(seq 1 "$runs"); do
     mkdir -p "$run"
     dctl device copy to --device "$device" --domain-type appDataContainer \
       --domain-identifier "$runner_bundle" --source "$dir/plan.json" --destination tmp/plan.json > /dev/null
-    launch_app "$a_bundle" "$a_args" "$a_settle"
-    open "$capture_app" --args "$run/capture" 600 "$dir/bands.txt"
+    # The probe application is also the measured application in the reference
+    # modes. Flashing launches the probe, which terminates a measured probe,
+    # so the first flash comes before the launch and the probe file is copied
+    # before the second flash. LibrePaint keeps the original order.
+    same_bundle=0
+    if [ "$a_bundle" = "$probe_bundle" ]; then same_bundle=1; fi
+    if [ "$same_bundle" = 0 ]; then
+      launch_app "$a_bundle" "$a_args" "$a_settle"
+    fi
+    # The limit is only a backstop: the capture stops at the stop file. A test
+    # session that starts slowly must not push the second flash out of it.
+    open "$capture_app" --args "$run/capture" 1200 "$dir/bands.txt"
     for _ in $(seq 100); do [ -f "$run/capture/ready" ] && break; sleep 0.3; done
     [ -f "$run/capture/ready" ] || { echo "ANOMALY capture got no frames; reconnect the iPad" >&2; exit 1; }
     before_from=$(host_ns); flash "$run/flash-before.csv"; before_to=$(host_ns)
+    if [ "$same_bundle" = 1 ]; then
+      launch_app "$a_bundle" "$a_args" "$a_settle"
+    fi
     xctest testPlayPlan "$run/play.log"
+    if [ "$same_bundle" = 1 ]; then
+      # Let the probe's 500 ms flush take the last samples, then copy before
+      # the second flash terminates the application.
+      sleep 1
+      dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$a_bundle" \
+        --source "Library/Application Support/latency.csv" --destination "$run/probe.csv" > /dev/null
+    fi
     after_from=$(host_ns); flash "$run/flash-after.csv"; after_to=$(host_ns)
     touch "$run/capture/stop"
     while [ ! -f "$run/capture/done" ]; do sleep 0.5; done
-    dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$a_bundle" \
-      --source "Library/Application Support/latency.csv" --destination "$run/probe.csv" > /dev/null
+    if [ "$same_bundle" = 0 ]; then
+      dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$a_bundle" \
+        --source "Library/Application Support/latency.csv" --destination "$run/probe.csv" > /dev/null
+    fi
     status=0
     # set -e does not apply inside a || list, so the steps are chained with &&.
     "${measure[@]}" offset "$run/capture/frames.csv" "$run/flash-before.csv" --from-ns "$before_from" --to-ns "$before_to" > "$run/clock-before.json" &&

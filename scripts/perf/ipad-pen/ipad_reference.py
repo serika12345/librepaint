@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Break the reference application's pen input-to-display delay into intervals.
 
-The runs come from scripts/perf/ipad-pen/run-ipad.sh with PenReference (or
-another application that writes ref_commit rows) as the measured application.
-A run directory holds probe.csv, inject.csv, capture.csv and the two
+The runs come from scripts/perf/ipad-pen/run-ipad.sh with the probe
+application in reference mode (local.librepaint.pencilprobe with
+-reference <mode>) as the measured application; run-reference.sh writes the
+sequence. A run directory holds probe.csv, inject.csv, capture.csv and the two
 clock-*.json calibrations.
 
 PenReference writes two kinds of probe rows:
@@ -20,6 +21,10 @@ both on the Mac clock. The commit that produced the frame follows the input
 and precedes the display, as in ipad_breakdown.py. Input -> commit is the part
 inside the application; commit -> display is the wait for the display and the
 capture.
+
+The probe rows also give input -> app: the touch timestamp to the row the
+application wrote, for the newest touch of each dispatch. This is the part
+before the application draws.
 
 pencilkit has no commit time, so its input -> commit and commit -> display are
 reported as 記録なし (not recorded).
@@ -48,9 +53,32 @@ from ipad_breakdown import (describe_ms, format_ms_table, load_calibration,  # n
 
 POINTS = ("input", "commit", "display")
 
+# The rows of one touch event are written within a few microseconds of each
+# other; touches that arrive in one dispatch are this close.
+DISPATCH_GROUP_NS = 200_000
+
 
 def ios_to_mac(time_ns, calibration):
     return int(time_ns) + offset_at(calibration, int(time_ns) / 1e9)
+
+
+def dispatch_ms(events):
+    """Touch timestamp to the probe row, for the newest touch of each event.
+
+    Coalesced touches carry older timestamps than the event that delivers
+    them; the newest touch is the one the app received at the dispatch, so its
+    difference is the delivery time of the input. LibrePaint writes the rows
+    from its Qt event, the reference from its touch callback, so both are the
+    time the application learns of the touch.
+    """
+    rows = events.get("ios_pencil_sample", [])
+    groups = []
+    for entry in rows:
+        if groups and entry[0] - groups[-1][-1][0] <= DISPATCH_GROUP_NS:
+            groups[-1].append(entry)
+        else:
+            groups.append([entry])
+    return [(group[-1][0] - group[-1][3] * 1000) / 1e6 for group in groups]
 
 
 def run_breakdown(directory):
@@ -91,6 +119,7 @@ def run_breakdown(directory):
             "slope_ns_per_s": calibration[2],
         },
         "metrics": {key: describe_ms(value) for key, value in values.items()},
+        "dispatch": describe_ms(dispatch_ms(events)),
         "capture_interval": describe_ms(capture_intervals),
     }
 
@@ -109,9 +138,17 @@ def format_report(runs):
                 key, entry["n"],
                 "-" if entry["median_ms"] is None else "%.2f" % entry["median_ms"],
                 "-" if entry["p95_ms"] is None else "%.2f" % entry["p95_ms"]))
+        entry = run["dispatch"]
+        lines.append("  %-18s n=%d p50=%s p95=%s" % (
+            "input_to_app", entry["n"],
+            "-" if entry["median_ms"] is None else "%.2f" % entry["median_ms"],
+            "-" if entry["p95_ms"] is None else "%.2f" % entry["p95_ms"]))
     lines.append("")
     lines.extend(format_ms_table("interval", merge_ms(
         [run["metrics"] for run in runs]), runs))
+    lines.append("")
+    lines.extend(format_ms_table("dispatch", merge_ms(
+        [{"input_to_app": run["dispatch"]} for run in runs]), runs))
     lines.append("")
     lines.extend(format_ms_table("capture", merge_ms(
         [{"capture_interval": run["capture_interval"]} for run in runs]), runs))
@@ -128,6 +165,8 @@ def main(argv=None):
     summary = {
         "runs": runs,
         "intervals": merge_ms([run["metrics"] for run in runs]),
+        "dispatch": merge_ms([{"input_to_app": run["dispatch"]}
+                              for run in runs]),
         "capture": merge_ms([{"capture_interval": run["capture_interval"]}
                              for run in runs]),
     }
