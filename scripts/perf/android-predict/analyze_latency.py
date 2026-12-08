@@ -135,6 +135,16 @@ INK_LINKS = (
 INK_MODES = ("ink", "stroke_start", "contact_move")
 STROKE_ANOMALY_MS = 50.0
 
+# The intervals of the every-input metric. Every stylus input counts once, and
+# the frame is the first one swapped after the app received the input. The
+# chain therefore starts at the kernel event time, not at the input mark.
+ALL_INPUT_LINKS = (
+    "input_to_delivery",
+    "delivery_to_swap",
+    "swap_to_present",
+    "input_to_present",
+)
+
 # The display of the measured device runs at 120 Hz. The stage table also
 # shows every interval as a share of this period.
 DISPLAY_PERIOD_MS = 1000.0 / 120.0
@@ -555,6 +565,62 @@ def first_time_at_or_after(times, time, limit=MATCH_LIMIT_NS):
     return None
 
 
+def all_input_samples(run):
+    """Return (samples, unmatched) for every stylus input.
+
+    Each input is attributed once, whether or not a frame painted it: the
+    value is the display time of the first frame swapped after the app
+    received the input, minus the kernel event time. Counting a dropped input
+    against the frame that finally reached the display keeps a scheme that
+    exchanges every other period from improving its median by keeping only
+    the newest input of each frame.
+    """
+    inputs = run["events"].get("android_ink_input", [])
+    swaps = sorted(run["swaps_by_frame"].items(), key=lambda item: item[1])
+    swap_times = [swap for _frame_id, swap in swaps]
+    samples = collections.defaultdict(list)
+    unmatched = 0
+    for entry in inputs:
+        delivery, kernel_ns = entry[0], entry[3]
+        if not 0 <= delivery - kernel_ns <= LINK_LIMIT_NS:
+            unmatched += 1
+            continue
+        chosen = None
+        index = bisect.bisect_left(swap_times, delivery)
+        for frame_id, swap in swaps[index:]:
+            present = run["presents"].get(frame_id)
+            if present is None:
+                continue
+            chosen = (swap, present)
+            break
+        if chosen is None:
+            unmatched += 1
+            continue
+        swap, present = chosen
+        display = present["present_ns"]
+        if not 0 <= display - kernel_ns <= LINK_LIMIT_NS:
+            unmatched += 1
+            continue
+        samples["input_to_delivery"].append((delivery - kernel_ns) / 1e6)
+        samples["delivery_to_swap"].append((swap - delivery) / 1e6)
+        samples["swap_to_present"].append((display - swap) / 1e6)
+        samples["input_to_present"].append((display - kernel_ns) / 1e6)
+    return samples, unmatched
+
+
+def stroke_swap_intervals(run):
+    """Return the exchange intervals with both swaps inside one contact stroke."""
+    spans = contact_spans(run["events"])
+    swaps = [entry[0] for entry in run["frame_swaps"]]
+    intervals = []
+    for start, end in zip(swaps, swaps[1:]):
+        for span_start, span_end in spans:
+            if span_start <= start and end <= span_end:
+                intervals.append((end - start) / 1e6)
+                break
+    return intervals
+
+
 def stage_samples(run):
     """Return the mark-to-mark stage split of every ink sample.
 
@@ -909,6 +975,7 @@ def stroke_anomalies(run):
 def collect(run):
     hover, hover_unmatched = match_hover(run)
     ink, stroke_start, contact_move, ink_unmatched, ink_excluded, frames = match_ink(run)
+    all_input, all_input_unmatched = all_input_samples(run)
     differences, anomalies = stroke_anomalies(run)
     return {
         "name": run["name"],
@@ -917,8 +984,11 @@ def collect(run):
         "ink": ink,
         "stroke_start": stroke_start,
         "contact_move": contact_move,
+        "all_input": all_input,
+        "stroke_swap_interval_ms": stroke_swap_intervals(run),
         "hover_unmatched": hover_unmatched,
         "ink_unmatched": ink_unmatched,
+        "all_input_unmatched": all_input_unmatched,
         "ink_excluded": ink_excluded,
         "contact_frames": frames,
         "stroke_differences": differences,
@@ -966,6 +1036,13 @@ def print_run(result):
             mode, analyze.format_stat(stats["input_to_present"]), unmatched, extra))
         for link in links:
             print("         %-22s %s" % (link, analyze.format_stat(stats[link])))
+    stats = link_stats(result["all_input"], ALL_INPUT_LINKS)
+    print("   %-12s input_to_present %s unmatched=%d stroke_swap_interval=%s" % (
+        "all-input", analyze.format_stat(stats["input_to_present"]),
+        result["all_input_unmatched"],
+        analyze.format_stat(analyze.describe(result["stroke_swap_interval_ms"]))))
+    for link in ALL_INPUT_LINKS:
+        print("         %-22s %s" % (link, analyze.format_stat(stats[link])))
 
 
 def pooled(results, mode, links):
@@ -997,6 +1074,20 @@ def print_pooled(results, groups, group_env=""):
             stats = pooled(selected, mode, links)
             for link in links:
                 print("         %-22s %s" % (link, analyze.format_stat(stats[link])))
+        all_input = collections.defaultdict(list)
+        for result in selected:
+            for link, values in result["all_input"].items():
+                all_input[link].extend(values)
+        print("   %-12s input_to_present %s" % (
+            "all-input",
+            analyze.format_stat(analyze.describe(all_input.get("input_to_present", [])))))
+        for link in ALL_INPUT_LINKS:
+            print("         %-22s %s" % (
+                link, analyze.format_stat(analyze.describe(all_input.get(link, [])))))
+        intervals = [value for result in selected
+                     for value in result["stroke_swap_interval_ms"]]
+        print("   %-12s stroke_swap_interval %s" % (
+            "all-input", analyze.format_stat(analyze.describe(intervals))))
 
 
 def run_median(result, mode, link="input_to_present"):
@@ -1012,18 +1103,22 @@ def print_per_run(results, group_env=""):
     55.0 ms in a whole run.
     """
     print("## per-run input_to_present median/P95")
-    print("   %-8s %-3s %-15s %-15s %-15s %-15s %6s %6s %5s" % (
+    print("   %-8s %-3s %-15s %-15s %-15s %-15s %-15s %8s %6s %6s %5s" % (
         "run", "cond", "hover", "ink", "stroke_start", "contact_move",
-        "miss", "close", "excl"))
+        "all-input", "swap_ms", "miss", "close", "excl"))
     for result in results:
         cells = []
         for mode in ("hover", "ink", "stroke_start", "contact_move"):
             stat = run_median(result, mode)
             cells.append("%.2f/%.2f" % (stat["p50"], stat["p95"]) if stat else "-")
+        stat = analyze.describe(result["all_input"].get("input_to_present", []))
+        all_cell = "%.2f/%.2f" % (stat["p50"], stat["p95"]) if stat["n"] else "-"
+        interval = analyze.describe(result["stroke_swap_interval_ms"])
+        interval_cell = "%.2f" % interval["p50"] if interval["n"] else "-"
         frames = result["frames"]
-        print("   %-8s %-3s %-15s %-15s %-15s %-15s %6d %6d %5d" % (
+        print("   %-8s %-3s %-15s %-15s %-15s %-15s %-15s %8s %6d %6d %5d" % (
             result["name"], group_of(result, group_env)[:3],
-            cells[0], cells[1], cells[2], cells[3],
+            cells[0], cells[1], cells[2], cells[3], all_cell, interval_cell,
             frames["missing"], frames["close_swaps"], result["ink_excluded"]))
 
 
@@ -1081,6 +1176,41 @@ def print_paired(results, groups, group_env=""):
                       link, interval["on_median"], interval["off_median"],
                       interval["pairs"], interval["mean"],
                       interval["low"], interval["high"], interval["verdict"]))
+
+
+def all_input_medians(results, condition, link, group_env=""):
+    values = []
+    for result in results:
+        if result["meta"].get("warmup") == "1":
+            continue
+        if group_of(result, group_env) != condition:
+            continue
+        stat = analyze.describe(result["all_input"].get(link, []))
+        if stat["n"]:
+            values.append(stat["p50"])
+    return values
+
+
+def print_all_input_paired(results, groups, group_env=""):
+    """Print the paired difference of the every-input metric against the first group."""
+    if not groups:
+        groups = ("off", "on")
+    reference = groups[0]
+    base = all_input_medians(results, reference, "input_to_present", group_env)
+    print("## paired per-run medians of the every-input metric, "
+          "difference = other - %s" % reference)
+    for condition in groups[1:]:
+        other = all_input_medians(results, condition, "input_to_present", group_env)
+        interval = perf_run.paired_interval(base, other)
+        if interval is None:
+            continue
+        pairs = interval["pairs"]
+        print("   %-24s other=%6.2f %s=%6.2f pairs=%d diff=%+6.2f "
+              "ci=[%+6.2f, %+6.2f] %s" % (
+                  condition, statistics.median(other[:pairs]),
+                  reference, statistics.median(base[:pairs]),
+                  pairs, interval["mean"],
+                  interval["low"], interval["high"], interval["verdict"]))
 
 
 def select_runs(directories, include_warmup=False, include_excluded=False):
@@ -1278,6 +1408,7 @@ def main():
     print_per_run(results, args.group_env)
     print_pooled(results, conditions, args.group_env)
     print_paired(results, conditions, args.group_env)
+    print_all_input_paired(results, conditions, args.group_env)
     if args.stages:
         print_stages(selected, args.group_env)
     print_deadline_landing(selected, args.group_env)
@@ -1307,8 +1438,12 @@ def main():
                         result["stroke_start"], INK_LINKS + ("input_to_present",)),
                     "contact_move": link_stats(
                         result["contact_move"], INK_LINKS + ("input_to_present",)),
+                    "all_input": link_stats(result["all_input"], ALL_INPUT_LINKS),
+                    "stroke_swap_interval_ms": analyze.describe(
+                        result["stroke_swap_interval_ms"]),
                     "hover_unmatched": result["hover_unmatched"],
                     "ink_unmatched": result["ink_unmatched"],
+                    "all_input_unmatched": result["all_input_unmatched"],
                     "ink_excluded": result["ink_excluded"],
                     "contact_frames": result["contact_frames"],
                     "stroke_differences": [
@@ -1340,6 +1475,24 @@ def main():
                         }),
                         (HOVER_LINKS if mode == "hover" else INK_LINKS) + ("input_to_present",))
                     for mode in ("hover", "ink", "stroke_start", "contact_move")
+                }
+                for condition in conditions
+            },
+            "all_input_pooled": {
+                condition: {
+                    "links": link_stats(
+                        collections.defaultdict(list, {
+                            link: [value for result in results
+                                   if group_of(result, args.group_env) == condition
+                                   and result["meta"].get("warmup") != "1"
+                                   for value in result["all_input"].get(link, [])]
+                            for link in ALL_INPUT_LINKS
+                        }), ALL_INPUT_LINKS),
+                    "stroke_swap_interval_ms": analyze.describe(
+                        [value for result in results
+                         if group_of(result, args.group_env) == condition
+                         and result["meta"].get("warmup") != "1"
+                         for value in result["stroke_swap_interval_ms"]]),
                 }
                 for condition in conditions
             },

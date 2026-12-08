@@ -46,6 +46,19 @@ done
 [[ -f "$product_apk" ]] || { echo "error: product APK not found: $product_apk" >&2; exit 1; }
 [[ -f "$reference_apk" ]] || { echo "error: reference APK not found: $reference_apk" >&2; exit 1; }
 
+# Hold the device lock for the preflight and the measurement. Nested
+# latency.sh calls see the marker and do not take the lock again.
+if [[ -z "${LIBREPAINT_DEVICE_LOCKED:-}" ]]; then
+    exec flock /tmp/android-device.lock env LIBREPAINT_DEVICE_LOCKED=1 "$0" "$@"
+fi
+# andinput1 and andpace2 use the same tablet. Refuse to start while one of
+# their measurements is running; the bracket keeps this check from matching
+# its own command line.
+if pgrep -f "[l]atency\.sh" >/dev/null; then
+    echo "error: another latency.sh is running on the tablet" >&2
+    exit 1
+fi
+
 # andtl1 uses the tablet before this experiment. Wait for the worker pid once,
 # then wait on that value so a state file rewrite cannot move the target.
 if (( skip_wait == 0 )); then

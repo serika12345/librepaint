@@ -482,6 +482,59 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertEqual(len(differences), 1)
         self.assertAlmostEqual(differences[0][1], -1.0)
 
+    def test_every_input_metric_counts_dropped_inputs_once(self):
+        directory = os.path.join(self.temp.name, "run-10")
+        rows = [(195 * MS, "stroke_begin", 0, 0, 7)]
+        for index, kernel in enumerate((190, 193, 196)):
+            rows.append(((200 + index) * MS, "android_ink_input", 0, 0,
+                         kernel * MS))
+        rows += [
+            (204 * MS, "stroke_paint", 0, 0, 0),
+            (205 * MS, "projection_update", 0, 0, 0),
+            (206 * MS, "paintgl_begin", 0, 0, 0),
+            (207 * MS, "paintgl_end", 0, 0, 0),
+        ]
+        rows += frame_rows(60, 209, 220, 209.5)
+        rows.append((400 * MS, "qt_event", 4, 0, 0))
+        write_run(directory, rows, meta())
+        run = analyze_latency.load_run(directory)
+        samples, unmatched = analyze_latency.all_input_samples(run)
+        self.assertEqual(unmatched, 0)
+        self.assertEqual(len(samples["input_to_present"]), 3)
+        self.assertEqual(samples["input_to_present"], [30.0, 27.0, 24.0])
+        self.assertEqual(samples["input_to_delivery"], [10.0, 8.0, 6.0])
+        self.assertEqual(samples["delivery_to_swap"], [9.0, 8.0, 7.0])
+
+    def test_every_input_metric_skips_a_frame_without_a_display_time(self):
+        directory = os.path.join(self.temp.name, "run-11")
+        rows = [(195 * MS, "stroke_begin", 0, 0, 7),
+                (200 * MS, "android_ink_input", 0, 0, 190 * MS),
+                (201 * MS, "stroke_paint", 0, 0, 0)]
+        # The first swap after the input has no display time; the next one does.
+        rows += [
+            (204 * MS, "frame_swapped", 0, 0, 0),
+            (204 * MS + 10_000, "android_frame_id", 61, 0, 0),
+        ]
+        rows += frame_rows(62, 211, 230, 211.5)
+        rows.append((400 * MS, "qt_event", 4, 0, 0))
+        write_run(directory, rows, meta())
+        run = analyze_latency.load_run(directory)
+        samples, unmatched = analyze_latency.all_input_samples(run)
+        self.assertEqual(unmatched, 0)
+        self.assertEqual(samples["input_to_present"], [40.0])
+        self.assertEqual(samples["delivery_to_swap"], [11.0])
+
+    def test_stroke_swap_intervals_use_only_swaps_inside_a_stroke(self):
+        directory = os.path.join(self.temp.name, "run-12")
+        rows = [(105 * MS, "stroke_begin", 0, 0, 7),
+                (140 * MS, "qt_event", 4, 0, 0)]
+        for swap in (100, 110, 120, 130, 200):
+            rows.append((swap * MS, "frame_swapped", 0, 0, 0))
+        write_run(directory, rows, meta())
+        run = analyze_latency.load_run(directory)
+        self.assertEqual(analyze_latency.stroke_swap_intervals(run),
+                         [10.0, 10.0])
+
 
 if __name__ == "__main__":
     unittest.main()

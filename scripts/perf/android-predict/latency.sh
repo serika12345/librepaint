@@ -53,6 +53,15 @@ if [[ -z "${LIBREPAINT_ANDROID_INCREMENTAL_SHELL:-}" ]]; then
     exec nix develop "$profile" --command "$here/latency.sh" "$@"
 fi
 
+# The tablet is shared with the other Android experiments (andinput1,
+# andpace2). One lock covers the whole run so two scripts cannot drive the
+# stylus at once. A caller that already holds the lock exports the marker and
+# the nested call skips it.
+if [[ -z "${LIBREPAINT_DEVICE_LOCKED:-}" ]]; then
+    exec flock /tmp/android-device.lock env LIBREPAINT_DEVICE_LOCKED=1 \
+        "$here/latency.sh" "$@"
+fi
+
 package=io.github.serika12345.librepaint
 serial=${ANDROID_SERIAL:-}
 apk=
