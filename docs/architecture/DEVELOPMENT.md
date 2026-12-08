@@ -1651,7 +1651,7 @@ Macでは、iPadの画面を取り込みながら手順を進める。結果は�
 
 準備は次のとおりである。
 
-- XcodeのiOSの構成部品を入れる。部品がない場合は`xcodebuild -downloadPlatform iOS -architectureVariant arm64`で取得する。
+- 実機の計測にもXcodeのiOSプラットフォームが要る。入っていない場合は`xcodebuild -downloadPlatform iOS -architectureVariant arm64`で入れる。
 - iPadの設定のデベロッパの項目でUI Automationを有効にする。最初の実行で求められたらiPadでパスコードを入力する。
 - 試験用のアプリに署名する開発チームを環境変数`IPAD_DEVELOPMENT_TEAM`で渡す。
 - 最初の実行でMacにカメラの利用の確認が出たら許可する。iPadの画面の取り込みは、macOSではカメラの装置として扱われる。
