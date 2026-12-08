@@ -128,8 +128,10 @@ std::unique_ptr<KisDisplayTiming> KisAppleDisplayTiming::create(
     if (@available(iOS 15.0, *)) {
         const CGFloat maximum = UIScreen.mainScreen.maximumFramesPerSecond;
         CADisplayLink *displayLink = (CADisplayLink *)link;
+        // CAFrameRateRange rejects a zero minimum, so the screen's maximum
+        // rate is the minimum, maximum and preferred rate of the range.
         displayLink.preferredFrameRateRange =
-            CAFrameRateRangeMake(0, maximum, maximum);
+            CAFrameRateRangeMake(maximum, maximum, maximum);
     }
 #else
     if (@available(macOS 14.0, *)) {
