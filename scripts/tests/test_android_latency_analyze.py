@@ -204,6 +204,59 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertEqual(result["ink"]["input_to_present"], [25.0, 29.0])
         self.assertEqual(result["stroke_start"]["input_to_present"], [25.0])
 
+    def test_frames_without_a_new_projection_are_excluded(self):
+        rows = [(195 * MS, "stroke_begin", 0, 0, 7)]
+        for index in range(6):
+            kernel = 200 + index * 20
+            delivery = kernel + 5
+            rows += [
+                (delivery * MS, "android_ink_input", 0, 0, kernel * MS),
+                ((kernel + 6) * MS, "stroke_paint", 0, 0, 0),
+            ]
+            if index < 3:
+                rows.append(((kernel + 7) * MS, "projection_update", 0, 0, 0))
+            rows += [
+                ((kernel + 8) * MS, "paintgl_begin", 0, 0, 0),
+                ((kernel + 9) * MS, "paintgl_end", 0, 0, 0),
+            ]
+            rows += frame_rows(60 + index, kernel + 12, kernel + 25,
+                               kernel + 12.5)
+        rows.append((400 * MS, "qt_event", 4, 0, 0))
+        directory = os.path.join(self.temp.name, "run-10")
+        write_run(directory, rows, meta())
+        result = analyze_latency.collect(analyze_latency.load_run(directory))
+        self.assertEqual(result["ink"]["input_to_present"], [25.0, 25.0, 25.0])
+        self.assertEqual(result["ink_excluded"], 3)
+        self.assertEqual(result["contact_frames"], 6)
+
+    def test_ink_counts_the_newest_input_drawn_into_the_frame(self):
+        rows = [(195 * MS, "stroke_begin", 0, 0, 7)]
+        rows += [
+            (200 * MS, "android_ink_input", 0, 0, 190 * MS),
+            (201 * MS, "stroke_paint", 0, 0, 0),
+            (202 * MS, "projection_update", 0, 0, 0),
+            # A newer input reaches the stroke before the frame paints.
+            (210 * MS, "android_ink_input", 0, 0, 200 * MS),
+            (211 * MS, "stroke_paint", 0, 0, 0),
+            (216 * MS, "paintgl_begin", 0, 0, 0),
+            (217 * MS, "paintgl_end", 0, 0, 0),
+        ]
+        rows += frame_rows(33, 220, 230, 220.5)
+        rows.append((400 * MS, "qt_event", 4, 0, 0))
+        directory = os.path.join(self.temp.name, "run-11")
+        write_run(directory, rows, meta())
+        result = analyze_latency.collect(analyze_latency.load_run(directory))
+        ink = result["ink"]
+        self.assertEqual(ink["input_to_present"], [30.0])
+        self.assertEqual(ink["input_to_delivery"], [10.0])
+        self.assertEqual(ink["delivery_to_stroke"], [1.0])
+        self.assertEqual(ink["stroke_to_projection"], [0.0])
+        self.assertEqual(ink["projection_to_paint"], [5.0])
+        self.assertAlmostEqual(sum(ink[link][0] for link in (
+            "input_to_delivery", "delivery_to_stroke", "stroke_to_projection",
+            "projection_to_paint", "paint_to_swap", "swap_to_latch",
+            "latch_to_present")), 30.0)
+
     def test_hover_and_ink_alternate(self):
         rows = hover_rows()
         rows += ink_stroke_rows(first_kernel_ms=300, stroke_start_ms=305,

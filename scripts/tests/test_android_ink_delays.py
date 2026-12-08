@@ -94,7 +94,7 @@ class PositionTest(unittest.TestCase):
             run_dir = os.path.join(temp, "run-01")
             write_run(run_dir, stroke_rows(), meta())
             run = analyze_latency.load_run(run_dir)
-            samples, _ = analyze_latency.ink_frame_samples(run)
+            samples, _, _ = analyze_latency.ink_frame_samples(run)
             labels = classify_ink_delays.position_labels(run, samples)
         self.assertEqual(labels[0], "stroke_start")
         self.assertEqual(labels[1], "brush_first")
@@ -102,20 +102,17 @@ class PositionTest(unittest.TestCase):
 
 
 class ClassifyRunTest(unittest.TestCase):
-    def test_late_frames_are_projection_middle_and_isolated(self):
+    def test_late_frames_without_a_new_projection_are_excluded(self):
         with tempfile.TemporaryDirectory() as temp:
             run_dir = os.path.join(temp, "run-01")
             write_run(run_dir, stroke_rows(), meta())
             result = classify_ink_delays.classify_run(
                 analyze_latency.load_run(run_dir), 0.60)
-        self.assertEqual(result["samples"], 10)
-        self.assertGreater(result["threshold"], 38.0)
-        self.assertEqual(len(result["outliers"]), 3)
-        for entry in result["outliers"]:
-            self.assertEqual(entry["dominant"], "projection")
-            self.assertEqual(entry["position"], "middle")
-            self.assertFalse(entry["queued"])
-            self.assertAlmostEqual(entry["paint_input_to_present"], 30.0)
+        self.assertEqual(result["samples"], 6)
+        self.assertEqual(result["excluded"], 4)
+        self.assertGreater(result["threshold"], 29.0)
+        self.assertLess(result["threshold"], 31.0)
+        self.assertEqual(result["outliers"], [])
 
     def test_projection_activity_records_the_stop(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -127,7 +124,7 @@ class ClassifyRunTest(unittest.TestCase):
         self.assertEqual(stroke["projections"], 6)
         self.assertAlmostEqual(stroke["last_projection_ms"], 62.0)
         self.assertAlmostEqual(stroke["last_paint_ms"], 101.0)
-        self.assertEqual(stroke["slow"], 3)
+        self.assertEqual(stroke["slow"], 0)
 
 
 if __name__ == "__main__":
