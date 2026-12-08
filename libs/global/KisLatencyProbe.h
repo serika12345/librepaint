@@ -56,7 +56,9 @@ class QCoreApplication;
  * android_swap_interval (x = requested interval, y = EGL_SWAP_BEHAVIOR,
  * extra = the eglSwapInterval result), android_swap_interval_context,
  * android_frame_rate_request (x = requested Hz, y = 1 when the SurfaceView was
- * found, extra = 1 when setFrameRate was called), android_egl_surface,
+ * found, extra = 1 when setFrameRate was called), android_frame_timeline
+ * (x = the chosen timeline index, y = its deadline in nanoseconds, extra =
+ * its expected presentation time in nanoseconds), android_egl_surface,
  * android_timestamps_enabled, android_frame_id (x = frame id), android_present
  * (x = frame id, y = EGL display present time in nanoseconds, extra =
  * composition latch time), android_compose_start, android_requested_present,

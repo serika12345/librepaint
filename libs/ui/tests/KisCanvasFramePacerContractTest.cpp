@@ -180,6 +180,7 @@ private Q_SLOTS:
     void androidFramePeriodWaitsForEightDifferences();
     void androidFramePeriodIsTheMedianOfTheRecentDifferences();
     void androidFramePeriodSkipsACallbackThatMissedFrames();
+    void earliestDeadlineSkipsTheOnesTheFrameCannotMeet();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -1156,6 +1157,24 @@ void KisCanvasFramePacerContractTest::androidFramePeriodSkipsACallbackThatMissed
     frameNs += periodNs;
     tracker.addFrameTimeNs(frameNs);
     QCOMPARE(tracker.sampleCount(), 9);
+}
+
+void KisCanvasFramePacerContractTest::earliestDeadlineSkipsTheOnesTheFrameCannotMeet()
+{
+    // 120 Hz timelines, 8.33 ms apart, with the preferred one in the middle.
+    const qint64 deadlines[] = {8'333'333, 16'666'666, 24'999'999};
+    // A 4 ms lead leaves the 8.3 ms deadline reachable.
+    QCOMPARE(earliestDeadlineIndex(deadlines, 3, 4'000'000, 1), 0);
+    // A 10 ms lead makes the first deadline too close; the 16.7 ms one wins
+    // even though the preferred timeline is the 25 ms one.
+    QCOMPARE(earliestDeadlineIndex(deadlines, 3, 10'000'000, 2), 1);
+    // A deadline exactly at the ready time is too close; it must be later.
+    QCOMPARE(earliestDeadlineIndex(deadlines, 3, 8'333'333, 2), 1);
+    // No deadline is far enough ahead: keep the preferred timeline.
+    QCOMPARE(earliestDeadlineIndex(deadlines, 3, 25'000'000, 2), 2);
+    // The earliest qualifying deadline wins, not the first qualifying one.
+    const qint64 unordered[] = {24'000'000, 9'000'000, 16'000'000};
+    QCOMPARE(earliestDeadlineIndex(unordered, 3, 1'000'000, 2), 1);
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)

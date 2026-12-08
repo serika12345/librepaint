@@ -11,6 +11,7 @@
 
 #include <QAbstractEventDispatcher>
 #include <QDebug>
+#include <QVarLengthArray>
 
 #include <algorithm>
 #include <atomic>
@@ -196,12 +197,20 @@ public:
         return true;
     }
 
+    void setPaceLeadNs(qint64 leadNs) override
+    {
+        m_paceLeadNs.store(leadNs);
+    }
+
 private:
     using PostVsyncCallback =
         void (*)(AChoreographer *, AChoreographer_vsyncCallback, void *);
     using FrameTimeNanos = int64_t (*)(const AChoreographerFrameCallbackData *);
     using PreferredTimelineIndex = size_t (*)(const AChoreographerFrameCallbackData *);
     using TimelineDeadlineNanos =
+        int64_t (*)(const AChoreographerFrameCallbackData *, size_t);
+    using TimelineCount = size_t (*)(const AChoreographerFrameCallbackData *);
+    using TimelineExpectedPresentationNanos =
         int64_t (*)(const AChoreographerFrameCallbackData *, size_t);
 
     // The frame time is nanoseconds on CLOCK_MONOTONIC. The 64-bit callback
@@ -240,8 +249,31 @@ private:
     {
         auto *self = static_cast<AndroidDisplayTiming *>(data);
         const int64_t frameTimeNs = self->m_frameTimeNanos(callbackData);
-        const size_t index = self->m_preferredTimelineIndex(callbackData);
+        size_t index = self->m_preferredTimelineIndex(callbackData);
+        if (self->m_earliestTimeline && self->m_timelineCount) {
+            // A frame can still meet a deadline that is at least the paint
+            // budget and the margin after now. Choreographer reports several
+            // timelines; taking the earliest of those deadlines targets the
+            // refresh one period before the preferred one when the preferred
+            // deadline is still out of reach.
+            const size_t count = self->m_timelineCount(callbackData);
+            QVarLengthArray<qint64, 8> deadlines{int(count)};
+            for (size_t timeline = 0; timeline < count; ++timeline) {
+                deadlines[int(timeline)] =
+                    self->m_timelineDeadlineNanos(callbackData, timeline);
+            }
+            const qint64 readyNs = self->nowNs() + self->m_paceLeadNs.load();
+            index = size_t(earliestDeadlineIndex(deadlines.constData(), int(count),
+                                                 readyNs, int(index)));
+        }
         const int64_t deadlineNs = self->m_timelineDeadlineNanos(callbackData, index);
+        const int64_t expectedNs = self->m_timelineExpectedNanos
+            ? self->m_timelineExpectedNanos(callbackData, index)
+            : 0;
+        // x = the chosen timeline index, y = its deadline and extra = its
+        // expected presentation time, both in nanoseconds.
+        KisLatencyProbe::mark("android_frame_timeline", double(index),
+                              double(deadlineNs), expectedNs);
         bool logLead = false;
         qint64 leadNs = 0;
         {
@@ -288,6 +320,14 @@ private:
         m_timelineDeadlineNanos = reinterpret_cast<TimelineDeadlineNanos>(
             dlsym(RTLD_DEFAULT,
                   "AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos"));
+        m_timelineCount = reinterpret_cast<TimelineCount>(
+            dlsym(RTLD_DEFAULT,
+                  "AChoreographerFrameCallbackData_getFrameTimelinesLength"));
+        m_timelineExpectedNanos = reinterpret_cast<TimelineExpectedPresentationNanos>(
+            dlsym(RTLD_DEFAULT,
+                  "AChoreographerFrameCallbackData_getFrameTimelineExpectedPresentationTimeNanos"));
+        m_earliestTimeline =
+            KisL1Switches::androidFrameTimeline() == QLatin1String("earliest");
 
         if (m_postVsyncCallback && m_frameTimeNanos && m_preferredTimelineIndex &&
             m_timelineDeadlineNanos) {
@@ -303,12 +343,18 @@ private:
     // Declared before m_thread: the thread reads them from its first turn.
     std::atomic<bool> m_stop{false};
     std::atomic<ALooper *> m_looper{nullptr};
+    // The paint budget and margin that the pacer must leave before a target.
+    // The GUI thread updates it; the callback thread reads it.
+    std::atomic<qint64> m_paceLeadNs{0};
     AChoreographer *m_choreographer = nullptr;
     // Set by run() on the callback thread before the first callback.
     PostVsyncCallback m_postVsyncCallback = nullptr;
     FrameTimeNanos m_frameTimeNanos = nullptr;
     PreferredTimelineIndex m_preferredTimelineIndex = nullptr;
     TimelineDeadlineNanos m_timelineDeadlineNanos = nullptr;
+    TimelineCount m_timelineCount = nullptr;
+    TimelineExpectedPresentationNanos m_timelineExpectedNanos = nullptr;
+    bool m_earliestTimeline = false;
     mutable std::mutex m_mutex;
     KisFramePeriodTracker m_tracker;
     qint64 m_deadlineNs = 0;
@@ -348,6 +394,17 @@ public:
 private:
     const qint64 m_periodNs;
 };
+}
+
+int earliestDeadlineIndex(const qint64 *deadlineNs, int count, qint64 readyNs,
+                          int fallback)
+{
+    int chosen = -1;
+    for (int index = 0; index < count; ++index) {
+        if (deadlineNs[index] <= readyNs) continue;
+        if (chosen < 0 || deadlineNs[index] < deadlineNs[chosen]) chosen = index;
+    }
+    return chosen >= 0 ? chosen : fallback;
 }
 
 void KisFramePeriodTracker::addFrameTimeNs(qint64 frameTimeNs)
@@ -714,6 +771,15 @@ void KisCanvasFramePacer::schedule()
             return;
         }
     }
+
+    // The pacer reserves the paint budget and the margin before its target.
+    // Android reads several compositor deadlines per callback and targets the
+    // earliest one that still leaves this time. The period from the previous
+    // schedule bounds the paint budget as below.
+    const qint64 paintFitNs = m_periodNs > 0
+        ? std::min(paintBudgetNs(), m_periodNs * 3 / 4)
+        : paintBudgetNs();
+    m_timing->setPaceLeadNs(paintFitNs + m_marginNs);
 
     qint64 lastVBlank = 0;
     qint64 period = 0;

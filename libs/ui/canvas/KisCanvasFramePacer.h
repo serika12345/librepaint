@@ -61,10 +61,22 @@ public:
     /// A vertical blank on the refresh grid, before or after now, and the
     /// refresh period; false when the platform cannot tell them now.
     virtual bool vblank(qint64 *vblankNs, qint64 *periodNs) const = 0;
+    /// The time before the display target that the pacer reserves for the
+    /// paint and the margin. A timing class that reads several compositor
+    /// deadlines uses it to skip the deadlines that are already too close.
+    /// The default keeps the platform's own target.
+    virtual void setPaceLeadNs(qint64) {}
 
     /// The display timing of this platform, or null where it is unknown.
     static std::unique_ptr<KisDisplayTiming> createForPlatform();
 };
+
+/// The index of the earliest deadline that is after @p readyNs among the
+/// @p count deadlines on the timing clock, or @p fallback when none is after
+/// it. Android reports several compositor timelines per callback; a frame can
+/// still meet a deadline that leaves it the paint budget and the margin.
+KRITAUI_EXPORT int earliestDeadlineIndex(const qint64 *deadlineNs, int count,
+                                         qint64 readyNs, int fallback);
 
 /**
  * Paces the canvas frames to the display refresh (Issue #108, 2026-12-03).
