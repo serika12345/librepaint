@@ -349,13 +349,14 @@ def match_hover(run):
     return samples, unmatched
 
 
-def match_ink(run):
-    """Match every presented contact frame to the input that its paint shows.
+def ink_frame_samples(run):
+    """Return (samples, unmatched) for every presented contact frame.
 
     This is the rule of scripts/perf/pen-latency/analyze.py:638-647: latest
     projection_update before the paint, latest stroke_paint before the
-    projection, and the ink input that produced that paint. The first frame of
-    each stroke is kept separately as the stroke-start sample.
+    projection, and the ink input that produced that paint. Each entry carries
+    the matched marks, the segment values and the stroke index, in present
+    order, so a per-frame analysis reads the same attribution as match_ink.
     """
     events = run["events"]
     spans = contact_spans(events)
@@ -365,12 +366,8 @@ def match_ink(run):
     inputs = events.get("android_ink_input", [])
     times = run["times"]
 
-    samples = collections.defaultdict(list)
-    start_samples = collections.defaultdict(list)
-    move_samples = collections.defaultdict(list)
-    starts_seen = set()
+    samples = []
     unmatched = 0
-    frames = 0
     last_paint = None
 
     for frame_id, present in sorted(run["presents"].items(),
@@ -426,7 +423,34 @@ def match_ink(run):
                 values["compose_start_to_present"] = (display - compose) / 1e6
         values.update(frame_links(run, swap, present))
 
-        index = stroke_index(spans, begin)
+        samples.append({
+            "frame_id": frame_id,
+            "present": present,
+            "swap": swap,
+            "paint_begin": begin,
+            "update": update[0],
+            "job": job[0],
+            "delivery": delivery[0],
+            "kernel_ns": kernel_ns,
+            "values": values,
+            "stroke_index": stroke_index(spans, begin),
+        })
+
+    return samples, unmatched
+
+
+def match_ink(run):
+    """Aggregate the samples of ink_frame_samples by link and stroke part."""
+    frame_samples, unmatched = ink_frame_samples(run)
+
+    samples = collections.defaultdict(list)
+    start_samples = collections.defaultdict(list)
+    move_samples = collections.defaultdict(list)
+    starts_seen = set()
+
+    for sample in frame_samples:
+        values = sample["values"]
+        index = sample["stroke_index"]
         for link, value in values.items():
             samples[link].append(value)
         if index not in starts_seen:
@@ -436,9 +460,8 @@ def match_ink(run):
         else:
             for link, value in values.items():
                 move_samples[link].append(value)
-        frames += 1
 
-    return samples, start_samples, move_samples, unmatched, frames
+    return samples, start_samples, move_samples, unmatched, len(frame_samples)
 
 
 def summarize_frames(run):
