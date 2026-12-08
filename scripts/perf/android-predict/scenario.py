@@ -3,21 +3,26 @@
 """Write the uinput stylus recording for the Android latency measurement.
 
 The recording uses the hover passes and ink strokes of
-scripts/perf/scenarios/pen-light.json (scripts/perf/pen-latency/trajectory.py)
-and maps its normalised rectangle onto the canvas area of the portrait input
-range of the tablet. The display is rotated, so the mapped screen x is
-``Y_max - raw_y`` and the mapped screen y is ``raw_x``; the script keeps the
-trajectory inside the canvas for either orientation by using the same safe
-fraction of the input range as scripts/perf/android-predict/check.sh uses for
-its strokes.
+scripts/perf/scenarios/pen-light.json (scripts/perf/pen-latency/trajectory.py).
+
+The document rectangle on the display comes from a raw screenshot taken after
+the document opens: the largest white rectangle is the blank canvas. Its width
+divided by the document width is the display magnification, and its top-left
+corner is the scroll position. The trajectory is mapped into that rectangle
+with a margin of 5 % of the document width and height. The six strokes are
+placed side by side across the document width, and the plan fails when a point
+leaves the document rectangle.
 
 Usage:
-  scenario.py --display 1752x2800 --out strokes.json [--scenario PATH]
+  scenario.py --display 1752x2800 --screenshot screen.raw --out strokes.json
+  scenario.py --display 1752x2800 --view-scale 0.258 --scroll 280,813 \
+      --out strokes.json [--scenario PATH]
 """
 
 import argparse
 import json
 import os
+import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,37 +33,146 @@ import trajectory  # noqa: E402
 DEFAULT_SCENARIO = os.path.normpath(
     os.path.join(HERE, "..", "scenarios", "pen-light.json"))
 
-# Fraction of the raw input range used by the trajectory. The canvas occupies
-# the central part of the portrait input range after the display rotation:
-# raw X is the screen y range and raw Y is the reversed screen x range. These
-# bounds keep the hover row and the stroke rows inside the document area and
-# away from the toolbox and the dockers.
-RAW_X_LOW = 0.13
-RAW_X_HIGH = 0.92
-RAW_Y_LOW = 0.25
-RAW_Y_HIGH = 0.90
+DEFAULT_DOCUMENT = (2048, 1536)
+DOCUMENT_MARGIN = 0.05
+WHITE_MIN = 240
+MIN_RUN_FRACTION = 0.25
+MAX_SCALE_MISMATCH = 0.02
 
 
-def parse_display(text):
+def parse_size(text):
     width, height = (int(value) for value in text.lower().split("x"))
     return width, height
 
 
-def raw_point(x, y, raw_width, raw_height):
-    """Map normalised trajectory coordinates to the uinput absolute range."""
-    x_min = RAW_X_LOW * raw_width
-    x_max = RAW_X_HIGH * raw_width
-    y_min = RAW_Y_LOW * raw_height
-    y_max = RAW_Y_HIGH * raw_height
-    # screen x grows with the trajectory x; the raw y axis is reversed.
-    raw_x = x_min + y * (x_max - x_min)
-    raw_y = y_max - x * (y_max - y_min)
-    return int(round(raw_x)), int(round(raw_y))
+def parse_scroll(text):
+    x, y = (float(value) for value in text.split(","))
+    return x, y
 
 
-def write_scenario(options, display, out_path):
+def document_rect(document, view_scale, scroll):
+    """Return the document rectangle in display coordinates."""
+    if view_scale <= 0:
+        raise ValueError("the view scale must be positive: %s" % view_scale)
+    width, height = document
+    return (scroll[0], scroll[1], width * view_scale, height * view_scale)
+
+
+def inset_rect(rect, fraction):
+    dx = rect[2] * fraction
+    dy = rect[3] * fraction
+    return (rect[0] + dx, rect[1] + dy, rect[2] - 2 * dx, rect[3] - 2 * dy)
+
+
+def plan_point(rect, band, x, y, stroke_count, margin=DOCUMENT_MARGIN):
+    """Map one normalised trajectory point into the document rectangle.
+
+    The trajectory x is the long axis of a stroke and becomes the display y.
+    The trajectory y is the row and becomes the display x. A stroke row uses
+    the centre of its column, so the requested number of strokes spread over
+    the usable width with equal spacing. The hover pass keeps its own row.
+    """
+    usable = inset_rect(rect, margin)
+    if band.startswith("stroke"):
+        index = int(band[len("stroke"):])
+        if not 0 <= index < stroke_count:
+            raise ValueError("stroke index %d is outside %d strokes"
+                             % (index, stroke_count))
+        px = usable[0] + (index + 0.5) * usable[2] / stroke_count
+    else:
+        px = usable[0] + y * usable[2]
+    py = usable[1] + x * usable[3]
+    return px, py
+
+
+def contains(rect, point):
+    return (rect[0] <= point[0] <= rect[0] + rect[2]
+            and rect[1] <= point[1] <= rect[1] + rect[3])
+
+
+def validate_points(rect, points):
+    for point in points:
+        if not contains(rect, point):
+            raise ValueError(
+                "the plan point (%.1f, %.1f) is outside the document rectangle "
+                "(%.1f, %.1f, %.1f, %.1f)" % (point + rect))
+
+
+def load_raw_screenshot(path):
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if len(data) < 16:
+        raise ValueError("the screenshot is too short: %s" % path)
+    width, height, _format = struct.unpack_from("<III", data, 0)
+    size = width * height * 4
+    if size > len(data):
+        raise ValueError("the screenshot is not 4-byte RGBA: %s" % path)
+    return width, height, data[len(data) - size:]
+
+
+def find_document_rect(width, height, pixels, min_run_fraction=MIN_RUN_FRACTION):
+    """Return the bounding box of the largest white area in a raw screenshot."""
+    minimum = max(1, int(width * min_run_fraction))
+    left = top = right = bottom = None
+    for y in range(height):
+        row = y * width * 4
+        run_start = None
+        best_start = 0
+        best_length = 0
+        for x in range(width):
+            offset = row + x * 4
+            white = (pixels[offset] >= WHITE_MIN
+                     and pixels[offset + 1] >= WHITE_MIN
+                     and pixels[offset + 2] >= WHITE_MIN)
+            if white:
+                if run_start is None:
+                    run_start = x
+            elif run_start is not None:
+                length = x - run_start
+                if length > best_length:
+                    best_length = length
+                    best_start = run_start
+                run_start = None
+        if run_start is not None:
+            length = width - run_start
+            if length > best_length:
+                best_length = length
+                best_start = run_start
+        if best_length < minimum:
+            continue
+        if top is None:
+            left, top, right, bottom = best_start, y, best_start, y
+        left = min(left, best_start)
+        right = max(right, best_start + best_length - 1)
+        bottom = y
+    if top is None:
+        raise ValueError("no white document rectangle in the screenshot")
+    return (left, top, right - left + 1, bottom - top + 1)
+
+
+def scale_and_scroll(rect, document):
+    """Return the view scale and scroll position of a detected document."""
+    scale_x = rect[2] / float(document[0])
+    scale_y = rect[3] / float(document[1])
+    if abs(scale_x - scale_y) > MAX_SCALE_MISMATCH * max(scale_x, scale_y):
+        raise ValueError(
+            "the screenshot rectangle %.1fx%.1f does not match the document "
+            "aspect ratio %.1fx%.1f" % (rect[2], rect[3], document[0], document[1]))
+    return (scale_x + scale_y) / 2.0, (rect[0], rect[1])
+
+
+def write_scenario(options, display, document, view_scale, scroll, out_path):
     raw_width, raw_height = display
+    rect = document_rect(document, view_scale, scroll)
+    stroke_count = int(options["strokes"])
     samples = list(trajectory.samples(0.0, 0.0, 1.0, 1.0, options))
+
+    placed = []
+    for time_s, _phase, band, x, y, pressed in samples:
+        px, py = plan_point(rect, band, x, y, stroke_count)
+        placed.append((time_s, band, px, py, pressed))
+
+    validate_points(rect, [(px, py) for _time, _band, px, py, _pressed in placed])
 
     register = {
         "id": "1",
@@ -120,8 +234,12 @@ def write_scenario(options, display, out_path):
     delay(1000)
     previous_ms = 0
     previous_pressed = False
-    for index, (time_s, _phase, _band, x, y, pressed) in enumerate(samples):
-        raw_x, raw_y = raw_point(x, y, raw_width, raw_height)
+    for index, (time_s, _band, px, py, pressed) in enumerate(placed):
+        raw_x = int(round(px))
+        raw_y = int(round(py))
+        if not (0 <= raw_x <= raw_width and 0 <= raw_y <= raw_height - 1):
+            raise ValueError("the plan point (%d, %d) is outside the display"
+                             % (raw_x, raw_y))
         now_ms = int(round(time_s * 1000.0))
         delay(now_ms - previous_ms)
         previous_ms = now_ms
@@ -145,14 +263,39 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--display", required=True,
                         help="physical display size as WIDTHxHEIGHT, e.g. 1752x2800")
+    parser.add_argument("--document", default="%dx%d" % DEFAULT_DOCUMENT,
+                        help="document size as WIDTHxHEIGHT")
+    parser.add_argument("--screenshot",
+                        help="raw screencap of the opened blank document")
+    parser.add_argument("--view-scale", type=float,
+                        help="display pixels per document pixel")
+    parser.add_argument("--scroll", help="document top-left in display pixels as X,Y")
     parser.add_argument("--out", required=True)
     parser.add_argument("--scenario", default=DEFAULT_SCENARIO)
     args = parser.parse_args()
 
+    display = parse_size(args.display)
+    document = parse_size(args.document)
+    if args.screenshot:
+        width, height, pixels = load_raw_screenshot(args.screenshot)
+        if (width, height) != display:
+            parser.error("the screenshot is %dx%d, the display is %dx%d"
+                         % (width, height, display[0], display[1]))
+        rect = find_document_rect(width, height, pixels)
+        view_scale, scroll = scale_and_scroll(rect, document)
+    elif args.view_scale is not None and args.scroll:
+        view_scale = args.view_scale
+        scroll = parse_scroll(args.scroll)
+    else:
+        parser.error("give --screenshot, or both --view-scale and --scroll")
+
     with open(args.scenario, encoding="utf-8") as handle:
         scenario = json.load(handle)
     options = scenario.get("trajectory") or {}
-    write_scenario(options, parse_display(args.display), args.out)
+    try:
+        write_scenario(options, display, document, view_scale, scroll, args.out)
+    except ValueError as error:
+        raise SystemExit("error: %s" % error)
 
 
 if __name__ == "__main__":

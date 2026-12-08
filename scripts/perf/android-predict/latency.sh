@@ -8,6 +8,8 @@
 # scripts/perf/scenarios/pen-light.json with a uinput stylus, and pulls the
 # latency probe record of every run. It alternates prediction on (the app's
 # measurement setting) and off, and skips the first default run as warm-up.
+# The stylus plan is generated from the white document rectangle of the opened
+# canvas, so every stroke stays inside the document.
 #
 # Usage:
 #   scripts/perf/android-predict/latency.sh --serial 192.168.100.15:40993
@@ -212,7 +214,6 @@ sleep 4
 canvas="$result/canvas.png"
 python3 "$repo_root/scripts/perf/pen-latency/canvas.py" "$canvas"
 scenario="$result/scenario.json"
-python3 "$here/scenario.py" --display "$size" --out "$scenario"
 "${adb_cmd[@]}" push "$canvas" "$device_files/canvas.png" >/dev/null
 
 # A notification shade left open covers the canvas and takes the strokes.
@@ -332,6 +333,7 @@ failures=0
 good_on=0
 good_off=0
 slot_env=()
+scenario_ready=0
 
 for slot in $(seq 1 "$total"); do
     read -r condition prediction warmup \
@@ -364,6 +366,17 @@ for slot in $(seq 1 "$total"); do
         if ! start_app "$prediction" "$device_files/latency.csv"; then
             "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
             exit 1
+        fi
+
+        # The blank document is on the display now. Its white rectangle gives
+        # the display magnification and scroll position in display pixels, so
+        # the stylus plan can stay inside the document.
+        if (( scenario_ready == 0 )); then
+            screenshot="$result/document.raw"
+            "${adb_cmd[@]}" exec-out screencap >"$screenshot"
+            python3 "$here/scenario.py" --display "$size" --screenshot "$screenshot" \
+                --out "$scenario"
+            scenario_ready=1
         fi
 
         cp "$scenario" "$run_dir/strokes.json"
