@@ -26,7 +26,15 @@ usage() {
 usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--package ID] [--conditions both|on|off] [--out DIR]
                   [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2]
+                  [--activity NAME] [--extra NAME=VALUE]
+                  [--scenario FILE] [--targets FILE]
                   [--trace] [--trace-seconds N]
+
+--targets measures several apps alternately. Each line of FILE is
+  NAME|PACKAGE|ACTIVITY|APK|KEY=VALUE,KEY=VALUE
+and the first target must be LibrePaint so the stylus plan comes from its
+canvas. --runs is the number of measured runs per target; one warm-up run of
+the first target is added. The condition recorded in meta.txt is NAME.
 EOF
     exit 2
 }
@@ -55,6 +63,10 @@ result=
 experiment_env=()
 alternate_name=
 alternate_values=()
+activity=org.krita.android.MainActivity
+intent_extras=()
+scenario_file=
+targets_file=
 do_trace=0
 trace_seconds=0
 
@@ -77,6 +89,13 @@ while (( $# > 0 )); do
             IFS=',' read -r -a alternate_values <<<"${2#*=}"
             [[ -n "$alternate_name" && ${#alternate_values[@]} -eq 2 ]] || usage
             shift 2 ;;
+        --activity) [[ $# -ge 2 ]] || usage; activity=$2; shift 2 ;;
+        --extra)
+            [[ $# -ge 2 && "$2" == *=* ]] || usage
+            intent_extras+=("$2")
+            shift 2 ;;
+        --scenario) [[ $# -ge 2 ]] || usage; scenario_file=$2; shift 2 ;;
+        --targets) [[ $# -ge 2 ]] || usage; targets_file=$2; shift 2 ;;
         --trace) do_trace=1; shift ;;
         --trace-seconds)
             [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
@@ -91,6 +110,18 @@ done
 [[ -n "$serial" ]] || usage
 [[ "$runs" =~ ^[1-9][0-9]*$ ]] || usage
 case "$conditions" in both|on|off) ;; *) usage ;; esac
+if [[ -n "$scenario_file" && ! -f "$scenario_file" ]]; then
+    echo "error: the scenario file does not exist: $scenario_file" >&2
+    exit 1
+fi
+if [[ -n "$targets_file" && ! -f "$targets_file" ]]; then
+    echo "error: the target file does not exist: $targets_file" >&2
+    exit 1
+fi
+if [[ -n "$targets_file" && -n "$alternate_name" ]]; then
+    echo "error: --targets cannot be combined with --alternate" >&2
+    exit 2
+fi
 # --alternate varies one environment value over the measured slots. With both
 # prediction conditions it would vary two dimensions at once, so it requires
 # one condition.
@@ -98,6 +129,45 @@ if [[ -n "$alternate_name" && "$conditions" == both ]]; then
     echo "error: --alternate needs --conditions on or off" >&2
     usage
 fi
+
+target_names=()
+target_packages=()
+target_activities=()
+target_apks=()
+target_extra_specs=()
+target_count=0
+if [[ -n "$targets_file" ]]; then
+    while IFS='|' read -r target_name target_package target_activity target_apk target_extras; do
+        [[ -z "$target_name" ]] && continue
+        [[ "$target_name" == \#* ]] && continue
+        if [[ -z "$target_package" || -z "$target_activity" || -z "$target_apk" ]]; then
+            echo "error: a target line needs NAME|PACKAGE|ACTIVITY|APK|EXTRAS: $target_name" >&2
+            exit 1
+        fi
+        [[ -f "$target_apk" ]] || {
+            echo "error: target APK does not exist: $target_apk" >&2
+            exit 1
+        }
+        target_names+=("$target_name")
+        target_packages+=("$target_package")
+        target_activities+=("$target_activity")
+        target_apks+=("$target_apk")
+        target_extra_specs+=("$target_extras")
+    done <"$targets_file"
+    target_count=${#target_names[@]}
+    if (( target_count == 0 )); then
+        echo "error: the target file has no target" >&2
+        exit 1
+    fi
+    package=${target_packages[0]}
+    activity=${target_activities[0]}
+    if [[ -z "$scenario_file" \
+        && "${target_packages[0]}" != "io.github.serika12345.librepaint" ]]; then
+        echo "error: the first target must be LibrePaint so the stylus plan comes from its canvas" >&2
+        exit 1
+    fi
+fi
+active_package=$package
 
 adb=${ADB:-adb}
 command -v "$adb" >/dev/null || {
@@ -121,7 +191,7 @@ restore_blank_screen() {
         return 0
     fi
     screen_restored=1
-    "${adb_cmd[@]}" shell am force-stop "$package" >/dev/null 2>&1 || true
+    "${adb_cmd[@]}" shell am force-stop "$active_package" >/dev/null 2>&1 || true
     "${adb_cmd[@]}" shell am start -n "$blank_activity" >/dev/null 2>&1 || true
 }
 trap restore_blank_screen EXIT
@@ -140,36 +210,6 @@ echo "result: $result"
 "${adb_cmd[@]}" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
 "${adb_cmd[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
 
-# Build or locate the product APK.
-if [[ -z "$apk" ]]; then
-    if (( do_build )); then
-        export ORG_GRADLE_PROJECT_librepaintDebuggable=1
-        (cd "$repo_root" && scripts/build-incremental android package-product >/dev/null)
-        build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
-        apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
-            -maxdepth 1 -type f -name '*-release-unsigned.apk' -print -quit)
-    else
-        build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
-        apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
-            -maxdepth 1 -type f -name '*-release-unsigned.apk' -print -quit)
-    fi
-fi
-[[ -f "$apk" ]] || { echo "error: product APK not found: $apk" >&2; exit 1; }
-apk=$(cd "$(dirname "$apk")" && pwd -P)/$(basename "$apk")
-echo "apk: $apk"
-
-aapt2=${ANDROID_SDK_ROOT:+$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2}
-aapt2=${aapt2:-$(command -v aapt2 || true)}
-[[ -x "$aapt2" ]] || { echo "error: aapt2 is unavailable" >&2; exit 1; }
-manifest_dump=$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk") || {
-    echo "error: cannot read the manifest of $apk" >&2
-    exit 1
-}
-if ! grep -q 'android:debuggable' <<<"$manifest_dump"; then
-    echo "error: the APK is not debuggable: $apk" >&2
-    exit 1
-fi
-
 # Sign the release APK with a local test key.
 keystore="$result/signing/librepaint-test.p12"
 keytool=${JAVA_HOME:+$JAVA_HOME/bin/keytool}
@@ -184,12 +224,61 @@ apksigner=${apksigner:-$(command -v apksigner || true)}
     -storepass android -keypass android \
     -alias librepaint-test -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=LibrePaint Android Test, O=LibrePaint, C=JP" >/dev/null
-signed="$result/librepaint-test.apk"
-install -m 0644 "$apk" "$signed"
-"$apksigner" sign --ks "$keystore" --ks-key-alias librepaint-test \
-    --ks-pass pass:android --key-pass pass:android "$signed" >/dev/null
-"$apksigner" verify "$signed" >/dev/null
-echo "signed: $signed"
+
+sign_apk() {
+    local source=$1
+    local destination=$2
+    install -m 0644 "$source" "$destination"
+    "$apksigner" sign --ks "$keystore" --ks-key-alias librepaint-test \
+        --ks-pass pass:android --key-pass pass:android "$destination" >/dev/null
+    "$apksigner" verify "$destination" >/dev/null
+}
+
+signed_apks=()
+if (( target_count > 0 )); then
+    for index in $(seq 0 $((target_count - 1))); do
+        destination="$result/signing/${target_names[$index]}.apk"
+        sign_apk "${target_apks[$index]}" "$destination"
+        signed_apks+=("$destination")
+        echo "signed: ${target_names[$index]} $destination"
+    done
+    signed=${signed_apks[0]}
+    apk=${target_apks[0]}
+else
+    # Build or locate the product APK.
+    if [[ -z "$apk" ]]; then
+        if (( do_build )); then
+            export ORG_GRADLE_PROJECT_librepaintDebuggable=1
+            (cd "$repo_root" && scripts/build-incremental android package-product >/dev/null)
+            build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
+            apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
+                -maxdepth 1 -type f -name '*-release-unsigned.apk' -print -quit)
+        else
+            build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
+            apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
+                -maxdepth 1 -type f -name '*-release-unsigned.apk' -print -quit)
+        fi
+    fi
+    [[ -f "$apk" ]] || { echo "error: product APK not found: $apk" >&2; exit 1; }
+    apk=$(cd "$(dirname "$apk")" && pwd -P)/$(basename "$apk")
+    echo "apk: $apk"
+
+    aapt2=${ANDROID_SDK_ROOT:+$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2}
+    aapt2=${aapt2:-$(command -v aapt2 || true)}
+    [[ -x "$aapt2" ]] || { echo "error: aapt2 is unavailable" >&2; exit 1; }
+    manifest_dump=$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk") || {
+        echo "error: cannot read the manifest of $apk" >&2
+        exit 1
+    }
+    if ! grep -q 'android:debuggable' <<<"$manifest_dump"; then
+        echo "error: the APK is not debuggable: $apk" >&2
+        exit 1
+    fi
+
+    signed="$result/librepaint-test.apk"
+    sign_apk "$apk" "$signed"
+    echo "signed: $signed"
+fi
 
 api_level=$("${adb_cmd[@]}" shell getprop ro.build.version.sdk | tr -d '\r')
 size=$("${adb_cmd[@]}" shell wm size | tr -d '\r' | awk -F': ' '/Physical size/ {print $2; exit}')
@@ -202,19 +291,46 @@ refresh=$("${adb_cmd[@]}" shell dumpsys display 2>/dev/null \
     | grep -o 'renderFrameRate [0-9.]*' | head -n 1 | awk '{print $2}')
 echo "device: api=$api_level size=$size render=$refresh"
 
+declare -A installed_packages=()
+install_package() {
+    local target_pkg=$1
+    local target_apk=$2
+    if [[ -n "${installed_packages[$target_pkg]:-}" ]]; then
+        return 0
+    fi
+    "${adb_cmd[@]}" uninstall "$target_pkg" >/dev/null 2>&1 || true
+    "${adb_cmd[@]}" install -r "$target_apk"
+    installed_packages[$target_pkg]=1
+    if [[ "$target_pkg" == "io.github.serika12345.librepaint" ]]; then
+        "${adb_cmd[@]}" shell am start -W -n "$target_pkg/org.krita.android.MainActivity" \
+            >/dev/null
+        sleep 4
+        "${adb_cmd[@]}" shell am force-stop "$target_pkg"
+        "${adb_cmd[@]}" shell mkdir -p "/sdcard/Android/data/$target_pkg/files" \
+            >/dev/null 2>&1 || true
+    fi
+}
+
+if (( target_count > 0 )); then
+    for index in $(seq 0 $((target_count - 1))); do
+        install_package "${target_packages[$index]}" "${signed_apks[$index]}"
+    done
+else
+    install_package "$package" "$signed"
+fi
+
 device_files="/sdcard/Android/data/$package/files"
-
-"${adb_cmd[@]}" uninstall "$package" >/dev/null 2>&1 || true
-"${adb_cmd[@]}" install -r "$signed"
-"${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" >/dev/null
-sleep 4
-"${adb_cmd[@]}" shell am force-stop "$package"
-"${adb_cmd[@]}" shell mkdir -p "$device_files" 2>/dev/null || true
-
 canvas="$result/canvas.png"
-python3 "$repo_root/scripts/perf/pen-latency/canvas.py" "$canvas"
 scenario="$result/scenario.json"
-"${adb_cmd[@]}" push "$canvas" "$device_files/canvas.png" >/dev/null
+if [[ "$package" == "io.github.serika12345.librepaint" ]]; then
+    python3 "$repo_root/scripts/perf/pen-latency/canvas.py" "$canvas"
+    "${adb_cmd[@]}" push "$canvas" "$device_files/canvas.png" >/dev/null
+fi
+scenario_ready=0
+if [[ -n "$scenario_file" ]]; then
+    cp "$scenario_file" "$scenario"
+    scenario_ready=1
+fi
 
 # A notification shade left open covers the canvas and takes the strokes.
 focus_is_app() {
@@ -259,6 +375,52 @@ start_app() {
     fi
     if ! focus_is_app; then
         echo "error: the document window does not have focus" >&2
+        return 1
+    fi
+}
+
+# Starts a reference app selected by package and activity. The mode and any
+# other experiment value arrive as intent extras; the probe path uses the same
+# LIBREPAINT_LATENCY_LOG key as LibrePaint so the pull and analysis stay the
+# same.
+start_reference() {
+    local latency=$1
+    local extras=(--es LIBREPAINT_LATENCY_LOG "$latency")
+    local item
+    for item in "${slot_env[@]}"; do
+        extras+=(--es "${item%%=*}" "${item#*=}")
+    done
+    for item in "${active_extras[@]}"; do
+        extras+=(--es "${item%%=*}" "${item#*=}")
+    done
+    "${adb_cmd[@]}" shell am start -W -n "$package/$activity" \
+        "${extras[@]}" >/dev/null
+    local ready=0
+    for _attempt in $(seq 1 80); do
+        if "${adb_cmd[@]}" logcat -d -s reference:I 2>/dev/null \
+            | grep -q "reference ready"; then
+            ready=1
+            break
+        fi
+        if "${adb_cmd[@]}" logcat -d -s reference:I 2>/dev/null \
+            | grep -q "reference unavailable"; then
+            break
+        fi
+        sleep 0.5
+    done
+    if (( ready == 0 )); then
+        echo "error: the reference app did not become ready" >&2
+        return 1
+    fi
+    sleep 1
+    if ! focus_is_app; then
+        "${adb_cmd[@]}" shell cmd statusbar collapse >/dev/null 2>&1 || true
+        "${adb_cmd[@]}" shell am start -W -n "$package/$activity" \
+            "${extras[@]}" >/dev/null
+        sleep 1
+    fi
+    if ! focus_is_app; then
+        echo "error: the reference app does not have focus" >&2
         return 1
     fi
 }
@@ -325,19 +487,47 @@ sample_display_state() {
 # and the number of measured runs do not depend on a person re-running a run.
 # plan.py owns the slot arithmetic, the alternation and the stop rule so they
 # can be tested without a device.
-total=$(python3 "$here/plan.py" slots "$conditions" "$runs")
-echo "runs: $total slots (measured $runs per condition)"
+#
+# With --targets the slot order cycles through the targets, so every target
+# sees the same display drift. The first slot is the warm-up of the first
+# target and is not part of the metric.
+if (( target_count > 0 )); then
+    total=$(( target_count * runs + 1 ))
+    echo "runs: $total slots (measured $runs per target, $target_count targets)"
+else
+    total=$(python3 "$here/plan.py" slots "$conditions" "$runs")
+    echo "runs: $total slots (measured $runs per condition)"
+fi
 
 attempt=0
 failures=0
 good_on=0
 good_off=0
+declare -A good_targets=()
 slot_env=()
-scenario_ready=0
+active_extras=()
+target_index=0
 
 for slot in $(seq 1 "$total"); do
-    read -r condition prediction warmup \
-        < <(python3 "$here/plan.py" slot "$slot" "$conditions")
+    if (( target_count > 0 )); then
+        target_index=$(( (slot - 1) % target_count ))
+        condition=${target_names[$target_index]}
+        prediction=0
+        warmup=$(( slot == 1 ? 1 : 0 ))
+        package=${target_packages[$target_index]}
+        activity=${target_activities[$target_index]}
+        signed=${signed_apks[$target_index]}
+        active_extras=()
+        if [[ -n "${target_extra_specs[$target_index]}" ]]; then
+            IFS=',' read -r -a active_extras <<<"${target_extra_specs[$target_index]}"
+        fi
+    else
+        read -r condition prediction warmup \
+            < <(python3 "$here/plan.py" slot "$slot" "$conditions")
+        active_extras=("${intent_extras[@]}")
+    fi
+    device_files="/sdcard/Android/data/$package/files"
+    active_package=$package
 
     # One environment value can vary over the measured slots, alternating in
     # slot order. The warm-up uses the first value.
@@ -351,6 +541,10 @@ for slot in $(seq 1 "$total"); do
         slot_env+=("$alternate_name=${alternate_values[$alternate_index]}")
     fi
 
+    # The app of this slot is installed once; a repeated target keeps its
+    # installation. This also restores a package after a device reboot.
+    install_package "$package" "$signed"
+
     while true; do
         attempt=$(( attempt + 1 ))
         run_dir=$(printf "%s/run-%02d" "$result" "$attempt")
@@ -363,9 +557,17 @@ for slot in $(seq 1 "$total"); do
         "${adb_cmd[@]}" shell rm -f "$device_files/latency.csv"
         "${adb_cmd[@]}" logcat -c
 
-        if ! start_app "$prediction" "$device_files/latency.csv"; then
-            "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
-            exit 1
+        if [[ "$package" == "io.github.serika12345.librepaint" ]]; then
+            if ! start_app "$prediction" "$device_files/latency.csv"; then
+                "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+                exit 1
+            fi
+        else
+            if ! start_reference "$device_files/latency.csv"; then
+                echo "error: the reference app is unavailable or did not start" >&2
+                "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+                exit 1
+            fi
         fi
 
         # The blank document is on the display now. Its white rectangle gives
@@ -431,6 +633,12 @@ EOF
         for item in "${slot_env[@]}"; do
             printf 'env.%s=%s\n' "${item%%=*}" "${item#*=}" >>"$run_dir/meta.txt"
         done
+        for item in "${active_extras[@]}"; do
+            printf 'app.%s=%s\n' "${item%%=*}" "${item#*=}" >>"$run_dir/meta.txt"
+        done
+        if (( target_count > 0 )); then
+            printf 'target=%s\n' "$condition" >>"$run_dir/meta.txt"
+        fi
         if [[ -n "$alternate_name" ]]; then
             printf 'alternate=%s\n' "$alternate_name" >>"$run_dir/meta.txt"
         fi
@@ -465,7 +673,9 @@ PY
     done
 
     if (( warmup == 0 )); then
-        if [[ "$condition" == on ]]; then
+        if (( target_count > 0 )); then
+            good_targets[$target_index]=$(( ${good_targets[$target_index]:-0} + 1 ))
+        elif [[ "$condition" == on ]]; then
             good_on=$(( good_on + 1 ))
         else
             good_off=$(( good_off + 1 ))
@@ -473,12 +683,31 @@ PY
     fi
 done
 
-if ! python3 "$here/plan.py" complete "$conditions" "$runs" "$good_on" "$good_off"; then
-    echo "error: guarded runs on=$good_on off=$good_off, expected $runs per condition" >&2
-    exit 1
+if (( target_count > 0 )); then
+    complete=1
+    for index in $(seq 0 $((target_count - 1))); do
+        count=${good_targets[$index]:-0}
+        if (( count < runs )); then
+            echo "error: guarded runs for ${target_names[$index]}=$count, expected $runs" >&2
+            complete=0
+        fi
+    done
+    (( complete == 1 )) || exit 1
+else
+    if ! python3 "$here/plan.py" complete "$conditions" "$runs" "$good_on" "$good_off"; then
+        echo "error: guarded runs on=$good_on off=$good_off, expected $runs per condition" >&2
+        exit 1
+    fi
 fi
 
+analysis_conditions=$conditions
+analysis_arguments=()
+if (( target_count > 0 )); then
+    analysis_conditions=$(IFS=,; echo "${target_names[*]}")
+    analysis_arguments=(--stages --stages-json "$result/stages.json")
+fi
 python3 "$here/analyze_latency.py" "$result"/run-* --json "$result/summary.json" \
+    --conditions "$analysis_conditions" "${analysis_arguments[@]}" \
     >"$result/summary.txt"
 cat "$result/summary.txt"
 echo "pass: $result (failures=$failures)"

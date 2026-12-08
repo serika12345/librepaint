@@ -151,6 +151,7 @@ INK_STAGES = (
     "compose_to_swap",
     "swap_to_latch",
     "latch_to_present",
+    "input_to_swap",
 )
 # Sub-splits that only a run with the frame pacer records.
 PACED_STAGES = ("projection_to_pickup", "pickup_to_paint")
@@ -598,6 +599,7 @@ def stage_samples(run):
             "compose_to_swap": (swap - compose) / 1e6,
             "swap_to_latch": (latch - swap) / 1e6,
             "latch_to_present": (present["present_ns"] - latch) / 1e6,
+            "input_to_swap": (swap - sample["kernel_ns"]) / 1e6,
         }
 
         pickup = first_time_at_or_after(pickup_times, update)
