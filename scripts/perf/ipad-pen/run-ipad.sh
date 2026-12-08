@@ -99,7 +99,32 @@ python3 -I "$here/probe/genproj.py" "$probe" "$team"
    -derivedDataPath "$derived" -allowProvisioningUpdates -quiet) > "$work/probe-build.log" 2>&1 ||
   { cat "$work/probe-build.log" >&2; exit 1; }
 "$here/build-capture-app.sh" "$work" > /dev/null
-xctest testCalibrate "$work/calibrate.log" || { tail -20 "$work/calibrate.log" >&2; exit 1; }
+# testCalibrate now and then logs every CAL point as "-> ready" and ends
+# without a "-> done" line, which gives no calibration. Wait and run the test
+# again; stop after three retries.
+cal_reason=""
+calibrated() {
+  if ! xctest testCalibrate "$work/calibrate.log"; then
+    cal_reason="testCalibrate failed"
+    return 1
+  fi
+  if grep -qE 'PencilProbe CAL point .* -> done ' "$work/calibrate.log"; then
+    return 0
+  fi
+  cal_reason="CAL points without -> done"
+  return 1
+}
+retries=0
+while ! calibrated; do
+  if [ "$retries" -ge 3 ]; then
+    tail -20 "$work/calibrate.log" >&2
+    echo "ANOMALY calibration did not finish after 3 retries ($cal_reason)" >&2
+    exit 1
+  fi
+  retries=$((retries + 1))
+  echo "run-ipad: calibration retry $retries after $cal_reason" >&2
+  sleep 90
+done
 "${measure[@]}" calibration "$work/calibrate.log" > "$work/calibration.json"
 
 # The canvas stays in the same place from one launch to the next, so one
