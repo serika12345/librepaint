@@ -104,6 +104,7 @@ FINE_OFFSETS = dict(
     canvas_paint_event=9_900_000,
     paintgl_begin=10_000_000,
     paintgl_end=12_000_000,
+    canvas_about_to_compose=12_500_000,
 )
 
 
@@ -195,12 +196,27 @@ class FineIntervalTest(unittest.TestCase):
             "canvas_update_issued_to_canvas_paint_event": 0.1,
             "canvas_paint_event_to_paintgl_begin": 0.1,
             "paintgl_begin_to_paintgl_end": 2.0,
-            "paintgl_end_to_frame_swapped": 4.0,
+            "paintgl_end_to_canvas_about_to_compose": 0.5,
+            "canvas_about_to_compose_to_frame_swapped": 3.5,
         }
         for key, value in expected.items():
             self.assertAlmostEqual(run["fine"][key]["median_ms"], value,
                                    places=3, msg=key)
             self.assertEqual(run["fine"][key]["n"], 20, msg=key)
+
+    def test_canvas_about_to_compose_splits_the_swap(self):
+        run = breakdown(FINE_OFFSETS)
+        fine = run["fine"]
+        self.assertAlmostEqual(
+            fine["paintgl_end_to_canvas_about_to_compose"]["median_ms"],
+            0.5, places=3)
+        self.assertAlmostEqual(
+            fine["canvas_about_to_compose_to_frame_swapped"]["median_ms"],
+            3.5, places=3)
+        self.assertEqual(
+            fine["paintgl_end_to_canvas_about_to_compose"]["n"], 20)
+        self.assertEqual(
+            fine["canvas_about_to_compose_to_frame_swapped"]["n"], 20)
 
     def test_missing_canvas_paint_event_leaves_its_intervals_unrecorded(self):
         offsets = dict(FINE_OFFSETS)
@@ -311,7 +327,7 @@ class SyntheticRunTest(unittest.TestCase):
     def test_report_has_the_fine_sample_and_display_sections(self):
         run = breakdown(FINE_OFFSETS)
         report = ipad_breakdown.format_report(ipad_breakdown.summarize([run]))
-        self.assertIn("paintgl_end_to_frame_swapped", report)
+        self.assertIn("paintgl_end_to_canvas_about_to_compose", report)
         self.assertIn("ios_pencil_samples_per_dispatch", report)
         self.assertIn("frame_swapped_to_next_capture", report)
 

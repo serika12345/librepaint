@@ -28,9 +28,10 @@ An interval whose marks are missing from probe.csv is reported as "記録なし"
 
 The fine section splits projection_update to frame_swapped by the marks that
 the canvas records around a frame: the projection upload (gl_make_current,
-gpu_sync_create), canvas_update_issued, canvas_paint_event, paintgl_begin and
-paintgl_end. The order is the one the code records, not the order the marks
-appear in a list: the upload runs before the canvas update is issued.
+gpu_sync_create), canvas_update_issued, canvas_paint_event, paintgl_begin,
+paintgl_end and canvas_about_to_compose. The order is the one the code records,
+not the order the marks appear in a list: the upload runs before the canvas
+update is issued.
 
 The samples section describes the dispatch of ios_pencil_sample rows: how many
 samples one coalesced UIKit touch event carries, the delay of each sample from
@@ -66,7 +67,8 @@ LIMIT_MS = analyze.MAX_LINK_MS
 
 PROBE_FREQUENCY = 1_000_000_000
 PROBE_MARKERS = ("qt_tablet_move", "stroke_paint", "projection_update",
-                 "outline_request", "frame_swapped")
+                 "outline_request", "frame_swapped",
+                 "canvas_about_to_compose")
 INK_CHAIN = ("ios_pencil_sample", "qt_tablet_move", "stroke_paint",
              "projection_update", "frame_swapped")
 HOVER_CHAIN = ("ios_pencil_sample", "qt_tablet_move", "outline_request",
@@ -76,11 +78,13 @@ HOVER_CHAIN = ("ios_pencil_sample", "qt_tablet_move", "outline_request",
 # upload that follows takes the canvas context (gl_make_current), creates the
 # upload fence (gpu_sync_create) and then issues the widget update
 # (canvas_update_issued). Qt delivers the paint (canvas_paint_event), the paint
-# runs from paintgl_begin to paintgl_end, and the swap follows. See
+# runs from paintgl_begin to paintgl_end, Qt's compositor takes the frame
+# (canvas_about_to_compose), and the swap follows. See
 # kis_canvas2.cpp, kis_opengl_canvas2.cpp, KisOpenGLContextSwitchLock.cpp and
 # kis_opengl_image_textures.cpp.
 FINE_MARKERS = ("gl_make_current", "gpu_sync_create", "canvas_update_issued",
-                "canvas_paint_event", "paintgl_begin", "paintgl_end")
+                "canvas_paint_event", "paintgl_begin", "paintgl_end",
+                "canvas_about_to_compose")
 FINE_CHAIN = FINE_MARKERS + ("frame_swapped",)
 FINE_POINTS = ("projection_update",) + FINE_CHAIN
 # ios_pencil_sample rows marked closer than this belong to one coalesced
