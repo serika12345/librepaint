@@ -16,7 +16,9 @@ has it (Windows), or qt_mouse_move / qt_tablet_move otherwise. Hover frames
 pass through outline_request instead of stroke_paint and projection_update.
 
 An interval whose marks are missing from probe.csv is reported as "記録なし"
-(not recorded) instead of being inferred.
+(not recorded) instead of being inferred. When the probe recorded the stroke
+job, merge and canvas notification marks, stroke_paint -> projection_update
+is split into the steps between them.
 
 When the Wayland presentation probe recorded present_sequence and
 present_refresh, the report also gives two distributions for hover and ink:
@@ -55,6 +57,13 @@ PRESENTATION_MATCH_MS = 8.0
 INPUT_MARKERS = ("native_pointer", "qt_mouse_move", "qt_tablet_move")
 CHAIN_MARKERS = ("stroke_paint", "projection_update", "outline_request",
                  "paintgl_begin", "frame_swapped")
+
+# The marks inside stroke_paint -> projection_update of an ink frame: the
+# stroke job, the projection merge and the canvas notification. They split
+# the interval into the steps the application controls.
+INK_BREAKDOWN_MARKERS = ("stroke_job_start", "stroke_job_end",
+                         "projection_merge_start", "projection_merge_end",
+                         "canvas_update_signal")
 
 
 def input_series(events, ink):
@@ -226,6 +235,38 @@ def sequence_steps(presented):
     return steps
 
 
+def breakdown_intervals(events, frequency, marks):
+    """Interval values for the steps between the ink breakdown marks.
+
+    The marks are taken in the order the frame passes them, starting at
+    stroke_paint and ending at projection_update. A mark that is missing or
+    later than the projection update is skipped, so the neighbouring steps
+    span the gap. Probe files written before the marks existed produce no
+    steps.
+    """
+    if "stroke_paint" not in marks or "projection_update" not in marks:
+        return {}
+    limit = LIMIT_MS * frequency / 1000.0
+    series = {name: [entry[0] for entry in events.get(name, [])]
+              for name in INK_BREAKDOWN_MARKERS}
+    cursor = marks["stroke_paint"]
+    found = []
+    for name in INK_BREAKDOWN_MARKERS:
+        value = first_after(series[name], cursor, limit)
+        if value is None or value > marks["projection_update"]:
+            continue
+        found.append((name, value))
+        cursor = value
+    points = ([("stroke_paint", marks["stroke_paint"])] + found +
+              [("projection_update", marks["projection_update"])])
+    values = {}
+    for (start, first), (end, second) in zip(points, points[1:]):
+        duration = (second - first) * 1000.0 / frequency
+        values["%s_to_%s" % (start, end)] = (
+            duration if duration <= LIMIT_MS else None)
+    return values
+
+
 def frame_intervals(events, frequency, kind, input_ns, display_ns):
     """Interval values in milliseconds for one captured frame."""
     marks, receive = locate_marks(events, frequency, kind, input_ns, display_ns)
@@ -241,11 +282,21 @@ def frame_intervals(events, frequency, kind, input_ns, display_ns):
             continue
         duration = (second - first) * 1000.0 / frequency
         values[key] = duration if duration <= LIMIT_MS else None
+    if kind == "ink":
+        values.update(breakdown_intervals(events, frequency, marks))
     return values
 
 
 def interval_keys(kind, receive):
-    return ["%s_to_%s" % pair for pair in chain_for(kind, receive)]
+    """Reported interval keys, with the ink steps after the total interval."""
+    keys = []
+    for pair in chain_for(kind, receive):
+        keys.append("%s_to_%s" % pair)
+        if kind == "ink" and pair == ("stroke_paint", "projection_update"):
+            points = (["stroke_paint"] + list(INK_BREAKDOWN_MARKERS) +
+                      ["projection_update"])
+            keys.extend("%s_to_%s" % step for step in zip(points, points[1:]))
+    return keys
 
 
 def run_breakdown(directory):
