@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Measures the pen-to-display delay of LibrePaint on a USB-connected iPad with
-# synthesized Apple Pencil strokes, from the Mac. Each run:
-#   1. starts LibrePaint with a new 2048x1536 image and its latency probe,
+# Measures the pen-to-display delay of an iPad application over a USB-connected
+# iPad with synthesized Apple Pencil strokes, from the Mac. Each run:
+#   1. starts the measured application with its latency probe,
 #   2. starts one screen capture of the iPad (ipad_capture.mm),
 #   3. flashes the probe application to map the iPad clock to the Mac clock,
-#   4. plays the trajectory.py strokes into LibrePaint (testPlayPlan),
+#   4. plays the trajectory.py strokes into the application (testPlayPlan),
 #   5. flashes again, stops the capture and collects the probe file,
 #   6. writes inject.csv and capture.csv for capture_analyze.py.
 # The capture corrects its clock in steps of about 0.8 ms as the two clocks
@@ -17,9 +17,17 @@
 # Environment:
 #   IPAD_DEVELOPMENT_TEAM  team that signs the probe (required)
 #   IPAD_DEVICE            CoreDevice identifier (default: the first available)
-#   LIBREPAINT_BUNDLE      installed LibrePaint (default local.librepaint.ipad.xcodedev)
+#   IPAD_APP_BUNDLE        measured application (default: LIBREPAINT_BUNDLE or
+#                          local.librepaint.ipad.xcodedev)
+#   IPAD_APP_ARGS          launch arguments of the measured application (default:
+#                          --nosplash --new-image RGBA,U8,2048,1536)
+#   IPAD_APP_SEQUENCE      tab-separated file "name<TAB>bundle<TAB>arguments<TAB>settle":
+#                          measure these applications in this order, one run each
+#                          per round, instead of one application. A blank settle
+#                          uses SETTLE_SECONDS. Each application gets its own
+#                          stroke plan and capture bands.
 #   TRAJECTORY_JSON        trajectory.py options (default: the pen-light strokes)
-#   SETTLE_SECONDS         wait after starting LibrePaint (default 15)
+#   SETTLE_SECONDS         wait after starting the application (default 15)
 #   IPAD_APP_ENV           extra application environment pairs as a JSON object,
 #                          added to the ones the latency probe needs
 #                          (example: '{"LIBREPAINT_CANVAS_CHILD_WINDOW":"1"}')
@@ -28,16 +36,30 @@
 # gets no frames, reconnecting the iPad's cable switches it to screen capture.
 set -euo pipefail
 
-[ "$#" -eq 3 ] || { sed -n '15,25p' "$0" >&2; exit 2; }
+[ "$#" -eq 3 ] || { sed -n '17,36p' "$0" >&2; exit 2; }
 name=$1 runs=$2 out=$3
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 team=${IPAD_DEVELOPMENT_TEAM:?set IPAD_DEVELOPMENT_TEAM to the team that signs the probe}
-bundle=${LIBREPAINT_BUNDLE:-local.librepaint.ipad.xcodedev}
+bundle=${IPAD_APP_BUNDLE:-${LIBREPAINT_BUNDLE:-local.librepaint.ipad.xcodedev}}
+app_args=${IPAD_APP_ARGS:---nosplash --new-image RGBA,U8,2048,1536}
 trajectory=${TRAJECTORY_JSON:-'{"strokes":6,"speed":0.5,"dwell":0.3,"rate":240.0,"margin":0.1}'}
 settle=${SETTLE_SECONDS:-15}
-# LibrePaint's environment: the latency probe settings, plus the pairs from
-# IPAD_APP_ENV so a run can select a canvas path.
+# The applications of one sequence: name, bundle, launch arguments and wait.
+apps=()
+if [ -n "${IPAD_APP_SEQUENCE:-}" ]; then
+  while IFS=$'\t' read -r a_name a_bundle a_args a_settle; do
+    [ -n "$a_name" ] || continue
+    case "$a_name" in \#*) continue ;; esac
+    apps+=("$a_name"$'\t'"$a_bundle"$'\t'"$a_args"$'\t'"$a_settle")
+  done < "$IPAD_APP_SEQUENCE"
+  [ "${#apps[@]}" -gt 0 ] || { echo "IPAD_APP_SEQUENCE lists no application" >&2; exit 1; }
+else
+  apps+=("librepaint"$'\t'"$bundle"$'\t'"$app_args"$'\t'"")
+fi
+# The application environment: the latency probe settings, plus the pairs from
+# IPAD_APP_ENV so a run can select a canvas path. Other applications ignore
+# the LibrePaint names.
 app_env_json=$(python3 -c 'import json, sys
 base = {"LIBREPAINT_LATENCY_LOG": "Library/Application Support/latency.csv",
         "LIBREPAINT_SKIP_AUTOSAVE_RECOVERY": "1"}
@@ -83,11 +105,11 @@ flash() {
   dctl device copy from --device "$device" --domain-type appDataContainer \
     --domain-identifier "$probe_bundle" --source "Documents/$file" --destination "$1" > /dev/null
 }
-launch_librepaint() {
+launch_app() { # bundle arguments wait_seconds
+  # The arguments are split on spaces, as the shell does for a command line.
   dctl device process launch --device "$device" --terminate-existing \
-    --environment-variables "$app_env_json" \
-    "$bundle" --nosplash --new-image RGBA,U8,2048,1536 > /dev/null
-  sleep "$settle"
+    --environment-variables "$app_env_json" "$1" $2 > /dev/null
+  sleep "$3"
 }
 
 # Probe project, capture application and the native-to-window calibration.
@@ -127,40 +149,57 @@ while ! calibrated; do
 done
 "${measure[@]}" calibration "$work/calibrate.log" > "$work/calibration.json"
 
-# The canvas stays in the same place from one launch to the next, so one
-# snapshot gives the stroke plan and the capture bands of every run.
-launch_librepaint
-rm -rf "$work/snapshot"
-open -W "$capture_app" --args "$work/snapshot" 2
-"${measure[@]}" canvas "$work/snapshot/first-frame.pgm" > "$work/canvas.json"
-width=$(head -c 64 "$work/snapshot/first-frame.pgm" | awk 'NR == 2 { print $1 }')
-"${measure[@]}" plan --calibration "$work/calibration.json" --canvas "$work/canvas.json" \
-  --capture-width "$width" --bundle "$bundle" --options "$trajectory" \
-  --plan-out "$work/plan.json" --bands-out "$work/bands.txt"
-dctl device copy to --device "$device" --domain-type appDataContainer \
-  --domain-identifier "$runner_bundle" --source "$work/plan.json" --destination tmp/plan.json > /dev/null
+# The window of every application stays in the same place from one launch to
+# the next, so one snapshot per application gives its stroke plan and the
+# capture bands of its runs. LibrePaint draws inside its canvas; the reference
+# application fills the window with white.
+for entry in "${apps[@]}"; do
+  IFS=$'\t' read -r a_name a_bundle a_args a_settle <<< "$entry"
+  [ -n "$a_settle" ] || a_settle=$settle
+  dir="$work/apps/$a_name"
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  launch_app "$a_bundle" "$a_args" "$a_settle"
+  open -W "$capture_app" --args "$dir/snapshot" 2
+  "${measure[@]}" canvas "$dir/snapshot/first-frame.pgm" > "$dir/canvas.json"
+  width=$(head -c 64 "$dir/snapshot/first-frame.pgm" | awk 'NR == 2 { print $1 }')
+  "${measure[@]}" plan --calibration "$work/calibration.json" --canvas "$dir/canvas.json" \
+    --capture-width "$width" --bundle "$a_bundle" --options "$trajectory" \
+    --plan-out "$dir/plan.json" --bands-out "$dir/bands.txt"
+done
 
 stamp=$(date +%Y%m%d-%H%M%S)
 for n in $(seq 1 "$runs"); do
-  run="$out/$name-$stamp-$n"
-  mkdir -p "$run"
-  launch_librepaint
-  open "$capture_app" --args "$run/capture" 600 "$work/bands.txt"
-  for _ in $(seq 100); do [ -f "$run/capture/ready" ] && break; sleep 0.3; done
-  [ -f "$run/capture/ready" ] || { echo "ANOMALY capture got no frames; reconnect the iPad" >&2; exit 1; }
-  before_from=$(host_ns); flash "$run/flash-before.csv"; before_to=$(host_ns)
-  xctest testPlayPlan "$run/play.log"
-  after_from=$(host_ns); flash "$run/flash-after.csv"; after_to=$(host_ns)
-  touch "$run/capture/stop"
-  while [ ! -f "$run/capture/done" ]; do sleep 0.5; done
-  dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$bundle" \
-    --source "Library/Application Support/latency.csv" --destination "$run/probe.csv" > /dev/null
-  status=0
-  # set -e does not apply inside a || list, so the steps are chained with &&.
-  "${measure[@]}" offset "$run/capture/frames.csv" "$run/flash-before.csv" --from-ns "$before_from" --to-ns "$before_to" > "$run/clock-before.json" &&
-    "${measure[@]}" offset "$run/capture/frames.csv" "$run/flash-after.csv" --from-ns "$after_from" --to-ns "$after_to" > "$run/clock-after.json" &&
-    "${measure[@]}" inject --probe "$run/probe.csv" --plan "$work/plan.json" \
-      --calibration "$run/clock-before.json" --calibration "$run/clock-after.json" --out "$run/inject.csv" &&
-    cp "$run/capture/capture.csv" "$run/capture.csv" || status=$?
-  echo "run $n: $run (status $status)"
+  for entry in "${apps[@]}"; do
+    IFS=$'\t' read -r a_name a_bundle a_args a_settle <<< "$entry"
+    [ -n "$a_settle" ] || a_settle=$settle
+    dir="$work/apps/$a_name"
+    if [ "${#apps[@]}" -eq 1 ] && [ -z "${IPAD_APP_SEQUENCE:-}" ]; then
+      run="$out/$name-$stamp-$n"
+    else
+      run="$out/$name-$stamp-$n-$a_name"
+    fi
+    mkdir -p "$run"
+    dctl device copy to --device "$device" --domain-type appDataContainer \
+      --domain-identifier "$runner_bundle" --source "$dir/plan.json" --destination tmp/plan.json > /dev/null
+    launch_app "$a_bundle" "$a_args" "$a_settle"
+    open "$capture_app" --args "$run/capture" 600 "$dir/bands.txt"
+    for _ in $(seq 100); do [ -f "$run/capture/ready" ] && break; sleep 0.3; done
+    [ -f "$run/capture/ready" ] || { echo "ANOMALY capture got no frames; reconnect the iPad" >&2; exit 1; }
+    before_from=$(host_ns); flash "$run/flash-before.csv"; before_to=$(host_ns)
+    xctest testPlayPlan "$run/play.log"
+    after_from=$(host_ns); flash "$run/flash-after.csv"; after_to=$(host_ns)
+    touch "$run/capture/stop"
+    while [ ! -f "$run/capture/done" ]; do sleep 0.5; done
+    dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$a_bundle" \
+      --source "Library/Application Support/latency.csv" --destination "$run/probe.csv" > /dev/null
+    status=0
+    # set -e does not apply inside a || list, so the steps are chained with &&.
+    "${measure[@]}" offset "$run/capture/frames.csv" "$run/flash-before.csv" --from-ns "$before_from" --to-ns "$before_to" > "$run/clock-before.json" &&
+      "${measure[@]}" offset "$run/capture/frames.csv" "$run/flash-after.csv" --from-ns "$after_from" --to-ns "$after_to" > "$run/clock-after.json" &&
+      "${measure[@]}" inject --probe "$run/probe.csv" --plan "$dir/plan.json" \
+        --calibration "$run/clock-before.json" --calibration "$run/clock-after.json" --out "$run/inject.csv" &&
+      cp "$run/capture/capture.csv" "$run/capture.csv" || status=$?
+    echo "run $n $a_name: $run (status $status)"
+  done
 done
