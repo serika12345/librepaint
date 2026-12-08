@@ -71,6 +71,9 @@ constexpr qint64 maximumPullLeadNs = 2'000'000;
 // lock duration once dxgi_lock records the early and the in-issue cases
 // separately in the measurement logs.
 constexpr qint64 prepareLeadNs = 3'000'000;
+// The pacer holds at most this many issues in a row for a buffer that the
+// compositor has not latched yet; the third attempt issues regardless.
+constexpr int maxUnlatchedSkips = 2;
 
 // armTimer() counts whole milliseconds and drops the remainder of the wait.
 // The pull and the issue must be planned on that same grid.
@@ -520,6 +523,12 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     KisFramePullClock *clock = KisFramePullClock::instance();
     clock->addPacingCanvas();
     connect(clock, &KisFramePullClock::strokesBecameActive, this, &KisCanvasFramePacer::schedule);
+#ifdef Q_OS_ANDROID
+    // The Android compositor picks the swapped buffer up at the next vertical
+    // blank. Holding the next frame while that buffer is still unlatched keeps
+    // one buffer in the queue instead of two.
+    m_latchStateHandler = &KisAndroidPresentationProbe::lastSwapLatchState;
+#endif
 }
 
 KisCanvasFramePacer::~KisCanvasFramePacer()
@@ -564,6 +573,12 @@ void KisCanvasFramePacer::setIssuePreparationHandler(std::function<void()> handl
     if (!m_issuePreparationHandler) {
         m_prepareTimer.stop();
     }
+}
+
+void KisCanvasFramePacer::setLatchStateHandler(
+    std::function<KisAndroidPresentationProbe::LatchState()> handler)
+{
+    m_latchStateHandler = std::move(handler);
 }
 
 void KisCanvasFramePacer::notifyProjectionUpdated()
@@ -803,6 +818,13 @@ void KisCanvasFramePacer::schedule()
     // waits, so the blank must leave the budget and the lead rounded up to
     // whole milliseconds.
     qint64 earliest = now + paintBudget + m_marginNs;
+    if (m_skippedBlankNs) {
+        // The held update stays pending; its previous buffer is consumed at
+        // the blank whose issue was held, so the update aims at the following
+        // blank.
+        earliest = std::max(earliest, m_skippedBlankNs + period);
+        m_skippedBlankNs = 0;
+    }
     if (strokesActive) {
         earliest += ceilMs(strokeBudget + pullLead) * 1'000'000;
     }
@@ -926,6 +948,26 @@ void KisCanvasFramePacer::onPickupTimer()
 
 void KisCanvasFramePacer::issue(IssueReason reason)
 {
+    // The compositor may not have latched the buffer that the previous issue
+    // swapped yet. A frame issued then leaves one buffer queued for another
+    // refresh, and its swap waits that refresh for the latch. Hold the update
+    // for the following vertical blank instead of dropping it; two holds in a
+    // row bound the wait, and a failed query changes nothing.
+    if (reason != NoDisplayTiming && m_latchStateHandler &&
+        KisL1Switches::androidLatchGate() && m_unlatchedSkips < maxUnlatchedSkips &&
+        m_latchStateHandler() == KisAndroidPresentationProbe::LatchState::Pending) {
+        ++m_unlatchedSkips;
+        // x = the consecutive hold this issue is, extra = the issue reason.
+        KisLatencyProbe::mark("pacer_skip_unlatched", double(m_unlatchedSkips), 0,
+                              reason);
+        m_issueTimer.stop();
+        m_prepareTimer.stop();
+        m_pending = true;
+        m_skippedBlankNs = m_targetVBlankNs;
+        schedule();
+        return;
+    }
+    m_unlatchedSkips = 0;
     m_issueTimer.stop();
     m_prepareTimer.stop();
 

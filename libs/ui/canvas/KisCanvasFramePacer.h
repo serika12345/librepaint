@@ -8,6 +8,8 @@
 
 #include "kritaui_export.h"
 
+#include "opengl/KisAndroidPresentationProbe.h"
+
 #include <QObject>
 #include <QTimer>
 #include <QVector>
@@ -147,6 +149,14 @@ public:
      * No handler means no preparation timer.
      */
     void setIssuePreparationHandler(std::function<void()> handler);
+    /**
+     * Where the pacer asks whether the compositor has latched the frame
+     * swapped last. The Android canvas points it at the presentation probe;
+     * the contract test installs its own. No handler means the pacer never
+     * holds a frame for an unlatched buffer.
+     */
+    void setLatchStateHandler(
+        std::function<KisAndroidPresentationProbe::LatchState()> handler);
 
     qint64 paintBudgetNs() const;
     qint64 strokeBudgetNs() const;
@@ -229,6 +239,7 @@ private:
     QTimer m_prepareTimer;
     std::function<bool()> m_projectionPickupHandler;
     std::function<void()> m_issuePreparationHandler;
+    std::function<KisAndroidPresentationProbe::LatchState()> m_latchStateHandler;
 
     bool m_pending = false;
     /// True while issueRequested() reaches the canvas, so a skip reported
@@ -248,6 +259,12 @@ private:
     /// timer's whole-millisecond grid.
     qint64 m_issueFireNs = 0;
     qint64 m_issueTimeNs = 0;
+    /// Consecutive issues held because the previous buffer was unlatched; the
+    /// pacer issues the third attempt regardless.
+    int m_unlatchedSkips = 0;
+    /// The blank whose issue was held for an unlatched buffer, so the next
+    /// schedule targets the blank after it; 0 when no issue was held.
+    qint64 m_skippedBlankNs = 0;
     /// When the event dispatcher started waiting for events, 0 when the
     /// dispatcher reports no wait yet.
     qint64 m_loopBlockedAtNs = 0;

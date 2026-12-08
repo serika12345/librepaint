@@ -68,6 +68,9 @@ class QCoreApplication;
  * android_render_complete (GPU finish), android_dequeue_ready,
  * android_compose_gpu_finished and android_present_missing (all frame marks
  * carry the frame id in x and the timestamp in y, in nanoseconds).
+ * pacer_skip_unlatched (x = the consecutive hold, extra = the issue reason) is
+ * written when the frame pacer holds a frame because the compositor has not
+ * latched the buffer that the previous frame swapped.
  *
  * On Windows the child window canvas presents through a DXGI flip swap chain
  * when that path is available. dxgi_present_path records the choice once
