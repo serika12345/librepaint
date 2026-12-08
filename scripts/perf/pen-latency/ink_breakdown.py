@@ -16,9 +16,13 @@ has it (Windows), or qt_mouse_move / qt_tablet_move otherwise. Hover frames
 pass through outline_request instead of stroke_paint and projection_update.
 
 An interval whose marks are missing from probe.csv is reported as "記録なし"
-(not recorded) instead of being inferred. The Windows pacer records
-projection_update, while the immediate child-window canvas draws without it,
-so a Linux Wayland run is expected to leave those two intervals unrecorded.
+(not recorded) instead of being inferred.
+
+When the Wayland presentation probe recorded present_sequence and
+present_refresh, the report also gives two distributions for hover and ink:
+the number of display periods from the commit of a frame to its display
+(present_feedback) and the step between the retrace counters of successive
+captured frames. The per-frame values are kept in the JSON output.
 
 With several directories the script prints, for every interval, the per-run
 median and the median of those medians. It also prints the per-run median and
@@ -135,6 +139,78 @@ def locate_marks(events, frequency, kind, input_ns, display_ns):
     return marks, receive
 
 
+def presentation_records(events):
+    """Wayland presentation replies keyed by request number.
+
+    A record holds the request time, the reply time, the retrace counter of
+    the output (the presentation sequence number) and the refresh interval.
+    A reply that lacks the sequence or the refresh is left out, so frames of
+    a compositor without them count as not recorded.
+    """
+    requests = {}
+    sequences = {}
+    refreshes = {}
+    replies = {}
+    for entry in events.get("present_request", []):
+        requests[int(entry[1])] = entry[0]
+    for entry in events.get("present_sequence", []):
+        sequences[int(entry[1])] = entry[3]
+    for entry in events.get("present_refresh", []):
+        refreshes[int(entry[1])] = entry[3]
+    for entry in events.get("present_feedback", []):
+        replies[int(entry[1])] = entry[3]
+    records = {}
+    for number, reply in replies.items():
+        if number not in requests or number not in sequences:
+            continue
+        refresh = refreshes.get(number, 0)
+        if refresh <= 0:
+            continue
+        records[number] = {
+            "request": requests[number],
+            "reply": reply,
+            "sequence": sequences[number],
+            "refresh": refresh,
+        }
+    return records
+
+
+def presentation_index(records):
+    """(request time, request number) pairs sorted by time."""
+    return sorted((record["request"], number) for number, record in records.items())
+
+
+def presentation_of_frame(order, records, swapped):
+    """Presentation of the frame committed just before swapped ticks.
+
+    The reply belongs to the newest request at or before the frame swap.
+    cycles is the number of display periods between that request and the
+    display, rounded up: a frame shown at the next refresh takes one period.
+    """
+    if swapped is None or not order:
+        return None
+    index = bisect.bisect_right(order, (swapped, float("inf"))) - 1
+    if index < 0:
+        return None
+    record = records[order[index][1]]
+    elapsed = record["reply"] - record["request"]
+    if elapsed < 0:
+        return None
+    return {"sequence": record["sequence"], "cycles": -(-elapsed // record["refresh"])}
+
+
+def sequence_steps(presented):
+    """Count the steps between retrace counters in display order."""
+    steps = {}
+    previous = None
+    for _, sequence in sorted(presented):
+        if previous is not None:
+            step = sequence - previous
+            steps[step] = steps.get(step, 0) + 1
+        previous = sequence
+    return steps
+
+
 def frame_intervals(events, frequency, kind, input_ns, display_ns):
     """Interval values in milliseconds for one captured frame."""
     marks, receive = locate_marks(events, frequency, kind, input_ns, display_ns)
@@ -172,6 +248,10 @@ def run_breakdown(directory):
         kind: {key: [] for key in interval_keys(kind, receive[kind])} if receive[kind] else {}
         for kind in latencies
     }
+    records = presentation_records(events)
+    order = presentation_index(records)
+    presentation = {kind: {"cycles": {}, "frames": 0, "missing": 0} for kind in latencies}
+    presented = {kind: [] for kind in latencies}
     for sample in samples:
         kind, display_ns, input_ns = sample[0], sample[1], sample[2]
         if kind not in collected:
@@ -182,6 +262,17 @@ def run_breakdown(directory):
             value = values.get(key)
             if value is not None:
                 collected[kind][key].append(value)
+        marks, _ = locate_marks(events, frequency, kind, input_ns, display_ns)
+        shown = presentation_of_frame(order, records, marks.get("frame_swapped"))
+        if shown is None:
+            presentation[kind]["missing"] += 1
+            continue
+        presentation[kind]["frames"] += 1
+        cycles = shown["cycles"]
+        presentation[kind]["cycles"][cycles] = presentation[kind]["cycles"].get(cycles, 0) + 1
+        presented[kind].append((display_ns, shown["sequence"]))
+    for kind in latencies:
+        presentation[kind]["sequence_steps"] = sequence_steps(presented[kind])
     return {
         "directory": directory,
         "name": os.path.basename(os.path.normpath(directory)),
@@ -194,6 +285,7 @@ def run_breakdown(directory):
             for kind in collected
         },
         "receive": receive,
+        "presentation": presentation,
     }
 
 
@@ -224,6 +316,17 @@ def summarize(runs):
                 "per_run_ms": values,
                 "median_ms": statistics.median(present) if present else None,
             }
+    summary["presentation"] = {}
+    for kind in ("hover", "ink"):
+        merged = {"cycles": {}, "sequence_steps": {}, "frames": 0, "missing": 0}
+        for run in runs:
+            entry = run.get("presentation", {}).get(kind) or {}
+            for key in ("cycles", "sequence_steps"):
+                for value, count in entry.get(key, {}).items():
+                    merged[key][int(value)] = merged[key].get(int(value), 0) + count
+            merged["frames"] += entry.get("frames", 0)
+            merged["missing"] += entry.get("missing", 0)
+        summary["presentation"][kind] = merged
     return summary
 
 
@@ -257,7 +360,35 @@ def format_report(summary):
             row += "".join(" %8s" % format_value(value) for value in entry["per_run_ms"])
             row += " %10s %6d" % (format_value(entry["median_ms"]), entry["n"])
             lines.append(row)
+    lines.extend(presentation_report(summary.get("presentation") or {}))
     return "\n".join(lines)
+
+
+def presentation_report(presentation):
+    """Tables of the presentation cycles and the retrace counter steps."""
+    lines = []
+    for key, title in (("cycles", "presentation cycles"),
+                       ("sequence_steps", "presentation sequence steps")):
+        values = sorted({value for kind in ("hover", "ink")
+                         for value in (presentation.get(kind) or {}).get(key, {})})
+        if not values:
+            continue
+        lines.append(title)
+        lines.append("%12s %8s %8s" % (key, "hover", "ink"))
+        for value in values:
+            row = "%12d" % value
+            for kind in ("hover", "ink"):
+                row += " %8d" % (presentation.get(kind) or {}).get(key, {}).get(value, 0)
+            lines.append(row)
+        frames = "%12s" % "frames"
+        missing = "%12s" % "missing"
+        for kind in ("hover", "ink"):
+            entry = presentation.get(kind) or {}
+            frames += " %8d" % entry.get("frames", 0)
+            missing += " %8d" % entry.get("missing", 0)
+        lines.append(frames)
+        lines.append(missing)
+    return lines
 
 
 def main(argv=None):

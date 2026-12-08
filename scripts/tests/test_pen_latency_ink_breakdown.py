@@ -3,8 +3,8 @@
 """Contract of the interval breakdown in ink_breakdown.py.
 
 Synthetic probe marks fix the arithmetic of one displayed ink and one hover
-frame, the unrecorded projection_update of the immediate canvas, and the
-median of per-run interval medians.
+frame, the six intervals of the Linux mark order, the presentation cycles of
+a Wayland reply, and the median of per-run interval medians.
 """
 
 import importlib.util
@@ -40,7 +40,25 @@ def events_for(ink=True):
     }
 
 
+def present_events(request_ns=6_000_000, reply_ns=40_000_000,
+                   sequence=12_345, refresh_ns=16_000_000):
+    return {
+        "present_request": [(request_ns, 1.0, 0.0, 0)],
+        "present_sequence": [(reply_ns, 1.0, 0.0, sequence)],
+        "present_refresh": [(reply_ns, 1.0, 0.0, refresh_ns)],
+        "present_feedback": [(reply_ns, 1.0, 0.0, reply_ns)],
+    }
+
+
 class FrameIntervalsTest(unittest.TestCase):
+    def test_linux_mark_order_records_all_six_intervals(self):
+        events = events_for()
+        events["projection_update"] = [(int(5_000_000), 0.0, 0.0, 1)]
+        values = ink_breakdown.frame_intervals(events, FREQUENCY, "ink",
+                                               INPUT_NS, DISPLAY_NS)
+        self.assertEqual(len(values), 6)
+        self.assertTrue(all(value is not None for value in values.values()))
+
     def test_ink_chain_splits_every_interval(self):
         values = ink_breakdown.frame_intervals(events_for(), FREQUENCY, "ink",
                                                INPUT_NS, DISPLAY_NS)
@@ -75,6 +93,40 @@ class FrameIntervalsTest(unittest.TestCase):
         values = ink_breakdown.frame_intervals(events, FREQUENCY, "hover",
                                                INPUT_NS, DISPLAY_NS)
         self.assertEqual(values, {})
+
+
+class PresentationTest(unittest.TestCase):
+    def test_cycles_count_the_refresh_periods_from_the_commit(self):
+        records = ink_breakdown.presentation_records(present_events())
+        order = ink_breakdown.presentation_index(records)
+        shown = ink_breakdown.presentation_of_frame(order, records, 7_000_000)
+        self.assertEqual(shown["sequence"], 12_345)
+        self.assertEqual(shown["cycles"], 3)
+
+    def test_frame_without_a_reply_is_not_recorded(self):
+        records = ink_breakdown.presentation_records(
+            {"present_request": [(6_000_000, 1.0, 0.0, 0)]})
+        order = ink_breakdown.presentation_index(records)
+        self.assertIsNone(ink_breakdown.presentation_of_frame(order, records, 7_000_000))
+
+    def test_sequence_steps_follow_display_order(self):
+        steps = ink_breakdown.sequence_steps([(1, 100), (3, 101), (2, 100)])
+        self.assertEqual(steps, {0: 1, 1: 1})
+
+    def test_report_lists_the_cycle_distribution_of_both_kinds(self):
+        summary = ink_breakdown.summarize([
+            {"name": "a", "metrics": {"hover.input_to_capture": {}, "ink.input_to_capture": {}},
+             "intervals": {"hover": {}, "ink": {}},
+             "presentation": {"hover": {"cycles": {1: 2}, "sequence_steps": {1: 1},
+                                        "frames": 2, "missing": 0},
+                              "ink": {"cycles": {2: 3}, "sequence_steps": {2: 2},
+                                      "frames": 3, "missing": 1}}},
+        ])
+        report = "\n".join(ink_breakdown.presentation_report(summary["presentation"]))
+        self.assertIn("presentation cycles", report)
+        self.assertIn("presentation sequence steps", report)
+        self.assertIn("%12d %8d %8d" % (2, 0, 3), report)
+        self.assertIn("%12s %8d %8d" % ("frames", 2, 3), report)
 
 
 class SummaryTest(unittest.TestCase):
