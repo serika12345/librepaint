@@ -49,7 +49,10 @@ class QCoreApplication;
  * carries the kernel event time in extra (MotionEvent.getEventTimeNanos),
  * taken from the record that recordAndroidTouchEventTime stores for the
  * platform touch event, and android_ink_device records the same device
- * identity at a press. KisAndroidPresentationProbe (libs/ui/opengl) adds
+ * identity at a press. android_java_receive is written when the Activity
+ * receives a stylus touch event; its own time is that app delivery time and
+ * extra is the kernel event time, so the input to input manager interval
+ * separates into the platform delivery and the Qt delivery. KisAndroidPresentationProbe (libs/ui/opengl) adds
  * android_present_available, android_present_clock, android_timestamp_support,
  * android_compositor_timing (x = composite interval, y = composite-to-present
  * latency, extra = composite deadline, all in nanoseconds),

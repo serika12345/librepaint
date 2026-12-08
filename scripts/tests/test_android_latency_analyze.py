@@ -215,6 +215,18 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertEqual(result["ink"]["input_to_present"], [25.0, 29.0])
         self.assertEqual(result["stroke_start"]["input_to_present"], [25.0])
 
+    def test_java_receive_splits_the_input_delivery(self):
+        rows = ink_stroke_rows(first_kernel_ms=190, frames=1)
+        # The Activity receives the 190 ms kernel event at 194 ms and the input
+        # manager's ink mark follows at 200 ms.
+        rows.insert(1, (194 * MS, "android_java_receive", 0, 0, 190 * MS))
+        directory = os.path.join(self.temp.name, "run-12")
+        write_run(directory, rows, meta())
+        result = analyze_latency.collect(analyze_latency.load_run(directory))
+        self.assertEqual(result["ink"]["input_to_java"], [4.0])
+        self.assertEqual(result["ink"]["java_to_delivery"], [6.0])
+        self.assertEqual(result["ink"]["input_to_delivery"], [10.0])
+
     def test_frames_without_a_new_projection_are_excluded(self):
         rows = [(195 * MS, "stroke_begin", 0, 0, 7)]
         for index in range(6):

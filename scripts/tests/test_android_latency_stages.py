@@ -67,6 +67,17 @@ def plain_rows():
             if row[1] not in ("pacer_pull", "projection_pickup")]
 
 
+def java_receive_rows():
+    """The paced frame with the Activity's delivery of the ink event."""
+    kernel = 100 * MS
+    rows = []
+    for row in paced_rows():
+        if row[1] == "android_ink_input":
+            rows.append((104 * MS, "android_java_receive", 0, 0, kernel))
+        rows.append(row)
+    return rows
+
+
 def meta(pacing):
     return {"condition": "off", "warmup": "0",
             "env.LIBREPAINT_FRAME_PACING": pacing}
@@ -77,8 +88,10 @@ class StageSplitTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.paced = os.path.join(self.temp.name, "run-pace")
         self.plain = os.path.join(self.temp.name, "run-plain")
+        self.java = os.path.join(self.temp.name, "run-java")
         write_run(self.paced, paced_rows(), meta("1"))
         write_run(self.plain, plain_rows(), meta("0"))
+        write_run(self.java, java_receive_rows(), meta("1"))
 
     def tearDown(self):
         self.temp.cleanup()
@@ -109,6 +122,19 @@ class StageSplitTest(unittest.TestCase):
         self.assertAlmostEqual(stages["pickup_to_paint"], 1.0, places=3)
         self.assertAlmostEqual(stages["stroke_to_pull"], 5.0, places=3)
         self.assertAlmostEqual(stages["pull_to_projection"], 1.0, places=3)
+
+    def test_java_receive_splits_input_to_delivery(self):
+        # The Activity delivery at 104 ms splits the 6 ms kernel to input
+        # manager interval into 4 ms and 2 ms.
+        stages = self.samples(self.java)[0]["stages"]
+        self.assertNotIn("input_to_delivery", stages)
+        self.assertAlmostEqual(stages["input_to_java"], 4.0, places=3)
+        self.assertAlmostEqual(stages["java_to_delivery"], 2.0, places=3)
+        self.assertAlmostEqual(
+            sum(stages[name] for name in
+                analyze_latency.INK_STAGES + analyze_latency.JAVA_STAGES
+                if name in stages),
+            30.0, places=3)
 
     def test_plain_frame_has_no_pacer_sub_splits(self):
         stages = self.samples(self.plain)[0]["stages"]

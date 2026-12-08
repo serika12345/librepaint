@@ -13,6 +13,11 @@ here are:
 - android_ink_input: written when QTabletEvent reaches the input manager. The
   mark's own time is app delivery; extra is the kernel event time in
   nanoseconds (MotionEvent.getEventTimeNanos, recorded by MainActivity).
+- android_java_receive: written when the Activity receives a stylus touch
+  event. The mark's own time is that app delivery time; extra is the kernel
+  event time. The input_to_delivery interval of an ink sample splits into
+  input_to_java (kernel to the Activity) and java_to_delivery (the Activity to
+  the input manager) when this mark carries the sample's kernel time.
 - qt_tablet_move, outline_request, stroke_begin, stroke_paint, stroke_dab,
   projection_update, paintgl_begin, paintgl_end, frame_swapped.
 - android_frame_id: x = the EGL frame id of the frame just swapped.
@@ -119,6 +124,8 @@ HOVER_LINKS = (
 )
 INK_LINKS = (
     "input_to_delivery",
+    "input_to_java",
+    "java_to_delivery",
     "delivery_to_stroke",
     "stroke_to_projection",
     "projection_to_paint",
@@ -154,6 +161,9 @@ INK_STAGES = (
 )
 # Sub-splits that only a run with the frame pacer records.
 PACED_STAGES = ("projection_to_pickup", "pickup_to_paint")
+# Sub-splits of input_to_delivery that only a run which records the Activity's
+# delivery has. They replace input_to_delivery in the stage split.
+JAVA_STAGES = ("input_to_java", "java_to_delivery")
 PULL_STAGES = ("stroke_to_pull", "pull_to_projection")
 # Offsets of the frame marks from the compositor's requested present time.
 # A negative value means the mark is before that time, a positive one after.
@@ -201,6 +211,21 @@ def first_at_or_after(entries, time, limit=MATCH_LIMIT_NS):
 def entry_before(entries, times, limit):
     index = bisect.bisect_right(times, limit) - 1
     return entries[index] if index >= 0 else None
+
+
+def java_receive_before(run, kernel_ns, delivery, limit=MATCH_LIMIT_NS):
+    """Return the Activity's delivery time of the event with kernel_ns.
+
+    The ink mark is written after the Activity has received the same platform
+    event, so the matching Activity mark is the last one at or before it.
+    """
+    times = run["java_receives"].get(kernel_ns)
+    if not times:
+        return None
+    index = bisect.bisect_right(times, delivery) - 1
+    if index < 0 or delivery - times[index] > limit:
+        return None
+    return times[index]
 
 
 def contact_spans(events):
@@ -306,6 +331,13 @@ def load_run(directory):
     frame_swaps = events.get("frame_swapped", [])
     missing = len(events.get("android_present_missing", []))
 
+    # The Activity's delivery of one kernel event time. A stylus press can
+    # reach the Activity once with a given kernel time, so the times of one
+    # kernel time are kept in order for the lookup before the ink mark.
+    java_receives = collections.defaultdict(list)
+    for entry in events.get("android_java_receive", []):
+        java_receives[int(entry[3])].append(entry[0])
+
     run = {
         "directory": directory,
         "name": os.path.basename(os.path.normpath(directory)),
@@ -313,6 +345,7 @@ def load_run(directory):
         "events": events,
         "times": {event: [entry[0] for entry in entries]
                   for event, entries in events.items()},
+        "java_receives": java_receives,
         "ticks_per_ms": ticks_per_ms,
         "presents": presents,
         "compose_starts": compose_starts,
@@ -488,6 +521,7 @@ def ink_frame_samples(run):
         if not 0 <= display - kernel_ns <= LINK_LIMIT_NS:
             unmatched += 1
             continue
+        java_receive = java_receive_before(run, kernel_ns, delivery[0])
 
         new_projection = update[0] != last_update
         if new_projection:
@@ -508,6 +542,9 @@ def ink_frame_samples(run):
             "swap_to_present": (display - swap) / 1e6,
             "input_to_present": (display - kernel_ns) / 1e6,
         }
+        if java_receive is not None:
+            values["input_to_java"] = (java_receive - kernel_ns) / 1e6
+            values["java_to_delivery"] = (delivery[0] - java_receive) / 1e6
         latch = present["latch_ns"]
         compose = run["compose_starts"].get(frame_id)
         if 0 < latch and swap <= latch <= display:
@@ -599,6 +636,12 @@ def stage_samples(run):
             "swap_to_latch": (latch - swap) / 1e6,
             "latch_to_present": (present["present_ns"] - latch) / 1e6,
         }
+        # A run that records the Activity's delivery splits the input to
+        # input manager interval at that mark instead of keeping it whole.
+        if "input_to_java" in sample["values"]:
+            stages.pop("input_to_delivery")
+            stages["input_to_java"] = sample["values"]["input_to_java"]
+            stages["java_to_delivery"] = sample["values"]["java_to_delivery"]
 
         pickup = first_time_at_or_after(pickup_times, update)
         if pickup is not None and pickup <= begin:
@@ -631,7 +674,7 @@ def stage_samples(run):
 def describe_stages(samples):
     """Return {stage: statistic} plus the requested-present offsets."""
     described = {}
-    for name in INK_STAGES + PACED_STAGES + PULL_STAGES:
+    for name in INK_STAGES + JAVA_STAGES + PACED_STAGES + PULL_STAGES:
         values = [sample["stages"][name] for sample in samples
                   if name in sample["stages"]]
         described[name] = analyze.describe(values)
@@ -686,7 +729,7 @@ def print_stages(runs, group_env=""):
         stages = entry["stages"]
         print("      %-30s %6s %8s %8s %7s %7s" % (
             "mark", "n", "p50", "p95", "p50/p", "p95/p"))
-        for name in INK_STAGES + PACED_STAGES + PULL_STAGES + DEADLINE_OFFSETS:
+        for name in INK_STAGES + JAVA_STAGES + PACED_STAGES + PULL_STAGES + DEADLINE_OFFSETS:
             stat = stages[name]
             if not stat.get("n"):
                 continue

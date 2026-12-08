@@ -239,6 +239,10 @@ Java_org_krita_android_JNIWrappers_recordStylusEventTime(JNIEnv *,
                                                          jlong eventTimeMs,
                                                          jlong eventTimeNanos)
 {
+    // The activity has just received the event: the mark's own time is that
+    // app delivery time and extra is the kernel event time.
+    KisLatencyProbe::mark("android_java_receive", 0.0, 0.0,
+                          qint64(eventTimeNanos));
     KisLatencyProbe::recordAndroidTouchEventTime(qint64(eventTimeMs),
                                                  qint64(eventTimeNanos));
 }
