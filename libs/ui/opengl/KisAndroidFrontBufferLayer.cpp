@@ -204,6 +204,12 @@ bool KisAndroidFrontBufferLayer::ensure(QWindow *surface, const QSize &pixelSize
         logAllocation(ok);
     }
 
+    if (ok) {
+        // The analyzer needs the buffer height in the same pixels as the
+        // front_write marks to place the written row in the scan.
+        KisLatencyProbe::mark("front_buffer_size", m_width, m_height);
+    }
+
     if (!ok) {
         release();
     }

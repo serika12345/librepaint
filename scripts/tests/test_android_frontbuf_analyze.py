@@ -129,6 +129,16 @@ class FrontbufAnalyzeTest(unittest.TestCase):
         self.assertEqual(displays, [])
         self.assertEqual(unmatched, 1)
 
+    def test_bufferHeightComesFromThePrototypeMark(self):
+        events = events_from_rows([
+            (0, "front_buffer_size", 1000, 500, 0),
+            (0, "android_egl_surface", 1000, 1000, 0),
+        ])
+        self.assertEqual(frontbuf_analyze.front_buffer_height(events), 500)
+        events = events_from_rows([(0, "android_egl_surface", 1000, 1000, 0)])
+        self.assertEqual(frontbuf_analyze.front_buffer_height(events), 1000)
+        self.assertEqual(frontbuf_analyze.front_buffer_height({}), 0)
+
     def test_reportsTheAllocationLineAndTheNormalInkPath(self):
         run_dir = os.path.join(self.temp.name, "run-01")
         rows = frame_rows(0, 6, 10) + [

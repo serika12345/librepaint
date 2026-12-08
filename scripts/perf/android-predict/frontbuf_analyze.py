@@ -28,7 +28,9 @@ The report has two distributions:
    pacer_arm carries the microseconds to the target vertical blank in y and
    pacer_issue in x. The period is the median distance between the frame
    times and the phase is their earliest time. The canvas height in buffer
-   pixels is the android_egl_surface y.
+   pixels is the front_buffer_size mark that the prototype writes when it
+   allocates the buffer; android_egl_surface answers for a run that has no
+   such mark.
 
 The estimate treats the canvas as starting at the top of the display: a
 canvas that sits below a toolbar scans its rows later by the offset of the
@@ -68,11 +70,16 @@ def vblank_times(events):
     """Return the AChoreographer frame times that the pacer planned around."""
     times = []
     for entry in events.get("pacer_arm", []):
-        # y = microseconds from the mark to the target vertical blank.
-        times.append(int(entry[0]) + int(round(entry[2] * 1000.0)))
+        # y = microseconds from the mark to the target vertical blank. A plan
+        # that has no display timing records 0 there.
+        micros = entry[2]
+        if 0 <= micros <= FRAME_PERIOD_RANGE_NS[1] / 1000:
+            times.append(int(entry[0]) + int(round(micros * 1000.0)))
     for entry in events.get("pacer_issue", []):
         # x = microseconds from the mark to the target vertical blank.
-        times.append(int(entry[0]) + int(round(entry[1] * 1000.0)))
+        micros = entry[1]
+        if 0 <= micros <= FRAME_PERIOD_RANGE_NS[1] / 1000:
+            times.append(int(entry[0]) + int(round(micros * 1000.0)))
     return sorted(times)
 
 
@@ -100,7 +107,14 @@ def estimate_display_time_ns(write_time_ns, row_fraction, anchor_ns, period_ns):
 
 
 def front_buffer_height(events):
-    """Return the canvas height in buffer pixels, or 0."""
+    """Return the canvas height in buffer pixels, or 0.
+
+    front_buffer_size is the prototype's own allocation; android_egl_surface
+    is the fallback for a run whose log predates the mark.
+    """
+    surfaces = events.get("front_buffer_size", [])
+    if surfaces:
+        return int(surfaces[-1][2])
     surfaces = events.get("android_egl_surface", [])
     return int(surfaces[-1][2]) if surfaces else 0
 
