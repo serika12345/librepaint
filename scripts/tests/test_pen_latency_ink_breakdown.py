@@ -100,6 +100,40 @@ class FrameIntervalsTest(unittest.TestCase):
         self.assertAlmostEqual(values["canvas_update_signal_to_projection_update"], 0.3)
         self.assertAlmostEqual(values["stroke_paint_to_projection_update"], 2.0)
 
+    def test_breakdown_splits_the_update_queue_wait(self):
+        events = events_for()
+        events.update({
+            "stroke_job_start": [mark(3.5)],
+            "update_enqueue": [mark(3.6)],
+            "stroke_job_end": [mark(4.0)],
+            "projection_merge_queued": [mark(4.05)],
+            "projection_merge_enter": [mark(4.15)],
+            "projection_merge_start": [mark(4.2)],
+        })
+        values = ink_breakdown.frame_intervals(events, FREQUENCY, "ink",
+                                               INPUT_NS, DISPLAY_NS)
+        self.assertAlmostEqual(values["stroke_job_start_to_update_enqueue"], 0.1)
+        self.assertAlmostEqual(values["update_enqueue_to_stroke_job_end"], 0.4)
+        self.assertAlmostEqual(values["stroke_job_end_to_projection_merge_queued"], 0.05)
+        self.assertAlmostEqual(values["projection_merge_queued_to_projection_merge_enter"], 0.1)
+        self.assertAlmostEqual(values["projection_merge_enter_to_projection_merge_start"], 0.05)
+
+    def test_repeated_scheduler_marks_stay_out_of_the_chain(self):
+        events = events_for()
+        events.update({
+            "stroke_job_start": [mark(3.5)],
+            "stroke_job_end": [mark(4.0)],
+            "projection_merge_start": [mark(4.2)],
+            "update_hold": [mark(4.1)],
+            "update_deferred": [mark(4.1)],
+        })
+        values = ink_breakdown.frame_intervals(events, FREQUENCY, "ink",
+                                               INPUT_NS, DISPLAY_NS)
+        keys = ink_breakdown.interval_keys("ink", "qt_mouse_move")
+        self.assertNotIn("update_hold", " ".join(keys))
+        self.assertNotIn("update_deferred", " ".join(keys))
+        self.assertAlmostEqual(values["stroke_job_end_to_projection_merge_start"], 0.2)
+
     def test_breakdown_spans_a_missing_merge_mark(self):
         events = events_for()
         events.update({

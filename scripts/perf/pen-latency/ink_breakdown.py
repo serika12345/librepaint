@@ -59,9 +59,12 @@ CHAIN_MARKERS = ("stroke_paint", "projection_update", "outline_request",
                  "paintgl_begin", "frame_swapped")
 
 # The marks inside stroke_paint -> projection_update of an ink frame: the
-# stroke job, the projection merge and the canvas notification. They split
-# the interval into the steps the application controls.
-INK_BREAKDOWN_MARKERS = ("stroke_job_start", "stroke_job_end",
+# stroke job, the update queue and the updater thread. They split the interval
+# into the steps the application controls. update_enqueue precedes the end of
+# the stroke job that requested the update; update_hold and update_deferred
+# repeat for every scheduler pass, so they stay out of the chain.
+INK_BREAKDOWN_MARKERS = ("stroke_job_start", "update_enqueue", "stroke_job_end",
+                         "projection_merge_queued", "projection_merge_enter",
                          "projection_merge_start", "projection_merge_end",
                          "canvas_update_signal")
 
