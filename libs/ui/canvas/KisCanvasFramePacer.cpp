@@ -15,6 +15,9 @@
 #include <chrono>
 #include <utility>
 
+#if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
+#include "KisAppleDisplayTiming.h"
+#endif
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
@@ -170,12 +173,13 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
     qint64 vblank = 0;
     qint64 period = 0;
     if (timing->vblank(&vblank, &period)) return timing;
+#elif defined(Q_OS_IOS) || defined(Q_OS_MACOS)
+    if (std::unique_ptr<KisDisplayTiming> timing =
+            KisAppleDisplayTiming::create({})) {
+        return timing;
+    }
 #endif
-    // Other platforms keep the unpaced canvas until their display timing is
-    // read (Core Video display link). Linux Wayland keeps it unpaced: waiting
-    // for the compositor's frame callback or pacer target added about one
-    // refresh (Issue #108, 2026-12-07), and drawing as soon as input arrives
-    // is the fastest path there.
+    // Other platforms keep the unpaced canvas.
     return nullptr;
 }
 

@@ -2410,6 +2410,18 @@ if(IOS)
     )
 endif()
 
+if(APPLE)
+    # CADisplayLink gives KisCanvasFramePacer the refresh grid on iOS and
+    # macOS 14 and later.
+    target_sources(kritaapplicationui PRIVATE canvas/KisAppleDisplayTiming.mm)
+    find_library(QUARTZCORE_LIBRARY QuartzCore)
+    target_link_libraries(kritaapplicationui PRIVATE ${QUARTZCORE_LIBRARY})
+    if(IOS)
+        find_library(UIKIT_LIBRARY UIKit)
+        target_link_libraries(kritaapplicationui PRIVATE ${UIKIT_LIBRARY})
+    endif()
+endif()
+
 target_sources(kritaapplicationui
   PRIVATE
     resources/kis_abstract_resources.h
