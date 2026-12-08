@@ -38,6 +38,12 @@ KRITAGLOBAL_EXPORT bool maximizeWindow();
 KRITAGLOBAL_EXPORT bool disableMoveCompression();
 /// H7 (no ANGLE): "desktop", "angle" or "auto"; empty keeps the kritarc value.
 KRITAGLOBAL_EXPORT QString openGLRenderer();
+/// Ink in-app delay: the shortest period in milliseconds between two writes
+/// of rendered dabs into the layer (LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS, 1 to
+/// 100); -1 keeps the normal 10 ms of the pixel brush and the 40 ms of the
+/// first update of a stroke. Removal condition: remove the variable after the
+/// ink6-lin result settles the default minimum period.
+KRITAGLOBAL_EXPORT int brushMinUpdatePeriodMs();
 /// Ink in-app delay: frame pacing of the canvas (LIBREPAINT_FRAME_PACING);
 /// 0 turns it off, 1 turns it on, -1 keeps the platform default (on where
 /// the display timing is known). Removal condition: when the ink
@@ -58,6 +64,7 @@ KRITAGLOBAL_EXPORT int readSwapInterval();
 KRITAGLOBAL_EXPORT bool readMaximizeWindow();
 KRITAGLOBAL_EXPORT bool readDisableMoveCompression();
 KRITAGLOBAL_EXPORT QString readOpenGLRenderer();
+KRITAGLOBAL_EXPORT int readBrushMinUpdatePeriodMs();
 KRITAGLOBAL_EXPORT int readFramePacing();
 KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
 }

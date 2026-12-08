@@ -57,6 +57,13 @@ QString readOpenGLRenderer()
     return QString();
 }
 
+int readBrushMinUpdatePeriodMs()
+{
+    if (!isSet("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS")) return -1;
+    const int value = integerValue("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS", -1);
+    return value >= 1 && value <= 100 ? value : -1;
+}
+
 int readFramePacing()
 {
     const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING").trimmed().toLower();
@@ -100,6 +107,12 @@ bool disableMoveCompression()
 QString openGLRenderer()
 {
     static const QString value = Detail::readOpenGLRenderer();
+    return value;
+}
+
+int brushMinUpdatePeriodMs()
+{
+    static const int value = Detail::readBrushMinUpdatePeriodMs();
     return value;
 }
 
