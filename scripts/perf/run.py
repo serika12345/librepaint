@@ -53,9 +53,16 @@ the early stop of a target that failed twice in a row for the same reason, the
 settle of every window and the exit code at the end (format:
 scripts/perf/events_log.py). A target whose window counted fewer runs than the
 scenario's "runs" is reported on standard error as an anomaly, and the exit
-code is 4. A run whose recorded % Processor Performance stayed below 70 % is
+code is 4. A run that detected no ink, or fewer than half of the ink frames of
+the baseline run of its "before" target, measured a canvas that did not show
+the strokes; it is reported as an anomaly and the measurement stops with the
+exit code 3 (--analyze-only reports the same anomaly). A run whose recorded
+% Processor Performance stayed below 70 % is
 counted; when three such runs arrive in a row across targets, the group stops
-with an anomaly on standard error and the exit code 5.
+with an anomaly on standard error and the exit code 5. A run whose
+surface-state.csv recorded a during sample without AC power (Win32_Battery
+BatteryStatus other than 2) is left out of the aggregation; two such runs in a
+row stop the group with an anomaly on standard error and the exit code 6.
 
 The first "warmup_runs" successful runs of a target are measured but left out
 of the aggregation. The aggregation uses the last "runs" usable runs (the
@@ -263,6 +270,11 @@ def run_detail(run_root, host, target, started):
         state, median("hover.input_to_capture"), median("ink.input_to_capture"))
 
 
+def has_capture(path):
+    """Whether the run wrote the capture.csv that the analysis reads."""
+    return bool(path) and os.path.exists(os.path.join(path, "capture.csv"))
+
+
 def run_anomalies(path):
     """Problems of a run's capture that stop the measurement.
 
@@ -273,13 +285,85 @@ def run_anomalies(path):
     the run's "excluded" note, so --analyze-only keeps the run out of the
     aggregation instead of stopping the measurement.
     """
-    if not path or not os.path.exists(os.path.join(path, "capture.csv")):
+    if not has_capture(path):
         return []
     result = capture_analyze.analyze_run(path)
     found = ["ink missing: %s" % band for band in result.get("ink_missing") or []]
     if result.get("ink_calibration_disagrees"):
         found.append("ink dwell offsets disagree: spread %.0f px over %d dwells" % (
             result["calibration"]["ink"]["spread_px"], result["calibration"]["ink"]["n"]))
+    return found
+
+
+def ink_detections(run):
+    """The number of capture frames of one run that showed the injected ink.
+
+    A run whose canvas does not show the image, for example a checkerboard
+    instead of the white paper, records no ink frame for the stroke bands.
+    Such a run measures no pen path, so its latency must not be judged.
+    """
+    stat = (run.get("metrics") or {}).get("ink.input_to_capture") or {}
+    return number_or_none(stat.get("n")) or 0
+
+
+def ink_detection_anomalies(run, baseline_run):
+    """Return why a run's ink detection is too low to judge, or [].
+
+    A run without any ink detection, or with fewer than half of the ink frames
+    of the baseline run it is paired with, did not draw the strokes. The
+    baseline run is the counted run of the target's "before" target; a target
+    without one is only judged for the zero case.
+    """
+    detections = ink_detections(run)
+    if detections == 0:
+        return ["no ink detected in the capture"]
+    baseline = ink_detections(baseline_run) if baseline_run is not None else 0
+    if baseline and detections * 2 < baseline:
+        return ["ink detected in %d frames, less than half of the baseline run's %d" % (
+            detections, baseline)]
+    return []
+
+
+def comparison_runs(data):
+    """The runs that comparison_units pairs for one target.
+
+    summarize drops the warm-up runs first and then the runs that another
+    reason excluded or that ran at a low processor performance. The ink check
+    uses the same list, so a run that the comparison leaves out does not shift
+    the baseline of the runs that remain.
+    """
+    runs = data.get("runs") if isinstance(data.get("runs"), list) else []
+    return usable_runs({"runs": [run for run in runs if not run.get("warmup")]})
+
+
+def ink_anomalies(summary, hosts, scenario):
+    """Return (host, target, run name, message) of the runs with too little ink.
+
+    The baseline of an after target is its before target's run at the same
+    index of comparison_runs, which is the pairing of comparison_units. A
+    target without a "before" target is judged for the zero case only. A
+    scenario that does not measure ink has no such anomaly.
+    """
+    if "ink.input_to_capture" not in scenario["metrics"]:
+        return []
+    found = []
+    for host in hosts:
+        entry = (summary.get("hosts") or {}).get(host.get("name")) or {}
+        pairs = before_pairs(host)
+        counted = {target: comparison_runs(data)
+                   for target, data in (entry.get("targets") or {}).items()}
+        for target, before in pairs.items():
+            baseline = counted.get(before) or []
+            for index, run in enumerate(counted.get(target) or []):
+                for message in ink_detection_anomalies(
+                        run, baseline[index] if index < len(baseline) else None):
+                    found.append((host.get("name"), target, run.get("name", "?"), message))
+        for target, runs in counted.items():
+            if target in pairs:
+                continue
+            for run in runs:
+                for message in ink_detection_anomalies(run, None):
+                    found.append((host.get("name"), target, run.get("name", "?"), message))
     return found
 
 
@@ -379,6 +463,7 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
     successes = {key: 0 for key in kinds}
     records = {key: [] for key in kinds}
     low_streak = 0
+    battery_streak = 0
 
     def counted(key):
         """The target's usable records, as summarize counts them."""
@@ -438,30 +523,59 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                     status = run_command(collect)
                 if status == 0:
                     previous_reason.pop(key, None)
-                    successes[key] += 1
                     path = latest_run_dir(run_root, host, target, started)
                     if path:
                         measured[host["name"]].add(os.path.basename(path))
-                    anomalies = run_anomalies(path)
-                    if anomalies:
-                        for anomaly in anomalies:
+                    off_ac = battery_off_ac_anomalies(path) if path else []
+                    if off_ac:
+                        for anomaly in off_ac:
                             print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
                                   file=sys.stderr)
-                        raise SystemExit(3)
-                    if path:
-                        record = run_record(path, host, scenario)
-                        record["start"] = number
-                        if successes[key] > warmup_runs:
-                            records[key].append(record)
-                        low_streak = device_low_streak(low_streak, record)
-                        if low_streak >= DEVICE_LOW_STOP_RUNS:
-                            state = record.get("surface_state") or {}
-                            print("ANOMALY processor performance low in %d consecutive runs: "
-                                  "%s %s%%" % (
-                                      low_streak, target["name"],
-                                      state.get("during_min_processor_performance_pct")),
-                                  file=sys.stderr)
-                            raise SystemExit(5)
+                        battery_streak += 1
+                        if battery_streak >= BATTERY_OFF_AC_STOP_RUNS:
+                            raise SystemExit(6)
+                    else:
+                        battery_streak = 0
+                        successes[key] += 1
+                        anomalies = run_anomalies(path)
+                        if anomalies:
+                            for anomaly in anomalies:
+                                print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
+                                      file=sys.stderr)
+                            raise SystemExit(3)
+                        if path:
+                            record = run_record(path, host, scenario)
+                            record["start"] = number
+                            baseline_run = None
+                            will_be_counted = (
+                                successes[key] > warmup_runs
+                                and record.get("excluded") is None
+                                and not device_performance_low(record))
+                            if will_be_counted and before_of.get(key):
+                                baseline_runs = counted(before_of[key])
+                                index = len(counted(key))
+                                if index < len(baseline_runs):
+                                    baseline_run = baseline_runs[index]
+                            anomalies = (ink_detection_anomalies(record, baseline_run)
+                                         if has_capture(path)
+                                         and "ink.input_to_capture" in scenario["metrics"]
+                                         and record.get("excluded") is None else [])
+                            if anomalies:
+                                for anomaly in anomalies:
+                                    print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
+                                          file=sys.stderr)
+                                raise SystemExit(3)
+                            if successes[key] > warmup_runs:
+                                records[key].append(record)
+                            low_streak = device_low_streak(low_streak, record)
+                            if low_streak >= DEVICE_LOW_STOP_RUNS:
+                                state = record.get("surface_state") or {}
+                                print("ANOMALY processor performance low in %d consecutive runs: "
+                                      "%s %s%%" % (
+                                          low_streak, target["name"],
+                                          state.get("during_min_processor_performance_pct")),
+                                      file=sys.stderr)
+                                raise SystemExit(5)
                     if events:
                         events_log.write(events, "target-done", label, target["name"], number,
                                          run_detail(run_root, host, target, started))
@@ -794,7 +908,8 @@ def device_low_streak(previous, run):
 def usable_runs(data):
     """Runs of one target that took part in the measurement and can be aggregated."""
     return [run for run in data.get("runs", [])
-            if not run_excluded(run) and not device_performance_low(run)]
+            if not run_excluded(run) and not device_performance_low(run)
+            and not run_on_battery(run)]
 
 
 def metric_needs_presentmon(metric):
@@ -872,6 +987,64 @@ def during_performance_readings(path):
             else:
                 readings.append(value)
     return readings, missing
+
+
+# Win32_Battery.BatteryStatus 2 means the system has access to AC. The runner
+# writes one surface-state.csv row per sample, so a during row with any other
+# value (including a failed read) leaves the run without a verified AC state.
+BATTERY_STATUS_ON_AC = "2"
+
+# Two runs in a row measured without AC power mean the device is on battery,
+# not the version under test. The group stops instead of measuring a state that
+# cannot be compared with the earlier sessions (2026-12-07).
+BATTERY_OFF_AC_STOP_RUNS = 2
+
+
+def battery_power(path):
+    """Return (during samples, off-AC samples, off-AC statuses) of one run.
+
+    None means the runner wrote no surface-state.csv (Linux, macOS, an older
+    runner or surface_state off), so the run is not judged by its power state.
+    """
+    csv_path = os.path.join(path, "surface-state.csv")
+    if not os.path.exists(csv_path):
+        return None
+    rows = []
+    with open(csv_path, encoding="utf-8", errors="replace") as handle:
+        reader = csv.DictReader(handle)
+        if "battery_status" not in (reader.fieldnames or []):
+            # An older runner wrote the file without the power columns; its
+            # runs stay usable because the state cannot be read from them.
+            return None
+        for row in reader:
+            if row.get("phase") == "during":
+                rows.append(row)
+    off_ac = [row for row in rows
+              if (row.get("battery_status") or "").strip() != BATTERY_STATUS_ON_AC]
+    statuses = sorted({(row.get("battery_status") or "").strip() or "unavailable"
+                       for row in off_ac})
+    return len(rows), len(off_ac), statuses
+
+
+def battery_off_ac_anomalies(path):
+    """Return why a run measured without AC power, or [].
+
+    The check reads the during rows of surface-state.csv. A run without that
+    file stays usable, as do runs whose every during sample reported AC.
+    """
+    recorded = battery_power(path)
+    if not recorded:
+        return []
+    total, off_ac, statuses = recorded
+    if not off_ac:
+        return []
+    return ["run measured without AC power: BatteryStatus %s in %d of %d samples" % (
+        ", ".join(statuses), off_ac, total)]
+
+
+def run_on_battery(run):
+    """Whether the run recorded a during sample without AC power."""
+    return (number_or_none(run.get("battery_off_ac_samples")) or 0) > 0
 
 
 def surface_state(path):
@@ -1341,6 +1514,7 @@ def run_record(path, host, scenario):
         result = capture_analyze.analyze_run(path)
     else:
         result = {}
+    battery = battery_power(path)
     return {
         "name": os.path.basename(path),
         "metrics": {metric: capture_metric(result.get(metric, {"n": 0}), metric, offset)
@@ -1351,6 +1525,9 @@ def run_record(path, host, scenario):
         "foreground_inject": result.get("foreground_inject", {}),
         "excluded": result.get("excluded"),
         "surface_state": surface_state(path),
+        "battery_during_samples": battery[0] if battery else 0,
+        "battery_off_ac_samples": battery[1] if battery else 0,
+        "battery_off_ac_statuses": battery[2] if battery else [],
         "thread_cpu": thread_cpu.summarize(path),
         "power": power.summarize(path),
         "power_state": power_state(path),
@@ -1405,6 +1582,7 @@ def summarize(run_root, hosts, scenario):
             data["device_low"] = sum(
                 1 for run in measured
                 if not run_excluded(run) and device_performance_low(run))
+            data["battery_off_ac"] = sum(1 for run in measured if run_on_battery(run))
             data["device_readings_missing"] = sum(
                 1 for run in measured
                 if (number_or_none((run.get("surface_state") or {}).get("during_readings_missing")) or 0) > 0)
@@ -1956,6 +2134,11 @@ def main(argv):
               file=sys.stderr)
     if short:
         status = 4
+    ink_found = ink_anomalies(summary, hosts, scenario)
+    for host, target, run, message in ink_found:
+        print("ANOMALY %s (%s/%s %s)" % (message, host, target, run), file=sys.stderr)
+    if ink_found and status < 3:
+        status = 3
     if events:
         events_log.write(events, "run-done", args.label, "-", "-", str(status))
     return status

@@ -1480,9 +1480,9 @@ try {
                     foreach ($row in $powerRows) {
                         $online = ([string]$row.power_online).Trim()
                         $charging = ([string]$row.charging).Trim()
-                        $status = ([string]$row.battery_status).Trim()
+                        $batteryStatus = ([string]$row.battery_status).Trim()
                         if ($online -in @('True', '1') -or $charging -in @('True', '1') -or
-                            $status -in @('2', '6', '7', '8', '9')) {
+                            $batteryStatus -in @('2', '6', '7', '8', '9')) {
                             $powerAc = 1
                         }
                     }

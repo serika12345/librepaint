@@ -420,17 +420,18 @@ L1の仮説は、同じ版のまま環境変数で切り替える。変数がな
 | `LIBREPAINT_L1_SWAP_INTERVAL` | H3（垂直同期） | 0または1 | サーフェスの交換間隔を上書きする |
 | `LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION` | H5（ホバーの間引き） | 1 | 10msの移動イベントの圧縮を通さない（`tabletEventsDelay=0`はkritarcで設定する） |
 | `LIBREPAINT_L1_OPENGL_RENDERER` | H7（フォークなし・ANGLEを使わないOpenGL） | `desktop`/`angle`/`auto` | kritarcの`OpenGLRenderer`を上書きする。正式版Qtの版は別の構築で測る |
-| `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSでは切り替えに関係なく元の動作になる。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_pull_lead`、`pacer_pull_late`、`pacer_issue`、`dwm_timing`を出す。`pacer_pull_late`のxには、タイマーの期限より0.5msを超えて遅れた引き込みの遅れをマイクロ秒で出し、extraにはGUIスレッドが期限の時点でイベントループで待っていたとき0、GUIスレッドが作業中だったとき1を出す。`pacer_pull_lead`のxには、その引き込みを計画するときに期限より早めた量をマイクロ秒で出し、yにはその量の元にしたタイマーだけの起き遅れの標本の数を出す。リードはGUIスレッドが期限の時点でイベントループで待っていた引き込みの起き遅れだけのP90から求め、GUIスレッドが作業中だった引き込みの遅れは除く。`pacer_arm`のextraには、最後の垂直同期から目標までの周期の数を出し、発行の予定を組み直したときは-1を出す |
+| `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSとLinuxのWaylandでは、切り替えに関係なくペーサーを作らない。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_pull_lead`、`pacer_pull_late`、`pacer_issue`、`dwm_timing`を出す。`pacer_pull_late`のxには、タイマーの期限より0.5msを超えて遅れた引き込みの遅れをマイクロ秒で出し、extraにはGUIスレッドが期限の時点でイベントループで待っていたとき0、GUIスレッドが作業中だったとき1を出す。`pacer_pull_lead`のxには、その引き込みを計画するときに期限より早めた量をマイクロ秒で出し、yにはその量の元にしたタイマーだけの起き遅れの標本の数を出す。リードはGUIスレッドが期限の時点でイベントループで待っていた引き込みの起き遅れだけのP90から求め、GUIスレッドが作業中だった引き込みの遅れは除く。`pacer_arm`のextraには、最後の垂直同期から目標までの周期の数を出し、発行の予定を組み直したときは-1を出す |
 | `LIBREPAINT_FRAME_PACING_MARGIN_US` | 表示の周期に合わせた描画 | 0〜16000 | 描画の終わりの見込みと垂直同期の間に空ける時間をマイクロ秒で上書きする。既定は1000である |
 | `LIBREPAINT_FRAME_PACING_TEST_PERIOD_US` | 表示の周期に合わせた描画の検査 | 正の整数 | 指定した周期をマイクロ秒で持つ擬似の垂直同期を単調時計の上に作り、周期を読めないOSでもペーサーを動かす。開発機でメモリの検査ツールを使ってペーサーを検査するために使う。LinuxとmacOSで表示の周期を読むようになったら削除する |
-| `LIBREPAINT_CANVAS_CHILD_WINDOW` | キャンバスの子ウィンドウ | `1` | OpenGLのキャンバスをQOpenGLWidgetの代わりにネイティブの子ウィンドウへ描く。子ウィンドウは`KisOpenGLChildWindowCanvas`が持ち、`KisCanvasSurfaceWindow`がそのサーフェスになる。LinuxのWaylandではこの子ウィンドウのキャンバスをコンポジターのフレームコールバックで描き、ペーサーを持たない。既定ではQOpenGLWidgetの経路を使う。iOSではこの切り替えを用意しない。Windows、macOS、LinuxのWaylandで子ウィンドウのキャンバスを計測して既定にした時点でこの切り替えとQOpenGLWidgetの経路を削除する |
+| `LIBREPAINT_CANVAS_CHILD_WINDOW` | キャンバスの子ウィンドウ | `1` | OpenGLのキャンバスをQOpenGLWidgetの代わりにネイティブの子ウィンドウへ描く。子ウィンドウは`KisOpenGLChildWindowCanvas`が持ち、`KisCanvasSurfaceWindow`がそのサーフェスになる。LinuxのWaylandでは、この子ウィンドウのキャンバスを更新が届くとすぐに描く。1回のイベントループのターンで届いた複数の更新は1回の描画にまとめ、フレームコールバックとペーサーを待たない。交換間隔は0にする。既定ではQOpenGLWidgetの経路を使う。iOSではこの切り替えを用意しない。Windows、macOS、LinuxのWaylandで子ウィンドウのキャンバスを計測して既定にした時点でこの切り替えとQOpenGLWidgetの経路を削除する |
+| `LIBREPAINT_WINDOWS_DXGI_FLIP` | Windowsの提示の経路 | `1` | Windowsの子ウィンドウのキャンバスの提示をDXGIのフリップモデルのスワップチェーンにする。既定ではWGLの`SwapBuffers`で提示する。2026-12-07の計測では、DXGIの経路はWGLの経路よりホバーが18.5ms、インクが9.0ms遅かった。選んだ経路は標準エラーに`Canvas present path:`の行として出し、時刻記録の`dxgi_present_path`に残す |
 
 
 `LIBREPAINT_LATENCY_LOG`がある起動では、コンテキストとGPUオブジェクトの回数を`probe.csv`の印で数える。`gl_make_current`と`gl_done_current`はアプリが呼んだ回である。`gl_make_current`のextraは、bit 1が既にcurrent、bit 2がキャンバスのロック、bit 4が元のコンテキストへの復帰を表す。`gl_done_current`のextraは、bit 1が元のコンテキストがない場合の`doneCurrent`を表す。Qtの中の`makeCurrent`は印を置けないため、`paintgl_begin`を描画の1回、`canvas_about_to_compose`を合成の1回として数える。`gpu_texture_create`/`destroy`/`image`、`gpu_buffer_create`/`destroy`/`allocate`、`gpu_fbo_recreate`、`gpu_sync_create`/`destroy`は、GPUメモリーとオブジェクトの作成・破棄である。カラーセレクタは`color_selector_update`と`color_selector_paint`で数える。`analyze.py`は`gpu_objects`の1行に、フレーム数、フレームあたりの`make_current`と`done_current`の回数、内訳、GPUオブジェクトの回数を出す。
 
 `selectSurfaceConfig()`が選んだrendererと、最初のフレームの検査の結果と、印で飛ばしたrendererは、標準エラーに1行ずつ出し、`LIBREPAINT_LATENCY_LOG`の`probe.csv`にも`l1_renderer_selection`（x=選んだrenderer、y=候補の数、extraのbit 1が明示の選択）、`l1_renderer_skipped`（x=飛ばしたrenderer）、`l1_first_frame_check`（x=検査したrenderer、y=1が合格）として残す。`selectSurfaceConfig()`は`KisUsageLogger`の初期化より前に走るため、計測の起動ではsysinfoのログに残らない。WindowsのGUIのアプリはコンソールがないとQtのログをデバッガーに送るため、`LIBREPAINT_LATENCY_LOG`がある起動では`QT_FORCE_STDERR_LOGGING=1`を設定し、標準エラーを`app.err`に残す。`analyze.py`は`renderer_selection`の1行にまとめる。
 
-切り替えのコードは`libs/global/KisL1Switches.h`がまとめる。それぞれの削除の条件は
+切り替えのコードは`libs/global/KisL1Switches.h`がまとめる。L1の切り替えの削除の条件は
 L2（Windowsの遅れを直す）で既定にするか、L1の比較が終わった時点で削除する。Windowsの
 `meta.txt`の`env.*`は、集計で回ごとの切り替えを確かめるために使う。計測の開始時に
 アプリが最前面でなく（`app_foreground_capture=False`）、合成入力の区間の`frame_swapped`
@@ -530,6 +531,14 @@ CPUを多く使う上位5プロセスを、計測の前・1秒ごとの計測中
 `during_max_temp_c`が5℃以上、`during_min_processor_performance_pct`が10ポイント以上、
 `during_max_total_cpu_pct`が10ポイント以上変わった回に`marked:`の印を付け、
 `== environment changes`に並べる（判定は変えない）。
+
+`surface-state.csv`の各行には、`Win32_Battery`の`BatteryStatus`と
+`EstimatedChargeRemaining`、有効な電源プランの名前、バッテリー節約機能の状態も残す。
+`BatteryStatus`が2の行では、システムがAC電源に接続している。`run.py`は、計測中の行に
+2以外の`BatteryStatus`を含む回を集計から外し、
+`ANOMALY run measured without AC power: ...`を標準エラーに書く。そのような回が2回
+続いたときは、終了コード6で計測を止める。電源の列を追加する前の形式の
+`surface-state.csv`の回は、電源の状態の判定を省いて集計へ残す。
 
 CPUの比較では、`hosts.json`のWindowsの対象に`thread_cpu`を`on`と書くと、
 `thread_cpu.ps1`がアプリのプロセスとスレッドのCPU時間（`Process.TotalProcessorTime`と
@@ -654,6 +663,8 @@ macOSの取り込みと入力には、実行する端末アプリへ画面収録
 インクの端は、1列に`--dense`個以上の濃い画素がある列の右端として検出する。ブラシの輪郭の輪は黒で、1列に濃い画素が12個あるため、既定の`--dense 6`では輪もインクの列に数えられる。動いている区間では輪がインクの先に出るので、インクの遅れが短く出る。輪を外す値はブラシが取り込みの画素で占める高さの4分の3に当たり、2026-11-23の計測用のブラシではmacOSが18、Linuxが12、Windowsが16である。macOSとLinuxのtargetは`capture_dense`で、Windowsのtargetは`env`の`LIBREPAINT_CAPTURE_DENSE`で指定する。`run.py`では、参照アプリでないtargetにこの指定がないと、計測を起動せずに止まる。輪を含めて比べる計測では、指定の代わりに`capture_dense_off`へ理由の文字列を書く。同じ軌跡で輪を外すと、主指標はmacOSで12.1msから26.6ms、Linuxで10.6ms、Windowsで13.7ms増えた。輪を含む値は、予測なしのインクの遅れを短く見せる。
 
 インクの較正では、各静止区間の終わりの線の端とペンの位置の差を求め、その中央値を補正量にする。静止中に予測線が線の端に残ると、その区間の差だけがペンより先に出て、中央値も動く。2026-12-02のWindowsでは、残った予測線によって補正量が回ごとに3.6〜50.6pxに変わり、インクの中央値が5〜40msの間で揺れた。残りのない回では、静止区間どうしの差の幅は7px以内である。`capture_analyze.py`では、幅が10pxを超える回を`ink dwell offsets disagree`として集計から外す。`run.py`では、その回の後に`ANOMALY`行を標準エラーへ書いて、終了コード3で止まる。ホバーの輪郭の中心は予測線で動かないので、ホバーの較正はこの検査の対象外である。
+
+キャンバスが透明の市松模様を出していると、取り込みのインクの検出は0件になる。`run.py`では、インクの検出が0件の回と、変更前の対象の同じ組の回の半分未満の回を`ANOMALY`行として標準エラーへ書き、終了コード3で止まる。組は、集計と比較が使う回の並びの同じ位置で選ぶ。除外された回があっても、残った回どうしを同じ組として比べる。`--analyze-only`でも集計の後に同じ検査をして、同じ終了コードを返す。取り込みの`capture.csv`がない回は従来どおり失敗と再試行の扱いとし、この検査の対象から外す。
 
 ```sh
 # Linux（デスクトップにログインしたセッションで）

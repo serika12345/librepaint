@@ -91,7 +91,121 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$columns = @('time', 'phase', 'max_temp_c', 'processor_performance_pct', 'total_cpu_pct', 'top_processes')
+$columns = @(
+    'time', 'phase', 'max_temp_c', 'processor_performance_pct', 'total_cpu_pct', 'top_processes',
+    'battery_status', 'battery_charge_pct', 'power_plan', 'power_plan_guid', 'power_saving')
+
+# Battery saver is a separate state from the power plan. GetSystemPowerStatus
+# reports it in SystemStatusFlag (1 when the saver is on) and needs no
+# localized counter path.
+$powerSaverSource = @'
+using System;
+using System.Runtime.InteropServices;
+public static class L1PowerSaver
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public int BatteryLifeTime;
+        public int BatteryFullLifeTime;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS status);
+    public static string State()
+    {
+        SYSTEM_POWER_STATUS status;
+        if (!GetSystemPowerStatus(out status)) { return "unavailable"; }
+        return status.SystemStatusFlag == 1 ? "on" : "off";
+    }
+}
+'@
+if (-not ('L1PowerSaver' -as [type])) {
+    try { Add-Type -TypeDefinition $powerSaverSource } catch { }
+}
+
+$script:powerPlan = $null
+$script:powerPlanGuid = $null
+$script:powerPlanRead = $false
+
+function Get-PowerPlan {
+    # The active plan changes rarely, so the name and the GUID are read once per
+    # process and written to every row. Win32_PowerPlan gives the localized name
+    # as a string without parsing powercfg output; powercfg is the fallback.
+    # The GUID stays readable when the localized name is not.
+    if ($script:powerPlanRead) {
+        return [pscustomobject]@{ Name = $script:powerPlan; Guid = $script:powerPlanGuid }
+    }
+    $script:powerPlanRead = $true
+    $name = $null
+    $guid = $null
+    try {
+        $plan = Get-CimInstance -Namespace 'root\cimv2\power' -ClassName 'Win32_PowerPlan' `
+            -ErrorAction Stop | Where-Object { $_.IsActive } | Select-Object -First 1
+        if ($plan) {
+            if ($plan.ElementName) { $name = [string]$plan.ElementName }
+            if ($plan.PlanGuid) { $guid = [string]$plan.PlanGuid }
+            if (-not $guid -and $plan.InstanceID) {
+                $match = [regex]::Match([string]$plan.InstanceID, '\{[0-9a-fA-F-]{36}\}')
+                if ($match.Success) { $guid = $match.Value -replace '[{}]', '' }
+            }
+        }
+    } catch { }
+    if (-not $name -or -not $guid) {
+        $text = ''
+        $previousEncoding = [Console]::OutputEncoding
+        try {
+            try {
+                # powercfg writes in the console code page, so decode it there
+                # (OEM is the console default on a Japanese Windows).
+                $oem = [System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage
+                [Console]::OutputEncoding = [System.Text.Encoding]::GetEncoding($oem)
+            } catch { }
+            $text = (@(& powercfg /getactivescheme 2>$null) -join ' ').Trim()
+        } finally {
+            try { [Console]::OutputEncoding = $previousEncoding } catch { }
+        }
+        if (-not $guid) {
+            $match = [regex]::Match($text, '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+            if ($match.Success) { $guid = $match.Value }
+        }
+        if (-not $name) {
+            $match = [regex]::Match($text, '\(([^()]*)\)\s*$')
+            if ($match.Success) { $name = $match.Groups[1].Value }
+        }
+    }
+    if (-not $name) { $name = 'unavailable' }
+    if (-not $guid) { $guid = 'unavailable' }
+    $script:powerPlan = $name
+    $script:powerPlanGuid = $guid
+    return [pscustomobject]@{ Name = $name; Guid = $guid }
+}
+
+function Get-PowerSavingState {
+    try { return [L1PowerSaver]::State() } catch { return 'unavailable' }
+}
+
+function Get-BatteryState {
+    # Win32_Battery carries the status and the charge. The runner leaves a run
+    # out when a during row reports a BatteryStatus other than 2 (AC power).
+    $battery = $null
+    try {
+        $battery = Get-CimInstance -ClassName 'Win32_Battery' -ErrorAction Stop | Select-Object -First 1
+    } catch { }
+    $status = if ($battery) { $battery.BatteryStatus } else { $null }
+    $charge = if ($battery) { $battery.EstimatedChargeRemaining } else { $null }
+    $plan = Get-PowerPlan
+    return [pscustomobject]@{
+        Status   = $status
+        Charge   = $charge
+        Plan     = $plan.Name
+        PlanGuid = $plan.Guid
+        Saving   = (Get-PowerSavingState)
+    }
+}
 
 function Format-Value($value) {
     if ($null -eq $value) { return 'unavailable' }
@@ -167,7 +281,12 @@ function Get-TopProcesses {
     }
 }
 
-function Add-Row([string]$time, [string]$phase, $temp, $performance, $cpu, $top) {
+function Add-Row([string]$time, [string]$phase, $temp, $performance, $cpu, $top, $battery) {
+    $status = if ($battery) { $battery.Status } else { $null }
+    $charge = if ($battery) { $battery.Charge } else { $null }
+    $plan = if ($battery) { $battery.Plan } else { $null }
+    $planGuid = if ($battery) { $battery.PlanGuid } else { $null }
+    $saving = if ($battery) { $battery.Saving } else { $null }
     $row = [pscustomobject]@{
         time                      = $time
         phase                     = $phase
@@ -175,19 +294,37 @@ function Add-Row([string]$time, [string]$phase, $temp, $performance, $cpu, $top)
         processor_performance_pct = Format-Value $performance
         total_cpu_pct             = Format-Value $cpu
         top_processes             = (Format-Value $top) -replace ',', ';'
+        battery_status            = Format-Value $status
+        battery_charge_pct        = Format-Value $charge
+        power_plan                = (Format-Value $plan) -replace ',', ';'
+        power_plan_guid           = (Format-Value $planGuid) -replace ',', ';'
+        power_saving              = Format-Value $saving
     }
     # The first call for a run writes the header; the sampler and the final
-    # sample append to the same file.
+    # sample append to the same file. The CSV is written as UTF-8 without a
+    # BOM: the default ANSI encoding of Windows PowerShell wrote a localized
+    # plan name as CP932 bytes, which reading the file as UTF-8 garbled
+    # (2026-12-08, pwr1c).
     if (-not (Test-Path $Out)) {
-        Set-Content -Path $Out -Value (($columns -join ','))
+        Write-Utf8Line $Out ($columns -join ',')
     }
-    Add-Content -Path $Out -Value (($row.PSObject.Properties | ForEach-Object { [string]$_.Value }) -join ',')
+    Write-Utf8Line $Out (($row.PSObject.Properties | ForEach-Object { [string]$_.Value }) -join ',') -Append
+}
+
+function Write-Utf8Line([string]$path, [string]$text, [switch]$Append) {
+    $encoding = New-Object System.Text.UTF8Encoding $false
+    $line = $text + [Environment]::NewLine
+    if ($Append) {
+        [System.IO.File]::AppendAllText($path, $line, $encoding)
+    } else {
+        [System.IO.File]::WriteAllText($path, $line, $encoding)
+    }
 }
 
 function Add-Sample {
     $counters = Get-ProcessorInformation
     Add-Row ((Get-Date).ToString('o')) $Phase (Get-MaxThermalZoneC) $counters.performance `
-        (Get-TotalCpuPct) (Get-TopProcesses)
+        (Get-TotalCpuPct) (Get-TopProcesses) (Get-BatteryState)
 }
 
 function Get-CounterNameMap([string]$language) {
@@ -293,8 +430,9 @@ function Add-LightSamples([string]$stopFile) {
     while ($written -lt $limit) {
         if (Test-Path $stopFile) { break }
         $temperature = Get-MaxThermalZoneC
+        $battery = Get-BatteryState
         if ($broken) {
-            Add-Row ((Get-Date).ToString('o')) $Phase $temperature $null $null $null
+            Add-Row ((Get-Date).ToString('o')) $Phase $temperature $null $null $null $battery
             $written++
             Start-Sleep -Milliseconds ([math]::Max(100, $IntervalMs))
             continue
@@ -304,7 +442,7 @@ function Add-LightSamples([string]$stopFile) {
             $sets = @(Get-Counter -Counter @($performancePath, $cpuPath) -MaxSamples $batch `
                 -SampleInterval $interval -ErrorAction Stop)
         } catch {
-            Add-Row ((Get-Date).ToString('o')) $Phase $temperature $null $null $null
+            Add-Row ((Get-Date).ToString('o')) $Phase $temperature $null $null $null $battery
             $written++
             $broken = $true
             continue
@@ -319,7 +457,7 @@ function Add-LightSamples([string]$stopFile) {
                     $cpu = [math]::Round([double]$sample.CookedValue)
                 }
             }
-            Add-Row ((Get-Date).ToString('o')) $Phase $temperature $performance $cpu $null
+            Add-Row ((Get-Date).ToString('o')) $Phase $temperature $performance $cpu $null $battery
             $written++
         }
     }

@@ -4,21 +4,15 @@
  */
 #include "KisWaylandPresentationProbe.h"
 
-#include <KisL1Switches.h>
 #include <KisLatencyProbe.h>
 
-#include <canvas/KisPresentationTiming.h>
-
 #include <QGuiApplication>
-#include <QObject>
 #include <QWindow>
 #include <qpa/qplatformnativeinterface.h>
 
 #include <cstdint>
 #include <cstring>
 #include <memory>
-#include <unordered_map>
-#include <utility>
 
 #include <poll.h>
 #include <wayland-client.h>
@@ -27,11 +21,10 @@
 
 namespace
 {
-// The listener data of one feedback object: the timing of the surface and the
-// request number the latency log uses to pair request and reply.
+// The listener data of one feedback object: the request number the latency
+// log uses to pair request and reply.
 struct FeedbackRequest {
     quint64 number;
-    std::shared_ptr<KisPresentationTiming> timing;
 };
 
 class Feedback
@@ -45,24 +38,12 @@ public:
 
     bool active() const { return m_presentation; }
 
-    std::shared_ptr<KisPresentationTiming> clockTiming() const { return m_clockTiming; }
-
-    /// The timing of the surface that window currently commits to, or null
-    /// while that surface does not exist.
-    std::shared_ptr<KisPresentationTiming> timingForWindow(QWindow *window)
-    {
-        wl_surface *surface = surfaceForWindow(window);
-        return surface ? timingForSurface(surface) : nullptr;
-    }
-
     void request(QWindow *window)
     {
         dispatch();
         wl_surface *surface = surfaceForWindow(window);
         if (!surface) return;
-        std::shared_ptr<KisPresentationTiming> timing = timingForSurface(surface);
-        watchWindow(window, surface);
-        auto *request = new FeedbackRequest{++m_requests, timing};
+        auto *request = new FeedbackRequest{++m_requests};
         // The feedback object is created on m_queue (the queue of m_presentation),
         // so Qt's own event dispatch never runs these listeners.
         struct wp_presentation_feedback *feedback = wp_presentation_feedback(m_presentation, surface);
@@ -89,15 +70,11 @@ public:
 
 private:
     Feedback()
-        : m_clockTiming(std::make_shared<KisPresentationTiming>())
     {
-        // The QOpenGLWidget canvas keeps its pacer on Wayland, and the pacer
-        // needs the presented time even when the latency log is off; the log
-        // alone still needs the probe when frame pacing is switched off. The
-        // child window canvas has no pacer and requests feedback only for the
-        // log.
+        // No canvas keeps a pacer on Wayland, so only the latency log needs
+        // the presented time.
         if (QGuiApplication::platformName() != QLatin1String("wayland")) return;
-        if (!KisLatencyProbe::enabled() && KisL1Switches::framePacing() == 0) return;
+        if (!KisLatencyProbe::enabled()) return;
         auto *app = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
         if (!app || !app->display()) return;
         m_display = app->display();
@@ -123,41 +100,6 @@ private:
             QGuiApplication::platformNativeInterface()->nativeResourceForWindow("surface", window));
     }
 
-    std::shared_ptr<KisPresentationTiming> timingForSurface(wl_surface *surface)
-    {
-        auto it = m_timings.find(surface);
-        if (it != m_timings.end()) return it->second;
-        auto timing = std::make_shared<KisPresentationTiming>();
-        if (m_clockId >= 0) timing->setClockId(m_clockId);
-        m_timings.emplace(surface, timing);
-        return timing;
-    }
-
-    void watchWindow(QWindow *window, wl_surface *surface)
-    {
-        auto it = m_windows.find(window);
-        if (it != m_windows.end()) {
-            if (it->second != surface) m_timings.erase(it->second);
-            it->second = surface;
-            return;
-        }
-        m_windows.emplace(window, surface);
-        // Pending feedback objects belong to the surface. A closed canvas
-        // window takes its surface away, so release what is left there.
-        QObject::connect(window, &QObject::destroyed, qGuiApp, [this, window] {
-            forgetWindow(window);
-        });
-    }
-
-    void forgetWindow(QWindow *window)
-    {
-        auto it = m_windows.find(window);
-        if (it == m_windows.end()) return;
-        m_timings.erase(it->second);
-        m_windows.erase(it);
-        if (m_windows.empty()) dispatch();
-    }
-
     static void global(void *data, wl_registry *registry, uint32_t name, const char *interface, uint32_t)
     {
         if (std::strcmp(interface, wp_presentation_interface.name) == 0) {
@@ -166,29 +108,28 @@ private:
         }
     }
     static void globalRemove(void *, wl_registry *, uint32_t) {}
-    static void clockId(void *data, wp_presentation *, uint32_t clock)
+    static void clockId(void *, wp_presentation *, uint32_t clock)
     {
-        auto *feedback = static_cast<Feedback *>(data);
-        feedback->m_clockId = int(clock);
-        feedback->m_clockTiming->setClockId(feedback->m_clockId);
-        for (auto &entry : feedback->m_timings) entry.second->setClockId(feedback->m_clockId);
         KisLatencyProbe::mark("present_clock", 0, 0, qint64(clock));
     }
     static void syncOutput(void *, struct wp_presentation_feedback *, wl_output *) {}
     static void presented(void *data, struct wp_presentation_feedback *feedback, uint32_t secHi, uint32_t secLo,
-                          uint32_t nsec, uint32_t refresh, uint32_t, uint32_t, uint32_t flags)
+                          uint32_t nsec, uint32_t refresh, uint32_t seqHi, uint32_t seqLo, uint32_t flags)
     {
         std::unique_ptr<FeedbackRequest> request(static_cast<FeedbackRequest *>(data));
         const qint64 time = qint64((quint64(secHi) << 32) | secLo) * 1000000000 + nsec;
-        const bool vsync = flags & WP_PRESENTATION_FEEDBACK_KIND_VSYNC;
-        request->timing->presented(time, qint64(refresh), vsync);
+        // The sequence number is the output's vertical retrace counter and
+        // refresh is the number of nanoseconds to the next refresh. Both
+        // describe how many display periods the commit waited.
+        const qint64 sequence = qint64((quint64(seqHi) << 32) | seqLo);
+        KisLatencyProbe::mark("present_sequence", double(request->number), 0, sequence);
+        KisLatencyProbe::mark("present_refresh", double(request->number), 0, qint64(refresh));
         KisLatencyProbe::mark("present_feedback", double(request->number), flags, time);
         wp_presentation_feedback_destroy(feedback);
     }
     static void discarded(void *data, struct wp_presentation_feedback *feedback)
     {
         std::unique_ptr<FeedbackRequest> request(static_cast<FeedbackRequest *>(data));
-        request->timing->discarded();
         KisLatencyProbe::mark("present_discarded", double(request->number));
         wp_presentation_feedback_destroy(feedback);
     }
@@ -197,57 +138,15 @@ private:
     static constexpr wp_presentation_listener s_presentationListener = {clockId};
     static constexpr wp_presentation_feedback_listener s_feedbackListener = {syncOutput, presented, discarded};
 
-    std::shared_ptr<KisPresentationTiming> m_clockTiming;
-    std::unordered_map<wl_surface *, std::shared_ptr<KisPresentationTiming>> m_timings;
-    std::unordered_map<QWindow *, wl_surface *> m_windows;
     wl_display *m_display = nullptr;
     wl_event_queue *m_queue = nullptr;
     wp_presentation *m_presentation = nullptr;
-    int m_clockId = -1;
     quint64 m_requests = 0;
-};
-
-class WaylandDisplayTiming : public KisDisplayTiming
-{
-public:
-    WaylandDisplayTiming(std::shared_ptr<KisPresentationTiming> clock,
-                         std::function<QWindow *()> window)
-        : m_clock(std::move(clock))
-        , m_window(std::move(window))
-    {
-    }
-
-    qint64 nowNs() const override { return m_clock->nowNs(); }
-
-    bool vblank(qint64 *vblankNs, qint64 *periodNs) const override
-    {
-        // Refresh the grid with the latest presented event before the pacer
-        // chooses its target.
-        Feedback::instance().dispatch();
-        std::shared_ptr<KisPresentationTiming> timing = surfaceTiming();
-        return timing && timing->vblank(vblankNs, periodNs);
-    }
-
-private:
-    std::shared_ptr<KisPresentationTiming> surfaceTiming() const
-    {
-        return Feedback::instance().timingForWindow(m_window ? m_window() : nullptr);
-    }
-
-    std::shared_ptr<KisPresentationTiming> m_clock;
-    std::function<QWindow *()> m_window;
 };
 } // namespace
 
 namespace KisWaylandPresentationProbe
 {
-std::unique_ptr<KisDisplayTiming> createDisplayTiming(std::function<QWindow *()> window)
-{
-    Feedback &feedback = Feedback::instance();
-    if (!feedback.active()) return nullptr;
-    return std::make_unique<WaylandDisplayTiming>(feedback.clockTiming(), std::move(window));
-}
-
 void requestFeedback(QWindow *window)
 {
     if (!window) return;

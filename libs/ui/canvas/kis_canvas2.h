@@ -252,13 +252,6 @@ public: // KisCanvas2 methods
      */
     QString colorManagementReport() const;
 
-    /**
-     * The child window canvas is about to draw in the compositor's frame
-     * callback. Take the projection updates that are waiting into this frame
-     * and apply them to the canvas widget before paintFrame() runs.
-     */
-    void prepareChildWindowFrame();
-
 Q_SIGNALS:
     void sigCanvasEngineChanged();
 
@@ -361,6 +354,14 @@ public:
     void connectViewImageSignals();
     void prepareImageForDisplay();
     bool imageUsesFloatingPointColorDepth() const;
+
+    /**
+     * True when an update must wait while the canvas widget paints the
+     * previous frame. A canvas that draws immediately never waits.
+     */
+    static bool defersCanvasUpdateForBusyWidget(bool drawsImmediately,
+                                                bool canvasBusy);
+
     QString handleColorDrop(QDropEvent *event,
                             KisViewManager *viewManager,
                             const KisNodeSP &currentViewNode,

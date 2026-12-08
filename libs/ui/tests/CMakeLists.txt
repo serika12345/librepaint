@@ -188,6 +188,8 @@ kis_add_test(
     TEST_NAME KisCanvasSurfaceWindowContractTest
     LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
     )
+target_compile_definitions(KisCanvasSurfaceWindowContractTest PRIVATE
+    LIBREPAINT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 kis_add_test(
     KisDxgiFlipPresenterContractTest.cpp

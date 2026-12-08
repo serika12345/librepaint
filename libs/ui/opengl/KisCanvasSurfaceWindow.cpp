@@ -5,6 +5,8 @@
 
 #include "opengl/KisCanvasSurfaceWindow.h"
 
+#include <KisLatencyProbe.h>
+
 #include <QCoreApplication>
 #include <QExposeEvent>
 #include <QGuiApplication>
@@ -17,22 +19,31 @@
 #include "opengl/KisDxgiFlipPresenter.h"
 #endif
 
-KisCanvasSurfaceWindow::KisCanvasSurfaceWindow()
+namespace
 {
-    // Wayland reports update times through the frame callback of the surface
-    // (QWindow::requestUpdate()); the canvas draws in that event. The surface
-    // keeps swap interval 0 so Qt 6.12 does not wait for a second frame
-    // callback in swapBuffers: QWaylandGLContext::swapBuffers() waits only
-    // when format().swapInterval() is above zero, and QWaylandWindow commits
-    // one frame callback per swap in handleUpdate().
-    m_compositorFrameCallbacks =
-        QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
-    setSurfaceType(QSurface::OpenGLSurface);
+
+QSurfaceFormat surfaceFormatForImmediateDraw(bool immediate)
+{
     QSurfaceFormat surfaceFormat = QSurfaceFormat::defaultFormat();
-    if (m_compositorFrameCallbacks) {
+    if (immediate) {
         surfaceFormat.setSwapInterval(0);
     }
-    setFormat(surfaceFormat);
+    return surfaceFormat;
+}
+
+} // namespace
+
+KisCanvasSurfaceWindow::KisCanvasSurfaceWindow(const QString &platformName)
+{
+    // On Wayland the canvas draws as soon as an update is pending and keeps
+    // swap interval 0: a commit made when input arrives is the fastest path,
+    // because mutter latches the newest committed buffer before its deadline
+    // (Issue #108, 2026-12-07). Qt 6.12 also waits in swapBuffers only when
+    // the swap interval is above zero.
+    m_immediateDraw = platformDrawsImmediately(
+        platformName.isEmpty() ? QGuiApplication::platformName() : platformName);
+    setSurfaceType(QSurface::OpenGLSurface);
+    setFormat(surfaceFormatForImmediateDraw(m_immediateDraw));
     // Without this flag QWindowContainer clears the focus of the canvas widget
     // when the child window is clicked, on macOS and possibly Windows.
     setFlag(Qt::WindowDoesNotAcceptFocus);
@@ -90,24 +101,32 @@ void KisCanvasSurfaceWindow::setResizeCallback(std::function<void(QSize, qreal)>
     m_onResize = std::move(onResize);
 }
 
-void KisCanvasSurfaceWindow::setPrepareFrameCallback(std::function<bool()> prepare)
+void KisCanvasSurfaceWindow::setFrameWorkCallback(std::function<bool()> hasWork)
 {
-    m_prepareFrame = std::move(prepare);
+    m_frameWork = std::move(hasWork);
 }
 
-void KisCanvasSurfaceWindow::setCompositorFrameCallbacksForTest(bool enabled)
+void KisCanvasSurfaceWindow::setImmediateDrawForTest(bool enabled)
 {
-    m_compositorFrameCallbacks = enabled;
+    m_immediateDraw = enabled;
+    // The contract ties immediate drawing to swap interval 0, so the seam
+    // applies the same format that the constructor applies on Wayland.
+    setFormat(surfaceFormatForImmediateDraw(enabled));
 }
 
-void KisCanvasSurfaceWindow::setRequestUpdateForTest(std::function<void()> requestUpdate)
+bool KisCanvasSurfaceWindow::retryScheduledForTest() const
 {
-    m_requestUpdate = std::move(requestUpdate);
+    return m_retryingFrame;
 }
 
-bool KisCanvasSurfaceWindow::usesCompositorFrameCallbacks() const
+bool KisCanvasSurfaceWindow::platformDrawsImmediately(const QString &platformName)
 {
-    return m_compositorFrameCallbacks;
+    return platformName.startsWith(QLatin1String("wayland"));
+}
+
+bool KisCanvasSurfaceWindow::drawsImmediately() const
+{
+    return m_immediateDraw;
 }
 
 void KisCanvasSurfaceWindow::setFrameHooksForTest(std::function<bool()> beginFrame,
@@ -201,15 +220,22 @@ void KisCanvasSurfaceWindow::requestFrame()
     if (!isExposed()) {
         return;
     }
-    if (m_compositorFrameCallbacks) {
-        // QWindow::requestUpdate() coalesces every request until the frame
-        // callback arrives, and the drawing happens in the UpdateRequest
-        // handler.
-        if (m_requestUpdate) {
-            m_requestUpdate();
-        } else {
-            requestUpdate();
+    if (m_immediateDraw) {
+        // Draw at the end of this event-loop turn: the updates that arrive
+        // while the turn runs join the same frame instead of drawing one
+        // frame each.
+        if (m_frameScheduled) {
+            return;
         }
+        m_frameScheduled = true;
+        QMetaObject::invokeMethod(this, [this] {
+            m_frameScheduled = false;
+            if (m_frameWork && !m_frameWork()) {
+                KisLatencyProbe::mark("canvas_frame_skipped");
+                return;
+            }
+            drawFrame();
+        }, Qt::QueuedConnection);
         return;
     }
     if (m_drawing) {
@@ -283,34 +309,12 @@ void KisCanvasSurfaceWindow::endFrame()
 
 void KisCanvasSurfaceWindow::drawFrame()
 {
-    if (m_compositorFrameCallbacks) {
-        // One UpdateRequest gives one swap. A request made while this frame
-        // paints asks for another update instead of another swap here.
-        if (!isExposed() || size().isEmpty()) {
-            return;
-        }
-        if (!beginFrame()) {
-            Q_EMIT frameSkipped();
-            return;
-        }
-
-        m_drawing = true;
-        if (m_paint) {
-            m_paint();
-        }
-
-        Q_EMIT frameIssued();
-        endFrame();
-        Q_EMIT frameSwapped();
-        m_drawing = false;
-
-        doneCurrent();
-        return;
-    }
-
     while (isExposed() && !size().isEmpty()) {
         if (!beginFrame()) {
             Q_EMIT frameSkipped();
+            if (m_immediateDraw && !m_retryingFrame) {
+                requestImmediateRetry();
+            }
             break;
         }
 
@@ -332,6 +336,30 @@ void KisCanvasSurfaceWindow::drawFrame()
     m_drawing = false;
 
     doneCurrent();
+}
+
+void KisCanvasSurfaceWindow::requestImmediateRetry()
+{
+    if (!isExposed()) {
+        return;
+    }
+    // The failed frame left the canvas update pending. Ask once more in the
+    // next event-loop turn for a surface that was not ready yet; a retry that
+    // fails does not request another, so a persistent failure does not spin.
+    m_retryingFrame = true;
+    QMetaObject::invokeMethod(this, [this] {
+        if (!isExposed()) {
+            m_retryingFrame = false;
+            return;
+        }
+        if (m_frameWork && !m_frameWork()) {
+            KisLatencyProbe::mark("canvas_frame_skipped");
+            m_retryingFrame = false;
+            return;
+        }
+        drawFrame();
+        m_retryingFrame = false;
+    }, Qt::QueuedConnection);
 }
 
 #ifdef Q_OS_WIN
@@ -362,29 +390,6 @@ void KisCanvasSurfaceWindow::pollGpuDone()
 
 bool KisCanvasSurfaceWindow::event(QEvent *e)
 {
-    if (e->type() == QEvent::UpdateRequest && m_compositorFrameCallbacks) {
-        // Qt Wayland delivers this only after the frame callback of the
-        // previously committed frame. Take the updates that are waiting now,
-        // then draw, so the frame carries the newest projection state.
-        if (isExposed() && !size().isEmpty()) {
-            if (m_drawing) {
-                // The frame that is painting cannot swap again. Ask for the
-                // next compositor callback instead of drawing a second frame.
-                requestFrame();
-            } else {
-                bool hasWork = true;
-                if (m_prepareFrame) {
-                    hasWork = m_prepareFrame();
-                }
-                if (hasWork) {
-                    drawFrame();
-                }
-            }
-        }
-        e->accept();
-        return true;
-    }
-
     switch (e->type()) {
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:

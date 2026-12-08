@@ -13,13 +13,14 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 import time
 import unittest
 import csv
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -307,6 +308,239 @@ class RunAnomalyTest(unittest.TestCase):
     def test_a_run_without_capture_has_no_anomaly(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(run.run_anomalies(directory), [])
+
+
+class BatteryPowerTest(unittest.TestCase):
+    """A run is usable only when every during sample reported AC power."""
+
+    COLUMNS = ("time,phase,max_temp_c,processor_performance_pct,total_cpu_pct,"
+               "top_processes,battery_status,battery_charge_pct,power_plan,power_saving")
+
+    def write_run(self, directory, statuses, phase="during"):
+        with open(os.path.join(directory, "surface-state.csv"), "w", newline="") as handle:
+            handle.write(self.COLUMNS + "\n")
+            for number, status in enumerate(statuses):
+                handle.write("2026-12-07T12:00:%02d,%s,40,80,10,none,%s,90,Balanced,off\n"
+                             % (number, phase, status))
+
+    def test_every_during_sample_on_ac_has_no_anomaly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.write_run(directory, ["2", "2"])
+            self.assertEqual(run.battery_off_ac_anomalies(directory), [])
+            self.assertEqual(run.battery_power(directory), (2, 0, []))
+
+    def test_a_during_sample_off_ac_is_an_anomaly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.write_run(directory, ["2", "1", "2"])
+            self.assertEqual(
+                run.battery_off_ac_anomalies(directory),
+                ["run measured without AC power: BatteryStatus 1 in 1 of 3 samples"])
+
+    def test_an_unavailable_status_is_not_ac(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.write_run(directory, ["unavailable"])
+            self.assertEqual(
+                run.battery_off_ac_anomalies(directory),
+                ["run measured without AC power: BatteryStatus unavailable in 1 of 1 samples"])
+
+    def test_before_and_after_samples_do_not_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.write_run(directory, ["1"], phase="before")
+            self.write_run(directory, ["2"], phase="during")
+            self.write_run(directory, ["1"], phase="after")
+            self.assertEqual(run.battery_off_ac_anomalies(directory), [])
+
+    def test_a_run_without_the_csv_is_not_excluded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(run.battery_off_ac_anomalies(directory), [])
+
+    def test_a_run_on_battery_stays_out_of_the_aggregation(self):
+        runs = [{"name": "T-1", "battery_off_ac_samples": 0},
+                {"name": "T-2", "battery_off_ac_samples": 2}]
+        self.assertEqual([entry["name"] for entry in run.usable_runs({"runs": runs})],
+                         ["T-1"])
+
+    def test_run_record_carries_the_battery_counts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            open(os.path.join(directory, "capture.csv"), "w").close()
+            self.write_run(directory, ["2", "1"])
+            host = {"name": "w", "kind": "windows", "capture_offset_ms": 0}
+            with mock.patch.object(run.capture_analyze, "analyze_run", return_value={}):
+                record = run.run_record(directory, host, {"metrics": {}})
+        self.assertEqual(record["battery_during_samples"], 2)
+        self.assertEqual(record["battery_off_ac_samples"], 1)
+        self.assertTrue(run.run_on_battery(record))
+
+    def test_state_recorder_writes_the_power_columns(self):
+        path = os.path.join(ROOT, "scripts", "perf", "pen-latency", "surface_state.ps1")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        for column in ("battery_status", "battery_charge_pct", "power_plan",
+                       "power_plan_guid", "power_saving"):
+            self.assertIn("'" + column + "'", text)
+        self.assertIn("Win32_Battery", text)
+        self.assertIn("Win32_PowerPlan", text)
+        self.assertIn("GetSystemPowerStatus", text)
+        self.assertIn("UTF8Encoding $false", text)
+
+    def test_power_summary_does_not_overwrite_the_status_file_path(self):
+        path = os.path.join(ROOT, "scripts", "perf", "pen-latency", "run-surface.ps1")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        path_assignment = "$status = Join-Path $here 'status.txt'"
+        self.assertIn(path_assignment, text)
+        after = text.split(path_assignment, 1)[1]
+        self.assertIsNone(
+            re.search(r"\$status\s*=[^=]", after),
+            "run-surface.ps1 assigns $status again after the status file path")
+
+
+class PowerPlanColumnTest(unittest.TestCase):
+    """A localized plan name is UTF-8 text and its GUID is a separate column."""
+
+    HEADER = ("time,phase,max_temp_c,processor_performance_pct,total_cpu_pct,"
+              "top_processes,battery_status,battery_charge_pct,power_plan,"
+              "power_plan_guid,power_saving")
+    PLAN = "\u30d0\u30e9\u30f3\u30b9"
+    GUID = "381b4222-f694-41f0-9685-ff5bb260df2e"
+
+    def write_run(self, path):
+        with open(os.path.join(path, "surface-state.csv"), "w", encoding="utf-8",
+                  newline="") as handle:
+            handle.write(self.HEADER + "\n")
+            handle.write("2026-12-08T12:00:00,during,40,90,10,none,2,90,%s,%s,off\n"
+                         % (self.PLAN, self.GUID))
+
+    def test_a_japanese_plan_name_and_guid_reach_the_summary(self):
+        with tempfile.TemporaryDirectory() as root:
+            for number in (1, 2):
+                path = os.path.join(root, "h", "T-20261208-120000-%d" % number)
+                os.makedirs(path)
+                open(os.path.join(path, "capture.csv"), "w").close()
+                with open(os.path.join(path, "meta.txt"), "w") as handle:
+                    handle.write("surface_state_mode=light\n")
+                self.write_run(path)
+            host = {"name": "h", "kind": "windows", "capture_offset_ms": 0,
+                    "targets": [{"name": "T"}]}
+            with mock.patch.object(run.capture_analyze, "analyze_run",
+                                   side_effect=[fake_run("low", 55.0, 61.0) for _ in (1, 2)]):
+                summary = run.summarize(root, [host], SCENARIO)
+        data = summary["hosts"]["h"]["targets"]["T"]
+        self.assertEqual(data["metrics"]["hover.input_to_capture"]["runs"], 2)
+        self.assertEqual(data["battery_off_ac"], 0)
+        self.assertEqual(data["device_readings_missing"], 0)
+        for entry in data["runs"]:
+            self.assertEqual(
+                entry["surface_state"]["during_min_processor_performance_pct"], "90")
+
+
+class InkDetectionTest(unittest.TestCase):
+    """A run that did not show the ink is an anomaly, not a latency sample."""
+
+    def run_with(self, ink_frames):
+        return {"name": "T-1", "metrics": {"ink.input_to_capture": {"n": ink_frames, "p50": 20.0}}}
+
+    def test_no_ink_is_reported(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(0), None),
+                         ["no ink detected in the capture"])
+
+    def test_a_run_with_ink_is_clean(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(120), None), [])
+
+    def test_half_of_the_baseline_is_enough(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(50), self.run_with(100)), [])
+
+    def test_less_than_half_of_the_baseline_is_reported(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(49), self.run_with(100)),
+                         ["ink detected in 49 frames, less than half of the baseline run's 100"])
+
+    def test_a_baseline_without_ink_does_not_make_a_ratio(self):
+        self.assertEqual(run.ink_detection_anomalies(self.run_with(10), self.run_with(0)), [])
+
+    def test_a_run_without_the_metric_has_no_detection(self):
+        self.assertEqual(run.ink_detection_anomalies({"metrics": {}}, None),
+                         ["no ink detected in the capture"])
+
+    def test_the_before_target_is_the_baseline_of_the_paired_runs(self):
+        summary = {"hosts": {"h": {"targets": {
+            "Old": {"runs": [{"name": "Old-1", "metrics": {"ink.input_to_capture": {"n": 100}}}]},
+            "T": {"runs": [{"name": "T-1", "metrics": {"ink.input_to_capture": {"n": 40}}}]},
+        }}}}
+        hosts = [{"name": "h", "kind": "linux", "targets": [
+            {"name": "Old"}, {"name": "T", "before": "Old"}]}]
+        self.assertEqual(run.ink_anomalies(summary, hosts, SCENARIO),
+                         [("h", "T", "T-1",
+                           "ink detected in 40 frames, less than half of the baseline run's 100")])
+
+    def test_a_healthy_target_has_no_ink_anomaly(self):
+        summary = {"hosts": {"h": {"targets": {
+            "Old": {"runs": [{"name": "Old-1", "metrics": {"ink.input_to_capture": {"n": 100}}}]},
+            "T": {"runs": [{"name": "T-1", "metrics": {"ink.input_to_capture": {"n": 100}}}]},
+        }}}}
+        hosts = [{"name": "h", "kind": "linux", "targets": [
+            {"name": "Old"}, {"name": "T", "before": "Old"}]}]
+        self.assertEqual(run.ink_anomalies(summary, hosts, SCENARIO), [])
+
+    def test_the_baseline_run_follows_the_comparison_runs(self):
+        # The comparison pairs the runs before the window is cut. Old-1 has
+        # 10 ink frames and pairs with T-1, so T-1 is clean even though the
+        # window alone would compare it with Old-2.
+        summary = {"hosts": {"h": {"targets": {
+            "Old": {"runs": [
+                {"name": "Old-1", "metrics": {"ink.input_to_capture": {"n": 10}}},
+                {"name": "Old-2", "in_window": True,
+                 "metrics": {"ink.input_to_capture": {"n": 100}}},
+            ]},
+            "T": {"runs": [
+                {"name": "T-1", "in_window": True,
+                 "metrics": {"ink.input_to_capture": {"n": 20}}},
+            ]},
+        }}}}
+        hosts = [{"name": "h", "kind": "linux", "targets": [
+            {"name": "Old"}, {"name": "T", "before": "Old"}]}]
+        self.assertEqual(run.ink_anomalies(summary, hosts, SCENARIO), [])
+
+
+class InkAnomalyExitTest(unittest.TestCase):
+    """A run without ink fails the command instead of leaving the table ok."""
+
+    def run_main(self, ink_frames):
+        scenario = {"name": "test", "runs": 2,
+                    "metrics": {"hover.input_to_capture": {"regression_ms": 2.0},
+                                "ink.input_to_capture": {"regression_ms": 2.0}}}
+        with tempfile.TemporaryDirectory() as root:
+            run_root = os.path.join(root, "runs")
+            for number in (1, 2):
+                path = os.path.join(run_root, "h", "T-20261108-120000-%d" % number)
+                os.makedirs(path)
+                open(os.path.join(path, "capture.csv"), "w").close()
+            scenario_path = os.path.join(root, "scenario.json")
+            hosts_path = os.path.join(root, "hosts.json")
+            with open(scenario_path, "w") as handle:
+                json.dump(scenario, handle)
+            with open(hosts_path, "w") as handle:
+                json.dump({"hosts": [{"name": "h", "kind": "linux",
+                                      "targets": [{"name": "T"}]}]}, handle)
+            result = fake_run("low", 30.0, 20.0)
+            result["ink.input_to_capture"]["n"] = ink_frames
+            output, error = io.StringIO(), io.StringIO()
+            with mock.patch.object(run.capture_analyze, "analyze_run", return_value=result), \
+                    mock.patch.object(run.subprocess, "run",
+                                      return_value=mock.Mock(stdout="0123456789\n")), \
+                    redirect_stdout(output), redirect_stderr(error):
+                status = run.main(["--scenario", scenario_path, "--hosts", hosts_path,
+                                   "--analyze-only", run_root])
+        return status, error.getvalue()
+
+    def test_a_run_without_ink_fails_the_command(self):
+        status, error = self.run_main(0)
+        self.assertIn("ANOMALY no ink detected in the capture", error)
+        self.assertEqual(status, 3)
+
+    def test_a_run_with_ink_keeps_the_command_ok(self):
+        status, error = self.run_main(100)
+        self.assertNotIn("ANOMALY", error)
+        self.assertEqual(status, 0)
 
 
 class RunnerCommandTest(unittest.TestCase):
@@ -850,9 +1084,18 @@ class EarlyStopTest(unittest.TestCase):
         self.assertEqual([fields[5] for fields in failed], ["failed: capture failed"] * 2)
         self.assertEqual([fields[4] for fields in failed], ["1", "2"])
 
-    def measure_device_runs(self, values, rest_seconds=None, runs=2):
-        """Run measure_runs where each run records a processor performance."""
+    def measure_device_runs(self, values, rest_seconds=None, runs=2, extra_metrics=None,
+                            ink_frames=None, excluded=(), battery_statuses=None):
+        """Run measure_runs where each run records a processor performance.
+
+        When ink_frames is given, every run also writes a capture.csv and the
+        analysis reports that many ink frames. excluded names the runs (by
+        their 1-based number) whose result has an exclusion note.
+        battery_statuses writes a surface-state.csv for every run with the
+        given during BatteryStatus values; a missing value is AC (2).
+        """
         calls = []
+        results = {}
 
         def fake_runner(host, target, scenario, run_root):
             return ["true"], {}, None
@@ -871,14 +1114,33 @@ class EarlyStopTest(unittest.TestCase):
                 handle.write("surface_state_mode=light\n")
                 if value is not None:
                     handle.write("surface_state_during_min_processor_performance_pct=%s\n" % value)
+            if battery_statuses is not None:
+                status = (battery_statuses[number - 1]
+                          if number <= len(battery_statuses) else "2")
+                with open(os.path.join(path, "surface-state.csv"), "w", newline="") as handle:
+                    handle.write(BatteryPowerTest.COLUMNS + "\n")
+                    handle.write("2026-12-07T12:00:00,during,40,80,10,none,%s,90,Balanced,off\n"
+                                 % status)
+            if ink_frames is not None:
+                open(os.path.join(path, "capture.csv"), "w").close()
+                result = fake_run("low", 30.0, 20.0)
+                result["ink.input_to_capture"]["n"] = (
+                    ink_frames[number - 1] if number <= len(ink_frames) else 100)
+                if number <= len(excluded) and excluded[number - 1]:
+                    result["excluded"] = excluded[number - 1]
+                results[path] = result
             return 0
 
         scenario = dict(self.SCENARIO)
         scenario["runs"] = runs
+        if extra_metrics:
+            scenario["metrics"] = dict(scenario["metrics"], **extra_metrics)
         if rest_seconds is not None:
             scenario["rest_seconds"] = rest_seconds
         with mock.patch.object(run, "runner_for", side_effect=fake_runner), \
                 mock.patch.object(run, "run_command", side_effect=fake_command), \
+                mock.patch.object(run.capture_analyze, "analyze_run",
+                                  side_effect=lambda path: results[path]), \
                 mock.patch.object(run.time, "sleep") as sleep:
             failures = run.measure_runs([self.HOST], scenario, self._root, "l1", self.events)
         with open(self.events, encoding="utf-8") as handle:
@@ -901,6 +1163,92 @@ class EarlyStopTest(unittest.TestCase):
         self.assertEqual(len(calls), 2, calls)
         sleep.assert_called_once_with(90.0)
         self.assertEqual(self.kinds(lines).count("rest"), 1)
+
+    def test_a_run_without_ink_stops_the_measurement(self):
+        ink = {"ink.input_to_capture": {"regression_ms": 2.0}}
+        with self.assertRaises(SystemExit) as caught:
+            self.measure_device_runs(["80", "80"], extra_metrics=ink,
+                                     ink_frames=[0, 100])
+        self.assertEqual(caught.exception.code, 3)
+
+    def test_a_run_without_capture_is_retried_without_an_ink_anomaly(self):
+        ink = {"ink.input_to_capture": {"regression_ms": 2.0}}
+        calls, failures, _, _ = self.measure_device_runs(
+            ["80", "80"], extra_metrics=ink)
+        self.assertEqual(len(calls), 2, calls)
+        self.assertEqual(failures, [])
+
+    def test_a_run_on_battery_is_replaced_by_another_run(self):
+        calls, failures, _, _ = self.measure_device_runs(
+            ["80", "80", "80"], battery_statuses=["1", "2", "2"])
+        self.assertEqual(len(calls), 3, calls)
+        self.assertEqual(failures, [])
+
+    def test_two_runs_on_battery_in_a_row_stop_the_measurement(self):
+        error = io.StringIO()
+        with redirect_stderr(error), self.assertRaises(SystemExit) as caught:
+            self.measure_device_runs(
+                ["80", "80", "80"], battery_statuses=["1", "1"])
+        self.assertEqual(caught.exception.code, 6)
+        self.assertIn("ANOMALY run measured without AC power", error.getvalue())
+
+    def test_a_run_on_ac_resets_the_battery_streak(self):
+        calls, failures, _, _ = self.measure_device_runs(
+            ["80", "80", "80", "80"], battery_statuses=["1", "2", "1", "2"])
+        self.assertEqual(len(calls), 4, calls)
+        self.assertEqual(failures, [])
+
+    def measure_paired_ink_runs(self):
+        """Run a before and after target whose excluded run shifts the pairs."""
+        calls = []
+        results = {}
+        target_runs = {}
+        current = {}
+
+        def fake_runner(host, target, scenario, run_root):
+            current["target"] = target["name"]
+            return ["true"], {}, None
+
+        def fake_command(argv, env=None, cwd=None):
+            calls.append(list(argv))
+            number = len(calls)
+            target = current["target"]
+            target_runs[target] = target_runs.get(target, 0) + 1
+            path = os.path.join(self._root, "w", "%s-20261112-120000-%d" % (
+                target, target_runs[target]))
+            os.makedirs(path)
+            stamp = time.time() + number
+            os.utime(path, (stamp, stamp))
+            open(os.path.join(path, "capture.csv"), "w").close()
+            ink_frames = {"Old": (10, 100), "T": (20, 100, 100)}[target][
+                target_runs[target] - 1]
+            result = fake_run("low", 30.0, 20.0,
+                              excluded="app not foreground" if target == "T"
+                              and target_runs[target] == 1 else None)
+            result["ink.input_to_capture"]["n"] = ink_frames
+            results[path] = result
+            return 0
+
+        host = {"name": "w", "kind": "linux", "capture_offset_ms": 0,
+                "targets": [{"name": "Old"}, {"name": "T", "before": "Old"}]}
+        scenario = dict(self.SCENARIO)
+        scenario["runs"] = 2
+        scenario["metrics"] = dict(scenario["metrics"],
+                                   **{"ink.input_to_capture": {"regression_ms": 2.0}})
+        with mock.patch.object(run, "runner_for", side_effect=fake_runner), \
+                mock.patch.object(run, "run_command", side_effect=fake_command), \
+                mock.patch.object(run.capture_analyze, "analyze_run",
+                                  side_effect=lambda path: results[path]):
+            failures = run.measure_runs([host], scenario, self._root, "l1", self.events)
+        return calls, failures
+
+    def test_the_baseline_run_follows_the_comparison_pairs(self):
+        # T's first run is excluded, so T's first counted run is its second.
+        # It pairs with Old's first counted run (10 frames), not with the last
+        # Old run (100 frames).
+        calls, failures = self.measure_paired_ink_runs()
+        self.assertEqual(len(calls), 5, calls)
+        self.assertEqual(failures, [])
 
 
 class VerdictTest(unittest.TestCase):

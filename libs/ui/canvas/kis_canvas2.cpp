@@ -274,10 +274,9 @@ public:
     std::unique_ptr<KisCanvasFramePacer> framePacer;
     bool issuingPacedUpdate = false;
 
-    // The child window canvas on Wayland draws in the compositor's frame
-    // callback instead of using framePacer.
-    QPointer<KisCanvasSurfaceWindow> compositorPacedSurface;
-    bool canvasUsesCompositorFrameCallbacks = false;
+    // The Wayland child window canvas draws as soon as an update is pending.
+    // No pacer and no rate-limiting compressor delays its frames.
+    bool canvasDrawsImmediately = false;
 
     KisSignalCompressor regionOfInterestUpdateCompressor;
     KisSignalCompressor referencesBoundsUpdateCompressor;
@@ -831,25 +830,16 @@ void KisCanvas2::createOpenGLCanvas()
 #ifndef Q_OS_IOS
     if (childCanvas) {
         if (QWindow *window = childCanvas->surfaceWindow()) {
-            m_d->compositorPacedSurface =
-                qobject_cast<KisCanvasSurfaceWindow *>(window);
+            if (KisCanvasSurfaceWindow *surface =
+                    qobject_cast<KisCanvasSurfaceWindow *>(window)) {
+                m_d->canvasDrawsImmediately = surface->drawsImmediately();
+            }
         }
-        m_d->canvasUsesCompositorFrameCallbacks =
-            m_d->compositorPacedSurface &&
-            m_d->compositorPacedSurface->usesCompositorFrameCallbacks();
     }
 #endif
 
-    if (!m_d->canvasUsesCompositorFrameCallbacks) {
-        m_d->framePacer = KisCanvasFramePacer::createForPlatform(
-            [child = QPointer<KisOpenGLChildWindowCanvas>(childCanvas),
-             glCanvas = QPointer<KisOpenGLCanvas2>(openGLCanvas)]() -> QWindow * {
-                if (glCanvas) {
-                    if (QWindow *handle = glCanvas->windowHandle()) return handle;
-                    return glCanvas->window() ? glCanvas->window()->windowHandle() : nullptr;
-                }
-                return child ? child->surfaceWindow() : nullptr;
-            });
+    if (!m_d->canvasDrawsImmediately) {
+        m_d->framePacer = KisCanvasFramePacer::createForPlatform();
     }
     if (m_d->framePacer) {
         m_d->framePacer->setProjectionPickupHandler([this] {
@@ -910,8 +900,7 @@ void KisCanvas2::createCanvas(bool useOpenGL)
     m_d->prescaledProjection = 0;
     m_d->frameCache = 0;
     m_d->framePacer.reset();
-    m_d->compositorPacedSurface.clear();
-    m_d->canvasUsesCompositorFrameCallbacks = false;
+    m_d->canvasDrawsImmediately = false;
 
     KisConfig cfg(true);
 
@@ -1197,6 +1186,7 @@ void KisCanvas2::finishResizingImage(qint32 w, qint32 h)
 
 void KisCanvas2::startUpdateCanvasProjection(const QRect & rc)
 {
+    KisLatencyProbe::mark("canvas_update_signal");
     KisUpdateInfoSP info = m_d->canvasWidget->startUpdateCanvasProjection(rc);
     if (m_d->projectionUpdatesCompressor.putUpdateInfo(info)) {
         notifyCanvasCacheUpdated();
@@ -1210,12 +1200,19 @@ void KisCanvas2::notifyCanvasCacheUpdated()
 
 void KisCanvas2::slotCanvasCacheUpdated()
 {
-    // The child window canvas on Wayland draws in the compositor's frame
-    // callback. The update itself waits in projectionUpdatesCompressor and
-    // is taken at the start of that frame; asking for the frame now keeps
-    // the 10 ms frameRenderStartCompressor out of the delay (Issue #108).
-    if (m_d->canvasUsesCompositorFrameCallbacks && m_d->compositorPacedSurface) {
-        m_d->compositorPacedSurface->requestFrame();
+    // The Wayland child window canvas draws as soon as an update is pending.
+    // Upload the waiting projection updates now, so the queued frame carries
+    // them; the 10 ms frameRenderStartCompressor would only delay it
+    // (Issue #108).
+    if (m_d->canvasDrawsImmediately) {
+        // This canvas takes the updates in the turn the stroke asks for a
+        // frame, without the compressor or the pacer. Record the pickup here,
+        // where the other two paths record theirs, so the ink intervals exist
+        // on this canvas as well.
+        const bool tookUpdates = uploadPendingProjectionUpdates(true);
+        if (tookUpdates) {
+            KisLatencyProbe::mark("projection_update", 0, 0, 1);
+        }
         return;
     }
 
@@ -1246,15 +1243,6 @@ bool KisCanvas2::pickupPendingProjectionUpdates()
         KisLatencyProbe::mark("projection_update", 0, 0, 2);
     }
     return tookUpdates;
-}
-
-void KisCanvas2::prepareChildWindowFrame()
-{
-    // Take the projection updates that reached the queue before the
-    // compositor's frame callback, then turn the saved viewport rects into
-    // the canvas widget's update rects for the frame that is about to paint.
-    pickupPendingProjectionUpdates();
-    slotDoCanvasUpdate();
 }
 
 bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
@@ -1374,13 +1362,19 @@ void KisCanvas2::requestCanvasUpdateMaybeCompressed()
     * Qt's own update compression is not part of the Qt fork anymore, so the
     * canvas keeps its own compressor here.
     */
-    if (m_d->canvasUsesCompositorFrameCallbacks) {
-        // The compositor's frame callback already spaces the frames; a 10 ms
+    if (m_d->canvasDrawsImmediately) {
+        // The Wayland child window draws once per event-loop turn; a 10 ms
         // compressor here would only delay hover and outline updates.
         slotDoCanvasUpdate();
         return;
     }
     m_d->canvasUpdateCompressor.start();
+}
+
+bool KisCanvas2::defersCanvasUpdateForBusyWidget(bool drawsImmediately,
+                                                 bool canvasBusy)
+{
+    return !drawsImmediately && canvasBusy;
 }
 
 void KisCanvas2::slotDoCanvasUpdate()
@@ -1397,7 +1391,8 @@ void KisCanvas2::slotDoCanvasUpdate()
      * context current. We hope that currently active context will be Qt's one,
      * which is shared with our own.
      */
-    if (!m_d->canvasUsesCompositorFrameCallbacks && m_d->canvasWidget->isBusy()) {
+    if (defersCanvasUpdateForBusyWidget(m_d->canvasDrawsImmediately,
+                                        m_d->canvasWidget->isBusy())) {
         KisLatencyProbe::mark("canvas_busy_defer");
         // just restarting the timer
         m_d->canvasUpdateCompressor.start();

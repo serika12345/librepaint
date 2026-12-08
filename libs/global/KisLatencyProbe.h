@@ -27,11 +27,16 @@ class QCoreApplication;
  * native_pointer (Windows WM_POINTER message; extra = message << 32 | pointer
  * flags), native_wintab, native_mouse, qt_tablet_move, qt_mouse_move,
  * move_compressed, compressed_dispatch, outline_request, stroke_begin,
- * stroke_paint, stroke_dab (the stroke job has painted its dab into the paint
- * device), stroke_dirty_issued (the stroke asks the canvas to redraw; x/y =
- * the newest painted point in image pixels, extra = its event time in ms),
- * projection_update (extra 0 = the frameRenderStartCompressor timer, 2 = a
- * paced canvas pickup), projection_pickup (extra 0 = taken at the event loop
+ * stroke_paint, stroke_job_start (a stroke job starts to run on an updater
+ * thread), stroke_job_end (the stroke job returned), stroke_dab (the stroke
+ * job has painted its dab into the paint device), stroke_dirty_issued (the
+ * stroke asks the canvas to redraw; x/y = the newest painted point in image
+ * pixels, extra = its event time in ms), projection_merge_start (an update
+ * merge job starts to combine the dirty nodes into the projection),
+ * projection_merge_end (the merge job returned), canvas_update_signal (the
+ * image tells the canvas that the projection changed),
+ * projection_update (extra 0 = the frameRenderStartCompressor timer, 1 = the
+ * immediate child window canvas, 2 = a paced canvas pickup), projection_pickup (extra 0 = taken at the event loop
  * turn that coalesces the notifications, 1 = taken just before the pacer
  * issues a frame), canvas_projection_upload (x/y = the combined dirty
  * viewport rect, extra = the number of updates uploaded in one call; a paced
@@ -42,17 +47,22 @@ class QCoreApplication;
  * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped. On Wayland,
  * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
  * present_clock, present_request, present_feedback and present_discarded.
+ * present_sequence (x = the request number, extra = the compositor's
+ * presentation sequence number) and present_refresh (x = the request number,
+ * extra = the refresh interval in nanoseconds) carry the values of the
+ * same reply that present_feedback reports.
  *
- * On Windows the child window canvas presents through a DXGI flip swap chain
- * when that path is available. dxgi_present_path records the choice once
- * (x = 1 for the flip path, 0 for WGL SwapBuffers; extra bit 1 = the
- * LIBREPAINT_WINDOWS_DXGI_FLIP=0 switch forced WGL and bit 2 = the platform
- * lacked the path). Each flip frame records dxgi_lock, dxgi_unlock and
- * dxgi_present with the call duration in microseconds in x; dxgi_lock's extra
- * is 1 when the pacer's preparation wake locked before the issue and 0 when
- * beginFrame locked inside it. dxgi_gpu_done marks the GPU completion of a
- * presented frame with the time from the issue in x. dxgi_not_ready marks a
- * frame that the waitable object made the canvas skip.
+ * On Windows the child window canvas presents with WGL SwapBuffers and
+ * through a DXGI flip swap chain when LIBREPAINT_WINDOWS_DXGI_FLIP=1 selects
+ * that path and the platform has it. dxgi_present_path records the choice
+ * once (x = 1 for the flip path, 0 for WGL SwapBuffers; extra bit 1 = the
+ * switch did not select the flip path and bit 2 = the platform lacked it).
+ * Each flip frame records dxgi_lock, dxgi_unlock and dxgi_present with the
+ * call duration in microseconds in x; dxgi_lock's extra is 1 when the
+ * pacer's preparation wake locked before the issue and 0 when beginFrame
+ * locked inside it. dxgi_gpu_done marks the GPU completion of a presented
+ * frame with the time from the issue in x. dxgi_not_ready marks a frame that
+ * the waitable object made the canvas skip.
  * dxgi_fallback records a device failure that moved the session back to WGL
  * (x = 1 resize, 2 lock, 3 unlock, 4 Present). The queue order is
  * canvas_about_to_compose (frameIssued), then dxgi_unlock and dxgi_present,
