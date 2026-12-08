@@ -55,7 +55,8 @@ public:
     enum IssueReason {
         DeadlineReached = 0,
         ProjectionAfterPull = 1,
-        NoDisplayTiming = 2
+        NoDisplayTiming = 2,
+        NoActiveStroke = 3
     };
 
     KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,

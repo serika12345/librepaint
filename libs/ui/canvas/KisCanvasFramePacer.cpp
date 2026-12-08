@@ -35,14 +35,12 @@ constexpr int sampleWindow = 32;
 // samples, so one slow frame in ten may miss its refresh.
 constexpr double budgetQuantile = 0.9;
 // Default distance between the expected end of the paint and the vertical
-// blank. LIBREPAINT_FRAME_PACING_MARGIN_US overrides it for measurements.
-// TODO(perf): The 1 ms margin is a fixed value measured on one Surface Pro 7;
-// it leaves 8-15 % of the frames one refresh late on the WGL path. With the
-// DXGI flip path, 0.9 % of the presents landed after their target and 1.2 %
-// of the issues found the waitable object not ready in the 2026-12-07 run.
-// Replace the fixed margin with the upper quantile of the measured
-// present-to-target distance once the probe reports the display time of a
-// presented frame in process; PresentMon reports it only outside the app.
+// blank. The margin stays fixed at 1 ms: learning it from late frames raised
+// the hover median by 2.4 ms and the ink median by 4.2 ms on the Surface
+// (DECISIONS.md, 2026-12-04). Removing the fixed margin belongs to phase L4,
+// "固定値の整理", of Issue #108, after the delay work is verified in every
+// environment; this change keeps the value and the method.
+// LIBREPAINT_FRAME_PACING_MARGIN_US overrides it for measurements.
 constexpr qint64 defaultMarginNs = 1'000'000;
 // A pull that wakes this much later than planned may no longer leave the
 // stroke update its budget before the issue; record it for the measurement.
@@ -478,6 +476,26 @@ void KisCanvasFramePacer::schedule()
         return;
     }
     m_periodNs = period;
+
+    if (!strokesActive) {
+        // Without a stroke nothing waits for the paint: the update goes out at
+        // once for the next vertical blank, still at most one issue per
+        // refresh. When the next blank already has its issue, this update
+        // waits only until that blank has passed.
+        const qint64 distance = now - lastVBlank;
+        qint64 steps = distance / period;
+        if (steps * period <= distance) steps++;
+        m_targetVBlankNs = lastVBlank + steps * period;
+        m_issueAtNs = m_targetVBlankNs + 1'000'000;
+        m_issueFireNs = now + floorMs(m_issueAtNs - now) * 1'000'000;
+        markArm(now, steps);
+        if (m_issuedForNs < m_targetVBlankNs) {
+            issue(NoActiveStroke);
+            return;
+        }
+        armTimer(m_issueTimer, m_issueAtNs, now);
+        return;
+    }
 
     const qint64 paintBudget = std::min(paintBudgetNs(), period * 3 / 4);
     const qint64 strokeBudget = std::min(strokeBudgetNs(), period / 2);
