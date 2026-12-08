@@ -787,9 +787,8 @@ void KisCanvas2::createOpenGLCanvas()
     KisAbstractCanvasWidget *canvasWidget = nullptr;
     KisOpenGLCanvas2 *openGLCanvas = nullptr;
     KisOpenGLChildWindowCanvas *childCanvas = nullptr;
-#ifndef Q_OS_IOS
     // TODO(perf): Remove this switch and the QOpenGLWidget path when the
-    // child window canvas is measured on Windows, macOS and Linux Wayland and
+    // child window canvas is measured on Windows, macOS, iPadOS and Linux Wayland and
     // becomes the default.
     if (qEnvironmentVariableIntValue("LIBREPAINT_CANVAS_CHILD_WINDOW") == 1) {
         childCanvas = new KisOpenGLChildWindowCanvas(this,
@@ -800,7 +799,6 @@ void KisCanvas2::createOpenGLCanvas()
                                                      m_d->displayColorConverter.displayFilter(),
                                                      bitDepthMode);
     }
-#endif
 
     KisOpenGLImageTexturesSP imageTextures;
     if (childCanvas) {
@@ -828,7 +826,6 @@ void KisCanvas2::createOpenGLCanvas()
 
     setCanvasWidget(canvasWidget);
 
-#ifndef Q_OS_IOS
     if (childCanvas) {
         if (QWindow *window = childCanvas->surfaceWindow()) {
             m_d->compositorPacedSurface =
@@ -838,7 +835,6 @@ void KisCanvas2::createOpenGLCanvas()
             m_d->compositorPacedSurface &&
             m_d->compositorPacedSurface->usesCompositorFrameCallbacks();
     }
-#endif
 
     if (!m_d->canvasUsesCompositorFrameCallbacks) {
         m_d->framePacer = KisCanvasFramePacer::createForPlatform(
@@ -866,7 +862,6 @@ void KisCanvas2::createOpenGLCanvas()
             connect(openGLCanvas, &QOpenGLWidget::aboutToCompose,
                     m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
         }
-#ifndef Q_OS_IOS
         else if (childCanvas) {
             KisCanvasSurfaceWindow *surface =
                 qobject_cast<KisCanvasSurfaceWindow *>(childCanvas->surfaceWindow());
@@ -900,7 +895,6 @@ void KisCanvas2::createOpenGLCanvas()
 #endif
             }
         }
-#endif
     }
 }
 

@@ -20,6 +20,9 @@
 #   LIBREPAINT_BUNDLE      installed LibrePaint (default local.librepaint.ipad.xcodedev)
 #   TRAJECTORY_JSON        trajectory.py options (default: the pen-light strokes)
 #   SETTLE_SECONDS         wait after starting LibrePaint (default 15)
+#   IPAD_APP_ENV           extra application environment pairs as a JSON object,
+#                          added to the ones the latency probe needs
+#                          (example: '{"LIBREPAINT_CANVAS_CHILD_WINDOW":"1"}')
 # The first run asks for the camera permission of IPadCapture.app, and the
 # iPad needs UI Automation enabled in its developer settings. When the capture
 # gets no frames, reconnecting the iPad's cable switches it to screen capture.
@@ -33,6 +36,16 @@ team=${IPAD_DEVELOPMENT_TEAM:?set IPAD_DEVELOPMENT_TEAM to the team that signs t
 bundle=${LIBREPAINT_BUNDLE:-local.librepaint.ipad.xcodedev}
 trajectory=${TRAJECTORY_JSON:-'{"strokes":6,"speed":0.5,"dwell":0.3,"rate":240.0,"margin":0.1}'}
 settle=${SETTLE_SECONDS:-15}
+# LibrePaint's environment: the latency probe settings, plus the pairs from
+# IPAD_APP_ENV so a run can select a canvas path.
+app_env_json=$(python3 -c 'import json, sys
+base = {"LIBREPAINT_LATENCY_LOG": "Library/Application Support/latency.csv",
+        "LIBREPAINT_SKIP_AUTOSAVE_RECOVERY": "1"}
+extra = json.loads(sys.argv[1]) if sys.argv[1].strip() else {}
+if not isinstance(extra, dict):
+    sys.exit("IPAD_APP_ENV must be a JSON object")
+base.update({str(key): str(value) for key, value in extra.items()})
+print(json.dumps(base, separators=(",", ":")))' "${IPAD_APP_ENV:-}")
 # The CoreDevice connection drops now and then; each devicectl call is tried
 # three times.
 dctl() {
@@ -72,7 +85,7 @@ flash() {
 }
 launch_librepaint() {
   dctl device process launch --device "$device" --terminate-existing \
-    --environment-variables '{"LIBREPAINT_LATENCY_LOG":"Library/Application Support/latency.csv","LIBREPAINT_SKIP_AUTOSAVE_RECOVERY":"1"}' \
+    --environment-variables "$app_env_json" \
     "$bundle" --nosplash --new-image RGBA,U8,2048,1536 > /dev/null
   sleep "$settle"
 }
