@@ -46,6 +46,12 @@ import capture_analyze  # noqa: E402
 # same limit for the links of its own chain (analyze.MAX_LINK_MS).
 LIMIT_MS = analyze.MAX_LINK_MS
 
+# How far a capture frame time may lie from the presentation time of the
+# frame. The capture tool timestamps the page flip, so the two agree within a
+# few microseconds on Wayland; half a refresh keeps a missing reply from
+# matching the neighbouring frame.
+PRESENTATION_MATCH_MS = 8.0
+
 INPUT_MARKERS = ("native_pointer", "qt_mouse_move", "qt_tablet_move")
 CHAIN_MARKERS = ("stroke_paint", "projection_update", "outline_request",
                  "paintgl_begin", "frame_swapped")
@@ -140,17 +146,17 @@ def locate_marks(events, frequency, kind, input_ns, display_ns):
 
 
 def presentation_records(events):
-    """Wayland presentation replies keyed by request number.
+    """Return (requests, replies) keyed by request number.
 
-    A record holds the request time, the reply time, the retrace counter of
-    the output (the presentation sequence number) and the refresh interval.
-    A reply that lacks the sequence or the refresh is left out, so frames of
-    a compositor without them count as not recorded.
+    requests holds the time of every present_request. replies holds, for the
+    answered requests, the reply time, the retrace counter of the output (the
+    presentation sequence number) and the refresh interval. A frame whose own
+    request was discarded or answered without those values is not recorded.
     """
     requests = {}
     sequences = {}
     refreshes = {}
-    replies = {}
+    replied = {}
     for entry in events.get("present_request", []):
         requests[int(entry[1])] = entry[0]
     for entry in events.get("present_sequence", []):
@@ -158,42 +164,51 @@ def presentation_records(events):
     for entry in events.get("present_refresh", []):
         refreshes[int(entry[1])] = entry[3]
     for entry in events.get("present_feedback", []):
-        replies[int(entry[1])] = entry[3]
-    records = {}
-    for number, reply in replies.items():
+        replied[int(entry[1])] = entry[3]
+    swaps = [entry[0] for entry in events.get("frame_swapped", [])]
+    replies = {}
+    for number, reply in replied.items():
         if number not in requests or number not in sequences:
             continue
         refresh = refreshes.get(number, 0)
         if refresh <= 0:
             continue
-        records[number] = {
-            "request": requests[number],
+        request = requests[number]
+        index = bisect.bisect_right(swaps, request)
+        if index >= len(swaps) or swaps[index] > reply:
+            continue
+        replies[number] = {
+            "commit": swaps[index],
             "reply": reply,
             "sequence": sequences[number],
             "refresh": refresh,
         }
-    return records
+    return requests, replies
 
 
-def presentation_index(records):
-    """(request time, request number) pairs sorted by time."""
-    return sorted((record["request"], number) for number, record in records.items())
+def presentation_index(replies):
+    """(reply time, request number) pairs sorted by reply time."""
+    return sorted((record["reply"], number) for number, record in replies.items())
 
 
-def presentation_of_frame(order, records, swapped):
-    """Presentation of the frame committed just before swapped ticks.
+def presentation_of_frame(order, replies, display, limit):
+    """Presentation of the frame displayed at display ticks.
 
-    The reply belongs to the newest request at or before the frame swap.
-    cycles is the number of display periods between that request and the
-    display, rounded up: a frame shown at the next refresh takes one period.
+    A capture frame is the frame the compositor presented, so the reply
+    nearest to its time belongs to it. cycles is the number of display
+    periods between the surface commit, the frame_swapped mark that follows
+    the request, and the display, rounded up: a frame shown at the next
+    refresh takes one period.
     """
-    if swapped is None or not order:
+    if not order:
         return None
-    index = bisect.bisect_right(order, (swapped, float("inf"))) - 1
-    if index < 0:
+    index = bisect.bisect_left(order, (display, 0))
+    candidates = [i for i in (index - 1, index) if 0 <= i < len(order)]
+    best = min(candidates, key=lambda i: abs(order[i][0] - display))
+    if abs(order[best][0] - display) > limit:
         return None
-    record = records[order[index][1]]
-    elapsed = record["reply"] - record["request"]
+    record = replies[order[best][1]]
+    elapsed = record["reply"] - record["commit"]
     if elapsed < 0:
         return None
     return {"sequence": record["sequence"], "cycles": -(-elapsed // record["refresh"])}
@@ -248,8 +263,9 @@ def run_breakdown(directory):
         kind: {key: [] for key in interval_keys(kind, receive[kind])} if receive[kind] else {}
         for kind in latencies
     }
-    records = presentation_records(events)
-    order = presentation_index(records)
+    _, replies = presentation_records(events)
+    order = presentation_index(replies)
+    presentation_limit = PRESENTATION_MATCH_MS * frequency / 1000.0
     presentation = {kind: {"cycles": {}, "frames": 0, "missing": 0} for kind in latencies}
     presented = {kind: [] for kind in latencies}
     for sample in samples:
@@ -262,8 +278,8 @@ def run_breakdown(directory):
             value = values.get(key)
             if value is not None:
                 collected[kind][key].append(value)
-        marks, _ = locate_marks(events, frequency, kind, input_ns, display_ns)
-        shown = presentation_of_frame(order, records, marks.get("frame_swapped"))
+        shown = presentation_of_frame(order, replies, to_ticks(display_ns, frequency),
+                                      presentation_limit)
         if shown is None:
             presentation[kind]["missing"] += 1
             continue

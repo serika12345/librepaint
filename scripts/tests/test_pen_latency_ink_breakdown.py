@@ -40,10 +40,11 @@ def events_for(ink=True):
     }
 
 
-def present_events(request_ns=6_000_000, reply_ns=40_000_000,
+def present_events(request_ns=6_000_000, commit_ns=7_000_000, reply_ns=40_000_000,
                    sequence=12_345, refresh_ns=16_000_000):
     return {
         "present_request": [(request_ns, 1.0, 0.0, 0)],
+        "frame_swapped": [(commit_ns, 0.0, 0.0, 0)],
         "present_sequence": [(reply_ns, 1.0, 0.0, sequence)],
         "present_refresh": [(reply_ns, 1.0, 0.0, refresh_ns)],
         "present_feedback": [(reply_ns, 1.0, 0.0, reply_ns)],
@@ -97,17 +98,22 @@ class FrameIntervalsTest(unittest.TestCase):
 
 class PresentationTest(unittest.TestCase):
     def test_cycles_count_the_refresh_periods_from_the_commit(self):
-        records = ink_breakdown.presentation_records(present_events())
-        order = ink_breakdown.presentation_index(records)
-        shown = ink_breakdown.presentation_of_frame(order, records, 7_000_000)
+        _, replies = ink_breakdown.presentation_records(present_events())
+        order = ink_breakdown.presentation_index(replies)
+        shown = ink_breakdown.presentation_of_frame(order, replies, 40_000_000, 1_000_000)
         self.assertEqual(shown["sequence"], 12_345)
         self.assertEqual(shown["cycles"], 3)
 
     def test_frame_without_a_reply_is_not_recorded(self):
-        records = ink_breakdown.presentation_records(
+        _, replies = ink_breakdown.presentation_records(
             {"present_request": [(6_000_000, 1.0, 0.0, 0)]})
-        order = ink_breakdown.presentation_index(records)
-        self.assertIsNone(ink_breakdown.presentation_of_frame(order, records, 7_000_000))
+        order = ink_breakdown.presentation_index(replies)
+        self.assertIsNone(ink_breakdown.presentation_of_frame(order, replies, 40_000_000, 1_000_000))
+
+    def test_frame_beyond_the_match_limit_is_not_recorded(self):
+        _, replies = ink_breakdown.presentation_records(present_events())
+        order = ink_breakdown.presentation_index(replies)
+        self.assertIsNone(ink_breakdown.presentation_of_frame(order, replies, 50_000_000, 1_000_000))
 
     def test_sequence_steps_follow_display_order(self):
         steps = ink_breakdown.sequence_steps([(1, 100), (3, 101), (2, 100)])
