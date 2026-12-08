@@ -105,17 +105,17 @@ class FrameIntervalsTest(unittest.TestCase):
         events.update({
             "stroke_job_start": [mark(3.5)],
             "update_enqueue": [mark(3.6)],
-            "stroke_job_end": [mark(4.0)],
-            "projection_merge_queued": [mark(4.05)],
+            "projection_merge_queued": [mark(3.65)],
+            "stroke_job_end": [mark(3.7)],
             "projection_merge_enter": [mark(4.15)],
             "projection_merge_start": [mark(4.2)],
         })
         values = ink_breakdown.frame_intervals(events, FREQUENCY, "ink",
                                                INPUT_NS, DISPLAY_NS)
         self.assertAlmostEqual(values["stroke_job_start_to_update_enqueue"], 0.1)
-        self.assertAlmostEqual(values["update_enqueue_to_stroke_job_end"], 0.4)
-        self.assertAlmostEqual(values["stroke_job_end_to_projection_merge_queued"], 0.05)
-        self.assertAlmostEqual(values["projection_merge_queued_to_projection_merge_enter"], 0.1)
+        self.assertAlmostEqual(values["update_enqueue_to_projection_merge_queued"], 0.05)
+        self.assertAlmostEqual(values["projection_merge_queued_to_stroke_job_end"], 0.05)
+        self.assertAlmostEqual(values["stroke_job_end_to_projection_merge_enter"], 0.45)
         self.assertAlmostEqual(values["projection_merge_enter_to_projection_merge_start"], 0.05)
 
     def test_repeated_scheduler_marks_stay_out_of_the_chain(self):
