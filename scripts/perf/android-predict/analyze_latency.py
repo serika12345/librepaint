@@ -325,6 +325,17 @@ def load_run(directory):
                      for name in ("android_compositor_timing", "android_swap_interval",
                                   "android_swap_interval_context", "android_timestamp_support",
                                   "android_frame_rate_request", "android_present_clock")},
+        # The frame timeline chosen for swap-deadline: x = frame id,
+        # y = expected presentation, extra = deadline.
+        "deadlines": {int(entry[1]): {"expected": int(entry[2]),
+                                      "deadline": int(entry[3])}
+                      for entry in events.get("android_deadline_present", [])
+                      if int(entry[1]) != 0},
+        # Vsync times recorded while front-buffer draws into the front buffer.
+        "vsyncs": sorted(int(entry[1]) for entry in events.get("android_vsync", [])
+                         if float(entry[1]) > 0),
+        # The time after glFinish of each front-buffer frame.
+        "front_finishes": [entry[0] for entry in events.get("front_gpu_finish", [])],
     }
     run["swaps_by_frame"] = swaps_by_frame(run)
     run["sent_strokes"] = count_sent_strokes(os.path.join(directory, "strokes.json"))
@@ -670,6 +681,117 @@ def stages_by_group(runs, group_env=""):
     return result
 
 
+def front_buffer_samples(run):
+    """Return the display-time lower bound of every front-buffer frame.
+
+    A frame is one front-buffer render. The sample starts at the newest ink
+    input before the frame's paintgl_begin, ends the GPU work at the
+    front_gpu_finish mark after glFinish, and takes the first vsync at or
+    after that finish. The sum input -> next vsync is the estimate used when
+    the EGL present timestamp for the frame does not arrive.
+    """
+    events = run["events"]
+    spans = contact_spans(events)
+    times = run["times"]
+    paints = times.get("paintgl_begin", [])
+    finishes = times.get("front_gpu_finish", [])
+    inputs = events.get("android_ink_input", [])
+    input_times = times.get("android_ink_input", [])
+    vsyncs = run["vsyncs"]
+    samples = []
+    for index, begin in enumerate(paints):
+        limit = paints[index + 1] if index + 1 < len(paints) else begin + LINK_LIMIT_NS
+        finish = first_time_at_or_after(finishes, begin)
+        if finish is None or finish >= limit:
+            continue
+        if not in_contact(spans, begin):
+            continue
+        delivery = entry_before(inputs, input_times, begin)
+        if delivery is None or begin - delivery[0] > LINK_LIMIT_NS:
+            continue
+        vsync_index = bisect.bisect_left(vsyncs, finish)
+        if vsync_index >= len(vsyncs):
+            continue
+        next_vsync = vsyncs[vsync_index]
+        kernel_ns = delivery[3]
+        if not 0 <= finish - kernel_ns <= LINK_LIMIT_NS:
+            continue
+        samples.append({
+            "input_to_gpu_finish": (finish - kernel_ns) / 1e6,
+            "gpu_finish_to_next_vsync": (next_vsync - finish) / 1e6,
+            "input_to_next_vsync": (next_vsync - kernel_ns) / 1e6,
+        })
+    return samples
+
+
+def print_front_buffer(runs, group_env=""):
+    """Print the present-time coverage and the all-frame lower bound."""
+    grouped = collections.OrderedDict()
+    coverage = collections.OrderedDict()
+    for run in runs:
+        if run["meta"].get("warmup") == "1":
+            continue
+        group = run_group(run, group_env)
+        if group != "front-buffer":
+            continue
+        grouped.setdefault(group, []).extend(front_buffer_samples(run))
+        frames = summarize_frames(run)
+        entry = coverage.setdefault(group, {"presented": 0, "frames": 0, "rates": []})
+        entry["presented"] += frames["presented"]
+        entry["frames"] += frames["frame_ids"]
+        if frames["frame_ids"]:
+            entry["rates"].append(frames["presented"] / frames["frame_ids"])
+    if not grouped:
+        return
+    print("## front-buffer display-time coverage and lower bound")
+    for group, samples in grouped.items():
+        entry = coverage[group]
+        rates = entry["rates"]
+        rate_text = "%.3f" % (entry["presented"] / entry["frames"]) \
+            if entry["frames"] else "-"
+        range_text = "%.3f..%.3f" % (min(rates), max(rates)) if rates else "-"
+        print("   condition=%s present=%d/%d=%s per-run=%s samples=%d" % (
+            group, entry["presented"], entry["frames"], rate_text,
+            range_text, len(samples)))
+        print("      %-30s %6s %8s %8s" % ("mark", "n", "p50", "p95"))
+        for name in ("input_to_gpu_finish", "gpu_finish_to_next_vsync",
+                     "input_to_next_vsync"):
+            stat = analyze.describe([sample[name] for sample in samples])
+            if not stat.get("n"):
+                continue
+            print("      %-30s %6d %8.3f %8.3f" % (
+                name, stat["n"], stat["p50"], stat["p95"]))
+
+
+def print_deadline_landing(runs, group_env=""):
+    """Print how many swaps arrived at or before the requested present."""
+    grouped = collections.OrderedDict()
+    for run in runs:
+        if run["meta"].get("warmup") == "1":
+            continue
+        group = run_group(run, group_env)
+        requested = run["frame_times"]["android_requested_present"]
+        entry = grouped.setdefault(
+            group, {"landed": 0, "total": 0, "chosen": 0, "frames": 0})
+        for frame_id, target in requested.items():
+            swap = run["swaps_by_frame"].get(frame_id)
+            if swap is None or target <= 0:
+                continue
+            entry["total"] += 1
+            if swap <= target:
+                entry["landed"] += 1
+        entry["chosen"] += len(run["deadlines"])
+        entry["frames"] += len(run["frame_ids"])
+    if not grouped:
+        return
+    print("## swap before the requested present")
+    for group, entry in grouped.items():
+        fraction = entry["landed"] / entry["total"] if entry["total"] else 0.0
+        print("   condition=%-16s landed=%d/%d=%.3f chosen_timeline=%d/%d" % (
+            group, entry["landed"], entry["total"], fraction,
+            entry["chosen"], entry["frames"]))
+
+
 def period_share(stat):
     """Return the p50 and p95 of a statistic as a share of the period."""
     if not stat.get("n"):
@@ -976,6 +1098,9 @@ def select_runs(directories, include_warmup=False, include_excluded=False):
 def guard_run(run, logcat_text, package=""):
     """Judge one run. Return (metrics, reasons); an empty list of reasons passes."""
     reasons = []
+    condition = run["meta"].get("condition", "")
+    front_buffer = condition == "front-buffer"
+    deadline_mode = condition == "swap-deadline"
     for pattern in ABORT_PATTERNS:
         for line in logcat_text.splitlines():
             if not pattern.search(line):
@@ -1035,13 +1160,22 @@ def guard_run(run, logcat_text, package=""):
         reasons.append("no requested present timestamps")
     if frames["presented"] == 0:
         reasons.append("no display present times")
-    elif frames["frame_ids"] and frames["presented"] < frames["frame_ids"] // 2:
+    elif not front_buffer and frames["frame_ids"] \
+            and frames["presented"] < frames["frame_ids"] // 2:
         # Isolated swaps without a present time are frames the compositor
         # dropped; they are not displayed, so they do not enter the metric.
         # Only a mostly missing record, or a long consecutive run, means the
-        # presentation probe failed.
+        # presentation probe failed. Front-buffer frames legitimately have a
+        # low present rate and use the vsync lower bound for the rest.
         reasons.append("present times missing for most frames: %d of %d" % (
             frames["presented"], frames["frame_ids"]))
+    if front_buffer:
+        if not run["front_finishes"]:
+            reasons.append("no front-buffer GPU finish marks")
+        if not run["vsyncs"]:
+            reasons.append("no vsync marks")
+    if deadline_mode and not run["deadlines"]:
+        reasons.append("no frame timeline choice")
     missing_ids = sorted(int(entry[1]) for entry in events.get("android_present_missing", []))
     longest_missing = 0
     run_length = 0
@@ -1055,9 +1189,10 @@ def guard_run(run, logcat_text, package=""):
 
     hover, hover_unmatched = match_hover(run)
     ink, _start, _move, ink_unmatched, ink_excluded, contact_frames = match_ink(run)
-    if not hover.get("input_to_present"):
+    if not hover.get("input_to_present") and not front_buffer:
         reasons.append("no matched hover frames")
-    if not ink.get("input_to_present"):
+    if not ink.get("input_to_present") and not (front_buffer
+                                                and front_buffer_samples(run)):
         reasons.append("no matched contact frames")
     if ink_unmatched > max(5, contact_frames // 10):
         reasons.append("unmatched contact frames: %d" % ink_unmatched)
@@ -1145,6 +1280,8 @@ def main():
     print_paired(results, conditions, args.group_env)
     if args.stages:
         print_stages(selected, args.group_env)
+    print_deadline_landing(selected, args.group_env)
+    print_front_buffer(selected, args.group_env)
     paired = paired_comparisons(
         results, ("hover", "ink", "stroke_start", "contact_move"),
         args.group_env, groups)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Measures the Android pen reference app and the current LibrePaint build
-# alternately. The target order cycles LibrePaint and the four reference
-# modes, so every target sees the same display drift.
+# alternately. The target order cycles LibrePaint, swap-earliest,
+# swap-deadline and front-buffer, so every target sees the same display drift.
 #
 # Usage:
 #   scripts/perf/android-predict/reference/run-measurement.sh \
@@ -82,7 +82,7 @@ size=$("${adb_cmd[@]}" shell wm size | tr -d '\r' \
 [[ -n "$size" ]] || size=$("${adb_cmd[@]}" shell wm size | tr -d '\r' \
     | awk -F': ' '{print $2; exit}')
 
-preflight_dir=$(mktemp -d /tmp/opencode/andref1-preflight.XXXXXX)
+preflight_dir=$(mktemp -d /tmp/opencode/andref2-preflight.XXXXXX)
 short_spec=$preflight_dir/short.json
 short_strokes=$preflight_dir/strokes.json
 cat >"$short_spec" <<'EOF'
@@ -108,7 +108,7 @@ declare -A mode_reason=()
 preflight_mode() {
     local target_mode=$1
     local target_dir="$preflight_dir/$target_mode"
-    local attempt ids presents inputs
+    local attempt ids presents inputs deadline_marks gpu_marks vsync_marks
     for attempt in 1 2; do
         rm -rf "$target_dir"
         mkdir -p "$target_dir"
@@ -127,9 +127,15 @@ preflight_mode() {
         ids=$(grep -c ',android_frame_id,' "$target_dir/latency.csv" 2>/dev/null || true)
         presents=$(grep -c ',android_present,' "$target_dir/latency.csv" 2>/dev/null || true)
         inputs=$(grep -c ',android_ink_input,' "$target_dir/latency.csv" 2>/dev/null || true)
+        deadline_marks=$(grep -c ',android_deadline_present,' "$target_dir/latency.csv" 2>/dev/null || true)
+        gpu_marks=$(grep -c ',front_gpu_finish,' "$target_dir/latency.csv" 2>/dev/null || true)
+        vsync_marks=$(grep -c ',android_vsync,' "$target_dir/latency.csv" 2>/dev/null || true)
         ids=${ids:-0}
         presents=${presents:-0}
         inputs=${inputs:-0}
+        deadline_marks=${deadline_marks:-0}
+        gpu_marks=${gpu_marks:-0}
+        vsync_marks=${vsync_marks:-0}
         if (( inputs > 0 )); then
             break
         fi
@@ -138,17 +144,28 @@ preflight_mode() {
     local reason=
     if (( inputs == 0 )); then
         reason="no ink input reached the app"
+    elif [[ "$target_mode" == "front-buffer" ]]; then
+        if grep -q "reference front_buffer=0" "$target_dir/logcat.txt"; then
+            reason="EGL_KHR_mutable_render_buffer is unavailable"
+        elif (( presents == 0 )); then
+            reason="no display present timestamps"
+        elif (( gpu_marks == 0 )); then
+            reason="no front-buffer GPU finish marks"
+        elif (( vsync_marks == 0 )); then
+            reason="no vsync marks"
+        fi
+    elif [[ "$target_mode" == "swap-deadline" ]]; then
+        if (( presents == 0 )); then
+            reason="no display present timestamps"
+        elif (( presents * 2 < ids )); then
+            reason="display present timestamps for ${presents} of ${ids} frames"
+        elif (( deadline_marks == 0 )); then
+            reason="no frame timeline choice"
+        fi
     elif (( presents == 0 )); then
         reason="no display present timestamps"
     elif (( presents * 2 < ids )); then
         reason="display present timestamps for ${presents} of ${ids} frames"
-    elif [[ "$target_mode" == "swap-predicted" ]] \
-        && { grep -q "reference unavailable: swap-predicted" "$target_dir/logcat.txt" \
-             || grep -q "available=false" "$target_dir/logcat.txt"; }; then
-        reason="MotionPredictor is unavailable for the injected stylus"
-    elif [[ "$target_mode" == "front-buffer" ]] \
-        && grep -q "reference front_buffer=0" "$target_dir/logcat.txt"; then
-        reason="EGL_KHR_mutable_render_buffer is unavailable"
     fi
 
     if [[ -z "$reason" ]]; then
@@ -160,20 +177,20 @@ preflight_mode() {
     fi
 }
 
-for target_mode in swap-immediate swap-earliest front-buffer swap-predicted; do
+for target_mode in swap-earliest swap-deadline front-buffer; do
     preflight_mode "$target_mode"
 done
 
 "${adb_cmd[@]}" shell am force-stop "$pkg"
 "${adb_cmd[@]}" shell am start -n "$blank" >/dev/null 2>&1 || true
 
-for target_mode in swap-immediate swap-earliest front-buffer swap-predicted; do
+for target_mode in swap-earliest swap-deadline front-buffer; do
     echo "preflight: $target_mode ${mode_reason[$target_mode]}"
 done
 if [[ -n "$out" ]]; then
     mkdir -p "$out"
     {
-        for target_mode in swap-immediate swap-earliest front-buffer swap-predicted; do
+        for target_mode in swap-earliest swap-deadline front-buffer; do
             printf '%s: %s\n' "$target_mode" "${mode_reason[$target_mode]}"
         done
     } >"$out/preflight.txt"
@@ -183,7 +200,7 @@ targets=$(mktemp "$here/targets.XXXXXX")
 {
     printf 'librepaint|io.github.serika12345.librepaint|org.krita.android.MainActivity|%s|\n' \
         "$(cd "$(dirname "$product_apk")" && pwd -P)/$(basename "$product_apk")"
-    for target_mode in swap-immediate swap-earliest front-buffer swap-predicted; do
+    for target_mode in swap-earliest swap-deadline front-buffer; do
         if (( ${mode_usable[$target_mode]:-0} == 1 )); then
             printf '%s|%s|%s|%s|mode=%s\n' \
                 "$target_mode" "$pkg" "$activity" \

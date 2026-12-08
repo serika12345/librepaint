@@ -11,6 +11,8 @@
 
 #include <jni.h>
 
+#include <android/choreographer.h>
+#include <android/looper.h>
 #include <android/log.h>
 #include <android/native_window_jni.h>
 
@@ -18,8 +20,11 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 
+#include <dlfcn.h>
 #include <time.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -147,6 +152,7 @@ private:
 enum class Mode {
     SwapImmediate,
     SwapEarliest,
+    SwapDeadline,
     FrontBuffer,
     SwapPredicted,
 };
@@ -155,6 +161,9 @@ Mode parseMode(const std::string &name)
 {
     if (name == "swap-earliest") {
         return Mode::SwapEarliest;
+    }
+    if (name == "swap-deadline") {
+        return Mode::SwapDeadline;
     }
     if (name == "front-buffer") {
         return Mode::FrontBuffer;
@@ -250,14 +259,20 @@ public:
         m_width = width > 0 ? width : 1080;
         m_height = height > 0 ? height : 1920;
         glViewport(0, 0, m_width, m_height);
+        loadVsyncApi();
         recordSettings();
         configureMode();
         clearSurface();
+        if (m_mode == Mode::SwapDeadline && m_status == 1) {
+            startDeadlineThread();
+        }
         return true;
     }
 
     void destroy()
     {
+        stopDeadlineThread();
+        m_endStrokeAfterRender.store(false);
         if (m_display != EGL_NO_DISPLAY) {
             if (m_surface != EGL_NO_SURFACE && m_context != EGL_NO_CONTEXT) {
                 eglMakeCurrent(m_display, m_surface, m_surface, m_context);
@@ -293,17 +308,27 @@ public:
         m_program = 0;
         m_vbo = 0;
         m_recorder.stop();
-        m_points.clear();
-        m_predicted.clear();
-        m_pending.clear();
-        m_strokeVertices.clear();
+        {
+            std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
+            m_points.clear();
+            m_predicted.clear();
+            m_strokeVertices.clear();
+            m_penValid = false;
+            m_squareValid = false;
+            m_touching = false;
+        }
+        {
+            std::lock_guard<std::mutex> pendingLock(m_pendingMutex);
+            m_pending.clear();
+        }
+        {
+            std::lock_guard<std::mutex> durationLock(m_durationMutex);
+            m_drawDurations.clear();
+        }
         m_strokeCapacity = 0;
         m_uploadedBytes = 0;
         m_frontDrawnBytes = 0;
         m_stroke = 0;
-        m_penValid = false;
-        m_squareValid = false;
-        m_touching = false;
         m_forceFull = true;
         m_status = 1;
         m_settingsRecorded = false;
@@ -315,9 +340,14 @@ public:
         if (!m_display) {
             return;
         }
+        std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
         m_width = width > 0 ? width : 1;
         m_height = height > 0 ? height : 1;
-        glViewport(0, 0, m_width, m_height);
+        if (m_mode != Mode::SwapDeadline) {
+            // The deadline mode owns the EGL context on its render thread and
+            // applies the viewport at the start of the next frame.
+            glViewport(0, 0, m_width, m_height);
+        }
         m_forceFull = true;
         m_frontDrawnBytes = 0;
         m_squareValid = false;
@@ -325,10 +355,36 @@ public:
 
     int status() const { return m_status; }
 
+    void requestDeadlineRender()
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_deadlineMutex);
+            m_deadlineRequested = true;
+        }
+        // The render thread waits on this condition variable while it is idle
+        // and inside ALooper_pollOnce while a frame callback is pending. Wake
+        // only the condition variable here; an ALooper_wake would make
+        // pollOnce return before the pending callback is dispatched.
+        m_deadlineWake.notify_one();
+    }
+
+    void recordVsync(long long nanos)
+    {
+        m_recorder.mark("android_vsync", static_cast<double>(nanos), 0, 0);
+    }
+
+    void requestEndStrokeAfterRender()
+    {
+        m_endStrokeAfterRender.store(true);
+    }
+
     void beginStroke(float x, float y, long long eventTimeNanos)
     {
-        ++m_stroke;
-        m_touching = true;
+        {
+            std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
+            ++m_stroke;
+            m_touching = true;
+        }
         m_recorder.mark("stroke_begin", x, y, 0);
         addPoint(x, y, eventTimeNanos);
     }
@@ -336,16 +392,19 @@ public:
     void addPoint(float x, float y, long long eventTimeNanos)
     {
         m_recorder.mark("android_ink_input", x, y, eventTimeNanos);
-        m_points.push_back(Point{x, y, m_stroke});
-        if (m_points.size() >= 2
-                && m_points[m_points.size() - 2].stroke == m_stroke) {
-            appendSegment(m_strokeVertices, m_points[m_points.size() - 2],
-                          m_points.back(), STROKE_WIDTH);
+        {
+            std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
+            m_points.push_back(Point{x, y, m_stroke});
+            if (m_points.size() >= 2
+                    && m_points[m_points.size() - 2].stroke == m_stroke) {
+                appendSegment(m_strokeVertices, m_points[m_points.size() - 2],
+                              m_points.back(), STROKE_WIDTH);
+            }
+            appendSquare(m_strokeVertices, x, y, STROKE_WIDTH);
+            m_penX = x;
+            m_penY = y;
+            m_penValid = true;
         }
-        appendSquare(m_strokeVertices, x, y, STROKE_WIDTH);
-        m_penX = x;
-        m_penY = y;
-        m_penValid = true;
         m_recorder.mark("stroke_dab", x, y, 0);
         m_recorder.mark("stroke_paint", x, y, eventTimeNanos);
     }
@@ -355,6 +414,7 @@ public:
         m_recorder.mark("android_hover_input", x, y, eventTimeNanos);
         m_recorder.mark("qt_tablet_move", x, y, 0);
         m_recorder.mark("outline_request", x, y, 0);
+        std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
         m_penX = x;
         m_penY = y;
         m_penValid = true;
@@ -362,25 +422,28 @@ public:
 
     void hoverExit()
     {
+        std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
         m_penValid = false;
     }
 
     void endStroke()
     {
         m_recorder.mark("qt_event", 4, 0, 0);
+        std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
         m_touching = false;
         m_predicted.clear();
     }
 
     void setPredicted(const float *xs, const float *ys, int count)
     {
+        std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
         m_predicted.clear();
         for (int index = 0; index < count; ++index) {
             m_predicted.push_back(Point{xs[index], ys[index], m_stroke});
         }
     }
 
-    long long render()
+    long long render(long long deadlineNanos = 0, long long expectedNanos = 0)
     {
         if (!m_display || m_surface == EGL_NO_SURFACE) {
             return 0;
@@ -388,17 +451,32 @@ public:
         if (!eglMakeCurrent(m_display, m_surface, m_surface, m_context)) {
             return 0;
         }
-        if (m_touching) {
-            m_recorder.mark("projection_update", 0, 0, 0);
+        const long long drawStart = nowNs();
+        {
+            std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
+            glViewport(0, 0, m_width, m_height);
+            if (m_touching) {
+                m_recorder.mark("projection_update", 0, 0, 0);
+            }
+            m_recorder.mark("paintgl_begin", m_width, m_height, 0);
+            if (m_mode == Mode::FrontBuffer) {
+                drawFrontBuffer();
+                // glFinish makes the following mark a real GPU completion
+                // time, which the display-time estimate pairs with a vsync.
+                glFinish();
+                m_recorder.mark("front_gpu_finish", 0, 0, 0);
+            } else {
+                drawRedraw();
+            }
+            m_recorder.mark("paintgl_end", m_width, m_height, 0);
+            m_recorder.mark("canvas_about_to_compose", 0, 0, 0);
         }
-        m_recorder.mark("paintgl_begin", m_width, m_height, 0);
-        if (m_mode == Mode::FrontBuffer) {
-            drawFrontBuffer();
-        } else {
-            drawRedraw();
+        // The deadline render thread draws the pen release in the frame and
+        // ends the contact after that frame, as the Java frame callback does
+        // for swap-earliest.
+        if (m_endStrokeAfterRender.exchange(false)) {
+            endStroke();
         }
-        m_recorder.mark("paintgl_end", m_width, m_height, 0);
-        m_recorder.mark("canvas_about_to_compose", 0, 0, 0);
 
         EGLuint64KHR frameId = 0;
         if (m_getNextFrameId) {
@@ -409,14 +487,26 @@ public:
         m_recorder.mark("frame_swapped", swapped == EGL_TRUE ? 1 : 0, 0, 0);
         if (frameId != 0) {
             m_recorder.mark("android_frame_id", static_cast<double>(frameId), 0, 0);
-            m_pending.push_back(Pending{frameId, nowNs()});
+            if (m_mode == Mode::SwapDeadline && expectedNanos > 0) {
+                // x = the frame whose swap landed on the chosen timeline,
+                // y = the expected presentation time, extra = the deadline.
+                m_recorder.mark("android_deadline_present",
+                                static_cast<double>(frameId),
+                                static_cast<double>(expectedNanos), deadlineNanos);
+            }
+            std::lock_guard<std::mutex> pendingLock(m_pendingMutex);
+            m_pending.push_back(Pending{frameId, drawStart, nowNs()});
         }
         return static_cast<long long>(frameId);
     }
 
     int pollFrames()
     {
-        if (!m_getFrameTimestamps || m_pending.empty()) {
+        if (!m_getFrameTimestamps) {
+            return 0;
+        }
+        std::lock_guard<std::mutex> pendingLock(m_pendingMutex);
+        if (m_pending.empty()) {
             return 0;
         }
         const long long current = nowNs();
@@ -426,6 +516,12 @@ public:
                 m_display, m_surface, iterator->frameId, TimestampCount,
                 TimestampNames, values);
             if (ok == EGL_TRUE && hasTimestamp(values[0])) {
+                const EGLnsecsANDROID renderComplete = values[4];
+                if (hasTimestamp(renderComplete)
+                        && renderComplete >= iterator->drawStart) {
+                    recordDrawDuration(
+                        (renderComplete - iterator->drawStart) / 1e6);
+                }
                 recordFrame(iterator->frameId, values);
                 iterator = m_pending.erase(iterator);
                 continue;
@@ -446,6 +542,7 @@ public:
 private:
     struct Pending {
         EGLuint64KHR frameId;
+        long long drawStart;
         long long firstSeen;
     };
 
@@ -498,6 +595,204 @@ private:
             return 0;
         }
         return shader;
+    }
+
+    using ChoreographerGetInstance = AChoreographer *(*)();
+    using ChoreographerPostVsync = void (*)(AChoreographer *,
+                                            AChoreographer_vsyncCallback, void *);
+    using FrameTimelinesLength =
+        size_t (*)(const AChoreographerFrameCallbackData *);
+    using FrameTimelineDeadline =
+        int64_t (*)(const AChoreographerFrameCallbackData *, size_t);
+    using FrameTimelineExpected =
+        int64_t (*)(const AChoreographerFrameCallbackData *, size_t);
+    using PreferredTimelineIndex =
+        size_t (*)(const AChoreographerFrameCallbackData *);
+
+    void loadVsyncApi()
+    {
+        if (!m_vsyncLibrary) {
+            m_vsyncLibrary = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+        }
+        if (!m_vsyncLibrary) {
+            return;
+        }
+        m_choreographerGetInstance = reinterpret_cast<ChoreographerGetInstance>(
+            dlsym(m_vsyncLibrary, "AChoreographer_getInstance"));
+        m_choreographerPostVsync = reinterpret_cast<ChoreographerPostVsync>(
+            dlsym(m_vsyncLibrary, "AChoreographer_postVsyncCallback"));
+        m_frameTimelinesLength = reinterpret_cast<FrameTimelinesLength>(
+            dlsym(m_vsyncLibrary, "AChoreographerFrameCallbackData_getFrameTimelinesLength"));
+        m_frameTimelineDeadline = reinterpret_cast<FrameTimelineDeadline>(
+            dlsym(m_vsyncLibrary, "AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos"));
+        m_frameTimelineExpected = reinterpret_cast<FrameTimelineExpected>(
+            dlsym(m_vsyncLibrary, "AChoreographerFrameCallbackData_getFrameTimelineExpectedPresentationTimeNanos"));
+        m_preferredTimelineIndex = reinterpret_cast<PreferredTimelineIndex>(
+            dlsym(m_vsyncLibrary, "AChoreographerFrameCallbackData_getPreferredFrameTimelineIndex"));
+    }
+
+    bool hasVsyncApi() const
+    {
+        return m_choreographerGetInstance && m_choreographerPostVsync
+            && m_frameTimelinesLength && m_frameTimelineDeadline
+            && m_frameTimelineExpected;
+    }
+
+    void recordDrawDuration(double milliseconds)
+    {
+        std::lock_guard<std::mutex> lock(m_durationMutex);
+        m_drawDurations.push_back(milliseconds);
+        while (m_drawDurations.size() > 32) {
+            m_drawDurations.pop_front();
+        }
+    }
+
+    double drawDurationMs()
+    {
+        std::lock_guard<std::mutex> lock(m_durationMutex);
+        if (m_drawDurations.empty()) {
+            return 0.0;
+        }
+        std::vector<double> values(m_drawDurations.begin(), m_drawDurations.end());
+        std::sort(values.begin(), values.end());
+        size_t index = static_cast<size_t>(std::ceil(values.size() * 0.9));
+        if (index > 0) {
+            --index;
+        }
+        return values[std::min(index, values.size() - 1)];
+    }
+
+    void startDeadlineThread()
+    {
+        if (m_deadlineThread.joinable()) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_deadlineMutex);
+            m_deadlineStop = false;
+            m_deadlineRequested = false;
+            m_deadlineScheduled = false;
+        }
+        // The render thread owns the context while the mode runs.
+        eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        m_deadlineThread = std::thread([this] { deadlineThreadMain(); });
+    }
+
+    void stopDeadlineThread()
+    {
+        if (!m_deadlineThread.joinable()) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_deadlineMutex);
+            m_deadlineStop = true;
+        }
+        m_deadlineWake.notify_all();
+        ALooper *looper = m_deadlineLooper.load();
+        if (looper) {
+            ALooper_wake(looper);
+        }
+        m_deadlineThread.join();
+        std::lock_guard<std::mutex> lock(m_deadlineMutex);
+        m_deadlineRequested = false;
+        m_deadlineScheduled = false;
+    }
+
+    void deadlineThreadMain()
+    {
+        ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+        m_deadlineLooper.store(ALooper_forThread());
+        if (!eglMakeCurrent(m_display, m_surface, m_surface, m_context)) {
+            LOGI("reference deadline eglMakeCurrent failed");
+            m_deadlineLooper.store(nullptr);
+            return;
+        }
+        AChoreographer *choreographer = m_choreographerGetInstance
+            ? m_choreographerGetInstance() : nullptr;
+        while (true) {
+            bool post = false;
+            {
+                std::unique_lock<std::mutex> lock(m_deadlineMutex);
+                m_deadlineWake.wait(lock, [this] {
+                    return m_deadlineStop
+                        || (m_deadlineRequested && !m_deadlineScheduled);
+                });
+                if (m_deadlineStop) {
+                    break;
+                }
+                m_deadlineRequested = false;
+                m_deadlineScheduled = true;
+                post = true;
+            }
+            if (post && choreographer) {
+                m_choreographerPostVsync(
+                    choreographer, &Renderer::deadlineVsyncThunk, this);
+            } else {
+                std::lock_guard<std::mutex> lock(m_deadlineMutex);
+                m_deadlineScheduled = false;
+            }
+            ALooper_pollOnce(-1, nullptr, nullptr, nullptr);
+        }
+        eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        m_deadlineLooper.store(nullptr);
+    }
+
+    static void deadlineVsyncThunk(
+        const AChoreographerFrameCallbackData *data, void *context)
+    {
+        static_cast<Renderer *>(context)->deadlineVsync(data);
+    }
+
+    void deadlineVsync(const AChoreographerFrameCallbackData *data)
+    {
+        if (m_deadlineStop.load()) {
+            std::lock_guard<std::mutex> lock(m_deadlineMutex);
+            m_deadlineScheduled = false;
+            return;
+        }
+        const long long now = nowNs();
+        long long deadline = 0;
+        long long expected = 0;
+        long long target = now;
+        chooseTimeline(data, now, deadline, expected, target);
+        if (target > now) {
+            std::this_thread::sleep_for(std::chrono::nanoseconds(target - now));
+        }
+        if (!m_deadlineStop.load()) {
+            render(deadline, expected);
+        }
+        std::lock_guard<std::mutex> lock(m_deadlineMutex);
+        m_deadlineScheduled = false;
+    }
+
+    void chooseTimeline(const AChoreographerFrameCallbackData *data, long long now,
+                        long long &deadlineOut, long long &expectedOut,
+                        long long &targetOut)
+    {
+        const size_t count = m_frameTimelinesLength
+            ? m_frameTimelinesLength(data) : 0;
+        if (count == 0) {
+            return;
+        }
+        // The platform presents a frame that does not notify SurfaceFlinger of
+        // a timeline choice on the preferred timeline, so wait until the
+        // latest start that still meets that timeline's deadline.
+        size_t chosen = m_preferredTimelineIndex
+            ? m_preferredTimelineIndex(data) : static_cast<size_t>(0);
+        if (chosen >= count) {
+            chosen = 0;
+        }
+        const long long drawNs =
+            static_cast<long long>(drawDurationMs() * 1000000.0);
+        const long long margin = 1000000;
+        const long long deadline = m_frameTimelineDeadline(data, chosen);
+        long long target = deadline - drawNs - margin;
+        if (target < now) {
+            target = now;
+        }
+        deadlineOut = deadline;
+        expectedOut = m_frameTimelineExpected(data, chosen);
+        targetOut = target;
     }
 
     void recordSettings()
@@ -574,6 +869,13 @@ private:
     void configureMode()
     {
         m_status = 1;
+        if (m_mode == Mode::SwapDeadline) {
+            m_status = hasVsyncApi() ? 1 : 0;
+            m_recorder.mark("android_deadline_available", m_status, 0,
+                            m_status == 1 ? 1 : 0);
+            LOGI("reference deadline available=%d", m_status);
+            return;
+        }
         if (m_mode != Mode::FrontBuffer) {
             return;
         }
@@ -847,6 +1149,27 @@ private:
     PFNEGLGETFRAMETIMESTAMPSANDROIDPROC m_getFrameTimestamps = nullptr;
     PFNEGLGETFRAMETIMESTAMPSUPPORTEDANDROIDPROC m_getTimestampSupported = nullptr;
     PFNEGLGETCOMPOSITORTIMINGANDROIDPROC m_getCompositorTiming = nullptr;
+
+    std::mutex m_sceneMutex;
+    std::mutex m_pendingMutex;
+    std::mutex m_durationMutex;
+    std::deque<double> m_drawDurations;
+
+    void *m_vsyncLibrary = nullptr;
+    ChoreographerGetInstance m_choreographerGetInstance = nullptr;
+    ChoreographerPostVsync m_choreographerPostVsync = nullptr;
+    FrameTimelinesLength m_frameTimelinesLength = nullptr;
+    FrameTimelineDeadline m_frameTimelineDeadline = nullptr;
+    FrameTimelineExpected m_frameTimelineExpected = nullptr;
+    PreferredTimelineIndex m_preferredTimelineIndex = nullptr;
+    std::thread m_deadlineThread;
+    std::mutex m_deadlineMutex;
+    std::condition_variable m_deadlineWake;
+    std::atomic<ALooper *> m_deadlineLooper{nullptr};
+    std::atomic<bool> m_deadlineStop{false};
+    std::atomic<bool> m_endStrokeAfterRender{false};
+    bool m_deadlineRequested = false;
+    bool m_deadlineScheduled = false;
 };
 
 Renderer &renderer()
@@ -962,6 +1285,27 @@ Java_io_github_serika12345_librepaint_reference_ReferenceActivity_nativeRender(
     JNIEnv *, jobject)
 {
     return renderer().render();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_serika12345_librepaint_reference_ReferenceActivity_nativeRequestDeadlineRender(
+    JNIEnv *, jobject)
+{
+    renderer().requestDeadlineRender();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_serika12345_librepaint_reference_ReferenceActivity_nativeRecordVsync(
+    JNIEnv *, jobject, jlong frameTimeNanos)
+{
+    renderer().recordVsync(static_cast<long long>(frameTimeNanos));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_serika12345_librepaint_reference_ReferenceActivity_nativeRequestEndStrokeAfterRender(
+    JNIEnv *, jobject)
+{
+    renderer().requestEndStrokeAfterRender();
 }
 
 extern "C" JNIEXPORT jint JNICALL

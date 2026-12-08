@@ -23,8 +23,9 @@ import java.lang.reflect.Method;
 /**
  * Small GLES reference app for the Android pen display latency experiment.
  *
- * One activity selects one of four presentation modes with the intent extra
- * "mode": swap-immediate, swap-earliest, front-buffer and swap-predicted.
+ * One activity selects one of five presentation modes with the intent extra
+ * "mode": swap-immediate, swap-earliest, swap-deadline, front-buffer and
+ * swap-predicted.
  * The app draws a white background, a black 21 px square at the pen position
  * and a black 20 px line while the pen touches, the same shapes as the
  * desktop wayland_reference_app.c. The native renderer records the probe
@@ -46,6 +47,7 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
     private boolean pendingRelease;
     private boolean touching;
     private boolean predictionChecked;
+    private int deadlinePolls;
     private float lastX = -1.0f;
     private float lastY = -1.0f;
 
@@ -62,6 +64,32 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
         public void run() {
             if (nativePollFrames() > 0) {
                 handler.postDelayed(this, 4);
+            }
+        }
+    };
+
+    // The deadline render runs on the native render thread after its wait, so
+    // keep polling frame timestamps for a bounded window after every request.
+    private final Runnable deadlinePollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            nativePollFrames();
+            if (deadlinePolls > 0) {
+                --deadlinePolls;
+                handler.postDelayed(this, 4);
+            }
+        }
+    };
+
+    // Front-buffer drawing has no swap queue of its own, so record the vsync
+    // that follows the finished GPU work. The analyzer pairs it with the
+    // draw completion as the lower bound of the display time.
+    private final Choreographer.FrameCallback vsyncCallback = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            nativeRecordVsync(frameTimeNanos);
+            if (surfaceReady && "front-buffer".equals(mode)) {
+                Choreographer.getInstance().postFrameCallback(this);
             }
         }
     };
@@ -168,8 +196,15 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
         if ("swap-predicted".equals(mode)) {
             initPredictor();
         }
-        long frameId = nativeRender();
-        schedulePoll(frameId);
+        if ("swap-deadline".equals(mode)) {
+            requestDeadlineRender();
+        } else {
+            long frameId = nativeRender();
+            schedulePoll(frameId);
+        }
+        if ("front-buffer".equals(mode)) {
+            Choreographer.getInstance().postFrameCallback(vsyncCallback);
+        }
         Log.i(TAG, "reference ready");
     }
 
@@ -179,8 +214,12 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
             return;
         }
         nativeResize(width, height);
-        long frameId = nativeRender();
-        schedulePoll(frameId);
+        if ("swap-deadline".equals(mode)) {
+            requestDeadlineRender();
+        } else {
+            long frameId = nativeRender();
+            schedulePoll(frameId);
+        }
         Log.i(TAG, "reference ready");
     }
 
@@ -188,6 +227,8 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
     public void surfaceDestroyed(SurfaceHolder holder) {
         surfaceReady = false;
         handler.removeCallbacks(pollRunnable);
+        handler.removeCallbacks(deadlinePollRunnable);
+        Choreographer.getInstance().removeFrameCallback(vsyncCallback);
         nativeDestroy();
     }
 
@@ -305,9 +346,27 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
             }
             return;
         }
+        if ("swap-deadline".equals(mode)) {
+            if (pendingRelease) {
+                pendingRelease = false;
+                nativeRequestEndStrokeAfterRender();
+            }
+            requestDeadlineRender();
+            return;
+        }
         long frameId = nativeRender();
         schedulePoll(frameId);
         finishRelease();
+    }
+
+    private void requestDeadlineRender() {
+        if (!surfaceReady) {
+            return;
+        }
+        nativeRequestDeadlineRender();
+        deadlinePolls = 24;
+        handler.removeCallbacks(deadlinePollRunnable);
+        handler.postDelayed(deadlinePollRunnable, 4);
     }
 
     private void finishRelease() {
@@ -463,4 +522,10 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
     private native long nativeRender();
 
     private native int nativePollFrames();
+
+    private native void nativeRequestDeadlineRender();
+
+    private native void nativeRecordVsync(long frameTimeNanos);
+
+    private native void nativeRequestEndStrokeAfterRender();
 }
