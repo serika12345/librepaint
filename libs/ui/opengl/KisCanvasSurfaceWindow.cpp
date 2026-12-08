@@ -93,6 +93,11 @@ QWidget *KisCanvasSurfaceWindow::inputTarget() const
     return m_inputTarget;
 }
 
+void KisCanvasSurfaceWindow::setPenDispatchHook(std::function<void(QWidget *)> hook)
+{
+    m_penDispatchHook = std::move(hook);
+}
+
 void KisCanvasSurfaceWindow::setPaintCallback(std::function<void()> paint)
 {
     m_paint = std::move(paint);
@@ -409,6 +414,13 @@ bool KisCanvasSurfaceWindow::event(QEvent *e)
         // The window sits at (0, 0) of the canvas widget and has the same
         // size, so the local positions are already those of the widget.
         if (m_inputTarget) {
+            const QEvent::Type type = e->type();
+            if (m_penDispatchHook &&
+                (type == QEvent::TabletPress ||
+                 type == QEvent::TabletMove ||
+                 type == QEvent::TabletRelease)) {
+                m_penDispatchHook(m_inputTarget);
+            }
             return QCoreApplication::sendEvent(m_inputTarget, e);
         }
         break;

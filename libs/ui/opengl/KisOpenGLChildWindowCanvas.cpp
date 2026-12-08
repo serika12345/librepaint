@@ -53,7 +53,6 @@
 #include <QSizeF>
 #include <QSurface>
 #include <QSurfaceFormat>
-#include <QTabletEvent>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <QtGlobal>
@@ -189,7 +188,15 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
     d->container->setFocusProxy(this);
 #ifdef Q_OS_ANDROID
     if (KisAndroidFrontBufferLayer::isEnabled()) {
-        d->frontBuffer.reset(new KisAndroidFrontBufferLayer());
+        d->frontBuffer.reset(new KisAndroidFrontBufferLayer(d->surface));
+        // The input manager installs its filter on this widget and installs
+        // it again when the canvas focus moves. Installing the prototype's
+        // filter before each forwarded pen event keeps it in front of the
+        // input manager's filter, so the write happens before the input
+        // manager consumes the event.
+        d->surface->setPenDispatchHook([this](QWidget *target) {
+            d->frontBuffer->installOn(target);
+        });
     }
     // Android has no native child widgets: the container must stay an alien
     // widget so QWindowContainer reparents the surface to the top-level
@@ -528,28 +535,6 @@ bool KisOpenGLChildWindowCanvas::event(QEvent *e)
     if (e->type() == QEvent::CursorChange) {
         d->surface->setCursor(cursor());
     }
-#ifdef Q_OS_ANDROID
-    if (d->frontBuffer) {
-        // The prototype writes a square into the surface control's buffer for
-        // every pen move in contact and clears it when the pen lifts.
-        switch (e->type()) {
-        case QEvent::TabletPress:
-        case QEvent::TabletMove: {
-            const QTabletEvent *tablet = static_cast<QTabletEvent *>(e);
-            if (tablet->buttons() != Qt::NoButton) {
-                d->frontBuffer->writePenSquare(d->surface, devicePixelRatioF(),
-                                               tablet->position());
-            }
-            break;
-        }
-        case QEvent::TabletRelease:
-            d->frontBuffer->clearPenSquare();
-            break;
-        default:
-            break;
-        }
-    }
-#endif
     return QWidget::event(e);
 }
 

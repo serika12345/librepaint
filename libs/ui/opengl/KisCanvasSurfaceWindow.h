@@ -38,6 +38,14 @@ public:
     void setInputTarget(QWidget *target);
     QWidget *inputTarget() const;
 
+    /**
+     * Called with the input target just before a pen event is forwarded to
+     * it. The input manager installs its own event filter on that target, so
+     * a filter that must see the pen events before the input manager's
+     * filter reinstalls itself here on every forward.
+     */
+    void setPenDispatchHook(std::function<void(QWidget *)> hook);
+
     void setPaintCallback(std::function<void()> paint);
     void setResizeCallback(std::function<void(QSize logicalSize, qreal dpr)> onResize);
 
@@ -137,6 +145,7 @@ private:
 
 private:
     QWidget *m_inputTarget = nullptr;
+    std::function<void(QWidget *)> m_penDispatchHook;
     QOpenGLContext *m_context = nullptr;
     std::function<void()> m_paint;
     std::function<void(QSize, qreal)> m_onResize;

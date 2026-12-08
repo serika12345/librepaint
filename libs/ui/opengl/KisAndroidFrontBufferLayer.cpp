@@ -12,6 +12,7 @@
 #include <kis_debug.h>
 
 #include <QSizeF>
+#include <QTabletEvent>
 #include <QWindow>
 
 #include <android/api-level.h>
@@ -134,11 +135,54 @@ bool zeroBuffer(Api *table, void *buffer)
 
 } // namespace
 
-KisAndroidFrontBufferLayer::KisAndroidFrontBufferLayer() = default;
+KisAndroidFrontBufferLayer::KisAndroidFrontBufferLayer(QWindow *surface, QObject *parent)
+    : QObject(parent)
+    , m_surface(surface)
+{
+}
 
 KisAndroidFrontBufferLayer::~KisAndroidFrontBufferLayer()
 {
     release();
+}
+
+void KisAndroidFrontBufferLayer::installOn(QObject *receiver)
+{
+    if (!receiver) {
+        return;
+    }
+    // Installing an already installed filter removes it and puts it back in
+    // front, so each call also restores the order after the input manager
+    // reinstalls its own filter.
+    receiver->installEventFilter(this);
+}
+
+bool KisAndroidFrontBufferLayer::eventFilter(QObject *watched, QEvent *event)
+{
+    Q_UNUSED(watched);
+    if (!m_surface) {
+        return false;
+    }
+
+    switch (event->type()) {
+    case QEvent::TabletPress:
+    case QEvent::TabletMove: {
+        const QTabletEvent *tablet = static_cast<QTabletEvent *>(event);
+        if (tablet->buttons() != Qt::NoButton) {
+            writePenSquare(tablet->position());
+        }
+        break;
+    }
+    case QEvent::TabletRelease:
+        clearPenSquare();
+        break;
+    default:
+        break;
+    }
+
+    // The prototype only observes the pen; the input manager still needs the
+    // event.
+    return false;
 }
 
 bool KisAndroidFrontBufferLayer::isEnabled()
@@ -149,13 +193,13 @@ bool KisAndroidFrontBufferLayer::isEnabled()
            qEnvironmentVariableIntValue("LIBREPAINT_CANVAS_CHILD_WINDOW") == 1;
 }
 
-bool KisAndroidFrontBufferLayer::ensure(QWindow *surface, const QSize &pixelSize)
+bool KisAndroidFrontBufferLayer::ensure(const QSize &pixelSize)
 {
     release();
 
     Api *table = api();
     ANativeWindow *window =
-        surface ? reinterpret_cast<ANativeWindow *>(surface->winId()) : nullptr;
+        m_surface ? reinterpret_cast<ANativeWindow *>(m_surface->winId()) : nullptr;
     if (!table || !window || pixelSize.isEmpty()) {
         if (!m_allocationLogged) {
             m_allocationLogged = true;
@@ -216,17 +260,19 @@ bool KisAndroidFrontBufferLayer::ensure(QWindow *surface, const QSize &pixelSize
     return ok;
 }
 
-void KisAndroidFrontBufferLayer::writePenSquare(QWindow *surface,
-                                                qreal devicePixelRatio,
-                                                const QPointF &logicalPosition)
+void KisAndroidFrontBufferLayer::writePenSquare(const QPointF &logicalPosition)
 {
-    if (!surface || devicePixelRatio <= 0) {
+    if (!m_surface) {
+        return;
+    }
+    const qreal devicePixelRatio = m_surface->devicePixelRatio();
+    if (devicePixelRatio <= 0) {
         return;
     }
 
-    const QSize pixelSize = (QSizeF(surface->size()) * devicePixelRatio).toSize();
+    const QSize pixelSize = (QSizeF(m_surface->size()) * devicePixelRatio).toSize();
     if (!m_buffer || QSize(m_width, m_height) != pixelSize) {
-        if (!ensure(surface, pixelSize)) {
+        if (!ensure(pixelSize)) {
             return;
         }
     }
