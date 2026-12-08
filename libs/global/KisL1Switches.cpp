@@ -6,10 +6,14 @@
 #include "KisL1Switches.h"
 
 #include <QByteArray>
+#include <QGuiApplication>
 #include <QtGlobal>
 
 namespace
 {
+constexpr int kWaylandBrushMinUpdatePeriodMs = 1;
+constexpr int kOtherBrushMinUpdatePeriodMs = 10;
+
 bool isSet(const char *name)
 {
     return qEnvironmentVariableIsSet(name);
@@ -59,9 +63,19 @@ QString readOpenGLRenderer()
 
 int readBrushMinUpdatePeriodMs()
 {
-    if (!isSet("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS")) return -1;
-    const int value = integerValue("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS", -1);
-    return value >= 1 && value <= 100 ? value : -1;
+    return readBrushMinUpdatePeriodMs(QGuiApplication::platformName());
+}
+
+int readBrushMinUpdatePeriodMs(const QString &platformName)
+{
+    if (isSet("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS")) {
+        const int value = integerValue("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS", -1);
+        return value >= 1 && value <= 100 ? value : -1;
+    }
+    // Wayland has no pacer, so the compositor shows an update as soon as it
+    // arrives and the brush minimum period is the whole wait.
+    return platformName.startsWith(QLatin1String("wayland"))
+        ? kWaylandBrushMinUpdatePeriodMs : kOtherBrushMinUpdatePeriodMs;
 }
 
 int readFramePacing()

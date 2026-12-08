@@ -79,7 +79,35 @@ private Q_SLOTS:
             QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(), -1);
         }
         qunsetenv("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS");
-        QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(), -1);
+        QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(QStringLiteral("xcb")), 10);
+    }
+
+    void brushMinUpdatePeriodDefaultsByPlatform()
+    {
+        // Wayland has no pacer, so the brush minimum period is the default
+        // wait there; every other platform keeps the previous 10 ms. The
+        // guiless test application has no platform name of its own.
+        QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(), 10);
+        for (const char *name : {"wayland", "wayland-egl"}) {
+            QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(QString::fromLatin1(name)), 1);
+        }
+        for (const char *name : {"xcb", "cocoa", "windows", ""}) {
+            QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(QString::fromLatin1(name)), 10);
+        }
+    }
+
+    void brushMinUpdatePeriodPrefersTheEnvironment()
+    {
+        for (const char *name : {"wayland", "xcb"}) {
+            const QString platform = QString::fromLatin1(name);
+            qputenv("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS", "4");
+            QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(platform), 4);
+            qputenv("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS", "0");
+            QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(platform), -1);
+            qputenv("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS", "fast");
+            QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(platform), -1);
+        }
+        qunsetenv("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS");
     }
 
     void openGLRendererAcceptsTheThreeConfigNames()

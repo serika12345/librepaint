@@ -40,9 +40,11 @@ KRITAGLOBAL_EXPORT bool disableMoveCompression();
 KRITAGLOBAL_EXPORT QString openGLRenderer();
 /// Ink in-app delay: the shortest period in milliseconds between two writes
 /// of rendered dabs into the layer (LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS, 1 to
-/// 100); -1 keeps the normal 10 ms of the pixel brush and the 40 ms of the
-/// first update of a stroke. Removal condition: remove the variable after the
-/// ink6-lin result settles the default minimum period.
+/// 100); unset, the period is 1 ms on Wayland, where the compositor shows an
+/// update as soon as it arrives, and keeps the normal 10 ms of the pixel
+/// brush and the 40 ms of the first update of a stroke elsewhere. Removal
+/// condition: remove the variable at L4, after the default is settled on
+/// every platform.
 KRITAGLOBAL_EXPORT int brushMinUpdatePeriodMs();
 /// Ink in-app delay: frame pacing of the canvas (LIBREPAINT_FRAME_PACING);
 /// 0 turns it off, 1 turns it on, -1 keeps the platform default (on where
@@ -65,6 +67,10 @@ KRITAGLOBAL_EXPORT bool readMaximizeWindow();
 KRITAGLOBAL_EXPORT bool readDisableMoveCompression();
 KRITAGLOBAL_EXPORT QString readOpenGLRenderer();
 KRITAGLOBAL_EXPORT int readBrushMinUpdatePeriodMs();
+/// As readBrushMinUpdatePeriodMs(), with the platform name the caller
+/// supplies instead of the application's. The contract test uses this form
+/// to check the default on every platform in one process.
+KRITAGLOBAL_EXPORT int readBrushMinUpdatePeriodMs(const QString &platformName);
 KRITAGLOBAL_EXPORT int readFramePacing();
 KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
 }
