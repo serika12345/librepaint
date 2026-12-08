@@ -19,6 +19,10 @@
 #include <windows.h>
 #endif
 
+#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+#include <time.h>
+#endif
+
 namespace
 {
 struct Entry {
@@ -36,6 +40,10 @@ qint64 now()
     LARGE_INTEGER value;
     QueryPerformanceCounter(&value);
     return value.QuadPart;
+#elif defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+    // The same clock as mach_absolute_time in nanoseconds. It stops while the
+    // system sleeps, as the capture clock does, and it matches mtsp stamps.
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 #else
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 #endif
