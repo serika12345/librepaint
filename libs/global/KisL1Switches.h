@@ -67,6 +67,13 @@ KRITAGLOBAL_EXPORT int androidSwapInterval();
 /// Removal condition: remove after the frame rate vote is known to matter or
 /// not, and the decision is in the default path.
 KRITAGLOBAL_EXPORT int androidFrameRate();
+/// Android frame timeline experiment
+/// (LIBREPAINT_ANDROID_FRAME_TIMELINE): "preferred" targets the timeline that
+/// the Choreographer prefers, "earliest" targets the earliest timeline whose
+/// deadline still leaves the paint budget and the margin; empty keeps the
+/// normal behaviour. Removal condition: remove after the andtl1 result decides
+/// how the default frame timeline is chosen.
+KRITAGLOBAL_EXPORT QString androidFrameTimeline();
 
 namespace Detail
 {
@@ -82,6 +89,7 @@ KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
 KRITAGLOBAL_EXPORT bool readStrokePrediction();
 KRITAGLOBAL_EXPORT int readAndroidSwapInterval();
 KRITAGLOBAL_EXPORT int readAndroidFrameRate();
+KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();
 }
 }
 

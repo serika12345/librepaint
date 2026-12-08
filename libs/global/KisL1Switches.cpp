@@ -91,6 +91,13 @@ int readAndroidFrameRate()
     return value > 0 && value <= 240 ? value : 0;
 }
 
+QString readAndroidFrameTimeline()
+{
+    const QString value = QString::fromLatin1(qgetenv("LIBREPAINT_ANDROID_FRAME_TIMELINE")).trimmed().toLower();
+    if (value == "preferred" || value == "earliest") return value;
+    return QString();
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -149,6 +156,12 @@ int androidSwapInterval()
 int androidFrameRate()
 {
     static const int value = Detail::readAndroidFrameRate();
+    return value;
+}
+
+QString androidFrameTimeline()
+{
+    static const QString value = Detail::readAndroidFrameTimeline();
     return value;
 }
 }

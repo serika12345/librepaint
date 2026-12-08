@@ -24,6 +24,7 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_STROKE_PREDICTION");
         qunsetenv("LIBREPAINT_ANDROID_SWAP_INTERVAL");
         qunsetenv("LIBREPAINT_ANDROID_FRAME_RATE");
+        qunsetenv("LIBREPAINT_ANDROID_FRAME_TIMELINE");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -33,6 +34,7 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
         QCOMPARE(KisL1Switches::strokePrediction(), false);
+        QCOMPARE(KisL1Switches::androidFrameTimeline(), QString());
     }
 
     void accessorsKeepTheFirstValueForTheProcess()
@@ -43,10 +45,12 @@ private Q_SLOTS:
         qputenv("LIBREPAINT_L1_SWAP_INTERVAL", "1");
         qputenv("LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION", "1");
         qputenv("LIBREPAINT_L1_OPENGL_RENDERER", "desktop");
+        qputenv("LIBREPAINT_ANDROID_FRAME_TIMELINE", "earliest");
 
         QCOMPARE(KisL1Switches::swapInterval(), -1);
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
+        QCOMPARE(KisL1Switches::androidFrameTimeline(), QString());
     }
 
     void swapIntervalAcceptsZeroAndOne()
@@ -93,6 +97,22 @@ private Q_SLOTS:
             qputenv("LIBREPAINT_ANDROID_FRAME_RATE", value);
             QCOMPARE(KisL1Switches::Detail::readAndroidFrameRate(), 0);
         }
+    }
+
+    void androidFrameTimelineAcceptsTheTwoNames()
+    {
+        qputenv("LIBREPAINT_ANDROID_FRAME_TIMELINE", " EARLIEST ");
+        QCOMPARE(KisL1Switches::Detail::readAndroidFrameTimeline(),
+                 QStringLiteral("earliest"));
+        qputenv("LIBREPAINT_ANDROID_FRAME_TIMELINE", "preferred");
+        QCOMPARE(KisL1Switches::Detail::readAndroidFrameTimeline(),
+                 QStringLiteral("preferred"));
+        for (const char *value : {"", "earlier", "latest", "1"}) {
+            qputenv("LIBREPAINT_ANDROID_FRAME_TIMELINE", value);
+            QCOMPARE(KisL1Switches::Detail::readAndroidFrameTimeline(), QString());
+        }
+        qunsetenv("LIBREPAINT_ANDROID_FRAME_TIMELINE");
+        QCOMPARE(KisL1Switches::Detail::readAndroidFrameTimeline(), QString());
     }
 
     void openGLRendererAcceptsTheThreeConfigNames()
