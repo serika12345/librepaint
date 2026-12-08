@@ -50,6 +50,13 @@ that swaps twice per display period and replaces a frame in the queue has a
 different ink value from a run that swaps once, so pooled samples alone would
 hide the two states.
 
+With --stages the report splits every ink sample at the paint end, the
+composition, the swap, the latch and the display present, and prints the
+median and P95 of every interval and its share of the 120 Hz period. Runs
+with the frame pacer also show the projection pickup and the pacer pull
+sub-splits, and every group shows the paint end, the composition and the swap
+as offsets from the compositor's requested present time of the frame.
+
 The report gives the last stroke_paint minus the last projection_update inside
 each stroke and prints an ANOMALY line when the difference is above 50 ms. It
 also prints an ANOMALY line when the recorded stroke count differs from the
@@ -127,6 +134,34 @@ INK_LINKS = (
 )
 INK_MODES = ("ink", "stroke_start", "contact_move")
 STROKE_ANOMALY_MS = 50.0
+
+# The display of the measured device runs at 120 Hz. The stage table also
+# shows every interval as a share of this period.
+DISPLAY_PERIOD_MS = 1000.0 / 120.0
+
+# The intervals between the marks of one ink sample, in display order. The
+# input_to_delivery interval runs from the kernel event time to the mark.
+INK_STAGES = (
+    "input_to_delivery",
+    "delivery_to_stroke",
+    "stroke_to_projection",
+    "projection_to_paint",
+    "paint_to_paint_end",
+    "paint_end_to_compose",
+    "compose_to_swap",
+    "swap_to_latch",
+    "latch_to_present",
+)
+# Sub-splits that only a run with the frame pacer records.
+PACED_STAGES = ("projection_to_pickup", "pickup_to_paint")
+PULL_STAGES = ("stroke_to_pull", "pull_to_projection")
+# Offsets of the frame marks from the compositor's requested present time.
+# A negative value means the mark is before that time, a positive one after.
+DEADLINE_OFFSETS = (
+    "paint_end_to_requested_present",
+    "compose_to_requested_present",
+    "swap_to_requested_present",
+)
 
 ABORT_PATTERNS = (
     re.compile(r"Fatal signal \d+ \(SIGABRT\)"),
@@ -498,6 +533,167 @@ def ink_frame_samples(run):
         })
 
     return samples, unmatched, excluded
+
+
+def first_time_at_or_after(times, time, limit=MATCH_LIMIT_NS):
+    """Return the first mark time at or after time within limit, or None."""
+    index = bisect.bisect_left(times, time)
+    if index < len(times) and times[index] - time <= limit:
+        return times[index]
+    return None
+
+
+def stage_samples(run):
+    """Return the mark-to-mark stage split of every ink sample.
+
+    The samples are the ink frames of ink_frame_samples that pick up a new
+    projection update. Each sample is split at the paint end, the composition,
+    the swap, the latch and the display present, so every interval of the
+    displayed frame is named. Runs with the frame pacer add the projection
+    pickup and the pacer pull sub-splits.
+
+    ``deadline_past_ms`` is the swap time minus the compositor's requested
+    present time for the frame; a positive value means the frame was handed
+    over after the requested present and waits for a later display.
+    """
+    frame_samples, _unmatched, _excluded = ink_frame_samples(run)
+    times = run["times"]
+    paint_end_times = times.get("paintgl_end", [])
+    compose_times = times.get("canvas_about_to_compose", [])
+    pickup_times = times.get("projection_pickup", [])
+    pull_times = times.get("pacer_pull", [])
+    requested = run["frame_times"]["android_requested_present"]
+    frame_by_swap = {swap: frame_id
+                     for frame_id, swap in run["swaps_by_frame"].items()}
+
+    samples = []
+    for sample in frame_samples:
+        if not sample["new_projection"]:
+            continue
+        begin = sample["paint_begin"]
+        swap = sample["swap"]
+        update = sample["update"]
+        job = sample["job"]
+        paint_end = first_time_at_or_after(paint_end_times, begin)
+        if paint_end is None or paint_end > swap:
+            continue
+        compose = first_time_at_or_after(compose_times, paint_end)
+        if compose is None or compose > swap:
+            continue
+        present = sample["present"]
+        latch = present["latch_ns"]
+        if not 0 < latch < present["present_ns"]:
+            continue
+
+        # A projection update older than the dab still belongs to the frame;
+        # the wait after it then belongs to the frame, as in match_ink.
+        split = max(update, job)
+        stages = {
+            "input_to_delivery": sample["values"]["input_to_delivery"],
+            "delivery_to_stroke": (job - sample["delivery"]) / 1e6,
+            "stroke_to_projection": (split - job) / 1e6,
+            "projection_to_paint": (begin - split) / 1e6,
+            "paint_to_paint_end": (paint_end - begin) / 1e6,
+            "paint_end_to_compose": (compose - paint_end) / 1e6,
+            "compose_to_swap": (swap - compose) / 1e6,
+            "swap_to_latch": (latch - swap) / 1e6,
+            "latch_to_present": (present["present_ns"] - latch) / 1e6,
+        }
+
+        pickup = first_time_at_or_after(pickup_times, update)
+        if pickup is not None and pickup <= begin:
+            stages["projection_to_pickup"] = (pickup - update) / 1e6
+            stages["pickup_to_paint"] = (begin - pickup) / 1e6
+        pull = first_time_at_or_after(pull_times, job)
+        if pull is not None and pull <= split:
+            stages["stroke_to_pull"] = (pull - job) / 1e6
+            stages["pull_to_projection"] = (split - pull) / 1e6
+
+        frame_id = frame_by_swap.get(swap)
+        target = requested.get(frame_id, 0) if frame_id is not None else 0
+        offsets = {}
+        if target > 0:
+            offsets = {
+                "paint_end_to_requested_present": (paint_end - target) / 1e6,
+                "compose_to_requested_present": (compose - target) / 1e6,
+                "swap_to_requested_present": (swap - target) / 1e6,
+            }
+        samples.append({
+            "frame_id": sample["frame_id"],
+            "swap": swap,
+            "stages": stages,
+            "deadline_past_ms": offsets.get("swap_to_requested_present"),
+            "deadline_offsets": offsets,
+        })
+    return samples
+
+
+def describe_stages(samples):
+    """Return {stage: statistic} plus the requested-present offsets."""
+    described = {}
+    for name in INK_STAGES + PACED_STAGES + PULL_STAGES:
+        values = [sample["stages"][name] for sample in samples
+                  if name in sample["stages"]]
+        described[name] = analyze.describe(values)
+    for name in DEADLINE_OFFSETS:
+        values = [sample["deadline_offsets"][name] for sample in samples
+                  if name in sample["deadline_offsets"]]
+        described[name] = analyze.describe(values)
+    return described
+
+
+def run_group(run, group_env=""):
+    if group_env:
+        return run["meta"].get("env." + group_env, "?")
+    return run["meta"].get("condition", "?")
+
+
+def stages_by_group(runs, group_env=""):
+    """Return {group: {"samples": n, "stages": {name: statistic}}}."""
+    grouped = collections.OrderedDict()
+    counts = collections.OrderedDict()
+    for run in runs:
+        if run["meta"].get("warmup") == "1":
+            continue
+        group = run_group(run, group_env)
+        grouped.setdefault(group, []).extend(stage_samples(run))
+        counts[group] = counts.get(group, 0) + 1
+    result = collections.OrderedDict()
+    for group, samples in grouped.items():
+        result[group] = {
+            "runs": counts[group],
+            "samples": len(samples),
+            "stages": describe_stages(samples),
+        }
+    return result
+
+
+def period_share(stat):
+    """Return the p50 and p95 of a statistic as a share of the period."""
+    if not stat.get("n"):
+        return 0.0, 0.0
+    return stat["p50"] / DISPLAY_PERIOD_MS, stat["p95"] / DISPLAY_PERIOD_MS
+
+
+def print_stages(runs, group_env=""):
+    groups = stages_by_group(runs, group_env)
+    if not groups:
+        return
+    print("## ink stage split, period=%.2f ms" % DISPLAY_PERIOD_MS)
+    for group, entry in groups.items():
+        print("   condition=%s runs=%d samples=%d" % (
+            group, entry["runs"], entry["samples"]))
+        stages = entry["stages"]
+        print("      %-30s %6s %8s %8s %7s %7s" % (
+            "mark", "n", "p50", "p95", "p50/p", "p95/p"))
+        for name in INK_STAGES + PACED_STAGES + PULL_STAGES + DEADLINE_OFFSETS:
+            stat = stages[name]
+            if not stat.get("n"):
+                continue
+            p50_share, p95_share = period_share(stat)
+            print("      %-30s %6d %8.3f %8.3f %7.3f %7.3f" % (
+                name, stat["n"], stat["p50"], stat["p95"],
+                p50_share, p95_share))
 
 
 def match_ink(run):
@@ -911,6 +1107,10 @@ def main():
                         help="the two env values, A,B; the difference is B - A")
     parser.add_argument("--guard", metavar="RUN_DIR",
                         help="judge one run and print JSON; exit 3 when it fails")
+    parser.add_argument("--stages", action="store_true",
+                        help="print the mark-to-mark stage table of the ink samples")
+    parser.add_argument("--stages-json",
+                        help="write the stage table of the ink samples here")
     parser.add_argument("--package", default="")
     args = parser.parse_args()
 
@@ -926,8 +1126,9 @@ def main():
                 os.path.basename(os.path.normpath(directory)),
                 meta.get("exclude_reason", "")))
 
+    selected = select_runs(args.runs, args.include_warmup, args.include_excluded)
     results = []
-    for run in select_runs(args.runs, args.include_warmup, args.include_excluded):
+    for run in selected:
         result = collect(run)
         results.append(result)
         print_run(result)
@@ -940,9 +1141,20 @@ def main():
     print_per_run(results, args.group_env)
     print_pooled(results, conditions, args.group_env)
     print_paired(results, conditions, args.group_env)
+    if args.stages:
+        print_stages(selected, args.group_env)
     paired = paired_comparisons(
         results, ("hover", "ink", "stroke_start", "contact_move"),
         args.group_env, groups)
+
+    if args.stages_json:
+        with open(args.stages_json, "w", encoding="utf-8") as handle:
+            json.dump({
+                "period_ms": DISPLAY_PERIOD_MS,
+                "group_env": args.group_env,
+                "groups": stages_by_group(selected, args.group_env),
+            }, handle, indent=2, sort_keys=True)
+            handle.write("\n")
 
     if args.json:
         payload = {
