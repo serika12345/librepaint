@@ -347,7 +347,9 @@ def run_breakdown(directory):
         "metrics": {kind + ".input_to_capture": analyze.describe(values)
                     for kind, values in latencies.items()},
         "intervals": {
-            kind: {key: {"n": len(values), "median_ms": statistics.median(values) if values else None}
+            kind: {key: {"n": len(values),
+                         "median_ms": statistics.median(values) if values else None,
+                         "p95_ms": analyze.percentile(values, 0.95) if values else None}
                    for key, values in collected[kind].items()}
             for kind in collected
         },
@@ -370,9 +372,13 @@ def summarize(runs):
             entries = [run["intervals"][kind].get(key, {}) for run in runs]
             medians = [entry.get("median_ms") for entry in entries]
             present = [value for value in medians if value is not None]
+            p95s = [entry.get("p95_ms") for entry in entries]
+            present_p95 = [value for value in p95s if value is not None]
             summary["intervals"][kind][key] = {
                 "per_run_ms": medians,
                 "median_ms": statistics.median(present) if present else None,
+                "per_run_p95_ms": p95s,
+                "p95_ms": statistics.median(present_p95) if present_p95 else None,
                 "n": sum(entry.get("n", 0) for entry in entries
                          if entry.get("median_ms") is not None),
             }

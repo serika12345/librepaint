@@ -196,13 +196,26 @@ class SummaryTest(unittest.TestCase):
                 "name": "run",
                 "metrics": {"hover.input_to_capture": {}, "ink.input_to_capture": {}},
                 "intervals": {"hover": {}, "ink": {"input_to_qt_mouse_move": {
-                    "n": 1, "median_ms": hover}}},
+                    "n": 1, "median_ms": hover, "p95_ms": hover}}},
             }
         summary = ink_breakdown.summarize([run(10.0), run(20.0), run(None)])
         entry = summary["intervals"]["ink"]["input_to_qt_mouse_move"]
         self.assertEqual(entry["per_run_ms"], [10.0, 20.0, None])
         self.assertAlmostEqual(entry["median_ms"], 15.0)
         self.assertEqual(entry["n"], 2)
+
+    def test_interval_p95_is_the_median_of_the_per_run_p95(self):
+        def run(p95):
+            return {
+                "name": "run",
+                "metrics": {"hover.input_to_capture": {}, "ink.input_to_capture": {}},
+                "intervals": {"hover": {}, "ink": {"input_to_qt_mouse_move": {
+                    "n": 1, "median_ms": 1.0, "p95_ms": p95}}},
+            }
+        summary = ink_breakdown.summarize([run(10.0), run(20.0), run(60.0)])
+        entry = summary["intervals"]["ink"]["input_to_qt_mouse_move"]
+        self.assertEqual(entry["per_run_p95_ms"], [10.0, 20.0, 60.0])
+        self.assertAlmostEqual(entry["p95_ms"], 20.0)
 
 
 if __name__ == "__main__":
