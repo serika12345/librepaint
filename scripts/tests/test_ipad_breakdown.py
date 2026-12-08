@@ -76,12 +76,12 @@ def samples(count=20):
     return result
 
 
-def breakdown(offsets):
+def breakdown(offsets, frame_times=None):
     directory = tempfile.mkdtemp()
     write_clock(directory)
     write_probe(directory, offsets)
     with mock.patch.object(ipad_breakdown.capture_analyze, "frame_samples",
-                           return_value=(None, None, None, samples())):
+                           return_value=(frame_times, None, None, samples())):
         return ipad_breakdown.run_breakdown(directory)
 
 
@@ -92,6 +92,19 @@ FULL_OFFSETS = {
     "projection_update": 9_500_000,
     "frame_swapped": 16_000_000,
 }
+
+# The fine marks in the order the probe records them: the projection upload
+# takes the canvas context and creates its fence before the canvas update is
+# issued, and the paint ends before the swap.
+FINE_OFFSETS = dict(
+    FULL_OFFSETS,
+    gl_make_current=9_600_000,
+    gpu_sync_create=9_700_000,
+    canvas_update_issued=9_800_000,
+    canvas_paint_event=9_900_000,
+    paintgl_begin=10_000_000,
+    paintgl_end=12_000_000,
+)
 
 
 class FrameIntervalsTest(unittest.TestCase):
@@ -172,6 +185,97 @@ class ClockTest(unittest.TestCase):
         self.assertEqual(calibration, (900.0, OFFSET_NS, 0.0))
 
 
+class FineIntervalTest(unittest.TestCase):
+    def test_projection_update_is_split_in_recorded_order(self):
+        run = breakdown(FINE_OFFSETS)
+        expected = {
+            "projection_update_to_gl_make_current": 0.1,
+            "gl_make_current_to_gpu_sync_create": 0.1,
+            "gpu_sync_create_to_canvas_update_issued": 0.1,
+            "canvas_update_issued_to_canvas_paint_event": 0.1,
+            "canvas_paint_event_to_paintgl_begin": 0.1,
+            "paintgl_begin_to_paintgl_end": 2.0,
+            "paintgl_end_to_frame_swapped": 4.0,
+        }
+        for key, value in expected.items():
+            self.assertAlmostEqual(run["fine"][key]["median_ms"], value,
+                                   places=3, msg=key)
+            self.assertEqual(run["fine"][key]["n"], 20, msg=key)
+
+    def test_missing_canvas_paint_event_leaves_its_intervals_unrecorded(self):
+        offsets = dict(FINE_OFFSETS)
+        del offsets["canvas_paint_event"]
+        run = breakdown(offsets)
+        fine = run["fine"]
+        self.assertIsNone(
+            fine["canvas_update_issued_to_canvas_paint_event"]["median_ms"])
+        self.assertIsNone(fine["canvas_paint_event_to_paintgl_begin"]["median_ms"])
+        self.assertAlmostEqual(fine["paintgl_begin_to_paintgl_end"]["median_ms"],
+                               2.0, places=3)
+
+    def test_mark_after_frame_swapped_is_not_used(self):
+        offsets = dict(FINE_OFFSETS, gl_make_current=17_000_000)
+        run = breakdown(offsets)
+        self.assertIsNone(
+            run["fine"]["projection_update_to_gl_make_current"]["median_ms"])
+
+
+class BatchingTest(unittest.TestCase):
+    def dispatch(self, probe_ns, ios_ns_list):
+        return [(probe_ns + index * 1000, 0.0, 0.0, ios_ns // 1000)
+                for index, ios_ns in enumerate(ios_ns_list)]
+
+    def test_samples_per_dispatch_and_move_interval(self):
+        first = 1_000_000_000_000
+        rows = []
+        rows += self.dispatch(first, [500_000_000_000, 499_995_833_000])
+        rows += self.dispatch(first + 8_400_000,
+                              [500_008_400_000, 500_004_233_000])
+        rows += self.dispatch(first + 16_800_000,
+                              [500_016_800_000, 500_012_633_000])
+        events = {
+            "ios_pencil_sample": rows,
+            "qt_tablet_move": [(first + 4_000_000, 0.0, 0.0, 0),
+                               (first + 12_000_000, 0.0, 0.0, 0),
+                               (first + 20_000_000, 0.0, 0.0, 0)],
+        }
+        stats = ipad_breakdown.batching(events)
+        self.assertEqual(stats["ios_pencil_samples_per_dispatch"]["median"], 2)
+        self.assertEqual(stats["ios_pencil_samples_per_dispatch"]["n"], 3)
+        self.assertAlmostEqual(stats["qt_tablet_move_interval"]["median"], 8.0)
+        self.assertAlmostEqual(
+            stats["ios_pencil_samples_per_qt_tablet_move"]["median"], 2.0)
+        self.assertAlmostEqual(stats["ios_pencil_sample_age"]["median"], 2.084,
+                               places=3)
+        self.assertEqual(stats["qt_tablet_move_interval_below_4ms"]["n"], 0)
+        self.assertEqual(stats["qt_tablet_move_interval_from_4ms"]["n"], 2)
+
+    def test_no_samples_leaves_the_ages_unrecorded(self):
+        stats = ipad_breakdown.batching({"qt_tablet_move": []})
+        self.assertIsNone(stats["ios_pencil_sample_age"]["median"])
+
+
+class DisplayTest(unittest.TestCase):
+    def test_wait_is_the_time_to_the_next_captured_frame(self):
+        # Inputs every 20 ms, swapped 16 ms after each input, captured every
+        # 10 ms: the next captured frame is always 4 ms after the swap.
+        frame_times = [BASE_MAC_NS + index * 10_000_000 for index in range(120)]
+        run = breakdown(FULL_OFFSETS, frame_times=frame_times)
+        display = run["display"]
+        self.assertAlmostEqual(display["frame_swapped_to_next_capture"]["median_ms"],
+                               4.0, places=3)
+        self.assertAlmostEqual(display["display_after_next_capture"]["median_ms"],
+                               18.0, places=3)
+        self.assertAlmostEqual(display["capture_interval"]["median_ms"],
+                               10.0, places=3)
+
+    def test_merged_interval_needs_both_marks(self):
+        run = breakdown(FULL_OFFSETS)
+        self.assertAlmostEqual(
+            run["auxiliary"]["qt_tablet_move_to_projection_update"]["median_ms"],
+            2.5, places=3)
+
+
 class SyntheticRunTest(unittest.TestCase):
     def test_run_measures_the_six_intervals(self):
         run = breakdown(FULL_OFFSETS)
@@ -202,6 +306,14 @@ class SyntheticRunTest(unittest.TestCase):
             values["projection_update_to_frame_swapped"]["median_ms"], 6.5, places=3)
         report = ipad_breakdown.format_report(ipad_breakdown.summarize([run]))
         self.assertIn("記録なし", report)
+
+
+    def test_report_has_the_fine_sample_and_display_sections(self):
+        run = breakdown(FINE_OFFSETS)
+        report = ipad_breakdown.format_report(ipad_breakdown.summarize([run]))
+        self.assertIn("paintgl_end_to_frame_swapped", report)
+        self.assertIn("ios_pencil_samples_per_dispatch", report)
+        self.assertIn("frame_swapped_to_next_capture", report)
 
 
 if __name__ == "__main__":
