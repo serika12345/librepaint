@@ -13,6 +13,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -381,6 +382,17 @@ class BatteryPowerTest(unittest.TestCase):
         self.assertIn("Win32_PowerPlan", text)
         self.assertIn("GetSystemPowerStatus", text)
         self.assertIn("UTF8Encoding $false", text)
+
+    def test_power_summary_does_not_overwrite_the_status_file_path(self):
+        path = os.path.join(ROOT, "scripts", "perf", "pen-latency", "run-surface.ps1")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        path_assignment = "$status = Join-Path $here 'status.txt'"
+        self.assertIn(path_assignment, text)
+        after = text.split(path_assignment, 1)[1]
+        self.assertIsNone(
+            re.search(r"\$status\s*=[^=]", after),
+            "run-surface.ps1 assigns $status again after the status file path")
 
 
 class PowerPlanColumnTest(unittest.TestCase):
