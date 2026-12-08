@@ -22,6 +22,9 @@
 # also records the timer resolution, the foreground window and the app process
 # settings at the start, after the first window and before the capture.
 # status.txt reports progress and ends with "done" or "failed: <reason>".
+# A run fails when %LOCALAPPDATA%\kritacrash.log gains "Error occurred on"
+# records during it: the application crashed without exiting (2026-12-08),
+# so its values cannot be compared with a run that did not crash.
 #
 # Before each run the runner waits for the device to cool. On 2026-11-21 the
 # measuring device limited the CPU package to 3-9 W once the maximum
@@ -52,6 +55,17 @@ function Log([string]$text) {
     # Keep each run's own progress: the next run overwrites the shared
     # status.txt, which hid the progress lines of an earlier run (2026-11-10).
     if ($script:runStatus) { Add-Content -Path $script:runStatus -Value $text }
+}
+
+# The application's crash log is append-only. A launch that adds
+# "Error occurred on" records has crashed even while the process stays alive
+# (2026-12-08), so the values of that run do not belong to the measurement.
+$crashLogPath = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'kritacrash.log' } else { $null }
+
+function Get-CrashRecordLines([string]$path) {
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { return @() }
+    return @(Select-String -LiteralPath $path -SimpleMatch -Pattern 'Error occurred on' `
+        -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 }
 
 # Launch-time facts that can latch the hover state of one run (L1 of Issue
@@ -1174,6 +1188,8 @@ try {
     $runName = if ($request.name) { [string]$request.name } else { $target }
     $id = '{0}-{1}' -f $runName, (Get-Date -Format 'yyyyMMdd-HHmmss')
 
+    $crashLogFailureStreak = 0
+    $crashLogFailedRuns = 0
     for ($n = 1; $n -le $runs; $n++) {
         $dir = Join-Path $here ("runs\{0}-{1}" -f $id, $n)
         New-Item -ItemType Directory -Force $dir | Out-Null
@@ -1325,6 +1341,10 @@ try {
             # plugins and the canvas state, which the probe cannot show. A run
             # whose canvas stopped repainting (2026-11-10 22:55) needs these
             # lines to tell a failed GL start from a stalled update path.
+            # Count the crash records immediately before the launch, so the
+            # records the launch adds are attributed to this run.
+            $crashBefore = @(Get-CrashRecordLines $crashLogPath).Count
+            Add-Content -Path (Join-Path $dir 'meta.txt') -Value "crash_log_before=$crashBefore"
             $app = Start-Process -FilePath $request.app -ArgumentList @('--nosplash', "`"$appImage`"") -PassThru `
                 -RedirectStandardOutput $appOut -RedirectStandardError $appErr
             $hwnd = Wait-MainWindow $app 120
@@ -1462,6 +1482,21 @@ try {
             }
         }
         if ($appExitedDuringRun) { throw "the application exited during the run" }
+        # Count again at the end of the run. A record added by the launch
+        # marks the run failed even though the process kept running, and the
+        # first added record names the crash in the run's own status.txt.
+        $crashRecords = @(Get-CrashRecordLines $crashLogPath)
+        $crashAfter = $crashRecords.Count
+        $crashGrew = $crashAfter -gt $crashBefore
+        $crashFirstRecord = ''
+        if ($crashGrew) { $crashFirstRecord = ([string]$crashRecords[$crashBefore]).Trim() }
+        Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+            "crash_log_after=$crashAfter",
+            "crash_log_grew=$crashGrew"
+        )
+        if ($crashGrew) {
+            Add-Content -Path (Join-Path $dir 'meta.txt') -Value ("crash_log_first_record=" + $crashFirstRecord)
+        }
         if ($threadCpuMode -eq 'on') {
             $threadLines = @(
                 "thread_cpu_csv_bytes=$(if (Test-Path $threadCsv) { (Get-Item $threadCsv).Length } else { 0 })",
@@ -1551,7 +1586,19 @@ try {
             Log "presentmon=$presentMonState"
         }
         Start-Sleep -Seconds 2
+        if ($crashGrew) {
+            $crashLogFailureStreak++
+            $crashLogFailedRuns++
+            if ($crashFirstRecord) { Log ("crash log first record: " + $crashFirstRecord) }
+            Log 'failed: crash log grew during the run'
+            # Two such runs in a row: stop here instead of leaving more
+            # values that cannot enter the aggregation.
+            if ($crashLogFailureStreak -ge 2) { exit 7 }
+        } else {
+            $crashLogFailureStreak = 0
+        }
     }
+    if ($crashLogFailedRuns -gt 0) { exit 1 }
     Log 'done'
 }
 catch {
