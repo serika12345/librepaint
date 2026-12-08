@@ -20,6 +20,10 @@
 #include <QGuiApplication>
 #endif
 
+#if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
+#include "KisAppleDisplayTiming.h"
+#endif
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
@@ -186,9 +190,13 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform(
             return timing;
         }
     }
+#elif defined(Q_OS_IOS) || defined(Q_OS_MACOS)
+    if (std::unique_ptr<KisDisplayTiming> timing =
+            KisAppleDisplayTiming::create(std::move(window))) {
+        return timing;
+    }
 #endif
-    // Other platforms keep the unpaced canvas until their display timing is
-    // read (Core Video display link).
+    // Other platforms keep the unpaced canvas.
     return nullptr;
 }
 
