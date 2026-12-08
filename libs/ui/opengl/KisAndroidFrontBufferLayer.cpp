@@ -27,6 +27,8 @@ namespace
 // android/hardware_buffer.h: AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM = 1.
 constexpr quint32 BufferFormatRgba8888 = 1;
 constexpr qint32 NoFence = -1;
+// android/surface_control.h: ASURFACE_TRANSACTION_VISIBILITY_SHOW.
+constexpr qint32 VisibilityShow = 1;
 
 // android/hardware_buffer.h: AHardwareBuffer_Desc.
 struct HardwareBufferDesc
@@ -55,6 +57,7 @@ struct Api
     void (*releaseBuffer)(void *) = nullptr;
     void *(*createFromWindow)(ANativeWindow *, const char *) = nullptr;
     void *(*createTransaction)() = nullptr;
+    void (*setVisibility)(void *, void *, qint32) = nullptr;
     void (*setBuffer)(void *, void *, void *) = nullptr;
     qint32 (*apply)(void *, qint32, qint64) = nullptr;
     void (*deleteTransaction)(void *) = nullptr;
@@ -81,6 +84,8 @@ struct Api
             dlsym(library, "ASurfaceControl_createFromWindow"));
         createTransaction = reinterpret_cast<decltype(createTransaction)>(
             dlsym(library, "ASurfaceTransaction_create"));
+        setVisibility = reinterpret_cast<decltype(setVisibility)>(
+            dlsym(library, "ASurfaceTransaction_setVisibility"));
         setBuffer = reinterpret_cast<decltype(setBuffer)>(
             dlsym(library, "ASurfaceTransaction_setBuffer"));
         apply = reinterpret_cast<decltype(apply)>(
@@ -91,8 +96,8 @@ struct Api
             dlsym(library, "ASurfaceControl_release"));
 
         return allocate && describe && lock && unlock && releaseBuffer &&
-               createFromWindow && createTransaction && setBuffer && apply &&
-               deleteTransaction && releaseControl;
+               createFromWindow && createTransaction && setVisibility &&
+               setBuffer && apply && deleteTransaction && releaseControl;
     }
 };
 
@@ -178,11 +183,16 @@ bool KisAndroidFrontBufferLayer::ensure(QWindow *surface, const QSize &pixelSize
     }
 
     if (ok) {
-        // The transaction hands the buffer to the layer once. The prototype
-        // then relies on the front buffer usage for the later writes.
+        // The transaction hands the buffer to the layer once and shows the
+        // layer: a new surface control starts hidden, so the square would
+        // never reach the display without this. The layer is a child of the
+        // canvas window's surface, so it draws above the canvas. The
+        // prototype then relies on the front buffer usage for the later
+        // writes.
         void *transaction = table->createTransaction();
         ok = transaction != nullptr;
         if (transaction) {
+            table->setVisibility(transaction, m_control, VisibilityShow);
             table->setBuffer(transaction, m_control, m_buffer);
             table->apply(transaction, NoFence, 0);
             table->deleteTransaction(transaction);
