@@ -14,6 +14,7 @@
 #include "KisWraparoundAxis.h"
 #ifdef Q_OS_ANDROID
 #include "opengl/KisAndroidPresentationProbe.h"
+#include "opengl/KisAndroidFrontBufferLayer.h"
 #endif
 #include "canvas/KisDisplayConfig.h"
 #include "canvas/kis_canvas_resource_provider.h"
@@ -52,6 +53,7 @@
 #include <QSizeF>
 #include <QSurface>
 #include <QSurfaceFormat>
+#include <QTabletEvent>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <QtGlobal>
@@ -114,6 +116,13 @@ public:
 
     bool frameScheduled = false;
     bool glInitialized = false;
+
+#ifdef Q_OS_ANDROID
+    // The front buffer prototype of build/agent-loop/andfb0-spec.md, created
+    // when LIBREPAINT_ANDROID_FRONT_BUFFER=1 and
+    // LIBREPAINT_CANVAS_CHILD_WINDOW=1 are both set.
+    std::unique_ptr<KisAndroidFrontBufferLayer> frontBuffer;
+#endif
 };
 
 class KisOpenGLChildWindowCanvas::CanvasBridge
@@ -179,6 +188,9 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
     d->container->setFocusPolicy(Qt::NoFocus);
     d->container->setFocusProxy(this);
 #ifdef Q_OS_ANDROID
+    if (KisAndroidFrontBufferLayer::isEnabled()) {
+        d->frontBuffer.reset(new KisAndroidFrontBufferLayer());
+    }
     // Android has no native child widgets: the container must stay an alien
     // widget so QWindowContainer reparents the surface to the top-level
     // QWindow. Otherwise a QAbstractScrollArea in the parent chain would make
@@ -516,6 +528,28 @@ bool KisOpenGLChildWindowCanvas::event(QEvent *e)
     if (e->type() == QEvent::CursorChange) {
         d->surface->setCursor(cursor());
     }
+#ifdef Q_OS_ANDROID
+    if (d->frontBuffer) {
+        // The prototype writes a square into the surface control's buffer for
+        // every pen move in contact and clears it when the pen lifts.
+        switch (e->type()) {
+        case QEvent::TabletPress:
+        case QEvent::TabletMove: {
+            const QTabletEvent *tablet = static_cast<QTabletEvent *>(e);
+            if (tablet->buttons() != Qt::NoButton) {
+                d->frontBuffer->writePenSquare(d->surface, devicePixelRatioF(),
+                                               tablet->position());
+            }
+            break;
+        }
+        case QEvent::TabletRelease:
+            d->frontBuffer->clearPenSquare();
+            break;
+        default:
+            break;
+        }
+    }
+#endif
     return QWidget::event(e);
 }
 

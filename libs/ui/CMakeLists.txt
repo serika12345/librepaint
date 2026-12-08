@@ -2233,6 +2233,8 @@ if (ANDROID)
         ${kritaui_LIB_SRCS}
         canvas/KisAndroidInputBridge.cpp
         opengl/KisAndroidPresentationProbe.cpp
+        # The front buffer prototype of build/agent-loop/andfb0-spec.md.
+        opengl/KisAndroidFrontBufferLayer.cpp
     )
 endif()
 

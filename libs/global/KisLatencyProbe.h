@@ -63,6 +63,10 @@ class QCoreApplication;
  * android_render_complete (GPU finish), android_dequeue_ready,
  * android_compose_gpu_finished and android_present_missing (all frame marks
  * carry the frame id in x and the timestamp in y, in nanoseconds).
+ * The front buffer prototype (KisAndroidFrontBufferLayer, LIBREPAINT_ANDROID_FRONT_BUFFER=1
+ * with LIBREPAINT_CANVAS_CHILD_WINDOW=1) adds front_write_begin and
+ * front_write_done around each write of the pen square into the surface
+ * control's AHardwareBuffer, with x/y = the pen position in buffer pixels.
  *
  * On Windows the child window canvas presents through a DXGI flip swap chain
  * when that path is available. dxgi_present_path records the choice once

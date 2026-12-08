@@ -181,6 +181,15 @@ kis_add_test(
     )
 
 kis_add_test(
+    KisAndroidFrontBufferGeometryContractTest.cpp
+    TEST_NAME KisAndroidFrontBufferGeometryContractTest
+    LINK_LIBRARIES Qt${QT_MAJOR_VERSION}::Test
+    )
+target_include_directories(KisAndroidFrontBufferGeometryContractTest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+    )
+
+kis_add_test(
     KisDxgiFlipPresenterContractTest.cpp
     TEST_NAME KisDxgiFlipPresenterContractTest
     LINK_LIBRARIES kritaapplicationui kritaglobal Qt${QT_MAJOR_VERSION}::Test

@@ -24,6 +24,7 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_STROKE_PREDICTION");
         qunsetenv("LIBREPAINT_ANDROID_SWAP_INTERVAL");
         qunsetenv("LIBREPAINT_ANDROID_FRAME_RATE");
+        qunsetenv("LIBREPAINT_ANDROID_FRONT_BUFFER");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -70,9 +71,13 @@ private Q_SLOTS:
             QCOMPARE(KisL1Switches::Detail::readMaximizeWindow(), true);
             qputenv("LIBREPAINT_STROKE_PREDICTION", value);
             QCOMPARE(KisL1Switches::Detail::readStrokePrediction(), true);
+            qputenv("LIBREPAINT_ANDROID_FRONT_BUFFER", value);
+            QCOMPARE(KisL1Switches::Detail::readAndroidFrontBuffer(), true);
         }
         qputenv("LIBREPAINT_STROKE_PREDICTION", "0");
         QCOMPARE(KisL1Switches::Detail::readStrokePrediction(), false);
+        qputenv("LIBREPAINT_ANDROID_FRONT_BUFFER", "0");
+        QCOMPARE(KisL1Switches::Detail::readAndroidFrontBuffer(), false);
     }
 
     void androidExperimentValuesAcceptTheirDocumentedRanges()

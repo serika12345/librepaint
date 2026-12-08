@@ -67,6 +67,13 @@ KRITAGLOBAL_EXPORT int androidSwapInterval();
 /// Removal condition: remove after the frame rate vote is known to matter or
 /// not, and the decision is in the default path.
 KRITAGLOBAL_EXPORT int androidFrameRate();
+/// Android front buffer prototype (LIBREPAINT_ANDROID_FRONT_BUFFER): draws the
+/// pen position into an AHardwareBuffer that a surface control in front of the
+/// canvas window shows. The prototype is described in
+/// build/agent-loop/andfb0-spec.md. Removal condition: remove the switch after
+/// the prototype records whether a direct front buffer write reaches the
+/// display.
+KRITAGLOBAL_EXPORT bool androidFrontBuffer();
 
 namespace Detail
 {
@@ -82,6 +89,7 @@ KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
 KRITAGLOBAL_EXPORT bool readStrokePrediction();
 KRITAGLOBAL_EXPORT int readAndroidSwapInterval();
 KRITAGLOBAL_EXPORT int readAndroidFrameRate();
+KRITAGLOBAL_EXPORT bool readAndroidFrontBuffer();
 }
 }
 

@@ -91,6 +91,11 @@ int readAndroidFrameRate()
     return value > 0 && value <= 240 ? value : 0;
 }
 
+bool readAndroidFrontBuffer()
+{
+    return flagValue("LIBREPAINT_ANDROID_FRONT_BUFFER");
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -149,6 +154,12 @@ int androidSwapInterval()
 int androidFrameRate()
 {
     static const int value = Detail::readAndroidFrameRate();
+    return value;
+}
+
+bool androidFrontBuffer()
+{
+    static const bool value = Detail::readAndroidFrontBuffer();
     return value;
 }
 }
