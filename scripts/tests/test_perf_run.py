@@ -1092,6 +1092,26 @@ class EarlyStopTest(unittest.TestCase):
             kinds = [line.split("\t")[1] for line in handle.read().splitlines()]
         self.assertEqual(kinds.count("target-failed"), 2)
 
+    def test_a_different_failure_between_crash_log_failures_does_not_stop(self):
+        calls, failures, lines = self.measure(
+            ["failed: crash log grew during the run", "failed: capture failed",
+             "failed: crash log grew during the run"])
+        # The other reason in between ends the streak, so the measurement
+        # keeps starting runs up to the limit instead of stopping.
+        self.assertEqual(len(calls), 10, calls)
+        self.assertEqual(len(failures), 3)
+        self.assertEqual(self.kinds(lines).count("target-failed"), 3)
+
+    def test_a_success_between_crash_log_failures_does_not_stop(self):
+        calls, failures, lines = self.measure(
+            ["failed: crash log grew during the run", None,
+             "failed: crash log grew during the run"])
+        # A successful run clears the streak, so the measurement continues
+        # with the remaining rounds.
+        self.assertEqual(len(calls), 10, calls)
+        self.assertEqual(len(failures), 2)
+        self.assertEqual(self.kinds(lines).count("target-failed"), 2)
+
     def test_a_crash_log_failure_is_left_out_of_the_aggregation(self):
         calls = []
 
