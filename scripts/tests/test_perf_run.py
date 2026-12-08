@@ -434,6 +434,33 @@ class PowerPlanColumnTest(unittest.TestCase):
                 entry["surface_state"]["during_min_processor_performance_pct"], "90")
 
 
+class CrashLogExitOrderTest(unittest.TestCase):
+    """A run whose application exits still records the crash log growth."""
+
+    def read_runner(self):
+        path = os.path.join(ROOT, "scripts", "perf", "pen-latency", "run-surface.ps1")
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_the_end_of_run_count_comes_before_the_exit_throw(self):
+        text = self.read_runner()
+        readable = text.index("Test-CrashLogReadable $crashLogPath")
+        after = text.index("crash_log_after=$crashAfter")
+        exit_check = text.index("if ($appExitedDuringRun) {")
+        first_record = text.index(
+            'Log ("crash log first record: " + $crashFirstRecord)', exit_check)
+        throw = text.index('throw "the application exited during the run"', exit_check)
+        self.assertLess(readable, after)
+        self.assertLess(after, exit_check)
+        self.assertLess(exit_check, first_record)
+        self.assertLess(first_record, throw)
+
+    def test_an_unreadable_log_is_not_counted_as_zero(self):
+        text = self.read_runner()
+        self.assertIn("'crash_log_after=unreadable'", text)
+        self.assertIn("'crash_log_grew=unreadable'", text)
+
+
 class InkDetectionTest(unittest.TestCase):
     """A run that did not show the ink is an anomaly, not a latency sample."""
 

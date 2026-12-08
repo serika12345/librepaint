@@ -68,6 +68,19 @@ function Get-CrashRecordLines([string]$path) {
         -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 }
 
+# The end-of-run count must tell "no record" apart from "could not read the
+# log". An unreadable log is written to meta.txt as unreadable instead of 0,
+# so a later analysis never reads it as a run without a new record.
+function Test-CrashLogReadable([string]$path) {
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { return $false }
+    try {
+        $null = Get-Content -LiteralPath $path -TotalCount 1 -ErrorAction Stop
+        return $true
+    } catch {
+        return $false
+    }
+}
+
 # Launch-time facts that can latch the hover state of one run (L1 of Issue
 # #108): the system timer resolution, which window is in front, and the app
 # process settings. Each is written to meta.txt so a later analysis can tell
@@ -1481,21 +1494,31 @@ try {
                 } catch { }
             }
         }
-        if ($appExitedDuringRun) { throw "the application exited during the run" }
-        # Count again at the end of the run. A record added by the launch
-        # marks the run failed even though the process kept running, and the
-        # first added record names the crash in the run's own status.txt.
-        $crashRecords = @(Get-CrashRecordLines $crashLogPath)
-        $crashAfter = $crashRecords.Count
-        $crashGrew = $crashAfter -gt $crashBefore
+        # Count again at the end of the run before the application exit check,
+        # so a run whose application exited still records whether the crash
+        # log grew. A record added by the launch marks the run failed even
+        # though the process kept running, and the first added record names
+        # the crash in the run's own status.txt.
+        $crashReadable = Test-CrashLogReadable $crashLogPath
+        $crashRecords = @()
+        $crashAfter = 0
+        $crashGrew = $false
         $crashFirstRecord = ''
-        if ($crashGrew) { $crashFirstRecord = ([string]$crashRecords[$crashBefore]).Trim() }
-        Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
-            "crash_log_after=$crashAfter",
-            "crash_log_grew=$crashGrew"
-        )
-        if ($crashGrew) {
+        if ($crashReadable) {
+            $crashRecords = @(Get-CrashRecordLines $crashLogPath)
+            $crashAfter = $crashRecords.Count
+            $crashGrew = $crashAfter -gt $crashBefore
+            if ($crashGrew) { $crashFirstRecord = ([string]$crashRecords[$crashBefore]).Trim() }
+        }
+        $crashAfterLine = if ($crashReadable) { "crash_log_after=$crashAfter" } else { 'crash_log_after=unreadable' }
+        $crashGrewLine = if ($crashReadable) { "crash_log_grew=$crashGrew" } else { 'crash_log_grew=unreadable' }
+        Add-Content -Path (Join-Path $dir 'meta.txt') -Value @($crashAfterLine, $crashGrewLine)
+        if ($crashGrew -and $crashFirstRecord) {
             Add-Content -Path (Join-Path $dir 'meta.txt') -Value ("crash_log_first_record=" + $crashFirstRecord)
+        }
+        if ($appExitedDuringRun) {
+            if ($crashGrew -and $crashFirstRecord) { Log ("crash log first record: " + $crashFirstRecord) }
+            throw "the application exited during the run"
         }
         if ($threadCpuMode -eq 'on') {
             $threadLines = @(
