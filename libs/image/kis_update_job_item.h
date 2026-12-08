@@ -18,6 +18,7 @@
 #include "kis_async_merger.h"
 #include "kis_updater_context.h"
 #include <libs/global/KoAlwaysInline.h>
+#include <KisLatencyProbe.h>
 
 //#define DEBUG_JOBS_SEQUENCE
 
@@ -87,6 +88,10 @@ private:
                            m_atomicType == Type::SPONTANEOUS);
 
                 if (m_runnableJob) {
+                    const bool isStrokeJob = (m_atomicType == Type::STROKE);
+                    if (isStrokeJob) {
+                        KisLatencyProbe::mark("stroke_job_start");
+                    }
 #ifdef DEBUG_JOBS_SEQUENCE
                     if (m_atomicType == Type::STROKE) {
                         qDebug() << "running: stroke" << m_runnableJob->debugName();
@@ -98,6 +103,9 @@ private:
 #endif
 
                     m_runnableJob->run();
+                    if (isStrokeJob) {
+                        KisLatencyProbe::mark("stroke_job_end");
+                    }
                 }
             }
 
@@ -132,7 +140,9 @@ public:
 
 #endif
 
+        KisLatencyProbe::mark("projection_merge_start");
         m_merger.startMerge(*m_walker);
+        KisLatencyProbe::mark("projection_merge_end");
 
         QRect changeRect = m_walker->changeRect();
         m_updaterContext->continueUpdate(changeRect);

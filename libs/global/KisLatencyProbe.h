@@ -27,9 +27,14 @@ class QCoreApplication;
  * native_pointer (Windows WM_POINTER message; extra = message << 32 | pointer
  * flags), native_wintab, native_mouse, qt_tablet_move, qt_mouse_move,
  * move_compressed, compressed_dispatch, outline_request, stroke_begin,
- * stroke_paint, stroke_dab (the stroke job has painted its dab into the paint
- * device), stroke_dirty_issued (the stroke asks the canvas to redraw; x/y =
- * the newest painted point in image pixels, extra = its event time in ms),
+ * stroke_paint, stroke_job_start (a stroke job starts to run on an updater
+ * thread), stroke_job_end (the stroke job returned), stroke_dab (the stroke
+ * job has painted its dab into the paint device), stroke_dirty_issued (the
+ * stroke asks the canvas to redraw; x/y = the newest painted point in image
+ * pixels, extra = its event time in ms), projection_merge_start (an update
+ * merge job starts to combine the dirty nodes into the projection),
+ * projection_merge_end (the merge job returned), canvas_update_signal (the
+ * image tells the canvas that the projection changed),
  * projection_update (extra 0 = the frameRenderStartCompressor timer, 1 = the
  * immediate child window canvas, 2 = a paced canvas pickup), projection_pickup (extra 0 = taken at the event loop
  * turn that coalesces the notifications, 1 = taken just before the pacer
