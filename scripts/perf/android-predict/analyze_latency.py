@@ -50,6 +50,11 @@ that swaps twice per display period and replaces a frame in the queue has a
 different ink value from a run that swaps once, so pooled samples alone would
 hide the two states.
 
+The report gives the last stroke_paint minus the last projection_update inside
+each stroke and prints an ANOMALY line when the difference is above 50 ms. It
+also prints an ANOMALY line when the recorded stroke count differs from the
+presses in strokes.json.
+
 The guard counts dabs per stroke, between stroke_begin and the pen release,
 because a total can hide a stroke that painted only its first dab.
 
@@ -121,6 +126,7 @@ INK_LINKS = (
     "swap_to_present",
 )
 INK_MODES = ("ink", "stroke_start", "contact_move")
+STROKE_ANOMALY_MS = 50.0
 
 ABORT_PATTERNS = (
     re.compile(r"Fatal signal \d+ \(SIGABRT\)"),
@@ -193,6 +199,35 @@ def stroke_index(spans, time):
     return bisect.bisect_right(starts, time) - 1
 
 
+def last_in_range(entries, start, end):
+    index = bisect.bisect_left(entries, end) - 1
+    if index >= 0 and entries[index] >= start:
+        return entries[index]
+    return None
+
+
+def count_sent_strokes(path):
+    """Return the number of presses in a uinput recording, or None."""
+    if not os.path.exists(path):
+        return None
+    pressed = False
+    count = 0
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            entry = json.loads(line)
+            if entry.get("command") != "inject":
+                continue
+            events = entry.get("events", [])
+            for index in range(0, len(events) - 2, 3):
+                if events[index] != "0x1" or events[index + 1] != "0x14a":
+                    continue
+                now_pressed = events[index + 2] != "0"
+                if now_pressed and not pressed:
+                    count += 1
+                pressed = now_pressed
+    return count
+
+
 def swaps_by_frame(run):
     """Map frame id -> swap time from the frame_swapped/android_frame_id pair."""
     swaps = run["frame_swaps"]
@@ -256,6 +291,7 @@ def load_run(directory):
                                   "android_frame_rate_request", "android_present_clock")},
     }
     run["swaps_by_frame"] = swaps_by_frame(run)
+    run["sent_strokes"] = count_sent_strokes(os.path.join(directory, "strokes.json"))
     return run
 
 
@@ -514,9 +550,46 @@ def summarize_frames(run):
     }
 
 
+def stroke_anomalies(run):
+    """Return (per-stroke differences, anomaly lines) for the recorded strokes.
+
+    The difference is the last stroke_paint minus the last projection_update
+    inside one contact span. A positive value above STROKE_ANOMALY_MS means the
+    projection update stopped while the stroke kept painting. A recorded count
+    that differs from the injected presses is also an anomaly.
+    """
+    spans = contact_spans(run["events"])
+    paints = run["times"].get("stroke_paint", [])
+    projections = run["times"].get("projection_update", [])
+    differences = []
+    anomalies = []
+
+    sent = run.get("sent_strokes")
+    if sent is not None and len(spans) != sent:
+        anomalies.append("recorded %d strokes, sent %d" % (len(spans), sent))
+
+    for index, (start, end) in enumerate(spans, 1):
+        paint = last_in_range(paints, start, end)
+        update = last_in_range(projections, start, end)
+        if paint is None:
+            anomalies.append("stroke %d: no stroke_paint" % index)
+            continue
+        if update is None:
+            anomalies.append("stroke %d: no projection_update" % index)
+            continue
+        difference = (paint - update) / 1e6
+        differences.append((index, difference))
+        if difference > STROKE_ANOMALY_MS:
+            anomalies.append(
+                "stroke %d: last stroke_paint is %.1f ms after the last "
+                "projection_update" % (index, difference))
+    return differences, anomalies
+
+
 def collect(run):
     hover, hover_unmatched = match_hover(run)
     ink, stroke_start, contact_move, ink_unmatched, ink_excluded, frames = match_ink(run)
+    differences, anomalies = stroke_anomalies(run)
     return {
         "name": run["name"],
         "meta": run["meta"],
@@ -528,6 +601,8 @@ def collect(run):
         "ink_unmatched": ink_unmatched,
         "ink_excluded": ink_excluded,
         "contact_frames": frames,
+        "stroke_differences": differences,
+        "stroke_anomalies": anomalies,
         "frames": summarize_frames(run),
         "settings": run["settings"],
     }
@@ -555,6 +630,11 @@ def print_run(result):
             continue
         print("   setting %s: x=%s y=%s extra=%s" % (
             name.replace("android_", ""), entry[1], entry[2], entry[3]))
+    for index, difference in result["stroke_differences"]:
+        print("   stroke %d last_paint_minus_last_projection %+.2f ms"
+              % (index, difference))
+    for anomaly in result["stroke_anomalies"]:
+        print("   ANOMALY %s" % anomaly)
     for mode in ("hover", "ink", "stroke_start", "contact_move"):
         links = HOVER_LINKS if mode == "hover" else INK_LINKS
         stats = link_stats(result[mode], links + ("input_to_present",))
@@ -880,6 +960,11 @@ def main():
                     "ink_unmatched": result["ink_unmatched"],
                     "ink_excluded": result["ink_excluded"],
                     "contact_frames": result["contact_frames"],
+                    "stroke_differences": [
+                        {"stroke": index, "last_paint_minus_last_projection_ms": difference}
+                        for index, difference in result["stroke_differences"]
+                    ],
+                    "stroke_anomalies": result["stroke_anomalies"],
                     "settings": {
                         name: entry[1:] if entry else None
                         for name, entry in result["settings"].items()

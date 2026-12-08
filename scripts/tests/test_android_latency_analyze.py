@@ -4,6 +4,7 @@
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -102,6 +103,16 @@ def meta(**overrides):
     values = {"condition": "on", "warmup": "0", "display": "1752x2800"}
     values.update(overrides)
     return values
+
+
+def write_strokes(path, presses):
+    with open(path, "w", encoding="utf-8") as handle:
+        for _ in range(presses):
+            handle.write(json.dumps({
+                "command": "inject",
+                "id": "1",
+                "events": ["0x1", "0x14a", "1", "0x1", "0x14a", "0"],
+            }) + "\n")
 
 
 class AnalyzeLatencyTest(unittest.TestCase):
@@ -437,6 +448,39 @@ class AnalyzeLatencyTest(unittest.TestCase):
                                        analyze_latency.HOVER_LINKS)
         self.assertEqual(stats["input_to_delivery"]["n"], 2)
         self.assertEqual(stats["input_to_delivery"]["p50"], 10.0)
+
+    def test_stroke_anomaly_when_projection_stops_before_the_last_paint(self):
+        directory = os.path.join(self.temp.name, "run-07")
+        rows = [
+            (195 * MS, "stroke_begin", 0, 0, 7),
+            (200 * MS, "android_ink_input", 0, 0, 190 * MS),
+            (201 * MS, "stroke_paint", 0, 0, 0),
+            (202 * MS, "projection_update", 0, 0, 0),
+            (300 * MS, "stroke_paint", 0, 0, 0),
+            (310 * MS, "qt_event", 4, 0, 0),
+        ]
+        write_run(directory, rows, meta())
+        write_strokes(os.path.join(directory, "strokes.json"), 1)
+        run = analyze_latency.load_run(directory)
+        differences, anomalies = analyze_latency.stroke_anomalies(run)
+        self.assertEqual(len(differences), 1)
+        self.assertAlmostEqual(differences[0][1], 98.0)
+        self.assertTrue(any("98.0 ms" in line for line in anomalies))
+
+    def test_stroke_anomaly_when_the_recorded_count_differs(self):
+        directory = os.path.join(self.temp.name, "run-08")
+        write_run(directory, hover_rows() + ink_stroke_rows(), meta())
+        write_strokes(os.path.join(directory, "strokes.json"), 2)
+        run = analyze_latency.load_run(directory)
+        _differences, anomalies = analyze_latency.stroke_anomalies(run)
+        self.assertIn("recorded 1 strokes, sent 2", anomalies)
+
+    def test_stroke_without_anomaly_keeps_the_difference(self):
+        run = analyze_latency.load_run(self.run_dir)
+        differences, anomalies = analyze_latency.stroke_anomalies(run)
+        self.assertEqual(anomalies, [])
+        self.assertEqual(len(differences), 1)
+        self.assertAlmostEqual(differences[0][1], -1.0)
 
 
 if __name__ == "__main__":
