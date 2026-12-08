@@ -160,6 +160,11 @@ private:
 
 KisDisplayTiming::~KisDisplayTiming() = default;
 
+bool KisDisplayTiming::allowsMultiplePresentsPerVBlank() const
+{
+    return false;
+}
+
 std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
 {
     const int testPeriodUs = qEnvironmentVariableIntValue("LIBREPAINT_FRAME_PACING_TEST_PERIOD_US");
@@ -439,6 +444,31 @@ void KisCanvasFramePacer::schedule()
     const qint64 now = m_timing->nowNs();
     const qint64 pullLead = pullLeadNs();
 
+    // On a platform that takes several presents within one refresh, a hover
+    // frame does not wait for the vertical blank or for the blank's review of
+    // an earlier issue: it goes out at once and is still recorded for the
+    // blank ahead, so a stroke starting in the same refresh does not issue
+    // twice for it. Windows keeps the one-issue-per-refresh plan below.
+    if (!strokesActive && m_pending &&
+        m_timing->allowsMultiplePresentsPerVBlank()) {
+        qint64 lastVBlank = 0;
+        qint64 period = 0;
+        if (!m_timing->vblank(&lastVBlank, &period)) {
+            issue(NoDisplayTiming);
+            return;
+        }
+        m_periodNs = period;
+        const qint64 distance = now - lastVBlank;
+        qint64 steps = distance / period;
+        if (steps * period <= distance) steps++;
+        m_targetVBlankNs = lastVBlank + steps * period;
+        m_issueAtNs = now;
+        m_issueFireNs = now;
+        markArm(now, steps);
+        issue(NoActiveStroke);
+        return;
+    }
+
     // The issue may already be armed for a blank chosen while no stroke was
     // active, or while the stroke budget was smaller. Keep that target only
     // when its pull still leaves the budget on the timers' whole-millisecond
@@ -476,26 +506,6 @@ void KisCanvasFramePacer::schedule()
         return;
     }
     m_periodNs = period;
-
-    if (!strokesActive) {
-        // Without a stroke nothing waits for the paint: the update goes out at
-        // once for the next vertical blank, still at most one issue per
-        // refresh. When the next blank already has its issue, this update
-        // waits only until that blank has passed.
-        const qint64 distance = now - lastVBlank;
-        qint64 steps = distance / period;
-        if (steps * period <= distance) steps++;
-        m_targetVBlankNs = lastVBlank + steps * period;
-        m_issueAtNs = m_targetVBlankNs + 1'000'000;
-        m_issueFireNs = now + floorMs(m_issueAtNs - now) * 1'000'000;
-        markArm(now, steps);
-        if (m_issuedForNs < m_targetVBlankNs) {
-            issue(NoActiveStroke);
-            return;
-        }
-        armTimer(m_issueTimer, m_issueAtNs, now);
-        return;
-    }
 
     const qint64 paintBudget = std::min(paintBudgetNs(), period * 3 / 4);
     const qint64 strokeBudget = std::min(strokeBudgetNs(), period / 2);

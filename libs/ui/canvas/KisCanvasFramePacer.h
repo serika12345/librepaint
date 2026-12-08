@@ -27,6 +27,11 @@ public:
     /// A vertical blank on the refresh grid, before or after now, and the
     /// refresh period; false when the platform cannot tell them now.
     virtual bool vblank(qint64 *vblankNs, qint64 *periodNs) const = 0;
+    /// Whether the platform can present several frames within one refresh
+    /// without blocking the GUI thread. On Windows the second present in one
+    /// refresh blocked it for about 11 ms, so the pacer keeps one issue per
+    /// refresh there; on macOS and iOS it presents each update at once.
+    virtual bool allowsMultiplePresentsPerVBlank() const;
 
     /// The display timing of this platform, or null where it is unknown.
     static std::unique_ptr<KisDisplayTiming> createForPlatform();
@@ -41,9 +46,10 @@ public:
  * in 57% of the frames. A stroke update that arrived meanwhile waited until
  * the block ended.
  *
- * The pacer issues at most one canvas update per refresh, as late as the
- * measured paint time allows before the vertical blank. While a stroke is
- * active, it first pulls the stroke update (KisFramePullClock) early enough
+ * The pacer issues at most one canvas update per refresh where the platform
+ * blocks on a second present within one refresh, and issues a stroke-less
+ * update at once where it does not (KisDisplayTiming, mac21). While a stroke
+ * is active, it first pulls the stroke update (KisFramePullClock) early enough
  * for the measured time from the pull to the projection update, so the
  * newest dabs reach the frame that the compositor takes next. The period and
  * the phase come from the platform; no frame period is assumed.

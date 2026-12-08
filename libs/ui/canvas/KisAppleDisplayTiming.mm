@@ -112,6 +112,11 @@ bool KisAppleDisplayTiming::vblank(qint64 *vblankNs, qint64 *periodNs) const
     return true;
 }
 
+bool KisAppleDisplayTiming::allowsMultiplePresentsPerVBlank() const
+{
+    return true;
+}
+
 std::unique_ptr<KisDisplayTiming> KisAppleDisplayTiming::create(
     std::function<QWindow *()> window)
 {

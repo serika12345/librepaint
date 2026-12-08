@@ -45,6 +45,10 @@ public:
 
     qint64 nowNs() const override;
     bool vblank(qint64 *vblankNs, qint64 *periodNs) const override;
+    /// The NSView compositor takes several presents within one refresh without
+    /// blocking the main thread (mac21: duplicate presents at once did not
+    /// stall it, unlike Windows).
+    bool allowsMultiplePresentsPerVBlank() const override;
 
 private:
     KisAppleDisplayTiming();
