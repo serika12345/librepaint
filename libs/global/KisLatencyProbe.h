@@ -75,6 +75,11 @@ class QCoreApplication;
  * bit 4 = the previous updateRect was still set. canvas_initialize_gl (extra =
  * 1 when a context was current) and canvas_resize_gl (x/y = the GL size) show
  * whether the canvas was recreated or resized during a run.
+ * canvas_backend records the created canvas once (x = 1 for the QOpenGLWidget
+ * OpenGL canvas, 2 for the OpenGL child window canvas and 3 for the QPainter
+ * canvas). canvas_backend_fallback records a switch to the QPainter canvas
+ * (extra = 1 when the platform reports no OpenGL support, 2 when OpenGL
+ * initialization returned OPENGL_FAILED).
  *
  * The renderer choice and its first frame check are recorded because
  * selectSurfaceConfig() runs before the usage logger is initialized, so a
