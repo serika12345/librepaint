@@ -19,7 +19,9 @@ class QCoreApplication;
  * The output is CSV: a "# frequency=<ticks per second>" line, the header
  * "time,event,x,y,extra,thread", then one row per marker. Times use
  * QueryPerformanceCounter on Windows, the clock that PresentMon reports with
- * --qpc_time, and std::chrono::steady_clock nanoseconds elsewhere. A
+ * --qpc_time. On macOS and iOS times use clock_gettime_nsec_np(CLOCK_UPTIME_RAW),
+ * which is mach_absolute_time in nanoseconds and matches the capture clock.
+ * Elsewhere times use std::chrono::steady_clock nanoseconds. A
  * background thread writes the rows every 500 ms and when the process exits
  * normally.
  *
