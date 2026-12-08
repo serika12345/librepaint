@@ -80,6 +80,12 @@ KRITAGLOBAL_EXPORT QString androidFrameTimeline();
 /// condition: remove in L4 after the unbuffered delivery shows a gain on
 /// every OS.
 KRITAGLOBAL_EXPORT bool androidUnbufferedInput();
+/// Android latch gate experiment (LIBREPAINT_ANDROID_LATCH_GATE): 0 issues a
+/// frame even while the compositor has not latched the buffer that the
+/// previous frame swapped; unset and 1 hold the frame for the following
+/// vertical blank. Removal condition: remove in L4 after the result shows on
+/// every OS.
+KRITAGLOBAL_EXPORT bool androidLatchGate();
 
 namespace Detail
 {
@@ -97,6 +103,7 @@ KRITAGLOBAL_EXPORT int readAndroidSwapInterval();
 KRITAGLOBAL_EXPORT int readAndroidFrameRate();
 KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();
 KRITAGLOBAL_EXPORT bool readAndroidUnbufferedInput();
+KRITAGLOBAL_EXPORT bool readAndroidLatchGate();
 }
 }
 

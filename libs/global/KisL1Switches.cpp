@@ -105,6 +105,13 @@ bool readAndroidUnbufferedInput()
     return qgetenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT").trimmed().toLower() != "0";
 }
 
+bool readAndroidLatchGate()
+{
+    // The latch gate is the measurement default: unset and 1 hold a frame
+    // while the previous buffer is unlatched, and only 0 turns it off.
+    return qgetenv("LIBREPAINT_ANDROID_LATCH_GATE").trimmed().toLower() != "0";
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -175,6 +182,12 @@ QString androidFrameTimeline()
 bool androidUnbufferedInput()
 {
     static const bool value = Detail::readAndroidUnbufferedInput();
+    return value;
+}
+
+bool androidLatchGate()
+{
+    static const bool value = Detail::readAndroidLatchGate();
     return value;
 }
 }

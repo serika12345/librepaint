@@ -155,6 +155,14 @@ class KisCanvasFramePacerContractTest : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void initTestCase()
+    {
+        // The latch gate is on unless the environment says 0, and the accessor
+        // keeps its first value for the process. Set it before any pacer reads
+        // it; the slots below install the handler that the gate calls.
+        qputenv("LIBREPAINT_ANDROID_LATCH_GATE", "1");
+    }
+
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
     void skippedFrameIsIssuedForTheNextVBlank();
     void gpuCompletionSetsThePaintBudget();
@@ -181,6 +189,9 @@ private Q_SLOTS:
     void androidFramePeriodIsTheMedianOfTheRecentDifferences();
     void androidFramePeriodSkipsACallbackThatMissedFrames();
     void earliestDeadlineSkipsTheOnesTheFrameCannotMeet();
+    void unlatchedPreviousBufferHoldsTheFrameForOneBlank();
+    void unknownLatchStateKeepsTheIssueTime();
+    void unlatchedBufferIsIssuedAtTheThirdAttempt();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -1175,6 +1186,106 @@ void KisCanvasFramePacerContractTest::earliestDeadlineSkipsTheOnesTheFrameCannot
     // The earliest qualifying deadline wins, not the first qualifying one.
     const qint64 unordered[] = {24'000'000, 9'000'000, 16'000'000};
     QCOMPARE(earliestDeadlineIndex(unordered, 3, 1'000'000, 2), 1);
+}
+
+void KisCanvasFramePacerContractTest::unlatchedPreviousBufferHoldsTheFrameForOneBlank()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+
+    // The compositor has not latched the previous buffer at the first issue
+    // and latches it while the pacer waits for the following blank.
+    KisAndroidPresentationProbe::LatchState latch =
+        KisAndroidPresentationProbe::LatchState::Pending;
+    int queries = 0;
+    pacer.setLatchStateHandler([&] {
+        ++queries;
+        const KisAndroidPresentationProbe::LatchState answer = latch;
+        latch = KisAndroidPresentationProbe::LatchState::Latched;
+        return answer;
+    });
+
+    qint64 issuedVBlankNs = 0;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        issuedVBlankNs = pacer.lastIssuedVBlankNs();
+    });
+
+    // The first issue would aim at the blank 20 ms after now; the unlatched
+    // buffer holds it, and the update is issued for the next blank instead.
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlankNs == 0 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+
+    QCOMPARE(queries, 2);
+    QCOMPARE(issuedVBlankNs, qint64(1'040'000'000));
+}
+
+void KisCanvasFramePacerContractTest::unknownLatchStateKeepsTheIssueTime()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+
+    // A probe that tracks no surface reports Unknown, and the pacer keeps its
+    // usual issue time.
+    int queries = 0;
+    pacer.setLatchStateHandler([&] {
+        ++queries;
+        return KisAndroidPresentationProbe::LatchState::Unknown;
+    });
+
+    qint64 issuedVBlankNs = 0;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        issuedVBlankNs = pacer.lastIssuedVBlankNs();
+    });
+
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlankNs == 0 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+
+    QCOMPARE(queries, 1);
+    QCOMPARE(issuedVBlankNs, qint64(1'020'000'000));
+}
+
+void KisCanvasFramePacerContractTest::unlatchedBufferIsIssuedAtTheThirdAttempt()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+
+    // The buffer stays unlatched: the gate queries it twice and holds both
+    // blanks; the third issue goes out without a query so an update cannot
+    // wait forever.
+    int queries = 0;
+    pacer.setLatchStateHandler([&] {
+        ++queries;
+        return KisAndroidPresentationProbe::LatchState::Pending;
+    });
+
+    qint64 issuedVBlankNs = 0;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        issuedVBlankNs = pacer.lastIssuedVBlankNs();
+    });
+
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlankNs == 0 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+
+    QCOMPARE(queries, 2);
+    QCOMPARE(issuedVBlankNs, qint64(1'060'000'000));
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)
