@@ -74,6 +74,12 @@ KRITAGLOBAL_EXPORT int androidFrameRate();
 /// normal behaviour. Removal condition: remove after the andtl1 result decides
 /// how the default frame timeline is chosen.
 KRITAGLOBAL_EXPORT QString androidFrameTimeline();
+/// Android unbuffered input experiment
+/// (LIBREPAINT_ANDROID_UNBUFFERED_INPUT): 0 stops MainActivity from asking for
+/// unbuffered dispatch of stylus events; unset and 1 ask for it. Removal
+/// condition: remove in L4 after the unbuffered delivery shows a gain on
+/// every OS.
+KRITAGLOBAL_EXPORT bool androidUnbufferedInput();
 
 namespace Detail
 {
@@ -90,6 +96,7 @@ KRITAGLOBAL_EXPORT bool readStrokePrediction();
 KRITAGLOBAL_EXPORT int readAndroidSwapInterval();
 KRITAGLOBAL_EXPORT int readAndroidFrameRate();
 KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();
+KRITAGLOBAL_EXPORT bool readAndroidUnbufferedInput();
 }
 }
 

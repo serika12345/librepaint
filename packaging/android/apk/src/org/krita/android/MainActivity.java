@@ -28,6 +28,7 @@ import android.view.MotionEvent;
 import android.view.MotionPredictor;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 
 import androidx.annotation.RequiresApi;
 import androidx.core.view.WindowCompat;
@@ -158,8 +159,65 @@ public class MainActivity extends QtActivity {
         if (haveLibsLoaded) {
             recordPrediction(event);
             recordStylusEventTime(event);
+            requestUnbufferedInput(event);
         }
         return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (haveLibsLoaded) {
+            // Stylus hover enter and move reach the activity as generic motion
+            // events, before Qt's own generic motion listener sees them.
+            requestUnbufferedInput(event);
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    /**
+     * Asks the platform to deliver the stylus events of a stroke as soon as
+     * they arrive instead of batching them to the display period. The request
+     * is made on the view that hosts Qt's window, whose input channel carries
+     * the touch and hover events. View.requestUnbufferedDispatch needs API 30.
+     */
+    private void requestUnbufferedInput(MotionEvent event) {
+        if (Build.VERSION.SDK_INT < 30 || event.getPointerCount() == 0) {
+            return;
+        }
+        final int tool = event.getToolType(0);
+        if (tool != MotionEvent.TOOL_TYPE_STYLUS && tool != MotionEvent.TOOL_TYPE_ERASER) {
+            return;
+        }
+        final int action = event.getActionMasked();
+        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_HOVER_ENTER) {
+            return;
+        }
+        if (!JNIWrappers.androidUnbufferedInputEnabled()) {
+            return;
+        }
+        final View target = qtTouchView();
+        if (target != null) {
+            target.requestUnbufferedDispatch(event);
+        }
+    }
+
+    /**
+     * Returns the view that Qt installs for its window under the activity's
+     * content frame, which receives the stylus touches and hovers.
+     */
+    private View qtTouchView() {
+        View decor = getWindow().getDecorView();
+        if (!(decor instanceof ViewGroup)) {
+            return decor;
+        }
+        View content = decor.findViewById(android.R.id.content);
+        if (content instanceof ViewGroup) {
+            final ViewGroup group = (ViewGroup) content;
+            if (group.getChildCount() > 0) {
+                return group.getChildAt(0);
+            }
+        }
+        return content != null ? content : decor;
     }
 
     /**

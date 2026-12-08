@@ -20,4 +20,5 @@ class JNIWrappers {
     public static native void pushPredictedPoints(long keyMs, int[] dxPx, int[] dyPx, float[] dtMs);
     public static native void recordStylusEventTime(long eventTimeMs, long eventTimeNanos);
     public static native boolean strokePredictionEnabled();
+    public static native boolean androidUnbufferedInputEnabled();
 }

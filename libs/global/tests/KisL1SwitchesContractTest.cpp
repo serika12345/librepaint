@@ -25,6 +25,7 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_ANDROID_SWAP_INTERVAL");
         qunsetenv("LIBREPAINT_ANDROID_FRAME_RATE");
         qunsetenv("LIBREPAINT_ANDROID_FRAME_TIMELINE");
+        qunsetenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -113,6 +114,18 @@ private Q_SLOTS:
         }
         qunsetenv("LIBREPAINT_ANDROID_FRAME_TIMELINE");
         QCOMPARE(KisL1Switches::Detail::readAndroidFrameTimeline(), QString());
+    }
+
+    void androidUnbufferedInputIsOnUnlessZero()
+    {
+        qunsetenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT");
+        QCOMPARE(KisL1Switches::Detail::readAndroidUnbufferedInput(), true);
+        qputenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT", "0");
+        QCOMPARE(KisL1Switches::Detail::readAndroidUnbufferedInput(), false);
+        qputenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT", " 0 ");
+        QCOMPARE(KisL1Switches::Detail::readAndroidUnbufferedInput(), false);
+        qputenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT", "1");
+        QCOMPARE(KisL1Switches::Detail::readAndroidUnbufferedInput(), true);
     }
 
     void openGLRendererAcceptsTheThreeConfigNames()

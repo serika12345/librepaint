@@ -98,6 +98,13 @@ QString readAndroidFrameTimeline()
     return QString();
 }
 
+bool readAndroidUnbufferedInput()
+{
+    // The unbuffered delivery is the measurement default: unset and 1 ask for
+    // it, and only 0 turns it off.
+    return qgetenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT").trimmed().toLower() != "0";
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -164,6 +171,12 @@ QString androidFrameTimeline()
     static const QString value = Detail::readAndroidFrameTimeline();
     return value;
 }
+
+bool androidUnbufferedInput()
+{
+    static const bool value = Detail::readAndroidUnbufferedInput();
+    return value;
+}
 }
 
 #ifdef Q_OS_ANDROID
@@ -176,5 +189,11 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_org_krita_android_JNIWrappers_strokePredictionEnabled(JNIEnv *, jclass)
 {
     return KisL1Switches::strokePrediction() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_krita_android_JNIWrappers_androidUnbufferedInputEnabled(JNIEnv *, jclass)
+{
+    return KisL1Switches::androidUnbufferedInput() ? JNI_TRUE : JNI_FALSE;
 }
 #endif
