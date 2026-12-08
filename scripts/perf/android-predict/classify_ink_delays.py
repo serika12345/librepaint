@@ -3,8 +3,11 @@
 """Classify the slow ink samples of latency.sh runs by the section that waits.
 
 The ink sample of analyze_latency.py runs from the kernel input time to the
-display present time. This script keeps the same attribution, then splits each
-sample into the sections used by the Android latency result:
+display present time, for the frames that pick up a new projection update.
+Frames that repeated an earlier projection update are excluded from the
+sample set; this script keeps only the classified ones and reports the
+excluded count. Each sample is split into the sections used by the Android
+latency result:
 
 - input: input_to_delivery
 - stroke: delivery_to_stroke
@@ -140,7 +143,8 @@ def queue_flags(run):
 
 
 def classify_run(run, fraction=0.90):
-    samples, unmatched = analyze_latency.ink_frame_samples(run)
+    samples, unmatched, excluded = analyze_latency.ink_frame_samples(run)
+    samples = [sample for sample in samples if sample["new_projection"]]
     complete = [sample for sample in samples
                 if section_values(sample["values"]) is not None]
     totals = [sample["values"]["input_to_present"] for sample in complete]
@@ -203,6 +207,7 @@ def classify_run(run, fraction=0.90):
         "name": run["name"],
         "samples": len(complete),
         "unmatched": unmatched,
+        "excluded": excluded,
         "threshold": threshold,
         "p50": analyze.percentile(totals, 0.50) if totals else 0.0,
         "p95": analyze.percentile(totals, 0.95) if totals else 0.0,
@@ -258,12 +263,13 @@ def cross_table(entries, row_key, column_key, rows, columns):
 def print_report(results, fraction):
     percent = int(round(fraction * 100))
     print("## per-run ink samples")
-    print("   %-8s %5s %8s %8s %8s %8s" % (
-        "run", "n", "p50", "p%d" % percent, "p95", "slow"))
+    print("   %-8s %5s %8s %8s %8s %8s %5s" % (
+        "run", "n", "p50", "p%d" % percent, "p95", "slow", "excl"))
     for result in results:
-        print("   %-8s %5d %8.2f %8.2f %8.2f %8d" % (
+        print("   %-8s %5d %8.2f %8.2f %8.2f %8d %5d" % (
             result["name"], result["samples"], result["p50"],
-            result["threshold"], result["p95"], len(result["outliers"])))
+            result["threshold"], result["p95"], len(result["outliers"]),
+            result["excluded"]))
 
     entries = [entry for result in results for entry in result["outliers"]]
     print("## pooled samples above P%d: %d" % (percent, len(entries)))

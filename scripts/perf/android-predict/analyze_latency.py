@@ -29,12 +29,18 @@ here are:
 - android_present_missing: x = a frame id whose timestamps did not arrive.
 
 Hover keeps the input-centric chain: an input is matched to the first frame
-whose paint started after the outline change. Ink follows the desktop
-analyzer (scripts/perf/pen-latency/analyze.py, analyze_probe): for every
-presented frame during contact, take the latest projection_update, the latest
-stroke_paint before it and the ink input that produced that paint, and report
-kernel input -> display. Stroke start is a separate secondary sample: the
-first contact frame of each stroke. The breakdown also separates swap ->
+whose paint started after the outline change. Ink counts every presented
+contact frame from the newest ink input drawn into that frame: the input
+delivered before the frame's paint, and the stroke_paint of that input. The
+projection_update before the paint splits the wait after the dab into the
+stroke processing and the wait for the frame.
+
+A frame whose latest projection_update was already used by the previous
+contact frame does not pick up a new canvas state; it displays the content of
+an earlier frame again. Such frames are excluded from the ink samples, counted
+in ``excluded``, and the metric stays a kernel input -> display time of the
+content the frame first shows. Stroke start is a separate secondary sample:
+the first contact frame of each stroke. The breakdown also separates swap ->
 composition latch -> display.
 
 The report prints one median and P95 per run before pooling, then pairs the
@@ -350,13 +356,19 @@ def match_hover(run):
 
 
 def ink_frame_samples(run):
-    """Return (samples, unmatched) for every presented contact frame.
+    """Return (samples, unmatched, excluded) for every presented contact frame.
 
-    This is the rule of scripts/perf/pen-latency/analyze.py:638-647: latest
-    projection_update before the paint, latest stroke_paint before the
-    projection, and the ink input that produced that paint. Each entry carries
-    the matched marks, the segment values and the stroke index, in present
-    order, so a per-frame analysis reads the same attribution as match_ink.
+    Each sample starts at the newest ink input drawn into the frame: the input
+    delivered before the paint, and the stroke_paint of that input. The latest
+    projection_update before the paint splits the wait after the dab into the
+    stroke processing and the frame wait. ``new_projection`` is False when the
+    frame reused the projection update of the previous sample, which means the
+    canvas picked up no new state and the frame repeated earlier content; those
+    samples are counted in ``excluded`` and left out of the metric.
+
+    Each entry carries the matched marks, the segment values and the stroke
+    index, in present order, so a per-frame analysis reads the same attribution
+    as match_ink.
     """
     events = run["events"]
     spans = contact_spans(events)
@@ -368,7 +380,9 @@ def ink_frame_samples(run):
 
     samples = []
     unmatched = 0
+    excluded = 0
     last_paint = None
+    last_update = None
 
     for frame_id, present in sorted(run["presents"].items(),
                                     key=lambda item: item[1]["present_ns"]):
@@ -393,22 +407,32 @@ def ink_frame_samples(run):
         update = entry_before(projections, times.get("projection_update", []), begin)
         if update is None or begin - update[0] > LINK_LIMIT_NS:
             continue
-        job = entry_before(strokes, times.get("stroke_paint", []), update[0])
+        job = entry_before(strokes, times.get("stroke_paint", []), begin)
         if job is None:
             continue
-        delivery = entry_before(inputs, times.get("android_ink_input", []), job[0])
-        if delivery is None or job[0] - delivery[0] > LINK_LIMIT_NS:
+        delivery = entry_before(inputs, times.get("android_ink_input", []), begin)
+        if delivery is None or begin - delivery[0] > LINK_LIMIT_NS:
             continue
         kernel_ns = delivery[3]
         if not 0 <= display - kernel_ns <= LINK_LIMIT_NS:
             unmatched += 1
             continue
 
+        new_projection = update[0] != last_update
+        if new_projection:
+            last_update = update[0]
+        else:
+            excluded += 1
+        # The projection update picks up the canvas after the dab of the newest
+        # input. When it is older than that dab, the frame still draws the dab,
+        # and the wait after it belongs to the frame rather than the projection.
+        split = max(update[0], job[0])
+
         values = {
             "input_to_delivery": (delivery[0] - kernel_ns) / 1e6,
             "delivery_to_stroke": (job[0] - delivery[0]) / 1e6,
-            "stroke_to_projection": (update[0] - job[0]) / 1e6,
-            "projection_to_paint": (begin - update[0]) / 1e6,
+            "stroke_to_projection": (split - job[0]) / 1e6,
+            "projection_to_paint": (begin - split) / 1e6,
             "paint_to_swap": (swap - begin) / 1e6,
             "swap_to_present": (display - swap) / 1e6,
             "input_to_present": (display - kernel_ns) / 1e6,
@@ -434,14 +458,15 @@ def ink_frame_samples(run):
             "kernel_ns": kernel_ns,
             "values": values,
             "stroke_index": stroke_index(spans, begin),
+            "new_projection": new_projection,
         })
 
-    return samples, unmatched
+    return samples, unmatched, excluded
 
 
 def match_ink(run):
     """Aggregate the samples of ink_frame_samples by link and stroke part."""
-    frame_samples, unmatched = ink_frame_samples(run)
+    frame_samples, unmatched, excluded = ink_frame_samples(run)
 
     samples = collections.defaultdict(list)
     start_samples = collections.defaultdict(list)
@@ -449,6 +474,8 @@ def match_ink(run):
     starts_seen = set()
 
     for sample in frame_samples:
+        if not sample["new_projection"]:
+            continue
         values = sample["values"]
         index = sample["stroke_index"]
         for link, value in values.items():
@@ -461,7 +488,8 @@ def match_ink(run):
             for link, value in values.items():
                 move_samples[link].append(value)
 
-    return samples, start_samples, move_samples, unmatched, len(frame_samples)
+    return (samples, start_samples, move_samples, unmatched, excluded,
+            len(frame_samples))
 
 
 def summarize_frames(run):
@@ -488,7 +516,7 @@ def summarize_frames(run):
 
 def collect(run):
     hover, hover_unmatched = match_hover(run)
-    ink, stroke_start, contact_move, ink_unmatched, frames = match_ink(run)
+    ink, stroke_start, contact_move, ink_unmatched, ink_excluded, frames = match_ink(run)
     return {
         "name": run["name"],
         "meta": run["meta"],
@@ -498,6 +526,7 @@ def collect(run):
         "contact_move": contact_move,
         "hover_unmatched": hover_unmatched,
         "ink_unmatched": ink_unmatched,
+        "ink_excluded": ink_excluded,
         "contact_frames": frames,
         "frames": summarize_frames(run),
         "settings": run["settings"],
@@ -530,8 +559,11 @@ def print_run(result):
         links = HOVER_LINKS if mode == "hover" else INK_LINKS
         stats = link_stats(result[mode], links + ("input_to_present",))
         unmatched = result["hover_unmatched"] if mode == "hover" else result["ink_unmatched"]
-        print("   %-12s input_to_present %s unmatched=%d" % (
-            mode, analyze.format_stat(stats["input_to_present"]), unmatched))
+        extra = ""
+        if mode == "ink":
+            extra = " excluded=%d" % result["ink_excluded"]
+        print("   %-12s input_to_present %s unmatched=%d%s" % (
+            mode, analyze.format_stat(stats["input_to_present"]), unmatched, extra))
         for link in links:
             print("         %-22s %s" % (link, analyze.format_stat(stats[link])))
 
@@ -580,19 +612,19 @@ def print_per_run(results, group_env=""):
     55.0 ms in a whole run.
     """
     print("## per-run input_to_present median/P95")
-    print("   %-8s %-3s %-15s %-15s %-15s %-15s %6s %6s" % (
+    print("   %-8s %-3s %-15s %-15s %-15s %-15s %6s %6s %5s" % (
         "run", "cond", "hover", "ink", "stroke_start", "contact_move",
-        "miss", "close"))
+        "miss", "close", "excl"))
     for result in results:
         cells = []
         for mode in ("hover", "ink", "stroke_start", "contact_move"):
             stat = run_median(result, mode)
             cells.append("%.2f/%.2f" % (stat["p50"], stat["p95"]) if stat else "-")
         frames = result["frames"]
-        print("   %-8s %-3s %-15s %-15s %-15s %-15s %6d %6d" % (
+        print("   %-8s %-3s %-15s %-15s %-15s %-15s %6d %6d %5d" % (
             result["name"], group_of(result, group_env)[:3],
             cells[0], cells[1], cells[2], cells[3],
-            frames["missing"], frames["close_swaps"]))
+            frames["missing"], frames["close_swaps"], result["ink_excluded"]))
 
 
 def condition_medians(results, mode, link, condition, group_env=""):
@@ -744,7 +776,7 @@ def guard_run(run, logcat_text, package=""):
         reasons.append("present times missing for %d consecutive frames" % longest_missing)
 
     hover, hover_unmatched = match_hover(run)
-    ink, _start, _move, ink_unmatched, contact_frames = match_ink(run)
+    ink, _start, _move, ink_unmatched, ink_excluded, contact_frames = match_ink(run)
     if not hover.get("input_to_present"):
         reasons.append("no matched hover frames")
     if not ink.get("input_to_present"):
@@ -762,6 +794,7 @@ def guard_run(run, logcat_text, package=""):
         "contact_frames": contact_frames,
         "hover_samples": len(hover.get("input_to_present", [])),
         "ink_unmatched": ink_unmatched,
+        "ink_excluded": ink_excluded,
         "longest_missing_run": longest_missing,
         "frames": {key: value for key, value in frames.items()
                    if key != "present_times_ns"},
@@ -845,6 +878,7 @@ def main():
                         result["contact_move"], INK_LINKS + ("input_to_present",)),
                     "hover_unmatched": result["hover_unmatched"],
                     "ink_unmatched": result["ink_unmatched"],
+                    "ink_excluded": result["ink_excluded"],
                     "contact_frames": result["contact_frames"],
                     "settings": {
                         name: entry[1:] if entry else None
