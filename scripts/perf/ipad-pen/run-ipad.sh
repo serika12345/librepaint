@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Measures the pen-to-display delay of LibrePaint on a USB-connected iPad with
-# synthesized Apple Pencil strokes, from the Mac. Each run:
-#   1. starts LibrePaint with a new 2048x1536 image and its latency probe,
+# Measures the pen-to-display delay of an application on a USB-connected iPad
+# with synthesized Apple Pencil strokes, from the Mac. Each run:
+#   1. starts the measured application; LibrePaint by default, with a new
+#      2048x1536 image and its latency probe,
 #   2. starts one screen capture of the iPad (ipad_capture.mm),
 #   3. flashes the probe application to map the iPad clock to the Mac clock,
-#   4. plays the trajectory.py strokes into LibrePaint (testPlayPlan),
+#   4. plays the trajectory.py strokes into the application (testPlayPlan),
 #   5. flashes again and stops the capture,
 #   6. writes inject.csv and capture.csv for capture_analyze.py after the
 #      probe and flash files of every run are collected.
@@ -24,9 +25,12 @@
 # Environment:
 #   IPAD_DEVELOPMENT_TEAM  team that signs the probe (required)
 #   IPAD_DEVICE            CoreDevice identifier (default: the first available)
-#   LIBREPAINT_BUNDLE      installed LibrePaint (default local.librepaint.ipad.xcodedev)
+#   IPAD_APP_BUNDLE        measured application (default: LIBREPAINT_BUNDLE or
+#                          local.librepaint.ipad.xcodedev)
+#   IPAD_APP_ARGS          launch arguments of the measured application (default:
+#                          --nosplash --new-image RGBA,U8,2048,1536)
 #   TRAJECTORY_JSON        trajectory.py options (default: the pen-light strokes)
-#   SETTLE_SECONDS         wait after starting LibrePaint (default 15)
+#   SETTLE_SECONDS         wait after starting the application (default 15)
 #   IPAD_APP_ENV           extra application environment pairs as a JSON object,
 #                          added to the ones the latency probe needs
 #                          (example: '{"LIBREPAINT_CANVAS_CHILD_WINDOW":"1"}')
@@ -38,12 +42,13 @@
 # gets no frames, reconnecting the iPad's cable switches it to screen capture.
 set -euo pipefail
 
-[ "$#" -eq 3 ] || { sed -n '15,40p' "$0" >&2; exit 2; }
+[ "$#" -eq 3 ] || { sed -n '24,39p' "$0" >&2; exit 2; }
 name=$1 runs=$2 out=$3
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 team=${IPAD_DEVELOPMENT_TEAM:?set IPAD_DEVELOPMENT_TEAM to the team that signs the probe}
-bundle=${LIBREPAINT_BUNDLE:-local.librepaint.ipad.xcodedev}
+bundle=${IPAD_APP_BUNDLE:-${LIBREPAINT_BUNDLE:-local.librepaint.ipad.xcodedev}}
+app_args=${IPAD_APP_ARGS:---nosplash --new-image RGBA,U8,2048,1536}
 trajectory=${TRAJECTORY_JSON:-'{"strokes":6,"speed":0.5,"dwell":0.3,"rate":240.0,"margin":0.1}'}
 settle=${SETTLE_SECONDS:-15}
 # LibrePaint's environment: the latency probe settings, plus the pairs from
@@ -128,11 +133,10 @@ flash() {
   printf '%s %s\n' "$id" "$1" >> "$flash_index"
   stage "$3 done"
 }
-launch_librepaint() {
-  local env_json=$1
+launch_app() { # environment_json
+  # The arguments are split on spaces, as the shell does for a command line.
   dctl device process launch --device "$device" --terminate-existing \
-    --environment-variables "$env_json" \
-    "$bundle" --nosplash --new-image RGBA,U8,2048,1536 > /dev/null
+    --environment-variables "$1" "$bundle" $app_args > /dev/null
   sleep "$settle"
 }
 
@@ -179,7 +183,7 @@ done
 # The canvas stays in the same place from one launch to the next, so one
 # snapshot gives the stroke plan and the capture bands of every run.
 stage setup snapshot-launch
-launch_librepaint "${run_envs[0]}"
+launch_app "${run_envs[0]}"
 rm -rf "$work/snapshot"
 stage setup snapshot-capture
 capture_dir="$work/snapshot"
@@ -202,6 +206,12 @@ plan_copy_pid=$!
 plan_copied=0
 stage setup done
 
+# The probe application is also a measured application in its reference
+# modes; flashing launches the probe, which terminates a measured probe. Those
+# runs flash before the launch and copy the probe file before the second flash.
+same_bundle=0
+if [ "$bundle" = "$probe_bundle" ]; then same_bundle=1; fi
+
 for n in $(seq 1 "$runs"); do
   run="$out/$name-$stamp-$n"
   mkdir -p "$run"
@@ -211,7 +221,7 @@ env["LIBREPAINT_LATENCY_LOG"] = "Library/Application Support/latency-%s.csv" % s
 print(json.dumps(env, separators=(",", ":")))' "${run_envs[$((n - 1))]}" "$n")
   printf '%s\n' "$run_env" > "$run/app-env.json"
   stage "run $n launch"
-  launch_librepaint "$run_env"
+  if [ "$same_bundle" = 0 ]; then launch_app "$run_env"; fi
   stage "run $n capture-start"
   capture_dir="$run/capture"
   pkill -f "$capture_app/Contents/MacOS/ipad_capture" 2>/dev/null || true
@@ -219,6 +229,7 @@ print(json.dumps(env, separators=(",", ":")))' "${run_envs[$((n - 1))]}" "$n")
   for _ in $(seq 100); do [ -f "$run/capture/ready" ] && break; sleep 0.3; done
   [ -f "$run/capture/ready" ] || { echo "ANOMALY capture got no frames; reconnect the iPad" >&2; exit 1; }
   before_from=$(host_ns); flash "$run/flash-before.csv" "$run/flash-before.log" "run $n flash-before"; before_to=$(host_ns)
+  if [ "$same_bundle" = 1 ]; then stage "run $n probe-launch"; launch_app "$run_env"; fi
   if [ "$plan_copied" = 0 ]; then
     stage "run $n plan-copy-wait"
     wait "$plan_copy_pid" || { tail -20 "$plan_copy_log" >&2; echo "ANOMALY plan copy failed" >&2; exit 1; }
@@ -226,6 +237,13 @@ print(json.dumps(env, separators=(",", ":")))' "${run_envs[$((n - 1))]}" "$n")
   fi
   stage "run $n play"
   xctest testPlayPlan "$run/play.log"
+  if [ "$same_bundle" = 1 ]; then
+    # Let the probe's 500 ms flush take the last samples, then copy before the
+    # second flash terminates the application.
+    sleep 1
+    dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$bundle" \
+      --source "Library/Application Support/latency-$n.csv" --destination "$run/probe.csv" > /dev/null
+  fi
   after_from=$(host_ns); flash "$run/flash-after.csv" "$run/flash-after.log" "run $n flash-after"; after_to=$(host_ns)
   stage "run $n capture-stop"
   printf '%s %s %s %s\n' "$before_from" "$before_to" "$after_from" "$after_to" > "$run/clock-window.txt"
@@ -247,6 +265,7 @@ while read -r id dest; do
 done < "$flash_index"
 for n in $(seq 1 "$runs"); do
   run="$out/$name-$stamp-$n"
+  [ -f "$run/probe.csv" ] && continue
   stage "collect probe $n"
   dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$bundle" \
     --source "Library/Application Support/latency-$n.csv" --destination "$run/probe.csv" > /dev/null
