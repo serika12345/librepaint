@@ -361,11 +361,7 @@ public:
             std::lock_guard<std::mutex> lock(m_deadlineMutex);
             m_deadlineRequested = true;
         }
-        // The render thread waits on this condition variable while it is idle
-        // and inside ALooper_pollOnce while a frame callback is pending. Wake
-        // only the condition variable here; an ALooper_wake would make
-        // pollOnce return before the pending callback is dispatched.
-        m_deadlineWake.notify_one();
+        m_recorder.mark("android_deadline_request", 0, 0, 0);
     }
 
     void recordVsync(long long nanos)
@@ -671,7 +667,6 @@ private:
             std::lock_guard<std::mutex> lock(m_deadlineMutex);
             m_deadlineStop = false;
             m_deadlineRequested = false;
-            m_deadlineScheduled = false;
         }
         // The render thread owns the context while the mode runs.
         eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -687,7 +682,6 @@ private:
             std::lock_guard<std::mutex> lock(m_deadlineMutex);
             m_deadlineStop = true;
         }
-        m_deadlineWake.notify_all();
         ALooper *looper = m_deadlineLooper.load();
         if (looper) {
             ALooper_wake(looper);
@@ -695,7 +689,6 @@ private:
         m_deadlineThread.join();
         std::lock_guard<std::mutex> lock(m_deadlineMutex);
         m_deadlineRequested = false;
-        m_deadlineScheduled = false;
     }
 
     void deadlineThreadMain()
@@ -709,30 +702,20 @@ private:
         }
         AChoreographer *choreographer = m_choreographerGetInstance
             ? m_choreographerGetInstance() : nullptr;
-        while (true) {
-            bool post = false;
-            {
-                std::unique_lock<std::mutex> lock(m_deadlineMutex);
-                m_deadlineWake.wait(lock, [this] {
-                    return m_deadlineStop
-                        || (m_deadlineRequested && !m_deadlineScheduled);
-                });
-                if (m_deadlineStop) {
-                    break;
-                }
-                m_deadlineRequested = false;
-                m_deadlineScheduled = true;
-                post = true;
-            }
-            if (post && choreographer) {
-                m_choreographerPostVsync(
-                    choreographer, &Renderer::deadlineVsyncThunk, this);
-            } else {
-                std::lock_guard<std::mutex> lock(m_deadlineMutex);
-                m_deadlineScheduled = false;
-            }
+        m_deadlineChoreographer.store(choreographer);
+        // Keep one vsync callback armed for the whole lifetime of the mode.
+        // Re-arming here and at the start of every callback lets the next
+        // callback land on the next vsync; re-arming after the render missed
+        // that vsync and swapped every other period.
+        if (choreographer) {
+            m_recorder.mark("android_deadline_post", 0, 0, 0);
+            m_choreographerPostVsync(
+                choreographer, &Renderer::deadlineVsyncThunk, this);
+        }
+        while (!m_deadlineStop.load()) {
             ALooper_pollOnce(-1, nullptr, nullptr, nullptr);
         }
+        m_deadlineChoreographer.store(nullptr);
         eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         m_deadlineLooper.store(nullptr);
     }
@@ -746,8 +729,23 @@ private:
     void deadlineVsync(const AChoreographerFrameCallbackData *data)
     {
         if (m_deadlineStop.load()) {
+            return;
+        }
+        const long long callbackNs = nowNs();
+        m_recorder.mark("android_deadline_callback", 0, 0, 0);
+        AChoreographer *choreographer = m_deadlineChoreographer.load();
+        if (choreographer) {
+            m_recorder.mark("android_deadline_post", 0, 0, 0);
+            m_choreographerPostVsync(
+                choreographer, &Renderer::deadlineVsyncThunk, this);
+        }
+        bool requested = false;
+        {
             std::lock_guard<std::mutex> lock(m_deadlineMutex);
-            m_deadlineScheduled = false;
+            requested = m_deadlineRequested;
+            m_deadlineRequested = false;
+        }
+        if (!requested) {
             return;
         }
         const long long now = nowNs();
@@ -755,14 +753,17 @@ private:
         long long expected = 0;
         long long target = now;
         chooseTimeline(data, now, deadline, expected, target);
+        m_recorder.mark("android_deadline_choose",
+                        (target - now) / 1e6, (expected - now) / 1e6,
+                        deadline - now);
         if (target > now) {
             std::this_thread::sleep_for(std::chrono::nanoseconds(target - now));
         }
+        m_recorder.mark("android_deadline_wait_end",
+                        (nowNs() - callbackNs) / 1e6, 0, 0);
         if (!m_deadlineStop.load()) {
             render(deadline, expected);
         }
-        std::lock_guard<std::mutex> lock(m_deadlineMutex);
-        m_deadlineScheduled = false;
     }
 
     void chooseTimeline(const AChoreographerFrameCallbackData *data, long long now,
@@ -1164,12 +1165,11 @@ private:
     PreferredTimelineIndex m_preferredTimelineIndex = nullptr;
     std::thread m_deadlineThread;
     std::mutex m_deadlineMutex;
-    std::condition_variable m_deadlineWake;
     std::atomic<ALooper *> m_deadlineLooper{nullptr};
+    std::atomic<AChoreographer *> m_deadlineChoreographer{nullptr};
     std::atomic<bool> m_deadlineStop{false};
     std::atomic<bool> m_endStrokeAfterRender{false};
     bool m_deadlineRequested = false;
-    bool m_deadlineScheduled = false;
 };
 
 Renderer &renderer()
