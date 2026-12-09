@@ -112,14 +112,6 @@ bool readAndroidLatchGate()
     return qgetenv("LIBREPAINT_ANDROID_LATCH_GATE").trimmed().toLower() != "0";
 }
 
-bool readAndroidLatchGateFresh()
-{
-    // The fresh-record rule is the measurement default: unset and 1 use only
-    // a record aimed within two refresh periods, and only 0 restores the
-    // pre-andgate3 judgement from any stored record.
-    return qgetenv("LIBREPAINT_ANDROID_LATCH_GATE_FRESH").trimmed().toLower() != "0";
-}
-
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -196,12 +188,6 @@ bool androidUnbufferedInput()
 bool androidLatchGate()
 {
     static const bool value = Detail::readAndroidLatchGate();
-    return value;
-}
-
-bool androidLatchGateFresh()
-{
-    static const bool value = Detail::readAndroidLatchGateFresh();
     return value;
 }
 }

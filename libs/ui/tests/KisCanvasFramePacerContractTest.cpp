@@ -181,7 +181,6 @@ private Q_SLOTS:
         // keeps its first value for the process. Set it before any pacer reads
         // it; the slots below drive the deadline judgement through the clock.
         qputenv("LIBREPAINT_ANDROID_LATCH_GATE", "1");
-        qputenv("LIBREPAINT_ANDROID_LATCH_GATE_FRESH", "1");
     }
 
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
@@ -215,7 +214,7 @@ private Q_SLOTS:
     void latchDelayOverHalfAPeriodShowsBacklog();
     void latchedFrameKeepsTheIssue();
     void backloggedLatchHoldsTheNextIssueOnce();
-    void latchRecordOlderThanTwoPeriodsDoesNotHoldTheIssue();
+    void latchWithinTwoPeriodsHoldsTheNextIssue();
     void frameWithoutADeadlineKeepsTheIssueTime();
 };
 
@@ -1444,7 +1443,7 @@ void KisCanvasFramePacerContractTest::backloggedLatchHoldsTheNextIssueOnce()
     QCOMPARE(issuedVBlanks.size(), 2);
 }
 
-void KisCanvasFramePacerContractTest::latchRecordOlderThanTwoPeriodsDoesNotHoldTheIssue()
+void KisCanvasFramePacerContractTest::latchWithinTwoPeriodsHoldsTheNextIssue()
 {
     auto state = std::make_shared<TimingState>();
     state->manualClock = true;
@@ -1473,27 +1472,12 @@ void KisCanvasFramePacerContractTest::latchRecordOlderThanTwoPeriodsDoesNotHoldT
     feed.sample = {41, 1'030'001'000};
     feed.haveSample = true;
 
-    // A stroke starts 41 ms after that target, more than two 20 ms periods.
-    // The newest latch record names the stroke before the gap, so the first
-    // issue must not be held for it.
-    state->manualNowNs = 1'061'000'000;
-    pacer.requestFrame();
-    wait.restart();
-    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
-        runEventLoop(5);
-    }
-    QCOMPARE(issuedVBlanks.size(), 2);
-    QCOMPARE(issuedVBlanks[1], qint64(1'080'000'000));
-
-    // A frame swapped after that issue reports a backlog within the window,
-    // so the next issue is held for it.
-    feed.composingFrameId = 42;
-    pacer.notifyFrameComposing();
-    feed.sample = {42, 1'090'001'000};
-    state->manualNowNs = 1'095'000'000;
+    // The next request comes 5 ms after that target, within two 20 ms periods,
+    // so the record describes the queue the issue meets and holds it.
+    state->manualNowNs = 1'025'000'000;
     pacer.requestFrame();
     runEventLoop(20);
-    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(issuedVBlanks.size(), 1);
 }
 
 void KisCanvasFramePacerContractTest::frameWithoutADeadlineKeepsTheIssueTime()

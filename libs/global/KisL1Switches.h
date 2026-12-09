@@ -86,12 +86,6 @@ KRITAGLOBAL_EXPORT bool androidUnbufferedInput();
 /// vertical blank. Removal condition: remove in L4 after the result shows on
 /// every OS.
 KRITAGLOBAL_EXPORT bool androidLatchGate();
-/// Android latch gate freshness experiment
-/// (LIBREPAINT_ANDROID_LATCH_GATE_FRESH): 0 judges a latch backlog from any
-/// stored record, as before andgate3; unset and 1 use only a record whose
-/// target is within two refresh periods of the decision. Removal condition:
-/// remove the 0 path after the andgate3 measurement if the fresh record wins.
-KRITAGLOBAL_EXPORT bool androidLatchGateFresh();
 
 namespace Detail
 {
@@ -110,7 +104,6 @@ KRITAGLOBAL_EXPORT int readAndroidFrameRate();
 KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();
 KRITAGLOBAL_EXPORT bool readAndroidUnbufferedInput();
 KRITAGLOBAL_EXPORT bool readAndroidLatchGate();
-KRITAGLOBAL_EXPORT bool readAndroidLatchGateFresh();
 }
 }
 
