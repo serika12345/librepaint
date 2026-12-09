@@ -159,7 +159,7 @@ private Q_SLOTS:
     {
         // The latch gate is on unless the environment says 0, and the accessor
         // keeps its first value for the process. Set it before any pacer reads
-        // it; the slots below install the handler that the gate calls.
+        // it; the slots below drive the deadline judgement through the clock.
         qputenv("LIBREPAINT_ANDROID_LATCH_GATE", "1");
     }
 
@@ -189,9 +189,9 @@ private Q_SLOTS:
     void androidFramePeriodIsTheMedianOfTheRecentDifferences();
     void androidFramePeriodSkipsACallbackThatMissedFrames();
     void earliestDeadlineSkipsTheOnesTheFrameCannotMeet();
-    void unlatchedPreviousBufferHoldsTheFrameForOneBlank();
-    void unknownLatchStateKeepsTheIssueTime();
-    void unlatchedBufferIsIssuedAtTheThirdAttempt();
+    void previousFrameBeforeItsDeadlineIsJudgedLatched();
+    void lateSwapHoldsTheFrameUntilTheNextDeadline();
+    void frameWithoutADeadlineKeepsTheIssueTime();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -1188,104 +1188,128 @@ void KisCanvasFramePacerContractTest::earliestDeadlineSkipsTheOnesTheFrameCannot
     QCOMPARE(earliestDeadlineIndex(unordered, 3, 1'000'000, 2), 1);
 }
 
-void KisCanvasFramePacerContractTest::unlatchedPreviousBufferHoldsTheFrameForOneBlank()
+void KisCanvasFramePacerContractTest::previousFrameBeforeItsDeadlineIsJudgedLatched()
 {
     auto state = std::make_shared<TimingState>();
     state->manualClock = true;
     state->manualNowNs = 1'000'000'000;
     KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
 
-    // The compositor has not latched the previous buffer at the first issue
-    // and latches it while the pacer waits for the following blank.
-    KisAndroidPresentationProbe::LatchState latch =
-        KisAndroidPresentationProbe::LatchState::Pending;
-    int queries = 0;
-    pacer.setLatchStateHandler([&] {
-        ++queries;
-        const KisAndroidPresentationProbe::LatchState answer = latch;
-        latch = KisAndroidPresentationProbe::LatchState::Latched;
-        return answer;
-    });
-
-    qint64 issuedVBlankNs = 0;
+    QVector<qint64> issuedVBlanks;
     connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
-        issuedVBlankNs = pacer.lastIssuedVBlankNs();
+        issuedVBlanks.append(pacer.lastIssuedVBlankNs());
+        if (issuedVBlanks.size() == 1) {
+            // The canvas composes and swaps the frame before the deadline it
+            // aimed at, so the next decision finds it latched. The GPU sample
+            // keeps the paint budget at its initial value for the next target.
+            state->manualNowNs = 1'012'000'000;
+            pacer.notifyFrameComposing();
+            pacer.notifyFrameGpuDone(3'000'000);
+        }
     });
 
-    // The first issue would aim at the blank 20 ms after now; the unlatched
-    // buffer holds it, and the update is issued for the next blank instead.
     pacer.requestFrame();
     QElapsedTimer wait;
     wait.start();
-    while (issuedVBlankNs == 0 && wait.elapsed() < 1000) {
+    while (issuedVBlanks.isEmpty() && wait.elapsed() < 1000) {
         runEventLoop(5);
     }
+    QCOMPARE(issuedVBlanks.size(), 1);
+    QCOMPARE(issuedVBlanks[0], qint64(1'020'000'000));
 
-    QCOMPARE(queries, 2);
-    QCOMPARE(issuedVBlankNs, qint64(1'040'000'000));
+    // The next request comes after that deadline; the pacer issues it for the
+    // following blank instead of holding it.
+    state->manualNowNs = 1'025'000'000;
+    pacer.requestFrame();
+    wait.restart();
+    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(issuedVBlanks[1], issuedVBlanks[0] + periodNs);
 }
 
-void KisCanvasFramePacerContractTest::unknownLatchStateKeepsTheIssueTime()
+void KisCanvasFramePacerContractTest::lateSwapHoldsTheFrameUntilTheNextDeadline()
 {
     auto state = std::make_shared<TimingState>();
     state->manualClock = true;
-    state->manualNowNs = 1'000'000'000;
+    state->manualNowNs = 1'030'000'000;
     KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
 
-    // A probe that tracks no surface reports Unknown, and the pacer keeps its
-    // usual issue time.
-    int queries = 0;
-    pacer.setLatchStateHandler([&] {
-        ++queries;
-        return KisAndroidPresentationProbe::LatchState::Unknown;
-    });
-
-    qint64 issuedVBlankNs = 0;
+    QVector<qint64> issuedVBlanks;
     connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
-        issuedVBlankNs = pacer.lastIssuedVBlankNs();
+        issuedVBlanks.append(pacer.lastIssuedVBlankNs());
+        if (issuedVBlanks.size() == 1) {
+            // The swap comes after the deadline, so the compositor takes it at
+            // the following deadline; the next issue is held for it. The GPU
+            // sample keeps the paint budget at its initial value.
+            state->manualNowNs = 1'045'000'000;
+            pacer.notifyFrameComposing();
+            pacer.notifyFrameGpuDone(3'000'000);
+        }
     });
 
     pacer.requestFrame();
     QElapsedTimer wait;
     wait.start();
-    while (issuedVBlankNs == 0 && wait.elapsed() < 1000) {
+    while (issuedVBlanks.isEmpty() && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 1);
+    QCOMPARE(issuedVBlanks[0], qint64(1'040'000'000));
+
+    // The request arrives so late that its issue time is now: the pacer holds
+    // this attempt for the deadline, and the update leaves for the blank after
+    // it once the clock has passed that deadline.
+    state->manualNowNs = 1'052'000'000;
+    pacer.requestFrame();
+    runEventLoop(5);
+    QCOMPARE(issuedVBlanks.size(), 1);
+
+    state->manualNowNs = 1'070'000'000;
+    wait.restart();
+    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
         runEventLoop(5);
     }
 
-    QCOMPARE(queries, 1);
-    QCOMPARE(issuedVBlankNs, qint64(1'020'000'000));
+    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(issuedVBlanks[1], qint64(1'080'000'000));
 }
 
-void KisCanvasFramePacerContractTest::unlatchedBufferIsIssuedAtTheThirdAttempt()
+void KisCanvasFramePacerContractTest::frameWithoutADeadlineKeepsTheIssueTime()
 {
     auto state = std::make_shared<TimingState>();
     state->manualClock = true;
     state->manualNowNs = 1'000'000'000;
+    state->knowsVBlank = false;
     KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
 
-    // The buffer stays unlatched: the gate queries it twice and holds both
-    // blanks; the third issue goes out without a query so an update cannot
-    // wait forever.
-    int queries = 0;
-    pacer.setLatchStateHandler([&] {
-        ++queries;
-        return KisAndroidPresentationProbe::LatchState::Pending;
-    });
-
-    qint64 issuedVBlankNs = 0;
+    QVector<qint64> issuedVBlanks;
     connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
-        issuedVBlankNs = pacer.lastIssuedVBlankNs();
+        issuedVBlanks.append(pacer.lastIssuedVBlankNs());
+        if (issuedVBlanks.size() == 1) {
+            // The frame carried no display timing, so its latch has no
+            // deadline to judge the next issue by.
+            state->manualNowNs = 1'005'000'000;
+            pacer.notifyFrameComposing();
+        }
     });
 
     pacer.requestFrame();
+    QCOMPARE(issuedVBlanks.size(), 1);
+    QCOMPARE(issuedVBlanks[0], qint64(0));
+
+    // A frame without a deadline is not held.
+    state->knowsVBlank = true;
+    pacer.requestFrame();
     QElapsedTimer wait;
     wait.start();
-    while (issuedVBlankNs == 0 && wait.elapsed() < 1000) {
+    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
         runEventLoop(5);
     }
 
-    QCOMPARE(queries, 2);
-    QCOMPARE(issuedVBlankNs, qint64(1'060'000'000));
+    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(issuedVBlanks[1], qint64(1'020'000'000));
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)
