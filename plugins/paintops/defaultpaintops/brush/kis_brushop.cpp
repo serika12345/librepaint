@@ -224,6 +224,9 @@ void KisBrushOp::addMirroringJobs(Qt::Orientation direction,
 std::pair<int, bool> KisBrushOp::doAsynchronousUpdate(QVector<KisRunnableStrokeJobData*> &jobs)
 {
     bool someDabsAreStillInQueue = false;
+    int lastCompletedSeqNo = -1;
+    const int completedJobs = m_dabExecutor->takeCompletedJobs(&lastCompletedSeqNo);
+    KisLatencyProbe::mark("brush_update_attempt", completedJobs, 0, lastCompletedSeqNo);
     const bool hasPreparedDabsAtStart = m_dabExecutor->hasPreparedDabs();
 
     if (!m_updateSharedState && hasPreparedDabsAtStart) {

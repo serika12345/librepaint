@@ -116,6 +116,17 @@ class QCoreApplication;
  * paint). The H2 wait runs before the update-compression early return, so a
  * deferred paint records its decision instead of skipping the wait.
  *
+ * The dab queue of the brush records why an update attempt found no
+ * completed dab: brush_prepared_missing carries x = the seqNo of the next job
+ * to be painted (-1 without one), y = its status (0 New, 1 Running,
+ * 2 Completed, -1 without one) and extra = the last completed seqNo * 100000
+ * + the number of jobs in the queue. dab_job_completed marks a rendering job
+ * that returned (x = its seqNo). brush_update_attempt marks an update
+ * attempt before it reads the queue: x = the jobs that completed since the
+ * previous attempt and extra = the last completed seqNo. brush_update_skip
+ * reason 5 marks the frame-pull early return that leaves the update to the
+ * pacer.
+ *
  * H1 (frames queued ahead) records whether its D3D11 call took effect:
  * l1_h1_egl_context (extra = 1 when Qt exposes the EGL context),
  * l1_h1_client_extensions and l1_h1_display_extensions (extra = bit 1 for

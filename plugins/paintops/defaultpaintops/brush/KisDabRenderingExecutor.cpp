@@ -107,6 +107,11 @@ bool KisDabRenderingExecutor::hasPreparedDabs() const
     return m_d->renderingQueue->hasPreparedDabs();
 }
 
+int KisDabRenderingExecutor::takeCompletedJobs(int *lastCompletedSeqNo)
+{
+    return m_d->renderingQueue->takeCompletedJobs(lastCompletedSeqNo);
+}
+
 qreal KisDabRenderingExecutor::averageDabRenderingTime() const
 {
     return m_d->renderingQueue->averageExecutionTime();

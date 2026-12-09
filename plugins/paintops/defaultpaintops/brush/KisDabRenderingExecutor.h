@@ -42,6 +42,9 @@ public:
 
     bool hasPreparedDabs() const;
 
+    /// See KisDabRenderingQueue::takeCompletedJobs().
+    int takeCompletedJobs(int *lastCompletedSeqNo);
+
     qreal averageDabRenderingTime() const; // msecs
     int averageDabSize() const;
 

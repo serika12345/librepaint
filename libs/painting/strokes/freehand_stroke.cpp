@@ -413,6 +413,7 @@ void FreehandStrokeStrategy::tryDoUpdateOnNewData()
     // A stroke that has not seen a pull yet (no paced canvas, or a stroke
     // without the update helper) keeps the update period.
     if (m_d->receivesFramePulls && KisFramePullClock::instance()->isPacing()) {
+        KisLatencyProbe::mark("brush_update_skip", 5, 0);
         return;
     }
     tryDoUpdate();

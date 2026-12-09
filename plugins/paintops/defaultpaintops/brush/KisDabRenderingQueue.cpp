@@ -13,6 +13,7 @@
 #include "KisDabRenderingJob.h"
 #include "KisRenderedDab.h"
 #include "kis_assert.h"
+#include <KisLatencyProbe.h>
 #include "kis_fixed_paint_device.h"
 #include "kis_painter.h"
 #include "KisOptimizedByteArray.h"
@@ -82,6 +83,8 @@ struct KisDabRenderingQueue::Private
     int lastPaintedJob = -1;
     int lastTakenSeqNo = -1;
     int lastDabJobInQueue = -1;
+    int lastCompletedSeqNo = -1;
+    int completedJobsSinceAttempt = 0;
     QScopedPointer<CacheInterface> cacheInterface;
     const KoColorSpace *colorSpace;
     qreal averageOpacity = 0.0;
@@ -226,6 +229,8 @@ QList<KisDabRenderingJobSP> KisDabRenderingQueue::notifyJobFinished(int seqNo, i
     KIS_SAFE_ASSERT_RECOVER_NOOP(finishedJob->postprocessedDevice);
 
     finishedJob->status = KisDabRenderingJob::Completed;
+    m_d->lastCompletedSeqNo = seqNo;
+    m_d->completedJobsSinceAttempt++;
 
     if (finishedJob->type == KisDabRenderingJob::Dab) {
         for (auto it = finishedJobIt + 1; it != m_d->jobs.end(); ++it) {
@@ -383,11 +388,22 @@ QList<KisDabRenderingJob> KisDabRenderingQueue::pendingJobsSnapshot(int *lastTak
 bool KisDabRenderingQueue::Private::hasPreparedDabsImpl() const
 {
     const int nextToBePainted = lastPaintedJob + 1;
+    const bool hasNextJob =
+        nextToBePainted >= 0 && nextToBePainted < jobs.size();
 
-    return
-        nextToBePainted >= 0 &&
-        nextToBePainted < jobs.size() &&
-            jobs[nextToBePainted]->status == KisDabRenderingJob::Completed;
+    const bool prepared =
+        hasNextJob &&
+        jobs[nextToBePainted]->status == KisDabRenderingJob::Completed;
+
+    if (!prepared) {
+        KisLatencyProbe::mark(
+            "brush_prepared_missing",
+            hasNextJob ? jobs[nextToBePainted]->seqNo : -1,
+            hasNextJob ? int(jobs[nextToBePainted]->status) : -1,
+            qint64(lastCompletedSeqNo) * 100000 + jobs.size());
+    }
+
+    return prepared;
 }
 
 
@@ -395,6 +411,20 @@ bool KisDabRenderingQueue::hasPreparedDabs() const
 {
     QMutexLocker l(&m_d->mutex);
     return m_d->hasPreparedDabsImpl();
+}
+
+int KisDabRenderingQueue::takeCompletedJobs(int *lastCompletedSeqNo)
+{
+    QMutexLocker l(&m_d->mutex);
+
+    const int completedJobs = m_d->completedJobsSinceAttempt;
+    m_d->completedJobsSinceAttempt = 0;
+
+    if (lastCompletedSeqNo) {
+        *lastCompletedSeqNo = m_d->lastCompletedSeqNo;
+    }
+
+    return completedJobs;
 }
 
 void KisDabRenderingQueue::setCacheInterface(KisDabRenderingQueue::CacheInterface *interface)
