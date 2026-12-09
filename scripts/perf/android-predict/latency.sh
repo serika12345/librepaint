@@ -27,14 +27,17 @@ usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--package ID] [--conditions both|on|off] [--out DIR]
                   [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2]
                   [--activity NAME] [--extra NAME=VALUE]
-                  [--scenario FILE] [--targets FILE]
-                  [--trace] [--trace-seconds N]
+                  [--scenario FILE] [--targets FILE] [--targets-reverse-half]
+                  [--trace] [--trace-all] [--trace-seconds N]
 
 --targets measures several apps alternately. Each line of FILE is
   NAME|PACKAGE|ACTIVITY|APK|KEY=VALUE,KEY=VALUE
 and the first target must be LibrePaint so the stylus plan comes from its
 canvas. --runs is the number of measured runs per target; one warm-up run of
 the first target is added. The condition recorded in meta.txt is NAME.
+--targets-reverse-half reverses the target order after the first half of the
+measured slots, so each target leads half of the measured pairs.
+--trace records the warm-up slot; --trace-all records every slot.
 EOF
     exit 2
 }
@@ -76,7 +79,9 @@ activity=org.krita.android.MainActivity
 intent_extras=()
 scenario_file=
 targets_file=
+targets_reverse_half=0
 do_trace=0
+trace_all=0
 trace_seconds=0
 
 while (( $# > 0 )); do
@@ -105,7 +110,11 @@ while (( $# > 0 )); do
             shift 2 ;;
         --scenario) [[ $# -ge 2 ]] || usage; scenario_file=$2; shift 2 ;;
         --targets) [[ $# -ge 2 ]] || usage; targets_file=$2; shift 2 ;;
+        --targets-reverse-half)
+            targets_reverse_half=1
+            shift ;;
         --trace) do_trace=1; shift ;;
+        --trace-all) do_trace=1; trace_all=1; shift ;;
         --trace-seconds)
             [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
             do_trace=1
@@ -129,6 +138,10 @@ if [[ -n "$targets_file" && ! -f "$targets_file" ]]; then
 fi
 if [[ -n "$targets_file" && -n "$alternate_name" ]]; then
     echo "error: --targets cannot be combined with --alternate" >&2
+    exit 2
+fi
+if (( targets_reverse_half )) && [[ -z "$targets_file" ]]; then
+    echo "error: --targets-reverse-half needs --targets" >&2
     exit 2
 fi
 # --alternate varies one environment value over the measured slots. With both
@@ -519,7 +532,8 @@ target_index=0
 
 for slot in $(seq 1 "$total"); do
     if (( target_count > 0 )); then
-        target_index=$(( (slot - 1) % target_count ))
+        target_index=$(python3 "$here/plan.py" target "$slot" "$target_count" \
+            "$runs" "$targets_reverse_half")
         condition=${target_names[$target_index]}
         prediction=0
         warmup=$(( slot == 1 ? 1 : 0 ))
@@ -591,7 +605,14 @@ for slot in $(seq 1 "$total"); do
         fi
 
         cp "$scenario" "$run_dir/strokes.json"
-        if (( do_trace )) && (( warmup == 1 )) && (( traced == 0 )); then
+        trace_this_run=0
+        traced_run=
+        if (( do_trace )); then
+            if (( trace_all )) || { (( warmup == 1 )) && (( traced == 0 )); }; then
+                trace_this_run=1
+            fi
+        fi
+        if (( trace_this_run )); then
             start_trace "$run_dir"
             traced=1
             trace_stopped=0

@@ -9,6 +9,7 @@ logic can be tested without a device.
 Usage:
   plan.py slots CONDITIONS RUNS
   plan.py slot SLOT CONDITIONS
+  plan.py target SLOT TARGETS RUNS REVERSE_HALF
   plan.py stop FAILURES
   plan.py complete CONDITIONS RUNS GOOD_ON GOOD_OFF
 
@@ -17,6 +18,10 @@ Usage:
 - slot prints "CONDITION PREDICTION WARMUP" for one slot. With both
   conditions the measured slots alternate off/on after the warm-up, so a
   guarded re-run keeps the same slot and the same condition.
+- target prints the 0-based target index of a 1-based slot. The warm-up uses
+  target 0 and the targets then cycle. REVERSE_HALF=1 reverses the cycle
+  after the first half of the measured slots, so each target leads half of
+  the measured pairs.
 - stop exits 0 when the number of failed runs is more than 3.
 - complete exits 0 when each requested condition has RUNS guarded runs.
 """
@@ -49,6 +54,16 @@ def should_stop(failures):
     return failures > MAX_FAILURES
 
 
+def target_index(slot, targets, runs, reverse_half):
+    """Return the 0-based target index of a 1-based slot."""
+    if slot <= 1:
+        return 0
+    measured = slot - 2
+    if reverse_half and measured >= targets * runs // 2:
+        return targets - 1 - (slot - 1) % targets
+    return (slot - 1) % targets
+
+
 def complete(conditions, runs, good_on, good_off):
     if conditions == "both":
         return good_on >= runs and good_off >= runs
@@ -67,6 +82,10 @@ def main(argv):
     if command == "slot" and len(argv) == 4:
         condition, prediction, warmup = slot_assignment(int(argv[2]), argv[3])
         print("%s %d %d" % (condition, prediction, warmup))
+        return 0
+    if command == "target" and len(argv) == 6:
+        print(target_index(int(argv[2]), int(argv[3]), int(argv[4]),
+                           int(argv[5]) != 0))
         return 0
     if command == "stop" and len(argv) == 3:
         return 0 if should_stop(int(argv[2])) else 1

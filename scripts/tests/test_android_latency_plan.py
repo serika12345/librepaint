@@ -34,6 +34,14 @@ class LatencyPlanTest(unittest.TestCase):
         self.assertEqual(plan.slot_assignment(1, "off"), ("off", 0, 1))
         self.assertEqual(plan.slot_assignment(2, "off"), ("off", 0, 0))
 
+    def test_target_order_reverses_after_half(self):
+        order = [plan.target_index(slot, 2, 10, True) for slot in range(1, 22)]
+        self.assertEqual(order[0], 0)
+        self.assertEqual(order[1:11], [1, 0, 1, 0, 1, 0, 1, 0, 1, 0])
+        self.assertEqual(order[11:], [0, 1, 0, 1, 0, 1, 0, 1, 0, 1])
+        forward = [plan.target_index(slot, 2, 10, False) for slot in range(1, 22)]
+        self.assertEqual(forward[1:], [1, 0] * 10)
+
     def test_stop_after_more_than_three_failures(self):
         self.assertFalse(plan.should_stop(0))
         self.assertFalse(plan.should_stop(3))
@@ -52,7 +60,8 @@ class LatencyPlanTest(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             self.assertEqual(plan.main(["plan.py", "slots", "both", "10"]), 0)
             self.assertEqual(plan.main(["plan.py", "slot", "2", "both"]), 0)
-        self.assertEqual(output.getvalue(), "21\noff 0 0\n")
+            self.assertEqual(plan.main(["plan.py", "target", "2", "2", "10", "1"]), 0)
+        self.assertEqual(output.getvalue(), "21\noff 0 0\n1\n")
         self.assertEqual(plan.main(["plan.py", "stop", "4"]), 0)
         self.assertEqual(plan.main(["plan.py", "stop", "3"]), 1)
         self.assertEqual(plan.main(["plan.py", "complete", "both", "10", "10", "10"]), 0)

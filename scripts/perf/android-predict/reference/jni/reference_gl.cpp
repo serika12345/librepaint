@@ -460,7 +460,9 @@ public:
                 // glFinish makes the following mark a real GPU completion
                 // time, which the display-time estimate pairs with a vsync.
                 glFinish();
-                m_recorder.mark("front_gpu_finish", 0, 0, 0);
+                // x and y are the canvas position of the last input drawn,
+                // so the analyzer has the display row this finish covers.
+                m_recorder.mark("front_gpu_finish", m_penX, m_penY, 0);
             } else {
                 drawRedraw();
             }
