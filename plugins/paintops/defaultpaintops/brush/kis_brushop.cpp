@@ -12,6 +12,7 @@
 #include "kis_brushop.h"
 
 #include <KisL1Switches.h>
+#include <KisLatencyProbe.h>
 
 #include <QElapsedTimer>
 #include <QRect>
@@ -172,6 +173,8 @@ struct KisBrushOp::UpdateSharedState
     // speed metrics
     QVector<QPointF> dabPoints;
     QElapsedTimer dabRenderingTimer;
+    // Probe: when this update started to run.
+    QElapsedTimer startedAt;
 
     // final report
     QVector<QRect> allDirtyRects;
@@ -224,9 +227,11 @@ std::pair<int, bool> KisBrushOp::doAsynchronousUpdate(QVector<KisRunnableStrokeJ
     const bool hasPreparedDabsAtStart = m_dabExecutor->hasPreparedDabs();
 
     if (!m_updateSharedState && hasPreparedDabsAtStart) {
+        KisLatencyProbe::mark("brush_update_go");
 
         m_updateSharedState = toQShared(new UpdateSharedState());
         UpdateSharedStateSP state = m_updateSharedState;
+        state->startedAt.start();
 
         state->painter = painter();
 
@@ -376,8 +381,17 @@ std::pair<int, bool> KisBrushOp::doAsynchronousUpdate(QVector<KisRunnableStrokeJ
                     m_updateSharedState.clear();
                 }
         );
-    } else if (m_updateSharedState && hasPreparedDabsAtStart) {
-        someDabsAreStillInQueue = true;
+    } else {
+        if (m_updateSharedState) {
+            KisLatencyProbe::mark("brush_update_skip", 3,
+                                  m_updateSharedState->startedAt.elapsed());
+        }
+        if (!hasPreparedDabsAtStart) {
+            KisLatencyProbe::mark("brush_update_skip", 4, 0);
+        }
+        if (m_updateSharedState && hasPreparedDabsAtStart) {
+            someDabsAreStillInQueue = true;
+        }
     }
 
     return std::make_pair(m_currentUpdatePeriod, someDabsAreStillInQueue);

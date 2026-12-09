@@ -420,55 +420,69 @@ void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd, bool framePull)
 {
     // we should enter this function only once!
     std::unique_lock<std::mutex> entryLock(m_d->updateEntryMutex, std::try_to_lock);
-    if (!entryLock.owns_lock()) return;
+    if (!entryLock.owns_lock()) {
+        // A due update lost the entry lock to the thread that is updating.
+        if (m_d->needsAsynchronousUpdates) {
+            const qint64 elapsed = m_d->timeSinceLastUpdate.elapsed();
+            if (forceEnd || framePull ||
+                elapsed > m_d->currentUpdatePeriod) {
+                KisLatencyProbe::mark("brush_update_skip", 1, elapsed);
+            }
+        }
+        return;
+    }
 
     if (m_d->needsAsynchronousUpdates) {
-        if (forceEnd || framePull ||
-            m_d->timeSinceLastUpdate.elapsed() > m_d->currentUpdatePeriod) {
-            m_d->timeSinceLastUpdate.restart();
+        const qint64 elapsed = m_d->timeSinceLastUpdate.elapsed();
+        if (!forceEnd && !framePull &&
+            elapsed <= m_d->currentUpdatePeriod) {
+            KisLatencyProbe::mark("brush_update_skip", 2, elapsed,
+                                  qint64(m_d->currentUpdatePeriod));
+            return;
+        }
+        m_d->timeSinceLastUpdate.restart();
 
-            for (int i = 0; i < numMaskedPainters(); i++) {
-                KisMaskedFreehandStrokePainter *maskedPainter = this->maskedPainter(i);
+        for (int i = 0; i < numMaskedPainters(); i++) {
+            KisMaskedFreehandStrokePainter *maskedPainter = this->maskedPainter(i);
 
-                // TODO: well, we should count all N simultaneous painters for FPS rate!
-                QVector<KisRunnableStrokeJobData*> jobs;
+            // TODO: well, we should count all N simultaneous painters for FPS rate!
+            QVector<KisRunnableStrokeJobData*> jobs;
 
-                bool needsMoreUpdates = false;
+            bool needsMoreUpdates = false;
 
-                std::tie(m_d->currentUpdatePeriod, needsMoreUpdates) =
-                    maskedPainter->doAsynchronousUpdate(jobs);
+            std::tie(m_d->currentUpdatePeriod, needsMoreUpdates) =
+                maskedPainter->doAsynchronousUpdate(jobs);
 
-                // A prediction that changed while the pen is still brings no
-                // new dab or dirty region; without it a cleared prediction
-                // stayed on screen for the whole pause (Issue #108, 2026-12-02).
-                const bool predictionPending =
-                    m_d->predictionRenderer && m_d->predictionChanged;
+            // A prediction that changed while the pen is still brings no
+            // new dab or dirty region; without it a cleared prediction
+            // stayed on screen for the whole pause (Issue #108, 2026-12-02).
+            const bool predictionPending =
+                m_d->predictionRenderer && m_d->predictionChanged;
 
-                if (!jobs.isEmpty() ||
-                    maskedPainter->hasDirtyRegion() ||
-                    predictionPending ||
-                    (forceEnd && needsMoreUpdates)) {
+            if (!jobs.isEmpty() ||
+                maskedPainter->hasDirtyRegion() ||
+                predictionPending ||
+                (forceEnd && needsMoreUpdates)) {
 
+                KritaUtils::addJobSequential(jobs,
+                    [this] () {
+                        this->issueSetDirtySignals();
+                    }
+                );
+
+                if (forceEnd && needsMoreUpdates) {
                     KritaUtils::addJobSequential(jobs,
                         [this] () {
-                            this->issueSetDirtySignals();
+                            this->tryDoUpdate(true);
                         }
                     );
-
-                    if (forceEnd && needsMoreUpdates) {
-                        KritaUtils::addJobSequential(jobs,
-                            [this] () {
-                                this->tryDoUpdate(true);
-                            }
-                        );
-                    }
-
-
-                    runnableJobsInterface()->addRunnableJobs(jobs);
-                    m_d->efficiencyMeasurer.notifyFrameRenderingStarted();
                 }
 
+
+                runnableJobsInterface()->addRunnableJobs(jobs);
+                m_d->efficiencyMeasurer.notifyFrameRenderingStarted();
             }
+
         }
     } else {
         issueSetDirtySignals();
