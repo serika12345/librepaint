@@ -523,12 +523,6 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     KisFramePullClock *clock = KisFramePullClock::instance();
     clock->addPacingCanvas();
     connect(clock, &KisFramePullClock::strokesBecameActive, this, &KisCanvasFramePacer::schedule);
-#ifdef Q_OS_ANDROID
-    // The Android compositor picks the swapped buffer up at the next vertical
-    // blank. Holding the next frame while that buffer is still unlatched keeps
-    // one buffer in the queue instead of two.
-    m_latchStateHandler = &KisAndroidPresentationProbe::lastSwapLatchState;
-#endif
 }
 
 KisCanvasFramePacer::~KisCanvasFramePacer()
@@ -575,12 +569,6 @@ void KisCanvasFramePacer::setIssuePreparationHandler(std::function<void()> handl
     }
 }
 
-void KisCanvasFramePacer::setLatchStateHandler(
-    std::function<KisAndroidPresentationProbe::LatchState()> handler)
-{
-    m_latchStateHandler = std::move(handler);
-}
-
 void KisCanvasFramePacer::notifyProjectionUpdated()
 {
     if (!m_pullTimeNs) return;
@@ -604,8 +592,15 @@ void KisCanvasFramePacer::notifyFrameComposing()
 {
     if (!m_issueTimeNs) return;
 
-    const qint64 elapsed = m_timing->nowNs() - m_issueTimeNs;
+    const qint64 now = m_timing->nowNs();
+    const qint64 elapsed = now - m_issueTimeNs;
     m_issueTimeNs = 0;
+    // The compositor latches this frame at the FrameTimeline deadline it aimed
+    // at, or at the following deadline when the swap came after it. Keep the
+    // swap time and that deadline; the next issue judges the latch from them.
+    m_lastSwapTimeNs = now;
+    m_lastSwapDeadlineNs = m_issueDeadlineNs;
+    m_lastSwapPeriodNs = m_periodNs;
     if (m_periodNs <= 0 || elapsed < m_periodNs) {
         addSample(m_paintSamples, elapsed);
     }
@@ -721,6 +716,15 @@ bool KisCanvasFramePacer::eventLoopIdleAt(qint64 deadlineNs) const
 qint64 KisCanvasFramePacer::lastIssuedVBlankNs() const
 {
     return m_issuedForNs;
+}
+
+qint64 KisCanvasFramePacer::previousLatchDeadlineNs() const
+{
+    if (m_lastSwapDeadlineNs <= 0) return 0;
+    if (m_lastSwapTimeNs < m_lastSwapDeadlineNs) {
+        return m_lastSwapDeadlineNs;
+    }
+    return m_lastSwapDeadlineNs + m_lastSwapPeriodNs;
 }
 
 qint64 KisCanvasFramePacer::lastPullPlannedNs() const
@@ -948,18 +952,29 @@ void KisCanvasFramePacer::onPickupTimer()
 
 void KisCanvasFramePacer::issue(IssueReason reason)
 {
-    // The compositor may not have latched the buffer that the previous issue
-    // swapped yet. A frame issued then leaves one buffer queued for another
-    // refresh, and its swap waits that refresh for the latch. Hold the update
-    // for the following vertical blank instead of dropping it; two holds in a
-    // row bound the wait, and a failed query changes nothing.
-    if (reason != NoDisplayTiming && m_latchStateHandler &&
-        KisL1Switches::androidLatchGate() && m_unlatchedSkips < maxUnlatchedSkips &&
-        m_latchStateHandler() == KisAndroidPresentationProbe::LatchState::Pending) {
+    const qint64 decisionNow = m_timing->nowNs();
+
+    // The compositor latches the buffer that the previous issue swapped at its
+    // FrameTimeline deadline, or at the following deadline when the swap came
+    // after it. The pacer knows the swap time and that deadline, so it judges
+    // the latch from them; the presentation probe's latch time arrives after
+    // the decision and cannot answer it. A frame issued before the previous
+    // one is known to be latched leaves one buffer queued for another refresh,
+    // and its swap waits that refresh for the latch. Hold the update for the
+    // following vertical blank instead of dropping it; two holds in a row
+    // bound the wait, and a frame without a deadline changes nothing.
+    qint64 latchDeadlineNs = 0;
+    if (reason != NoDisplayTiming && KisL1Switches::androidLatchGate()) {
+        latchDeadlineNs = previousLatchDeadlineNs();
+    }
+    const bool judgedUnlatched =
+        latchDeadlineNs > 0 && decisionNow <= latchDeadlineNs;
+    if (judgedUnlatched && m_unlatchedSkips < maxUnlatchedSkips) {
         ++m_unlatchedSkips;
-        // x = the consecutive hold this issue is, extra = the issue reason.
-        KisLatencyProbe::mark("pacer_skip_unlatched", double(m_unlatchedSkips), 0,
-                              reason);
+        // x = the consecutive hold this issue is, y = the issue reason,
+        // extra = nanoseconds from now until the deadline that decided it.
+        KisLatencyProbe::mark("pacer_skip_unlatched", double(m_unlatchedSkips),
+                              double(reason), latchDeadlineNs - decisionNow);
         m_issueTimer.stop();
         m_prepareTimer.stop();
         m_pending = true;
@@ -978,6 +993,7 @@ void KisCanvasFramePacer::issue(IssueReason reason)
     const bool tookProjection = pickupProjection(1);
 
     const qint64 now = m_timing->nowNs();
+    m_issueDeadlineNs = reason != NoDisplayTiming ? m_targetVBlankNs : 0;
     if (reason != NoDisplayTiming) {
         m_issuedForNs = m_targetVBlankNs;
     }
@@ -990,9 +1006,15 @@ void KisCanvasFramePacer::issue(IssueReason reason)
         notifyProjectionUpdated();
     }
 
-    // x = microseconds until the vertical blank the update is meant for.
+    // x = microseconds until the vertical blank the update is meant for,
+    // y = the latch judgement of the previous frame (0 no judgement, 1
+    // latched, 2 unlatched but issued at the hold limit); extra = the issue
+    // reason.
+    const double latchJudgement =
+        latchDeadlineNs == 0 ? 0.0 : (judgedUnlatched ? 2.0 : 1.0);
     KisLatencyProbe::mark("pacer_issue",
-                          double(m_targetVBlankNs - now) / 1000.0, 0, reason);
+                          double(m_targetVBlankNs - now) / 1000.0,
+                          latchJudgement, reason);
     m_issuing = true;
     Q_EMIT issueRequested(reason);
     m_issuing = false;

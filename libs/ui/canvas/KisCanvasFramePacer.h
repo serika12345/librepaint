@@ -8,8 +8,6 @@
 
 #include "kritaui_export.h"
 
-#include "opengl/KisAndroidPresentationProbe.h"
-
 #include <QObject>
 #include <QTimer>
 #include <QVector>
@@ -149,14 +147,6 @@ public:
      * No handler means no preparation timer.
      */
     void setIssuePreparationHandler(std::function<void()> handler);
-    /**
-     * Where the pacer asks whether the compositor has latched the frame
-     * swapped last. The Android canvas points it at the presentation probe;
-     * the contract test installs its own. No handler means the pacer never
-     * holds a frame for an unlatched buffer.
-     */
-    void setLatchStateHandler(
-        std::function<KisAndroidPresentationProbe::LatchState()> handler);
 
     qint64 paintBudgetNs() const;
     qint64 strokeBudgetNs() const;
@@ -213,6 +203,12 @@ private:
     bool eventLoopIdleAt(qint64 deadlineNs) const;
     void addPullWakeSample(qint64 latenessNs, bool timerOnly);
     int timerOnlySampleCount() const;
+    /// The deadline by which the compositor latches the frame swapped last,
+    /// from the swap time and the FrameTimeline deadline it aimed at. A frame
+    /// swapped before its deadline is latched at that deadline; one swapped
+    /// after it waits for the following deadline. Zero when no frame with a
+    /// deadline has been swapped.
+    qint64 previousLatchDeadlineNs() const;
     /// The pull's whole-millisecond timer delay: as many milliseconds before
     /// the issue's real fire time as the stroke budget and the pull lead need,
     /// rounded down. A negative delay means the issue has too few whole
@@ -239,7 +235,15 @@ private:
     QTimer m_prepareTimer;
     std::function<bool()> m_projectionPickupHandler;
     std::function<void()> m_issuePreparationHandler;
-    std::function<KisAndroidPresentationProbe::LatchState()> m_latchStateHandler;
+
+    /// The deadline that the frame issued last aimed at, 0 when it aimed at
+    /// none. notifyFrameComposing() moves it into the swap record.
+    qint64 m_issueDeadlineNs = 0;
+    /// When the frame swapped last was handed to the compositor and the
+    /// deadline it aimed at, with the refresh period at that time.
+    qint64 m_lastSwapTimeNs = 0;
+    qint64 m_lastSwapDeadlineNs = 0;
+    qint64 m_lastSwapPeriodNs = 0;
 
     bool m_pending = false;
     /// True while issueRequested() reaches the canvas, so a skip reported
