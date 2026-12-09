@@ -46,6 +46,13 @@ KRITAGLOBAL_EXPORT QString openGLRenderer();
 /// condition: remove the variable at L4, after the default is settled on
 /// every platform.
 KRITAGLOBAL_EXPORT int brushMinUpdatePeriodMs();
+/// Ink in-app delay: restart the brush update period timer only when an
+/// attempt added update work (LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO, 0 or
+/// 1); 1 is the new behaviour and 0 keeps the former restart on every due
+/// attempt. The switch compares the two behaviours on one build.
+/// Removal condition: remove the variable at L4, when the fixed values of the
+/// switches are settled.
+KRITAGLOBAL_EXPORT bool brushUpdateRestartOnGo();
 /// Ink in-app delay: frame pacing of the canvas (LIBREPAINT_FRAME_PACING);
 /// 0 turns it off, 1 turns it on, -1 keeps the platform default (on where
 /// the display timing is known). Removal condition: when the ink
@@ -71,6 +78,10 @@ KRITAGLOBAL_EXPORT int readBrushMinUpdatePeriodMs();
 /// supplies instead of the application's. The contract test uses this form
 /// to check the default on every platform in one process.
 KRITAGLOBAL_EXPORT int readBrushMinUpdatePeriodMs(const QString &platformName);
+/// Read the restart switch without the process cache. The variable defaults
+/// to 1; only the documented off forms turn the new behaviour off. The
+/// contract test uses this form to check every accepted form in one process.
+KRITAGLOBAL_EXPORT bool readBrushUpdateRestartOnGo();
 KRITAGLOBAL_EXPORT int readFramePacing();
 KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
 }

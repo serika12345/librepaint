@@ -78,6 +78,13 @@ int readBrushMinUpdatePeriodMs(const QString &platformName)
         ? kWaylandBrushMinUpdatePeriodMs : kOtherBrushMinUpdatePeriodMs;
 }
 
+bool readBrushUpdateRestartOnGo()
+{
+    if (!isSet("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO")) return true;
+    const QByteArray value = qgetenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO").trimmed().toLower();
+    return !(value == "0" || value == "false" || value == "off" || value == "no");
+}
+
 int readFramePacing()
 {
     const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING").trimmed().toLower();
@@ -127,6 +134,12 @@ QString openGLRenderer()
 int brushMinUpdatePeriodMs()
 {
     static const int value = Detail::readBrushMinUpdatePeriodMs();
+    return value;
+}
+
+bool brushUpdateRestartOnGo()
+{
+    static const bool value = Detail::readBrushUpdateRestartOnGo();
     return value;
 }
 

@@ -7,6 +7,7 @@
 #include "freehand_stroke.h"
 
 #include <QElapsedTimer>
+#include <KisL1Switches.h>
 #include <KisLatencyProbe.h>
 #include <KisFramePullClock.h>
 #include "KisPerStrokeRandomSource.h"
@@ -39,6 +40,7 @@
 #include <numeric>
 #include <QtGlobal>
 #include <strokes/KisFreehandStrokeInfo.h>
+#include <strokes/KisFreehandStrokeUpdatePeriod.h>
 #include <strokes/KisMaskedFreehandStrokePainter.h>
 #include <strokes/KisStrokePredictionRenderer.h>
 #include <tuple>
@@ -423,24 +425,35 @@ void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd, bool framePull)
     if (!entryLock.owns_lock()) {
         // A due update lost the entry lock to the thread that is updating.
         if (m_d->needsAsynchronousUpdates) {
-            const qint64 elapsed = m_d->timeSinceLastUpdate.elapsed();
-            if (forceEnd || framePull ||
-                elapsed > m_d->currentUpdatePeriod) {
-                KisLatencyProbe::mark("brush_update_skip", 1, elapsed);
+            const qint64 elapsedNs = m_d->timeSinceLastUpdate.nsecsElapsed();
+            if (KisFreehandStrokeUpdatePeriod::isUpdateDue(
+                    elapsedNs, m_d->currentUpdatePeriod, forceEnd, framePull)) {
+                KisLatencyProbe::mark("brush_update_skip", 1, elapsedNs / 1000000);
             }
         }
         return;
     }
 
     if (m_d->needsAsynchronousUpdates) {
-        const qint64 elapsed = m_d->timeSinceLastUpdate.elapsed();
-        if (!forceEnd && !framePull &&
-            elapsed <= m_d->currentUpdatePeriod) {
-            KisLatencyProbe::mark("brush_update_skip", 2, elapsed,
+        const qint64 elapsedNs = m_d->timeSinceLastUpdate.nsecsElapsed();
+        if (!KisFreehandStrokeUpdatePeriod::isUpdateDue(
+                elapsedNs, m_d->currentUpdatePeriod, forceEnd, framePull)) {
+            KisLatencyProbe::mark("brush_update_skip", 2, elapsedNs / 1000000,
                                   qint64(m_d->currentUpdatePeriod));
             return;
         }
-        m_d->timeSinceLastUpdate.restart();
+
+        // The former behaviour restarts the period here, before the painters
+        // run. The new behaviour waits for the painters and restarts only if
+        // at least one of them added update work: a due attempt that found no
+        // prepared dabs must not hide the elapsed time from the next attempt
+        // (Issue #108, 2026-12-09).
+        const bool restartOnGo = KisL1Switches::brushUpdateRestartOnGo();
+        if (!restartOnGo) {
+            m_d->timeSinceLastUpdate.restart();
+        }
+
+        bool updateStarted = false;
 
         for (int i = 0; i < numMaskedPainters(); i++) {
             KisMaskedFreehandStrokePainter *maskedPainter = this->maskedPainter(i);
@@ -464,6 +477,8 @@ void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd, bool framePull)
                 predictionPending ||
                 (forceEnd && needsMoreUpdates)) {
 
+                updateStarted = true;
+
                 KritaUtils::addJobSequential(jobs,
                     [this] () {
                         this->issueSetDirtySignals();
@@ -483,6 +498,10 @@ void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd, bool framePull)
                 m_d->efficiencyMeasurer.notifyFrameRenderingStarted();
             }
 
+        }
+
+        if (KisFreehandStrokeUpdatePeriod::restartsTimer(updateStarted, restartOnGo)) {
+            m_d->timeSinceLastUpdate.restart();
         }
     } else {
         issueSetDirtySignals();
