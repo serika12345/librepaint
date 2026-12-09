@@ -493,7 +493,9 @@ void KisCanvasFramePacer::schedule()
                 // runs schedule() after the deadline would otherwise move the
                 // target on every arrival, and a stream of them would keep
                 // both the pull and the issue from firing (2026-12-09,
-                // ipadstall1).
+                // ipadstall1). The iPad measured no 50 to 1000 ms gap in the
+                // issue stream with this path and 138 such gaps without it
+                // (2026-12-10, ipadstall5).
                 m_pullTimer.stop();
                 pullFrame(true);
                 return;

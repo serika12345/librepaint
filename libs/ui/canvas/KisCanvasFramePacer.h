@@ -65,6 +65,8 @@ public:
         NoActiveStroke = 3
     };
 
+    /// An input that arrives after the armed pull's deadline pulls at once
+    /// for the armed blank.
     KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                         qint64 marginNs,
                         QObject *parent = nullptr);
