@@ -3,6 +3,7 @@
 """Unit tests for scripts/perf/android-predict/analyze_latency.py."""
 
 import contextlib
+import glob
 import io
 import json
 import os
@@ -16,6 +17,9 @@ sys.path.insert(0, ANDROID_PREDICT)
 import analyze_latency  # noqa: E402
 
 MS = 1_000_000
+ANDINT1 = os.path.normpath(os.path.join(
+    HERE, "..", "..", "build", "perf", "android-latency",
+    "andint1-20261209T045142Z"))
 
 
 def write_run(directory, rows, meta, logcat=""):
@@ -188,6 +192,49 @@ class AnalyzeLatencyTest(unittest.TestCase):
         result = analyze_latency.collect(analyze_latency.load_run(directory))
         self.assertEqual(result["ink"]["input_to_present"], [28.0])
         self.assertEqual(result["ink"]["input_to_delivery"], [10.0])
+
+    def test_all_inputs_count_every_input_in_the_same_frame(self):
+        rows = [(195 * MS, "stroke_begin", 0, 0, 7)]
+        for index in range(3):
+            rows.append(((200 + index) * MS, "android_ink_input", 0, 0,
+                         (190 + index) * MS))
+            rows.append(((203 + index) * MS, "stroke_paint", 0, 0, 0))
+            rows.append(((206 + index) * MS, "projection_update", 0, 0, 0))
+        rows += [
+            (209 * MS, "paintgl_begin", 0, 0, 0),
+            (210 * MS, "paintgl_end", 0, 0, 0),
+        ]
+        rows += frame_rows(30, 211, 220, 211.5)
+        rows.append((400 * MS, "qt_event", 4, 0, 0))
+        directory = os.path.join(self.temp.name, "run-04")
+        write_run(directory, rows, meta())
+        result = analyze_latency.collect(analyze_latency.load_run(directory))
+        self.assertEqual(result["all_ink"], [30.0, 29.0, 28.0])
+
+    @unittest.skipUnless(os.path.isdir(ANDINT1),
+                         "andint1 measurement data is not present")
+    def test_andint1_ink_all_input_median_by_unbuffered_input(self):
+        directories = sorted(glob.glob(os.path.join(ANDINT1, "run-*")))
+        results = []
+        for run in analyze_latency.select_runs(directories):
+            all_ink, _ = analyze_latency.all_input_samples(
+                run, "android_ink_input")
+            all_hover, _ = analyze_latency.all_input_samples(
+                run, "android_hover_input")
+            results.append({
+                "name": run["name"],
+                "meta": run["meta"],
+                "ink": {},
+                "hover": {},
+                "all_ink": all_ink,
+                "all_hover": all_hover,
+            })
+        summary = analyze_latency.grouped_summary(
+            results, "LIBREPAINT_ANDROID_UNBUFFERED_INPUT", ("0", "1"))
+        self.assertAlmostEqual(summary["0"]["ink"]["all_input"]["p50"],
+                               29.9, delta=0.1)
+        self.assertAlmostEqual(summary["1"]["ink"]["all_input"]["p50"],
+                               21.7, delta=0.1)
 
     def test_input_during_paint_waits_for_the_next_frame(self):
         rows = [(195 * MS, "stroke_begin", 0, 0, 7)]

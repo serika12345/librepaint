@@ -72,12 +72,15 @@ because a total can hide a stroke that painted only its first dab.
 
 Usage: analyze_latency.py RUN_DIR [RUN_DIR ...] [--json OUT]
        [--include-warmup] [--include-excluded] [--conditions on,off]
-       [--group-env NAME] [--group-values A,B]
+       [--group-env NAME] [--group-values A,B] [--summary-grouped DIR]
        analyze_latency.py --guard RUN_DIR [--package ID]
 
 With --group-env the report groups and pairs the runs by the environment
 value that latency.sh recorded as env.NAME, in the order of --group-values,
 instead of by the prediction condition. The paired difference is B - A.
+Each group shows the frame samples and every input of the ink and the hover,
+with the sample count, median, P95 and P99 of both. --summary-grouped writes
+the grouped table and its JSON to DIR/summary-grouped.txt and .json.
 """
 
 import argparse
@@ -459,6 +462,58 @@ def match_hover(run):
     return samples, unmatched
 
 
+def all_input_samples(run, event):
+    """Return every input of one kind against the first frame swapped after it.
+
+    The value is that frame's display time minus the input's kernel time. An
+    input is counted once even when several inputs reach the same frame. It is
+    kept only when both the app delivery and the display are within the link
+    limit of the kernel time.
+    """
+    inputs = run["events"].get(event, [])
+    swaps = sorted(run["swaps_by_frame"].items(), key=lambda item: item[1])
+    swap_times = [swap for _frame_id, swap in swaps]
+    values = []
+    unmatched = 0
+    for entry in inputs:
+        delivery, kernel_ns = entry[0], entry[3]
+        if not 0 <= delivery - kernel_ns <= LINK_LIMIT_NS:
+            unmatched += 1
+            continue
+        chosen = None
+        index = bisect.bisect_left(swap_times, delivery)
+        for frame_id, _swap in swaps[index:]:
+            present = run["presents"].get(frame_id)
+            if present is not None:
+                chosen = present
+                break
+        if chosen is None:
+            unmatched += 1
+            continue
+        display = chosen["present_ns"]
+        if not 0 <= display - kernel_ns <= LINK_LIMIT_NS:
+            unmatched += 1
+            continue
+        values.append((display - kernel_ns) / 1e6)
+    return values, unmatched
+
+
+def input_stats(values):
+    """Return the count, median, P95 and P99 of one input metric."""
+    if not values:
+        return {"n": 0}
+    return {
+        "n": len(values),
+        "p50": statistics.median(values),
+        "p95": analyze.percentile(values, 0.95),
+        "p99": analyze.percentile(values, 0.99),
+    }
+
+
+def all_input_values(result, mode):
+    return result["all_ink"] if mode == "ink" else result["all_hover"]
+
+
 def ink_frame_samples(run):
     """Return (samples, unmatched, excluded) for every presented contact frame.
 
@@ -828,6 +883,8 @@ def stroke_anomalies(run):
 def collect(run):
     hover, hover_unmatched = match_hover(run)
     ink, stroke_start, contact_move, ink_unmatched, ink_excluded, frames = match_ink(run)
+    all_ink, all_ink_unmatched = all_input_samples(run, "android_ink_input")
+    all_hover, all_hover_unmatched = all_input_samples(run, "android_hover_input")
     differences, anomalies = stroke_anomalies(run)
     return {
         "name": run["name"],
@@ -836,8 +893,12 @@ def collect(run):
         "ink": ink,
         "stroke_start": stroke_start,
         "contact_move": contact_move,
+        "all_ink": all_ink,
+        "all_hover": all_hover,
         "hover_unmatched": hover_unmatched,
+        "all_hover_unmatched": all_hover_unmatched,
         "ink_unmatched": ink_unmatched,
+        "all_ink_unmatched": all_ink_unmatched,
         "ink_excluded": ink_excluded,
         "contact_frames": frames,
         "stroke_differences": differences,
@@ -1002,6 +1063,129 @@ def print_paired(results, groups, group_env=""):
                       interval["low"], interval["high"], interval["verdict"]))
 
 
+def condition_all_input_medians(results, mode, condition, group_env=""):
+    values = []
+    for result in results:
+        if result["meta"].get("warmup") == "1":
+            continue
+        if group_of(result, group_env) != condition:
+            continue
+        all_values = all_input_values(result, mode)
+        if all_values:
+            values.append(statistics.median(all_values))
+    return values
+
+
+def all_input_paired(results, group_env="", groups=None):
+    """Return {mode: interval} of the second group minus the first.
+
+    Each run contributes the median of its own all-input samples, so a run
+    with more inputs does not outweigh another run. The pairing follows the
+    run order, as paired_comparisons does for the frame samples.
+    """
+    if groups is None:
+        groups = ("off", "on") if not group_env else ("0", "1")
+    first, second = groups
+    paired = {}
+    for mode in ("ink", "hover"):
+        on = condition_all_input_medians(results, mode, second, group_env)
+        off = condition_all_input_medians(results, mode, first, group_env)
+        interval = perf_run.paired_interval(off, on)
+        if interval is not None:
+            interval["on_median"] = statistics.median(on[:interval["pairs"]])
+            interval["off_median"] = statistics.median(off[:interval["pairs"]])
+            paired[mode] = interval
+    return paired
+
+
+def grouped_summary(results, group_env="", groups=None):
+    """Return {group: {"runs": n, mode: {frame, all_input: statistic}}}."""
+    if groups is None:
+        ordered = collections.OrderedDict()
+        for result in results:
+            if result["meta"].get("warmup") != "1":
+                ordered[group_of(result, group_env)] = None
+        groups = list(ordered)
+    summary = collections.OrderedDict()
+    for condition in groups:
+        selected = [result for result in results
+                    if result["meta"].get("warmup") != "1"
+                    and group_of(result, group_env) == condition]
+        entry = {"runs": len(selected)}
+        for mode in ("ink", "hover"):
+            frame_values = [value for result in selected
+                            for value in result[mode].get("input_to_present", [])]
+            all_values = [value for result in selected
+                          for value in all_input_values(result, mode)]
+            entry[mode] = {
+                "frame": input_stats(frame_values),
+                "all_input": input_stats(all_values),
+            }
+        summary[condition] = entry
+    return summary
+
+
+def grouped_summary_text(results, group_env="", groups=None):
+    summary = grouped_summary(results, group_env, groups)
+    if groups is None:
+        groups = list(summary)
+    first, second = (groups[0], groups[1]) if len(groups) > 1 else (None, None)
+    lines = ["## frame samples and all inputs, input_to_present"]
+    if group_env:
+        lines.append("group_env=%s" % group_env)
+    lines.append("   %-6s %5s %8s %9s %9s %9s %11s %12s %12s %12s" % (
+        "metric", "runs", "n_frame", "p50_frame", "p95_frame", "p99_frame",
+        "n_all_input", "p50_all_input", "p95_all_input", "p99_all_input"))
+    for condition, entry in summary.items():
+        for mode in ("ink", "hover"):
+            frame = entry[mode]["frame"]
+            all_input = entry[mode]["all_input"]
+            lines.append("   %-6s %5d %8d %9s %9s %9s %11d %12s %12s %12s" % (
+                "%s/%s" % (mode, condition), entry["runs"],
+                frame.get("n", 0), _format_optional(frame.get("p50")),
+                _format_optional(frame.get("p95")), _format_optional(frame.get("p99")),
+                all_input.get("n", 0), _format_optional(all_input.get("p50")),
+                _format_optional(all_input.get("p95")),
+                _format_optional(all_input.get("p99"))))
+    if first is not None and second is not None:
+        paired = all_input_paired(results, group_env, (first, second))
+        if paired:
+            lines.append("## paired per-run all-input medians, difference = %s - %s"
+                         % (second, first))
+            for mode, interval in paired.items():
+                lines.append(
+                    "   %-8s all_input on=%6.2f off=%6.2f pairs=%d diff=%+6.2f "
+                    "ci=[%+6.2f, %+6.2f] %s" % (
+                        mode, interval["on_median"], interval["off_median"],
+                        interval["pairs"], interval["mean"],
+                        interval["low"], interval["high"], interval["verdict"]))
+    return "\n".join(lines) + "\n"
+
+
+def _format_optional(value):
+    return "%.2f" % value if value is not None else "-"
+
+
+def write_grouped_summary(results, group_env, groups, directory):
+    """Write summary-grouped.txt and summary-grouped.json into directory."""
+    if groups is None:
+        groups = list(grouped_summary(results, group_env))
+    payload = {
+        "group_env": group_env,
+        "groups": grouped_summary(results, group_env, groups),
+        "paired_all_input": all_input_paired(results, group_env, tuple(groups[:2])),
+    }
+    text = grouped_summary_text(results, group_env, groups)
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, "summary-grouped.txt"), "w",
+              encoding="utf-8") as handle:
+        handle.write(text)
+    with open(os.path.join(directory, "summary-grouped.json"), "w",
+              encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+
+
 def select_runs(directories, include_warmup=False, include_excluded=False):
     selected = []
     for directory in directories:
@@ -1154,6 +1338,8 @@ def main():
                         help="print the mark-to-mark stage table of the ink samples")
     parser.add_argument("--stages-json",
                         help="write the stage table of the ink samples here")
+    parser.add_argument("--summary-grouped", metavar="DIR",
+                        help="write DIR/summary-grouped.txt and .json")
     parser.add_argument("--package", default="")
     args = parser.parse_args()
 
@@ -1184,6 +1370,8 @@ def main():
     print_per_run(results, args.group_env)
     print_pooled(results, conditions, args.group_env)
     print_paired(results, conditions, args.group_env)
+    if args.group_env:
+        print(grouped_summary_text(results, args.group_env, groups), end="")
     if args.stages:
         print_stages(selected, args.group_env)
     paired = paired_comparisons(
@@ -1199,6 +1387,11 @@ def main():
             }, handle, indent=2, sort_keys=True)
             handle.write("\n")
 
+    if args.summary_grouped:
+        write_grouped_summary(
+            results, args.group_env,
+            tuple(groups) if groups is not None else None, args.summary_grouped)
+
     if args.json:
         payload = {
             "runs": [
@@ -1211,6 +1404,10 @@ def main():
                         result["stroke_start"], INK_LINKS + ("input_to_present",)),
                     "contact_move": link_stats(
                         result["contact_move"], INK_LINKS + ("input_to_present",)),
+                    "all_input": {
+                        "ink": input_stats(result["all_ink"]),
+                        "hover": input_stats(result["all_hover"]),
+                    },
                     "hover_unmatched": result["hover_unmatched"],
                     "ink_unmatched": result["ink_unmatched"],
                     "ink_excluded": result["ink_excluded"],
