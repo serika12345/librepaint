@@ -22,6 +22,7 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION");
         qunsetenv("LIBREPAINT_L1_OPENGL_RENDERER");
         qunsetenv("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS");
+        qunsetenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -30,6 +31,7 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::maximizeWindow(), false);
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
+        QCOMPARE(KisL1Switches::brushUpdateRestartOnGo(), true);
     }
 
     void accessorsKeepTheFirstValueForTheProcess()
@@ -108,6 +110,21 @@ private Q_SLOTS:
             QCOMPARE(KisL1Switches::Detail::readBrushMinUpdatePeriodMs(platform), -1);
         }
         qunsetenv("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS");
+    }
+
+    void brushUpdateRestartOnGoDefaultsOn()
+    {
+        qunsetenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO");
+        QCOMPARE(KisL1Switches::Detail::readBrushUpdateRestartOnGo(), true);
+        for (const char *value : {"0", "false", "off", "no"}) {
+            qputenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO", value);
+            QCOMPARE(KisL1Switches::Detail::readBrushUpdateRestartOnGo(), false);
+        }
+        for (const char *value : {"1", "true", "on", "yes", "", "other"}) {
+            qputenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO", value);
+            QCOMPARE(KisL1Switches::Detail::readBrushUpdateRestartOnGo(), true);
+        }
+        qunsetenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO");
     }
 
     void openGLRendererAcceptsTheThreeConfigNames()
