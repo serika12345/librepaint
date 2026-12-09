@@ -59,7 +59,8 @@ def target_index(slot, targets, runs, reverse_half):
     if slot <= 1:
         return 0
     measured = slot - 2
-    if reverse_half and measured >= targets * runs // 2:
+    pair = measured // targets if targets > 0 else 0
+    if reverse_half and pair >= (runs + 1) // 2:
         return targets - 1 - (slot - 1) % targets
     return (slot - 1) % targets
 

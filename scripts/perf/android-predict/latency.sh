@@ -465,14 +465,7 @@ data_sources {
   config {
     name: "linux.ftrace"
     ftrace_config {
-      ftrace_events: "sched/sched_switch"
-      ftrace_events: "sched/sched_wakeup"
-      atrace_categories: "sched"
-      atrace_categories: "gfx"
-      atrace_categories: "view"
-      atrace_categories: "input"
       atrace_categories: "surfaceflinger"
-      atrace_apps: "$package"
       buffer_size_kb: 65536
       drain_period_ms: 100
     }

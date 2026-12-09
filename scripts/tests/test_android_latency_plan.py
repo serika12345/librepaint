@@ -41,6 +41,8 @@ class LatencyPlanTest(unittest.TestCase):
         self.assertEqual(order[11:], [0, 1, 0, 1, 0, 1, 0, 1, 0, 1])
         forward = [plan.target_index(slot, 2, 10, False) for slot in range(1, 22)]
         self.assertEqual(forward[1:], [1, 0] * 10)
+        single = [plan.target_index(slot, 2, 1, True) for slot in range(1, 4)]
+        self.assertEqual(single, [0, 1, 0])
 
     def test_stop_after_more_than_three_failures(self):
         self.assertFalse(plan.should_stop(0))
