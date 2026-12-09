@@ -852,6 +852,17 @@ void KisCanvasFramePacer::schedule()
             return;
         }
         if (pullDelayMs < 0) {
+            if (m_issueFireNs > now) {
+                // The pull's deadline has passed but the issue still fires
+                // ahead. Pull now and keep the armed target: an input that
+                // runs schedule() after the deadline would otherwise move the
+                // target on every arrival, and a stream of them would keep
+                // both the pull and the issue from firing (2026-12-09,
+                // ipadstall1).
+                m_pullTimer.stop();
+                pullFrame(true);
+                return;
+            }
             m_issueTimer.stop();
             m_prepareTimer.stop();
         } else {
@@ -958,6 +969,11 @@ void KisCanvasFramePacer::onPrepareTimer()
 
 void KisCanvasFramePacer::onPullTimer()
 {
+    pullFrame(false);
+}
+
+void KisCanvasFramePacer::pullFrame(bool fromSchedule)
+{
     if (KisFramePullClock::instance()->activeStrokes() <= 0) return;
 
     const qint64 now = m_timing->nowNs();
@@ -966,7 +982,8 @@ void KisCanvasFramePacer::onPullTimer()
     // A pull that wakes after its timer deadline leaves less than the
     // measured stroke budget before the issue; x = microseconds late and
     // extra = 1 when the GUI thread was busy at the deadline rather than
-    // waiting for the timer.
+    // waiting for the timer. A pull that schedule() takes after the deadline
+    // is always late, so it is recorded whatever the delay.
     const qint64 late = now - m_pullDeadlineNs;
     const bool guiBusy = late > 0 && !eventLoopIdleAt(m_pullDeadlineNs);
     // The timer-only samples this pull was planned with, before its own wake
@@ -975,7 +992,7 @@ void KisCanvasFramePacer::onPullTimer()
     // Every pull feeds the lead of the next one, even when it woke early; the
     // GUI-busy ones are kept in the window for the count only.
     addPullWakeSample(std::max<qint64>(0, late), !guiBusy);
-    if (late > latePullThresholdNs) {
+    if (fromSchedule || late > latePullThresholdNs) {
         KisLatencyProbe::mark("pacer_pull_late", double(late) / 1000.0, 0,
                               guiBusy ? 1 : 0);
     }

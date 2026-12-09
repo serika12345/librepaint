@@ -215,6 +215,9 @@ private:
 
     void schedule();
     void onPullTimer();
+    /// Pulls the stroke update now. fromSchedule marks a pull that schedule()
+    /// takes after the pull deadline instead of a timer wake.
+    void pullFrame(bool fromSchedule);
     void onIssueTimer();
     void onPickupTimer();
     void onPrepareTimer();
