@@ -577,6 +577,42 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertAlmostEqual(sample["row_fraction"], 0.5)
         self.assertAlmostEqual(sample["input_to_scan"], 29.166666, places=4)
 
+    def _front_buffer_scan_run(self, name, finishes, vsyncs):
+        directory = os.path.join(self.temp.name, name)
+        rows = [
+            (90 * MS, "stroke_begin", 0, 0, 7),
+            (101 * MS, "android_ink_input", 100, 100, 100 * MS),
+            (102 * MS, "paintgl_begin", 1752, 2800, 0),
+            (finishes, "front_gpu_finish", 100, 1400, 0),
+        ]
+        rows += [(int(vsync), "android_vsync", vsync, 0, 0)
+                 for vsync in vsyncs]
+        rows.append((200 * MS, "qt_event", 4, 0, 0))
+        write_run(directory, rows, {
+            "display": "1752x2800", "condition": "front-buffer", "warmup": "0"})
+        run = analyze_latency.load_run(directory)
+        run["composition_method"] = "overlay"
+        run["vsync_period_ms"] = 1000.0 / 120.0
+        return run
+
+    def test_scan_uses_the_vsync_before_the_finish_when_the_row_is_ahead(self):
+        # The scan from the 108 ms vsync reaches the 0.5 row at 112.167 ms,
+        # after the 110 ms finish, so that scan is the first to show the row.
+        run = self._front_buffer_scan_run(
+            "run-16", 110 * MS, [108 * MS, 116.3333333 * MS])
+        samples = analyze_latency.front_buffer_samples(run)
+        self.assertEqual(len(samples), 1)
+        self.assertAlmostEqual(samples[0]["input_to_scan"], 12.166667, places=4)
+
+    def test_scan_moves_to_the_next_vsync_when_the_row_is_passed(self):
+        # The scan from the 104 ms vsync reaches the 0.5 row at 108.167 ms,
+        # before the 110 ms finish, so the next vsync is the first to show it.
+        run = self._front_buffer_scan_run(
+            "run-17", 110 * MS, [104 * MS, 112.3333333 * MS])
+        samples = analyze_latency.front_buffer_samples(run)
+        self.assertEqual(len(samples), 1)
+        self.assertAlmostEqual(samples[0]["input_to_scan"], 16.5, places=4)
+
     def test_front_buffer_scan_needs_the_hardware_overlay(self):
         directory = os.path.join(self.temp.name, "run-14")
         rows = [

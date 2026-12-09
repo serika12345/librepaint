@@ -983,18 +983,20 @@ def front_buffer_samples(run):
 
     - input_to_display_end: the first composited display frame whose end
       (``ts`` plus ``dur``) is at or after the finish, minus the kernel input
-      time. For a front-buffer layer that bypasses composition this is an
-      upper reference, because the frame timeline follows the composited
-      frame instead of the direct scan.
+      time. It is a composition reference, because the frame timeline
+      follows the composited frame and a frame already in progress at the
+      finish is included.
     - input_to_display_fence: the same with the frame start ``ts``. It stays
       for the runs and tests recorded before the end-time estimate.
-    - input_to_scan: the scan reaches the drawn row at the next vsync plus
-      the row's share of one vsync period, minus the kernel input time. The
-      drawn logical position is rotated into the panel's natural orientation
-      and the scan starts at the panel top row at the vsync and reaches the
-      bottom in one period. input_to_scan_reverse gives the bottom-to-top
-      scan of the same row. Only runs whose layer the hardware overlay
-      composes contribute.
+    - input_to_scan: the first vsync ``v`` whose scan reaches the drawn row
+      at ``v + fraction * period`` at or after the finish, minus the kernel
+      input time. ``v`` is the vsync just before the finish when the scan
+      reaches the row in that cycle. The drawn logical position is rotated
+      into the panel's natural orientation and the scan starts at the panel
+      top row at the vsync and reaches the bottom in one period.
+      input_to_scan_reverse gives the bottom-to-top scan of the same row and
+      picks its own vsync the same way. Only runs whose layer the hardware
+      overlay composes contribute.
     """
     events = run["events"]
     spans = contact_spans(events)
@@ -1064,13 +1066,19 @@ def front_buffer_samples(run):
         else:
             fraction = None
         if overlay and fraction is not None:
-            scan_ns = next_vsync + fraction * period_ns
-            reverse_ns = next_vsync + (1.0 - fraction) * period_ns
-            sample["input_to_scan"] = (scan_ns - kernel_ns) / 1e6
-            sample["input_to_scan_reverse"] = (reverse_ns - kernel_ns) / 1e6
-            sample["row_fraction"] = fraction
-            sample["row_fraction_reverse"] = 1.0 - fraction
-            sample["panel_height"] = panel_height
+            scan_index = bisect.bisect_left(
+                vsyncs, finish - fraction * period_ns)
+            reverse_index = bisect.bisect_left(
+                vsyncs, finish - (1.0 - fraction) * period_ns)
+            if scan_index < len(vsyncs) and reverse_index < len(vsyncs):
+                scan_ns = vsyncs[scan_index] + fraction * period_ns
+                reverse_ns = vsyncs[reverse_index] \
+                    + (1.0 - fraction) * period_ns
+                sample["input_to_scan"] = (scan_ns - kernel_ns) / 1e6
+                sample["input_to_scan_reverse"] = (reverse_ns - kernel_ns) / 1e6
+                sample["row_fraction"] = fraction
+                sample["row_fraction_reverse"] = 1.0 - fraction
+                sample["panel_height"] = panel_height
         samples.append(sample)
     return samples
 
@@ -1192,7 +1200,7 @@ def print_front_buffer_comparison(results, reference="swap-deadline", group_env=
     if not base:
         return
     print("## front-buffer estimates minus %s contact ink input_to_present" % reference)
-    for link, label in (("input_to_display_end", "composition-end"),
+    for link, label in (("input_to_display_end", "composition-reference"),
                         ("input_to_display_fence", "composition-start"),
                         ("input_to_next_vsync", "next-vsync"),
                         ("input_to_scan", "scan"),
