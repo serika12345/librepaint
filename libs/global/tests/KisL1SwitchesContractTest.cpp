@@ -30,7 +30,7 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::maximizeWindow(), false);
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
-        QCOMPARE(KisL1Switches::framePacingPullAtOnce(), true);
+        QCOMPARE(KisL1Switches::framePacingPullAtOnce(), 1);
     }
 
     void accessorsKeepTheFirstValueForTheProcess()
@@ -46,20 +46,26 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::swapInterval(), -1);
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
-        QCOMPARE(KisL1Switches::framePacingPullAtOnce(), true);
+        QCOMPARE(KisL1Switches::framePacingPullAtOnce(), 1);
     }
 
-    void framePacingPullAtOnceDefaultsToOneAndAcceptsZero()
+    void framePacingPullAtOnceDefaultsToOneAndAcceptsZeroAndTwo()
     {
         qunsetenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE");
-        QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), true);
+        QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), 1);
         for (const char *value : {"1", "on", "true", "yes"}) {
             qputenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE", value);
-            QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), true);
+            QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), 1);
         }
+        qputenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE", "2");
+        QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), 2);
         for (const char *value : {"0", "off", "false", "no"}) {
             qputenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE", value);
-            QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), false);
+            QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), 0);
+        }
+        for (const char *value : {"3", "", "two"}) {
+            qputenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE", value);
+            QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), 1);
         }
     }
 

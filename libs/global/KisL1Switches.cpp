@@ -75,8 +75,9 @@ int readFramePacingMarginUs()
 bool readFramePacingPullAtOnce()
 {
     const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE").trimmed().toLower();
-    if (value == "off" || value == "0" || value == "false" || value == "no") return false;
-    return true;
+    if (value == "2") return 2;
+    if (value == "off" || value == "0" || value == "false" || value == "no") return 0;
+    return 1;
 }
 
 }
@@ -122,9 +123,9 @@ int framePacingMarginUs()
     return value;
 }
 
-bool framePacingPullAtOnce()
+int framePacingPullAtOnce()
 {
-    static const bool value = Detail::readFramePacingPullAtOnce();
+    static const int value = Detail::readFramePacingPullAtOnce();
     return value;
 }
 }
