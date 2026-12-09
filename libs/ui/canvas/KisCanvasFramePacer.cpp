@@ -202,12 +202,10 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform(
 
 KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                                          qint64 marginNs,
-                                         int pullAtOnce,
                                          QObject *parent)
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
-    , m_pullAtOnce(pullAtOnce)
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer, &m_prepareTimer}) {
         timer->setSingleShot(true);
@@ -256,8 +254,7 @@ std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform(
 
     const int marginUs = KisL1Switches::framePacingMarginUs();
     const qint64 marginNs = marginUs >= 0 ? qint64(marginUs) * 1000 : defaultMarginNs;
-    return std::make_unique<KisCanvasFramePacer>(
-        std::move(timing), marginNs, KisL1Switches::framePacingPullAtOnce());
+    return std::make_unique<KisCanvasFramePacer>(std::move(timing), marginNs);
 }
 
 void KisCanvasFramePacer::requestFrame()
@@ -480,26 +477,15 @@ void KisCanvasFramePacer::schedule()
             return;
         }
         if (pullDelayMs < 0) {
-            if (m_pullAtOnce != 0 && m_issueFireNs > now) {
-                if (m_pullAtOnce == 2) {
-                    // Keep both timers and the armed target. The armed pull
-                    // timer is already due and fires as soon as this input
-                    // leaves the event loop, so the pull stays out of the
-                    // input path. Without an armed pull timer, a 0 ms timer
-                    // pulls at the next turn; its own deadline is this
-                    // schedule, so the wake lateness stays honest.
-                    if (!m_pullTimer.isActive()) {
-                        m_pullDeadlineNs = now;
-                        armTimer(m_pullTimer, now, now);
-                    }
-                    return;
-                }
+            if (m_issueFireNs > now) {
                 // The pull's deadline has passed but the issue still fires
                 // ahead. Pull now and keep the armed target: an input that
                 // runs schedule() after the deadline would otherwise move the
                 // target on every arrival, and a stream of them would keep
                 // both the pull and the issue from firing (2026-12-09,
-                // ipadstall1).
+                // ipadstall1). The iPad measured no 50 to 1000 ms gap in the
+                // issue stream with this path and 138 such gaps without it
+                // (2026-12-10, ipadstall5).
                 m_pullTimer.stop();
                 pullFrame(true);
                 return;
