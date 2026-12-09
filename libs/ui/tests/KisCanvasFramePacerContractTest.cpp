@@ -784,10 +784,11 @@ void KisCanvasFramePacerContractTest::thePullAtOnceSwitchRestoresTheMoveOnEveryA
         });
 
     // An input after the pull deadline moves the target to the next blank
-    // instead of pulling for the armed one.
+    // instead of pulling for the armed one; its pull deadline is then 19 ms
+    // after the input.
     state->manualNowNs = 2'007'500'000;
     pacer.requestFrame();
-    QCOMPARE(pacer.lastPullPlannedNs(), qint64(2'027'000'000));
+    QCOMPARE(pacer.lastPullPlannedNs(), qint64(2'026'500'000));
     QCOMPARE(pulls, 0);
 
     QElapsedTimer wait;
