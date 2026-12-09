@@ -78,10 +78,14 @@ instead of by the prediction condition. The paired difference is B - A.
 import argparse
 import bisect
 import collections
+import csv
+import io
 import json
 import os
 import re
+import shutil
 import statistics
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -148,6 +152,7 @@ ALL_INPUT_LINKS = (
 # The display of the measured device runs at 120 Hz. The stage table also
 # shows every interval as a share of this period.
 DISPLAY_PERIOD_MS = 1000.0 / 120.0
+DISPLAY_PERIOD_NS = DISPLAY_PERIOD_MS * 1e6
 
 # The intervals between the marks of one ink sample, in display order. The
 # input_to_delivery interval runs from the kernel event time to the mark.
@@ -274,6 +279,89 @@ def count_sent_strokes(path):
     return count
 
 
+def display_height(run):
+    """Return the display height in pixels from meta.txt's WxH value."""
+    match = re.match(r"\d+x(\d+)$", run["meta"].get("display", ""))
+    if not match:
+        return 0
+    return int(match.group(1))
+
+
+def surfaceflinger_composition(directory):
+    """Return the composition type of the reference SurfaceView layer.
+
+    The HWC layer table of dumpsys SurfaceFlinger prints one line for the
+    layer name and the next line with Z, window type and composition type.
+    DEVICE means the hardware overlay displays the layer; CLIENT means the
+    GPU compositor draws it into a client target.
+    """
+    lines = read_text(os.path.join(directory, "surfaceflinger-during.txt")).splitlines()
+    for index, line in enumerate(lines):
+        if "SurfaceView[" not in line or "ReferenceActivity" not in line:
+            continue
+        for follow in lines[index + 1:index + 4]:
+            fields = follow.split("|")
+            if len(fields) >= 3 and fields[0].strip().isdigit():
+                return fields[2].strip()
+    return ""
+
+
+def front_buffer_auto_refresh(directory):
+    """Return whether the shared-buffer auto refresh is on.
+
+    EGL_ANDROID_front_buffer_auto_refresh defaults to enabled and the
+    reference app never sets EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID, so the
+    extension's presence in the surface's extension string means enabled.
+    """
+    text = read_text(os.path.join(directory, "surfaceflinger-during.txt"))
+    if "EGL_ANDROID_front_buffer_auto_refresh" in text:
+        return "enabled(default)"
+    return "unavailable"
+
+
+def find_trace_processor():
+    """Return the trace_processor_shell path, or None when it is unavailable."""
+    candidate = os.environ.get("TRACE_PROCESSOR", "")
+    if candidate and os.access(candidate, os.X_OK):
+        return candidate
+    return shutil.which("trace_processor_shell")
+
+
+def load_display_frames(directory, trace_processor):
+    """Return the composited display frames of the perfetto trace.
+
+    The frame timeline records one slice per frame SurfaceFlinger presented.
+    Its timestamp is converted to CLOCK_MONOTONIC, the clock of the kernel
+    input time, so the first fence after a GPU finish can be taken directly.
+    """
+    trace = os.path.join(directory, "perfetto.pftrace")
+    if not trace_processor or not os.path.exists(trace):
+        return []
+    query = ("select to_monotonic(ts) as present_ns, dur, gpu_composition "
+             "from actual_frame_timeline_slice order by ts")
+    try:
+        completed = subprocess.run(
+            [trace_processor, "query", "--no-agent", "--quiet", trace, query],
+            capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if completed.returncode != 0:
+        return []
+    frames = []
+    for row in csv.DictReader(io.StringIO(completed.stdout)):
+        try:
+            present_ns = int(row["present_ns"])
+            duration_ns = int(row["dur"])
+            gpu = int(row["gpu_composition"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if present_ns <= 0:
+            continue
+        frames.append({"present_ns": present_ns, "duration_ns": duration_ns,
+                       "gpu_composition": gpu})
+    return frames
+
+
 def swaps_by_frame(run):
     """Map frame id -> swap time from the frame_swapped/android_frame_id pair."""
     swaps = run["frame_swaps"]
@@ -349,6 +437,25 @@ def load_run(directory):
     }
     run["swaps_by_frame"] = swaps_by_frame(run)
     run["sent_strokes"] = count_sent_strokes(os.path.join(directory, "strokes.json"))
+    # The display path of this run: the HWC composition type of the reference
+    # SurfaceView layer and whether the shared buffer refreshes itself.
+    run["composition"] = surfaceflinger_composition(directory)
+    run["auto_refresh"] = front_buffer_auto_refresh(directory)
+    run["display_frames"] = load_display_frames(directory, find_trace_processor())
+    if run["display_frames"]:
+        gpu = sum(1 for frame in run["display_frames"] if frame["gpu_composition"])
+        run["composition_method"] = "gpu" if gpu > len(run["display_frames"]) / 2 \
+            else "overlay"
+    elif run["composition"] == "DEVICE":
+        run["composition_method"] = "overlay"
+    elif run["composition"] == "CLIENT":
+        run["composition_method"] = "gpu"
+    else:
+        run["composition_method"] = "unknown"
+    vsyncs = run["vsyncs"]
+    intervals = [(b - a) / 1e6 for a, b in zip(vsyncs, vsyncs[1:])]
+    run["vsync_period_ms"] = statistics.median(intervals) if intervals \
+        else DISPLAY_PERIOD_MS
     return run
 
 
@@ -748,27 +855,43 @@ def stages_by_group(runs, group_env=""):
 
 
 def front_buffer_samples(run):
-    """Return the display-time lower bound of every front-buffer frame.
+    """Return the display-time estimates of every front-buffer frame.
 
     A frame is one front-buffer render. The sample starts at the newest ink
-    input before the frame's paintgl_begin, ends the GPU work at the
-    front_gpu_finish mark after glFinish, and takes the first vsync at or
-    after that finish. The sum input -> next vsync is the estimate used when
-    the EGL present timestamp for the frame does not arrive.
+    input before the frame's paintgl_begin and ends the GPU work at the
+    front_gpu_finish mark after glFinish.
+
+    - input_to_display_fence: the first composited display frame whose present
+      time is at or after the finish, minus the kernel input time. This is the
+      composition estimate from the frame timeline of the perfetto trace.
+    - input_to_scan: the scan reaches the drawn row at the next vsync plus
+      the row's share of one vsync period, minus the kernel input time. The
+      scan starts at the top at the vsync and reaches the bottom in one
+      period. Only runs whose layer the hardware overlay composes contribute.
     """
     events = run["events"]
     spans = contact_spans(events)
     times = run["times"]
     paints = times.get("paintgl_begin", [])
-    finishes = times.get("front_gpu_finish", [])
+    finishes = events.get("front_gpu_finish", [])
+    finish_times = [entry[0] for entry in finishes]
     inputs = events.get("android_ink_input", [])
     input_times = times.get("android_ink_input", [])
     vsyncs = run["vsyncs"]
+    display_frames = run.get("display_frames", [])
+    display_times = [frame["present_ns"] for frame in display_frames]
+    height = display_height(run)
+    period_ns = run.get("vsync_period_ms", DISPLAY_PERIOD_MS) * 1e6
+    overlay = run.get("composition_method") == "overlay"
     samples = []
     for index, begin in enumerate(paints):
         limit = paints[index + 1] if index + 1 < len(paints) else begin + LINK_LIMIT_NS
-        finish = first_time_at_or_after(finishes, begin)
-        if finish is None or finish >= limit:
+        finish_index = bisect.bisect_left(finish_times, begin)
+        if finish_index >= len(finish_times):
+            continue
+        finish_entry = finishes[finish_index]
+        finish = finish_entry[0]
+        if finish >= limit:
             continue
         if not in_contact(spans, begin):
             continue
@@ -782,51 +905,121 @@ def front_buffer_samples(run):
         kernel_ns = delivery[3]
         if not 0 <= finish - kernel_ns <= LINK_LIMIT_NS:
             continue
-        samples.append({
+        sample = {
             "input_to_gpu_finish": (finish - kernel_ns) / 1e6,
             "gpu_finish_to_next_vsync": (next_vsync - finish) / 1e6,
             "input_to_next_vsync": (next_vsync - kernel_ns) / 1e6,
-        })
+        }
+        fence_index = bisect.bisect_left(display_times, finish)
+        if fence_index < len(display_times):
+            fence = display_times[fence_index]
+            if fence - finish <= LINK_LIMIT_NS:
+                sample["input_to_display_fence"] = (fence - kernel_ns) / 1e6
+                sample["gpu_finish_to_display_fence"] = (fence - finish) / 1e6
+        row = finish_entry[2]
+        if overlay and height > 0 and 0 <= row <= height:
+            scan_ns = next_vsync + (row / height) * period_ns
+            sample["input_to_scan"] = (scan_ns - kernel_ns) / 1e6
+            sample["row_fraction"] = row / height
+        samples.append(sample)
     return samples
 
 
 def print_front_buffer(runs, group_env=""):
-    """Print the present-time coverage and the all-frame lower bound."""
+    """Print the present coverage and the two display-time estimates."""
     grouped = collections.OrderedDict()
     coverage = collections.OrderedDict()
     for run in runs:
-        if run["meta"].get("warmup") == "1":
-            continue
         group = run_group(run, group_env)
         if group != "front-buffer":
             continue
         grouped.setdefault(group, []).extend(front_buffer_samples(run))
         frames = summarize_frames(run)
-        entry = coverage.setdefault(group, {"presented": 0, "frames": 0, "rates": []})
+        entry = coverage.setdefault(
+            group, {"presented": 0, "frames": 0, "rates": [],
+                    "composition": collections.Counter(),
+                    "auto_refresh": collections.Counter()})
         entry["presented"] += frames["presented"]
         entry["frames"] += frames["frame_ids"]
+        entry["composition"][run.get("composition") or "unknown"] += 1
+        entry["auto_refresh"][run.get("auto_refresh") or "unknown"] += 1
         if frames["frame_ids"]:
             entry["rates"].append(frames["presented"] / frames["frame_ids"])
     if not grouped:
         return
-    print("## front-buffer display-time coverage and lower bound")
+    print("## front-buffer display-time coverage, composition and estimates")
     for group, samples in grouped.items():
         entry = coverage[group]
         rates = entry["rates"]
         rate_text = "%.3f" % (entry["presented"] / entry["frames"]) \
             if entry["frames"] else "-"
         range_text = "%.3f..%.3f" % (min(rates), max(rates)) if rates else "-"
+        composition = ",".join("%s=%d" % item
+                               for item in sorted(entry["composition"].items()))
+        refresh = ",".join("%s=%d" % item
+                           for item in sorted(entry["auto_refresh"].items()))
+        methods = collections.Counter(run.get("composition_method") or "unknown"
+                                      for run in runs
+                                      if run_group(run, group_env) == group)
+        frames = sum(len(run.get("display_frames", [])) for run in runs
+                     if run_group(run, group_env) == group)
+        periods = [run.get("vsync_period_ms") for run in runs
+                   if run_group(run, group_env) == group
+                   and run.get("vsync_period_ms")]
+        method = ",".join("%s=%d" % item for item in sorted(methods.items()))
+        period = statistics.median(periods) if periods else DISPLAY_PERIOD_MS
         print("   condition=%s present=%d/%d=%s per-run=%s samples=%d" % (
             group, entry["presented"], entry["frames"], rate_text,
             range_text, len(samples)))
+        print("      hwc=%s method=%s trace_frames=%d vsync_period=%.3fms" % (
+            composition, method, frames, period))
+        print("      auto_refresh=%s" % refresh)
         print("      %-30s %6s %8s %8s" % ("mark", "n", "p50", "p95"))
         for name in ("input_to_gpu_finish", "gpu_finish_to_next_vsync",
-                     "input_to_next_vsync"):
-            stat = analyze.describe([sample[name] for sample in samples])
+                     "input_to_next_vsync", "input_to_display_fence",
+                     "gpu_finish_to_display_fence", "input_to_scan"):
+            stat = analyze.describe([sample[name] for sample in samples
+                                     if name in sample])
             if not stat.get("n"):
                 continue
             print("      %-30s %6d %8.3f %8.3f" % (
                 name, stat["n"], stat["p50"], stat["p95"]))
+
+
+def front_buffer_medians(results, link, group_env=""):
+    """Return the per-run median of one front-buffer estimate."""
+    values = []
+    for result in results:
+        if result["meta"].get("warmup") == "1":
+            continue
+        if group_of(result, group_env) != "front-buffer":
+            continue
+        stat = analyze.describe([sample[link] for sample in result["front_buffer"]
+                                 if link in sample])
+        if stat["n"]:
+            values.append(stat["p50"])
+    return values
+
+
+def print_front_buffer_comparison(results, reference="swap-deadline", group_env=""):
+    """Print the paired difference of the front-buffer estimates from the reference."""
+    base = all_input_medians(results, reference, "input_to_present", group_env)
+    if not base:
+        return
+    print("## front-buffer estimates minus %s all-input input_to_present" % reference)
+    for link, label in (("input_to_display_fence", "composition"),
+                        ("input_to_next_vsync", "next-vsync"),
+                        ("input_to_scan", "scan")):
+        other = front_buffer_medians(results, link, group_env)
+        interval = perf_run.paired_interval(base, other)
+        if interval is None:
+            continue
+        pairs = interval["pairs"]
+        print("   %-12s fb=%6.2f %s=%6.2f pairs=%d diff=%+6.2f "
+              "ci=[%+6.2f, %+6.2f] %s" % (
+                  label, statistics.median(other[:pairs]), reference,
+                  statistics.median(base[:pairs]), pairs, interval["mean"],
+                  interval["low"], interval["high"], interval["verdict"]))
 
 
 def print_deadline_landing(runs, group_env=""):
@@ -999,6 +1192,7 @@ def collect(run):
         "stroke_differences": differences,
         "stroke_anomalies": anomalies,
         "frames": summarize_frames(run),
+        "front_buffer": front_buffer_samples(run),
         "settings": run["settings"],
     }
 
@@ -1418,6 +1612,7 @@ def main():
         print_stages(selected, args.group_env)
     print_deadline_landing(selected, args.group_env)
     print_front_buffer(selected, args.group_env)
+    print_front_buffer_comparison(selected, "swap-deadline", args.group_env)
     paired = paired_comparisons(
         results, ("hover", "ink", "stroke_start", "contact_move"),
         args.group_env, groups)

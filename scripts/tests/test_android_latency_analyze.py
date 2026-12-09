@@ -535,6 +535,75 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertEqual(analyze_latency.stroke_swap_intervals(run),
                          [10.0, 10.0])
 
+    def test_front_buffer_estimates_use_the_present_fence_and_the_scan_row(self):
+        directory = os.path.join(self.temp.name, "run-13")
+        rows = [
+            (90 * MS, "stroke_begin", 0, 0, 7),
+            (101 * MS, "android_ink_input", 100, 100, 100 * MS),
+            (102 * MS, "paintgl_begin", 1752, 2800, 0),
+            (110 * MS, "front_gpu_finish", 100, 1400, 0),
+            (120 * MS, "android_vsync", 125 * MS, 0, 0),
+            (121 * MS, "android_vsync", 133.333 * MS, 0, 0),
+            (127 * MS, "android_present", 7, 126 * MS, 124 * MS),
+            (200 * MS, "qt_event", 4, 0, 0),
+        ]
+        write_run(directory, rows, {
+            "display": "1752x2800", "condition": "front-buffer", "warmup": "0"})
+        with open(os.path.join(directory, "surfaceflinger-during.txt"),
+                  "w", encoding="utf-8") as handle:
+            handle.write(
+                "  Layer [8958] SurfaceView[io.github.serika12345.librepaint"
+                ".reference/.ReferenceActivity](BLAST)#8958\n"
+                "           9 |            0 |     DEVICE |          0 |\n"
+                "EGL_ANDROID_front_buffer_auto_refresh EGL_KHR_mutable_render_buffer\n")
+        run = analyze_latency.load_run(directory)
+        self.assertEqual(run["composition"], "DEVICE")
+        self.assertEqual(run["auto_refresh"], "enabled(default)")
+        run["composition_method"] = "overlay"
+        run["vsync_period_ms"] = 1000.0 / 120.0
+        run["display_frames"] = [
+            {"present_ns": 126 * MS, "duration_ns": int(1000.0 / 120.0 * MS),
+             "gpu_composition": 0},
+            {"present_ns": 134 * MS, "duration_ns": int(1000.0 / 120.0 * MS),
+             "gpu_composition": 0},
+        ]
+        samples = analyze_latency.front_buffer_samples(run)
+        self.assertEqual(len(samples), 1)
+        sample = samples[0]
+        self.assertAlmostEqual(sample["input_to_gpu_finish"], 10.0)
+        self.assertAlmostEqual(sample["gpu_finish_to_next_vsync"], 15.0)
+        self.assertAlmostEqual(sample["input_to_display_fence"], 26.0)
+        self.assertAlmostEqual(sample["gpu_finish_to_display_fence"], 16.0)
+        self.assertAlmostEqual(sample["row_fraction"], 0.5)
+        self.assertAlmostEqual(sample["input_to_scan"], 29.166666, places=4)
+
+    def test_front_buffer_scan_needs_the_hardware_overlay(self):
+        directory = os.path.join(self.temp.name, "run-14")
+        rows = [
+            (90 * MS, "stroke_begin", 0, 0, 7),
+            (101 * MS, "android_ink_input", 100, 100, 100 * MS),
+            (102 * MS, "paintgl_begin", 1752, 2800, 0),
+            (110 * MS, "front_gpu_finish", 100, 1400, 0),
+            (120 * MS, "android_vsync", 125 * MS, 0, 0),
+            (200 * MS, "qt_event", 4, 0, 0),
+        ]
+        write_run(directory, rows, {
+            "display": "1752x2800", "condition": "front-buffer", "warmup": "0"})
+        with open(os.path.join(directory, "surfaceflinger-during.txt"),
+                  "w", encoding="utf-8") as handle:
+            handle.write(
+                "  Layer [8958] SurfaceView[io.github.serika12345.librepaint"
+                ".reference/.ReferenceActivity](BLAST)#8958\n"
+                "           9 |            0 |     CLIENT |          0 |\n")
+        run = analyze_latency.load_run(directory)
+        self.assertEqual(run["composition"], "CLIENT")
+        run["composition_method"] = "gpu"
+        run["vsync_period_ms"] = 1000.0 / 120.0
+        samples = analyze_latency.front_buffer_samples(run)
+        self.assertEqual(len(samples), 1)
+        self.assertNotIn("input_to_scan", samples[0])
+        self.assertNotIn("input_to_display_fence", samples[0])
+
 
 if __name__ == "__main__":
     unittest.main()

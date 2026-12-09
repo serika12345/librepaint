@@ -28,7 +28,7 @@ usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2]
                   [--activity NAME] [--extra NAME=VALUE]
                   [--scenario FILE] [--targets FILE] [--targets-reverse-half]
-                  [--trace] [--trace-all] [--trace-seconds N]
+                  [--trace] [--trace-all] [--trace-mode NAME]
 
 --targets measures several apps alternately. Each line of FILE is
   NAME|PACKAGE|ACTIVITY|APK|KEY=VALUE,KEY=VALUE
@@ -37,7 +37,9 @@ canvas. --runs is the number of measured runs per target; one warm-up run of
 the first target is added. The condition recorded in meta.txt is NAME.
 --targets-reverse-half reverses the target order after the first half of the
 measured slots, so each target leads half of the measured pairs.
---trace records the warm-up slot; --trace-all records every slot.
+--trace records the warm-up slot; --trace-all records every slot; --trace-mode
+  records every slot whose target or condition is NAME. A trace ends ten
+  seconds after the stylus plan of its slot, so it is never killed.
 EOF
     exit 2
 }
@@ -82,7 +84,7 @@ targets_file=
 targets_reverse_half=0
 do_trace=0
 trace_all=0
-trace_seconds=0
+trace_modes=()
 
 while (( $# > 0 )); do
     case "$1" in
@@ -115,11 +117,7 @@ while (( $# > 0 )); do
             shift ;;
         --trace) do_trace=1; shift ;;
         --trace-all) do_trace=1; trace_all=1; shift ;;
-        --trace-seconds)
-            [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
-            do_trace=1
-            trace_seconds=$2
-            shift 2 ;;
+        --trace-mode) do_trace=1; trace_modes+=("$2"); shift 2 ;;
         -h|--help) usage ;;
         *) usage ;;
     esac
@@ -451,14 +449,33 @@ trace_config=/data/misc/perfetto-configs/librepaint-trace.cfg
 trace_output=/data/misc/perfetto-traces/librepaint-trace.pftrace
 trace_pid=
 traced=0
-trace_stopped=0
 
-# The trace records the buffer lifecycle of the first (warm-up) hover run: the
+# The trace records the buffer lifecycle of the slots it covers: the
 # SurfaceFlinger layers, the atrace categories of the display path and the
-# per-layer frame timeline. The warm-up is not part of the metric, so the
-# dumpsys sampling does not disturb a measured run.
+# per-layer frame timeline. Perfetto ends on the configured duration, ten
+# seconds after the stylus plan, so no one kills the tracing process and the
+# device cannot panic inside a signal.
+plan_duration_ms() {
+    python3 - "$1" <<'PY'
+import json
+import sys
+total = 0.0
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line:
+            continue
+        entry = json.loads(line)
+        if entry.get("command") == "delay":
+            total += float(entry.get("duration", 0))
+print(int(total) + 10000)
+PY
+}
+
 start_trace() {
     local run_dir=$1
+    local trace_ms
+    trace_ms=$(plan_duration_ms "$run_dir/strokes.json")
     cat >"$run_dir/perfetto.cfg" <<EOF
 buffers { size_kb: 65536 }
 data_sources {
@@ -472,19 +489,21 @@ data_sources {
   }
 }
 data_sources { config { name: "android.surfaceflinger.frametimeline" } }
-duration_ms: 120000
+duration_ms: $trace_ms
 EOF
     "${adb_cmd[@]}" push "$run_dir/perfetto.cfg" "$trace_config" >/dev/null
     trace_pid=$("${adb_cmd[@]}" shell perfetto --txt -c "$trace_config" \
         -o "$trace_output" --background | tr -d '\r' | tail -n 1)
-    echo "   trace started: pid=$trace_pid"
+    echo "   trace started: pid=$trace_pid duration_ms=$trace_ms"
 }
 
-stop_trace() {
+# Wait for the configured duration to end the trace, then collect it. The
+# device-side loop looks at /proc, so this does not signal the process.
+finish_trace() {
     local run_dir=$1
     [[ -n "$trace_pid" ]] || return 0
-    "${adb_cmd[@]}" shell kill -TERM "$trace_pid" >/dev/null 2>&1 || true
-    sleep 3
+    "${adb_cmd[@]}" shell "while [ -d /proc/$trace_pid ]; do sleep 1; done" \
+        >/dev/null 2>&1 || true
     "${adb_cmd[@]}" pull "$trace_output" "$run_dir/perfetto.pftrace" >/dev/null 2>&1 || true
     "${adb_cmd[@]}" shell rm -f "$trace_output" >/dev/null 2>&1 || true
     trace_pid=
@@ -604,11 +623,15 @@ for slot in $(seq 1 "$total"); do
             if (( trace_all )) || { (( warmup == 1 )) && (( traced == 0 )); }; then
                 trace_this_run=1
             fi
+            for traced_mode in "${trace_modes[@]}"; do
+                if [[ "$condition" == "$traced_mode" ]]; then
+                    trace_this_run=1
+                fi
+            done
         fi
         if (( trace_this_run )); then
             start_trace "$run_dir"
             traced=1
-            trace_stopped=0
             traced_run=$run_dir
         fi
 
@@ -619,27 +642,27 @@ for slot in $(seq 1 "$total"); do
         if [[ "${traced_run:-}" == "$run_dir" ]]; then
             sleep 3
             sample_display_state "$run_dir"
-            if (( trace_seconds > 3 )); then
-                sleep $((trace_seconds - 3))
-                stop_trace "$run_dir"
-                trace_stopped=1
-            fi
         fi
         if ! wait "$uinput_pid"; then
-            stop_trace "$run_dir"
+            finish_trace "$run_dir"
             "${adb_cmd[@]}" logcat -d -s UINPUT:* >"$run_dir/uinput.log" 2>&1 || true
             "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
             echo "error: the stylus injection failed; see $run_dir" >&2
             exit 1
         fi
-        if [[ "${traced_run:-}" == "$run_dir" ]] && (( trace_stopped == 0 )); then
-            stop_trace "$run_dir"
+        if [[ "${traced_run:-}" == "$run_dir" ]]; then
+            finish_trace "$run_dir"
         fi
         sleep 2
 
         "${adb_cmd[@]}" pull "$device_files/latency.csv" "$run_dir/latency.csv" >/dev/null 2>&1 \
             || : >"$run_dir/latency.csv"
         "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+        # Keep the drawn frame before the app exits, so the result can show
+        # that the front buffer did not tear or drop the stroke.
+        if [[ "$condition" == "front-buffer" ]]; then
+            "${adb_cmd[@]}" exec-out screencap -p >"$run_dir/screen.png" 2>/dev/null || true
+        fi
         "${adb_cmd[@]}" shell am force-stop "$package"
 
         cat >"$run_dir/meta.txt" <<EOF
