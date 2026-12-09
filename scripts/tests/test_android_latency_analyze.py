@@ -604,6 +604,61 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertNotIn("input_to_scan", samples[0])
         self.assertNotIn("input_to_display_fence", samples[0])
 
+    def test_front_buffer_scan_rotates_the_row_into_the_panel(self):
+        directory = os.path.join(self.temp.name, "run-15")
+        rows = [
+            (90 * MS, "stroke_begin", 0, 0, 7),
+            (101 * MS, "android_ink_input", 100, 1400, 100 * MS),
+            (102 * MS, "paintgl_begin", 1752, 2800, 0),
+            (110 * MS, "front_gpu_finish", 100, 1400, 0),
+            (120 * MS, "android_vsync", 125 * MS, 0, 0),
+            (121 * MS, "android_vsync", 133.333 * MS, 0, 0),
+            (200 * MS, "qt_event", 4, 0, 0),
+        ]
+        write_run(directory, rows, {
+            "display": "1752x2800", "condition": "front-buffer", "warmup": "0"})
+        with open(os.path.join(directory, "surfaceflinger-during.txt"),
+                  "w", encoding="utf-8") as handle:
+            handle.write(
+                "  Layer [8958] SurfaceView[io.github.serika12345.librepaint"
+                ".reference/.ReferenceActivity](BLAST)#8958\n"
+                "           9 |            0 |     DEVICE |          0 |\n"
+                "   transform (ROT_270) (ROTATE TRANSLATE)\n"
+                "    0.0000  1.0000  0.0000\n"
+                "    -1.0000  0.0000  1752.0000\n"
+                "    0.0000  0.0000  1.0000\n"
+                "   layerStackSpace=ProjectionSpace{bounds=Rect(0, 0, 1752, 2800),"
+                " orientation=ROTATION_0}\n"
+                "   displaySpace=ProjectionSpace{bounds=Rect(0, 0, 2800, 1752),"
+                " orientation=ROTATION_270}\n"
+                "   activeMode={id=0, hwcId=0, resolution=2800x1752,"
+                " dpi=266.37x266.47}\n")
+        run = analyze_latency.load_run(directory)
+        self.assertIsNotNone(run["panel"])
+        self.assertEqual(run["panel"]["width"], 2800)
+        self.assertEqual(run["panel"]["height"], 1752)
+        self.assertEqual(run["panel"]["layer_width"], 1752)
+        self.assertEqual(run["panel"]["layer_height"], 2800)
+        run["composition_method"] = "overlay"
+        run["vsync_period_ms"] = 1000.0 / 120.0
+        run["display_frames"] = [
+            {"present_ns": 126 * MS, "duration_ns": int(1000.0 / 120.0 * MS),
+             "gpu_composition": 0},
+            {"present_ns": 134 * MS, "duration_ns": int(1000.0 / 120.0 * MS),
+             "gpu_composition": 0},
+        ]
+        samples = analyze_latency.front_buffer_samples(run)
+        self.assertEqual(len(samples), 1)
+        sample = samples[0]
+        self.assertAlmostEqual(sample["row_fraction"], 1652.0 / 1752.0)
+        self.assertAlmostEqual(sample["input_to_scan"], 25.0 + 1652.0 / 1752.0
+                               * 1000.0 / 120.0, places=4)
+        self.assertAlmostEqual(sample["input_to_scan_reverse"],
+                               25.0 + (1.0 - 1652.0 / 1752.0) * 1000.0 / 120.0,
+                               places=4)
+        self.assertAlmostEqual(sample["input_to_display_end"], 34.333333, places=4)
+        self.assertIsNone(analyze_latency.vsync_phase_ms(run))
+
 
 if __name__ == "__main__":
     unittest.main()

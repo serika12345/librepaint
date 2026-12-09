@@ -362,6 +362,98 @@ def load_display_frames(directory, trace_processor):
     return frames
 
 
+def load_hardware_vsyncs(directory, trace_processor):
+    """Return the panel hardware vsync marks of the perfetto trace.
+
+    The SurfaceFlinger atrace category records one slice per hardware vsync
+    (``VSYNC-sf`` and ``VSYNC-app``). An empty list means the recording has no
+    hardware vsync mark, in which case the Choreographer ``android_vsync``
+    marks are the only vsync clock.
+    """
+    trace = os.path.join(directory, "perfetto.pftrace")
+    if not trace_processor or not os.path.exists(trace):
+        return []
+    query = ("select to_monotonic(ts) as vsync_ns from slice "
+             "where lower(name) like '%vsync%' order by ts")
+    try:
+        completed = subprocess.run(
+            [trace_processor, "query", "--no-agent", "--quiet", trace, query],
+            capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if completed.returncode != 0:
+        return []
+    vsyncs = []
+    for row in csv.DictReader(io.StringIO(completed.stdout)):
+        try:
+            vsync_ns = int(row["vsync_ns"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if vsync_ns > 0:
+            vsyncs.append(vsync_ns)
+    return sorted(vsyncs)
+
+
+PANEL_TRANSFORM_RE = re.compile(
+    r"transform \(ROT_\d+\).*?\n"
+    r"\s*([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s*\n"
+    r"\s*([-0-9.]+)\s+([-0-9.]+)\s+([-0-9.]+)\s*\n")
+PANEL_SPACE_RE = re.compile(
+    r"(layerStackSpace|displaySpace)=ProjectionSpace"
+    r"\{bounds=Rect\((\d+), (\d+), (\d+), (\d+)\)")
+
+
+def panel_space(text, name):
+    """Return the width and height of one ProjectionSpace, or (0, 0)."""
+    for match in PANEL_SPACE_RE.finditer(text):
+        if match.group(1) == name:
+            return (int(match.group(4)) - int(match.group(2)),
+                    int(match.group(5)) - int(match.group(3)))
+    return (0, 0)
+
+
+def display_panel(directory):
+    """Return the mapping from the app's logical position to the panel.
+
+    ``dumpsys SurfaceFlinger`` prints the layer stack and the display space of
+    the active display. The layer stack is the app's logical orientation and
+    the display space is the panel's natural orientation. The transform matrix
+    between them rotates the drawn position into the panel coordinates. The
+    active mode resolution and the dpi give the panel's physical size, which
+    identifies the display space as the natural orientation because its long
+    side is horizontal. A missing state returns None and leaves the caller on
+    the logical orientation.
+    """
+    text = read_text(os.path.join(directory, "surfaceflinger-during.txt"))
+    matrix = PANEL_TRANSFORM_RE.search(text)
+    layer_width, layer_height = panel_space(text, "layerStackSpace")
+    width, height = panel_space(text, "displaySpace")
+    if matrix is None or width == 0 or height == 0:
+        return None
+    values = [float(value) for value in matrix.groups()]
+    dpi = re.search(r"dpi=([0-9.]+)x([0-9.]+)", text)
+    mode = re.search(r"activeMode=.*?resolution=(\d+)x(\d+)", text)
+    return {
+        "matrix": values,
+        "width": width,
+        "height": height,
+        "layer_width": layer_width,
+        "layer_height": layer_height,
+        "dpi": (float(dpi.group(1)), float(dpi.group(2))) if dpi else None,
+        "mode": (int(mode.group(1)), int(mode.group(2))) if mode else (width, height),
+        "physical_in": (
+            (width / float(dpi.group(1)), height / float(dpi.group(2)))
+            if dpi else None),
+    }
+
+
+def panel_point(panel, x, y):
+    """Return the panel position of a drawn logical position."""
+    values = panel["matrix"]
+    return (values[0] * x + values[1] * y + values[2],
+            values[3] * x + values[4] * y + values[5])
+
+
 def swaps_by_frame(run):
     """Map frame id -> swap time from the frame_swapped/android_frame_id pair."""
     swaps = run["frame_swaps"]
@@ -441,7 +533,10 @@ def load_run(directory):
     # SurfaceView layer and whether the shared buffer refreshes itself.
     run["composition"] = surfaceflinger_composition(directory)
     run["auto_refresh"] = front_buffer_auto_refresh(directory)
-    run["display_frames"] = load_display_frames(directory, find_trace_processor())
+    run["panel"] = display_panel(directory)
+    trace_processor = find_trace_processor()
+    run["display_frames"] = load_display_frames(directory, trace_processor)
+    run["hardware_vsyncs"] = load_hardware_vsyncs(directory, trace_processor)
     if run["display_frames"]:
         gpu = sum(1 for frame in run["display_frames"] if frame["gpu_composition"])
         run["composition_method"] = "gpu" if gpu > len(run["display_frames"]) / 2 \
@@ -457,6 +552,31 @@ def load_run(directory):
     run["vsync_period_ms"] = statistics.median(intervals) if intervals \
         else DISPLAY_PERIOD_MS
     return run
+
+
+def vsync_phase_ms(run):
+    """Return the median offset of the Choreographer vsync from the panel.
+
+    The offset is the nearest hardware vsync minus the ``android_vsync``
+    mark, wrapped into one period. None means the recording has no hardware
+    vsync mark, so the phase cannot be separated from the Choreographer clock.
+    """
+    hardware = run.get("hardware_vsyncs", [])
+    vsyncs = run.get("vsyncs", [])
+    period_ns = run.get("vsync_period_ms", DISPLAY_PERIOD_MS) * 1e6
+    if not hardware or not vsyncs or period_ns <= 0:
+        return None
+    offsets = []
+    for vsync in vsyncs:
+        index = bisect.bisect_left(hardware, vsync)
+        candidates = []
+        if index < len(hardware):
+            candidates.append(hardware[index] - vsync)
+        if index > 0:
+            candidates.append(hardware[index - 1] - vsync)
+        offset = min(candidates, key=abs)
+        offsets.append(((offset + period_ns / 2) % period_ns - period_ns / 2) / 1e6)
+    return statistics.median(offsets) if offsets else None
 
 
 def frame_for_swap(run, swap_time):
@@ -861,13 +981,20 @@ def front_buffer_samples(run):
     input before the frame's paintgl_begin and ends the GPU work at the
     front_gpu_finish mark after glFinish.
 
-    - input_to_display_fence: the first composited display frame whose present
-      time is at or after the finish, minus the kernel input time. This is the
-      composition estimate from the frame timeline of the perfetto trace.
+    - input_to_display_end: the first composited display frame whose end
+      (``ts`` plus ``dur``) is at or after the finish, minus the kernel input
+      time. For a front-buffer layer that bypasses composition this is an
+      upper reference, because the frame timeline follows the composited
+      frame instead of the direct scan.
+    - input_to_display_fence: the same with the frame start ``ts``. It stays
+      for the runs and tests recorded before the end-time estimate.
     - input_to_scan: the scan reaches the drawn row at the next vsync plus
       the row's share of one vsync period, minus the kernel input time. The
-      scan starts at the top at the vsync and reaches the bottom in one
-      period. Only runs whose layer the hardware overlay composes contribute.
+      drawn logical position is rotated into the panel's natural orientation
+      and the scan starts at the panel top row at the vsync and reaches the
+      bottom in one period. input_to_scan_reverse gives the bottom-to-top
+      scan of the same row. Only runs whose layer the hardware overlay
+      composes contribute.
     """
     events = run["events"]
     spans = contact_spans(events)
@@ -880,6 +1007,9 @@ def front_buffer_samples(run):
     vsyncs = run["vsyncs"]
     display_frames = run.get("display_frames", [])
     display_times = [frame["present_ns"] for frame in display_frames]
+    display_ends = [frame["present_ns"] + frame["duration_ns"]
+                    for frame in display_frames]
+    panel = run.get("panel")
     height = display_height(run)
     period_ns = run.get("vsync_period_ms", DISPLAY_PERIOD_MS) * 1e6
     overlay = run.get("composition_method") == "overlay"
@@ -916,11 +1046,31 @@ def front_buffer_samples(run):
             if fence - finish <= LINK_LIMIT_NS:
                 sample["input_to_display_fence"] = (fence - kernel_ns) / 1e6
                 sample["gpu_finish_to_display_fence"] = (fence - finish) / 1e6
+        end_index = bisect.bisect_left(display_ends, finish)
+        if end_index < len(display_ends):
+            end = display_ends[end_index]
+            if end - finish <= LINK_LIMIT_NS:
+                sample["input_to_display_end"] = (end - kernel_ns) / 1e6
+                sample["gpu_finish_to_display_end"] = (end - finish) / 1e6
+        x = finish_entry[1]
         row = finish_entry[2]
-        if overlay and height > 0 and 0 <= row <= height:
-            scan_ns = next_vsync + (row / height) * period_ns
+        if panel and panel["height"] > 0 and 0 <= row <= height:
+            _panel_x, panel_y = panel_point(panel, x, row)
+            fraction = panel_y / panel["height"]
+            panel_height = panel["height"]
+        elif height > 0 and 0 <= row <= height:
+            fraction = row / height
+            panel_height = height
+        else:
+            fraction = None
+        if overlay and fraction is not None:
+            scan_ns = next_vsync + fraction * period_ns
+            reverse_ns = next_vsync + (1.0 - fraction) * period_ns
             sample["input_to_scan"] = (scan_ns - kernel_ns) / 1e6
-            sample["row_fraction"] = row / height
+            sample["input_to_scan_reverse"] = (reverse_ns - kernel_ns) / 1e6
+            sample["row_fraction"] = fraction
+            sample["row_fraction_reverse"] = 1.0 - fraction
+            sample["panel_height"] = panel_height
         samples.append(sample)
     return samples
 
@@ -968,16 +1118,32 @@ def print_front_buffer(runs, group_env=""):
                    and run.get("vsync_period_ms")]
         method = ",".join("%s=%d" % item for item in sorted(methods.items()))
         period = statistics.median(periods) if periods else DISPLAY_PERIOD_MS
+        group_runs = [run for run in runs if run_group(run, group_env) == group]
+        panels = [run.get("panel") for run in group_runs if run.get("panel")]
+        panel = panels[0] if panels else None
+        if panel:
+            physical = panel.get("physical_in")
+            physical_text = "%.2fx%.2fin" % physical if physical else "-"
+            print("      panel=%dx%d layer=%dx%d physical=%s" % (
+                panel["width"], panel["height"],
+                panel["layer_width"], panel["layer_height"], physical_text))
+        phases = [vsync_phase_ms(run) for run in group_runs]
+        phases = [phase for phase in phases if phase is not None]
+        hardware = sum(1 for run in group_runs if run.get("hardware_vsyncs"))
+        phase_text = "%.3fms" % statistics.median(phases) if phases else "unavailable"
         print("   condition=%s present=%d/%d=%s per-run=%s samples=%d" % (
             group, entry["presented"], entry["frames"], rate_text,
             range_text, len(samples)))
         print("      hwc=%s method=%s trace_frames=%d vsync_period=%.3fms" % (
             composition, method, frames, period))
-        print("      auto_refresh=%s" % refresh)
+        print("      auto_refresh=%s hardware_vsync_runs=%d phase=%s" % (
+            refresh, hardware, phase_text))
         print("      %-30s %6s %8s %8s" % ("mark", "n", "p50", "p95"))
         for name in ("input_to_gpu_finish", "gpu_finish_to_next_vsync",
                      "input_to_next_vsync", "input_to_display_fence",
-                     "gpu_finish_to_display_fence", "input_to_scan"):
+                     "gpu_finish_to_display_fence", "input_to_display_end",
+                     "gpu_finish_to_display_end", "input_to_scan",
+                     "input_to_scan_reverse"):
             stat = analyze.describe([sample[name] for sample in samples
                                      if name in sample])
             if not stat.get("n"):
@@ -1001,21 +1167,42 @@ def front_buffer_medians(results, link, group_env=""):
     return values
 
 
+def ink_medians(results, condition, link="input_to_present", group_env=""):
+    """Return the per-run median of the contact ink samples of a condition.
+
+    The ink samples are the presented contact frames that pick up a new
+    projection update, so a frame that displays earlier content is left out.
+    This is the contact ink metric the front-buffer estimate is compared with.
+    """
+    values = []
+    for result in results:
+        if result["meta"].get("warmup") == "1":
+            continue
+        if group_of(result, group_env) != condition:
+            continue
+        stat = analyze.describe(result["ink"].get(link, []))
+        if stat["n"]:
+            values.append(stat["p50"])
+    return values
+
+
 def print_front_buffer_comparison(results, reference="swap-deadline", group_env=""):
     """Print the paired difference of the front-buffer estimates from the reference."""
-    base = all_input_medians(results, reference, "input_to_present", group_env)
+    base = ink_medians(results, reference, "input_to_present", group_env)
     if not base:
         return
-    print("## front-buffer estimates minus %s all-input input_to_present" % reference)
-    for link, label in (("input_to_display_fence", "composition"),
+    print("## front-buffer estimates minus %s contact ink input_to_present" % reference)
+    for link, label in (("input_to_display_end", "composition-end"),
+                        ("input_to_display_fence", "composition-start"),
                         ("input_to_next_vsync", "next-vsync"),
-                        ("input_to_scan", "scan")):
+                        ("input_to_scan", "scan"),
+                        ("input_to_scan_reverse", "scan-reverse")):
         other = front_buffer_medians(results, link, group_env)
         interval = perf_run.paired_interval(base, other)
         if interval is None:
             continue
         pairs = interval["pairs"]
-        print("   %-12s fb=%6.2f %s=%6.2f pairs=%d diff=%+6.2f "
+        print("   %-18s fb=%6.2f %s=%6.2f pairs=%d diff=%+6.2f "
               "ci=[%+6.2f, %+6.2f] %s" % (
                   label, statistics.median(other[:pairs]), reference,
                   statistics.median(base[:pairs]), pairs, interval["mean"],
