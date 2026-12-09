@@ -1029,7 +1029,7 @@ def paired_comparisons(results, modes, group_env="", groups=None):
     """
     if groups is None:
         groups = ("off", "on") if not group_env else ("0", "1")
-    first, second = groups
+    first, second = groups[:2]
     paired = {}
     for mode in modes:
         links = HOVER_LINKS if mode == "hover" else INK_LINKS

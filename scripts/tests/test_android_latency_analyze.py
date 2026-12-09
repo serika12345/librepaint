@@ -461,6 +461,25 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertEqual(
             analyze_latency.group_of(results[0], "LIBREPAINT_CANVAS_CHILD_WINDOW"), "1")
 
+    def test_paired_groups_keep_the_first_pair_when_more_are_given(self):
+        directories = []
+        for index, (window, latency) in enumerate(
+                (("1", 25), ("0", 21), ("1", 25), ("0", 21))):
+            directory = os.path.join(self.temp.name, "run-4%d" % index)
+            write_run(directory, hover_rows() + ink_stroke_rows(latency_ms=latency),
+                      meta(condition="off", prediction="0",
+                           **{"env.LIBREPAINT_CANVAS_CHILD_WINDOW": window}))
+            directories.append(directory)
+        results = [analyze_latency.collect(analyze_latency.load_run(directory))
+                   for directory in directories]
+        paired = analyze_latency.paired_comparisons(
+            results, ("ink",), "LIBREPAINT_CANVAS_CHILD_WINDOW",
+            ("0", "1", "2"))
+        interval = paired["ink"]["input_to_present"]
+        self.assertEqual(interval["pairs"], 2)
+        self.assertAlmostEqual(interval["off_median"], 21.0)
+        self.assertAlmostEqual(interval["on_median"], 25.0)
+
     def test_guard_detects_abort(self):
         logcat = "12-07 02:07:31.735 16918 16918 F libc: Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE)\n"
         with open(os.path.join(self.run_dir, "logcat.txt"), "w", encoding="utf-8") as handle:
