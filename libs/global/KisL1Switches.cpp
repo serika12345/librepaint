@@ -72,7 +72,7 @@ int readFramePacingMarginUs()
     return value >= 0 && value <= 16000 ? value : -1;
 }
 
-bool readFramePacingPullAtOnce()
+int readFramePacingPullAtOnce()
 {
     const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE").trimmed().toLower();
     if (value == "2") return 2;
