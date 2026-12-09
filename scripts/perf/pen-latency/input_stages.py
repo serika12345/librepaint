@@ -221,6 +221,7 @@ def run_stages(directory):
     no_pull = 0
     no_present = 0
     present_gap = []
+    present_call = []
     for point in points:
         inj = point["inject_ns"]
         crossed = point["crossed_ns"]
@@ -263,6 +264,7 @@ def run_stages(directory):
                         best = (distance, candidate)
             if best is not None:
                 present = present_times[best[1]]
+                present_call.append((present - swap) / 1e6)
                 stages["begin_present"].append((present - begin) / 1e6)
                 stages["present_display"].append((crossed - present) / 1e6)
                 estimate = presents[best[1]][1]
@@ -284,6 +286,7 @@ def run_stages(directory):
         "present_modes": present_modes(os.path.join(directory, "presentmon.csv")),
         "stages": {name: stats_of(values) for name, values in stages.items()},
         "present_gap": stats_of(present_gap),
+        "present_call": stats_of(present_call),
     }
     return result
 
