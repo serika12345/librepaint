@@ -4,8 +4,8 @@
 
 The runs come from scripts/perf/ipad-pen/run-ipad.sh with the probe
 application in reference mode (local.librepaint.pencilprobe with
--reference <mode>) as the measured application; run-reference.sh writes the
-sequence. A run directory holds probe.csv, inject.csv, capture.csv and the two
+-reference <mode>) as the measured application, one invocation per mode. A
+run directory holds probe.csv, inject.csv, capture.csv and the two
 clock-*.json calibrations.
 
 PenReference writes two kinds of probe rows:

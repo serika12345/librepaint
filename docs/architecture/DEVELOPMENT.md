@@ -1697,11 +1697,14 @@ LibrePaintの記録の点が計画より少ない場合に出る。
 iPadOSが許す最速のペン表示をLibrePaintと同じ取り込みと解析で測る。参照の4方式を試験用のアプリPencilProbeに組み込み、起動引数`-reference <mode>`で選ぶ。方式は`metal-immediate`、`metal-displaylink`、`metal-predicted`、`pencilkit`である。無料の開発プロファイルで実機に入るアプリは3つまでのため、参照のための別のアプリは作らない。`-reference`のない起動と`-flash`の起動では、従来のタッチの記録と時計の較正の動作を保つ。
 
 ```sh
-IPAD_DEVELOPMENT_TEAM=<チーム> scripts/perf/ipad-pen/run-reference.sh NAME OUT_DIR [計測する回数]
+IPAD_DEVELOPMENT_TEAM=<チーム> scripts/perf/ipad-pen/run-ipad.sh NAME RUNS OUT_DIR
+IPAD_DEVELOPMENT_TEAM=<チーム> IPAD_APP_BUNDLE=local.librepaint.pencilprobe \
+  IPAD_APP_ARGS='-reference metal-displaylink' SETTLE_SECONDS=4 \
+  scripts/perf/ipad-pen/run-ipad.sh NAME RUNS OUT_DIR
 python3 scripts/perf/ipad-pen/ipad_reference.py --json OUT_JSON OUT_DIR/NAME-*
 ```
 
-`run-reference.sh`では、LibrePaintと4方式を1ラウンドずつ交互に測り、暖機の1回に続けて既定で10回を測る。方式ごとの実行ディレクトリは`OUT_DIR/NAME-<日時>-<回>-<方式>`になる。`ipad_reference.py`では、方式ごとに`inject.csv`と`capture.csv`から入力から表示までを求め、`ref_commit`の行がある方式では入力から描画の受け渡しまでと、受け渡しから表示までに分ける。`pencilkit`では描画の受け渡しの時刻を記録しないため、この2つを記録なしとする。取り込みは1秒あたり60回なので、表示の時刻には最大16.7ミリ秒の量子化が入る。
+`run-ipad.sh`の1回の呼び出しでは、1つのアプリだけを測る。LibrePaintは既定の起動引数で測り、参照の方式は`IPAD_APP_BUNDLE`と`IPAD_APP_ARGS`で選ぶ。方式ごとに呼び出しを分け、巡ごとに始めの対象をずらす。`ipad_reference.py`では、方式ごとに`inject.csv`と`capture.csv`から入力から表示までを求め、`ref_commit`の行がある方式では入力から描画の受け渡しまでと、受け渡しから表示までに分ける。`pencilkit`では描画の受け渡しの時刻を記録しないため、この2つを記録なしとする。取り込みは1秒あたり60回なので、表示の時刻には最大16.7ミリ秒の量子化が入る。
 
 計測するアプリがPencilProbe自身の回では、時計の較正の点滅で同じアプリが終了する。そのため、点滅のバンドル識別子と計測するアプリのバンドル識別子が一致する回では、線の前の点滅を起動の前に置き、記録を線の後の点滅の前に回収する。LibrePaintの回では順序を変えない。
 
