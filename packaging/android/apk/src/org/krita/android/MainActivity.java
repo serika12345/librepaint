@@ -23,6 +23,7 @@ import android.os.Bundle;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.MotionPredictor;
@@ -175,10 +176,13 @@ public class MainActivity extends QtActivity {
     }
 
     /**
-     * Asks the platform to deliver the stylus events of a stroke as soon as
-     * they arrive instead of batching them to the display period. The request
-     * is made on the view that hosts Qt's window, whose input channel carries
-     * the touch and hover events. View.requestUnbufferedDispatch needs API 30.
+     * Asks the platform to deliver the stylus events of an interaction as soon
+     * as they arrive instead of batching them to the display period. The
+     * MotionEvent overload accepts only ACTION_DOWN and ACTION_MOVE, so it
+     * ignores the hover events that reach the activity as generic motion. The
+     * source overload holds the request until it is cleared, so the activity
+     * sets it when a stylus interaction starts and clears it when that
+     * interaction ends. View.requestUnbufferedDispatch needs API 30.
      */
     private void requestUnbufferedInput(MotionEvent event) {
         if (Build.VERSION.SDK_INT < 30 || event.getPointerCount() == 0) {
@@ -189,7 +193,12 @@ public class MainActivity extends QtActivity {
             return;
         }
         final int action = event.getActionMasked();
-        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_HOVER_ENTER) {
+        final boolean start = action == MotionEvent.ACTION_DOWN
+                || action == MotionEvent.ACTION_HOVER_ENTER;
+        final boolean end = action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL
+                || action == MotionEvent.ACTION_HOVER_EXIT;
+        if (!start && !end) {
             return;
         }
         if (!JNIWrappers.androidUnbufferedInputEnabled()) {
@@ -197,7 +206,8 @@ public class MainActivity extends QtActivity {
         }
         final View target = qtTouchView();
         if (target != null) {
-            target.requestUnbufferedDispatch(event);
+            target.requestUnbufferedDispatch(
+                    start ? InputDevice.SOURCE_STYLUS : InputDevice.SOURCE_CLASS_NONE);
         }
     }
 
