@@ -9,6 +9,7 @@ logic can be tested without a device.
 Usage:
   plan.py slots CONDITIONS RUNS
   plan.py slot SLOT CONDITIONS
+  plan.py alternate SLOT RUNS REVERSE_HALF
   plan.py stop FAILURES
   plan.py complete CONDITIONS RUNS GOOD_ON GOOD_OFF
 
@@ -17,6 +18,10 @@ Usage:
 - slot prints "CONDITION PREDICTION WARMUP" for one slot. With both
   conditions the measured slots alternate off/on after the warm-up, so a
   guarded re-run keeps the same slot and the same condition.
+- alternate prints the 0/1 index of the value that --alternate uses in one
+  slot. The warm-up uses the first value; the measured slots alternate in
+  slot order. REVERSE_HALF=1 flips the order after the first half of the
+  measured slots, so the second half measures the second value first.
 - stop exits 0 when the number of failed runs is more than 3.
 - complete exits 0 when each requested condition has RUNS guarded runs.
 """
@@ -45,6 +50,17 @@ def slot_assignment(slot, conditions):
     return "off", 0, 1 if slot == 1 else 0
 
 
+def alternate_index(slot, runs, reverse_half):
+    """Return the 0/1 index of the alternate value of a 1-based slot."""
+    if slot <= 1:
+        return 0
+    measured = slot - 2
+    index = measured % 2
+    if reverse_half and measured >= runs // 2:
+        index = 1 - index
+    return index
+
+
 def should_stop(failures):
     return failures > MAX_FAILURES
 
@@ -67,6 +83,9 @@ def main(argv):
     if command == "slot" and len(argv) == 4:
         condition, prediction, warmup = slot_assignment(int(argv[2]), argv[3])
         print("%s %d %d" % (condition, prediction, warmup))
+        return 0
+    if command == "alternate" and len(argv) == 5:
+        print(alternate_index(int(argv[2]), int(argv[3]), int(argv[4]) != 0))
         return 0
     if command == "stop" and len(argv) == 3:
         return 0 if should_stop(int(argv[2])) else 1

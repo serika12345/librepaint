@@ -34,6 +34,17 @@ class LatencyPlanTest(unittest.TestCase):
         self.assertEqual(plan.slot_assignment(1, "off"), ("off", 0, 1))
         self.assertEqual(plan.slot_assignment(2, "off"), ("off", 0, 0))
 
+    def test_alternate_order_reverses_halfway(self):
+        indexes = [plan.alternate_index(slot, 20, True)
+                   for slot in range(1, 22)]
+        self.assertEqual(indexes[0], 0)
+        self.assertEqual(indexes[1:11], [0, 1, 0, 1, 0, 1, 0, 1, 0, 1])
+        self.assertEqual(indexes[11:21], [1, 0, 1, 0, 1, 0, 1, 0, 1, 0])
+
+        steady = [plan.alternate_index(slot, 20, False)
+                  for slot in range(1, 22)]
+        self.assertEqual(steady[1:], [slot % 2 for slot in range(20)])
+
     def test_stop_after_more_than_three_failures(self):
         self.assertFalse(plan.should_stop(0))
         self.assertFalse(plan.should_stop(3))
