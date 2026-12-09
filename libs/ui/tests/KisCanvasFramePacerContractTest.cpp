@@ -77,6 +77,26 @@ struct Issue {
     int reason;
 };
 
+// Feeds the pacer the frame id that the presentation layer reserved for the
+// frame being composed and the newest frame whose latch time the probe has
+// reported.
+struct LatchFeed {
+    quint64 composingFrameId = 0;
+    bool haveSample = false;
+    KisCanvasFramePacer::LatchSample sample;
+
+    void install(KisCanvasFramePacer &pacer)
+    {
+        pacer.setComposingFrameIdHandler([this] { return composingFrameId; });
+        pacer.setLatchSampleHandler(
+            [this](KisCanvasFramePacer::LatchSample *out) {
+                if (!haveSample) return false;
+                *out = sample;
+                return true;
+            });
+    }
+};
+
 // Leaves the pacer with one stroke budget sample of budgetNs, measured from a
 // pull to a projection update, and with no timer behind.
 bool measureStrokeBudget(KisCanvasFramePacer &pacer, KisFramePullClock *clock,
@@ -189,8 +209,9 @@ private Q_SLOTS:
     void androidFramePeriodIsTheMedianOfTheRecentDifferences();
     void androidFramePeriodSkipsACallbackThatMissedFrames();
     void earliestDeadlineSkipsTheOnesTheFrameCannotMeet();
-    void previousFrameBeforeItsDeadlineIsJudgedLatched();
-    void lateSwapHoldsTheFrameUntilTheNextDeadline();
+    void latchDelayOverHalfAPeriodShowsBacklog();
+    void latchedFrameKeepsTheIssue();
+    void backloggedLatchHoldsTheNextIssueOnce();
     void frameWithoutADeadlineKeepsTheIssueTime();
 };
 
@@ -1188,23 +1209,55 @@ void KisCanvasFramePacerContractTest::earliestDeadlineSkipsTheOnesTheFrameCannot
     QCOMPARE(earliestDeadlineIndex(unordered, 3, 1'000'000, 2), 1);
 }
 
-void KisCanvasFramePacerContractTest::previousFrameBeforeItsDeadlineIsJudgedLatched()
+void KisCanvasFramePacerContractTest::latchDelayOverHalfAPeriodShowsBacklog()
+{
+    const qint64 period = 8'333'333;
+    const qint64 deadline = 1'000'000'000;
+
+    // A latch at the deadline keeps the frame on time.
+    const LatchBacklogDecision onTime =
+        judgeLatchBacklog(deadline, deadline, period);
+    QCOMPARE(onTime.delayNs, qint64(0));
+    QVERIFY(!onTime.backlog);
+
+    // Half a period late still belongs to the aimed refresh.
+    QVERIFY(!judgeLatchBacklog(deadline + period / 2, deadline, period).backlog);
+
+    // One nanosecond over half a period means the frame waited for the next
+    // refresh.
+    const LatchBacklogDecision late =
+        judgeLatchBacklog(deadline + period / 2 + 1, deadline, period);
+    QVERIFY(late.backlog);
+    QCOMPARE(late.delayNs, period / 2 + 1);
+
+    // An early latch is not a backlog.
+    QVERIFY(!judgeLatchBacklog(deadline - 5'000'000, deadline, period).backlog);
+
+    // The threshold follows the current period: 5 ms is over half of 120 Hz
+    // and under half of 60 Hz.
+    QVERIFY(judgeLatchBacklog(deadline + 5'000'000, deadline, 8'333'333).backlog);
+    QVERIFY(!judgeLatchBacklog(deadline + 5'000'000, deadline, 16'666'666).backlog);
+}
+
+void KisCanvasFramePacerContractTest::latchedFrameKeepsTheIssue()
 {
     auto state = std::make_shared<TimingState>();
     state->manualClock = true;
     state->manualNowNs = 1'000'000'000;
+    LatchFeed feed;
     KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    feed.install(pacer);
 
     QVector<qint64> issuedVBlanks;
     connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
         issuedVBlanks.append(pacer.lastIssuedVBlankNs());
         if (issuedVBlanks.size() == 1) {
-            // The canvas composes and swaps the frame before the deadline it
-            // aimed at, so the next decision finds it latched. The GPU sample
-            // keeps the paint budget at its initial value for the next target.
-            state->manualNowNs = 1'012'000'000;
+            // The first frame swapped and the probe reported its latch time
+            // inside the aimed refresh.
+            feed.composingFrameId = 41;
             pacer.notifyFrameComposing();
-            pacer.notifyFrameGpuDone(3'000'000);
+            feed.sample = {41, 1'025'000'000};
+            feed.haveSample = true;
         }
     });
 
@@ -1217,8 +1270,8 @@ void KisCanvasFramePacerContractTest::previousFrameBeforeItsDeadlineIsJudgedLatc
     QCOMPARE(issuedVBlanks.size(), 1);
     QCOMPARE(issuedVBlanks[0], qint64(1'020'000'000));
 
-    // The next request comes after that deadline; the pacer issues it for the
-    // following blank instead of holding it.
+    // A latch 5 ms after the 1.020 s deadline is under the 10 ms half period,
+    // so the next update is issued for the following blank.
     state->manualNowNs = 1'025'000'000;
     pacer.requestFrame();
     wait.restart();
@@ -1226,54 +1279,69 @@ void KisCanvasFramePacerContractTest::previousFrameBeforeItsDeadlineIsJudgedLatc
         runEventLoop(5);
     }
     QCOMPARE(issuedVBlanks.size(), 2);
-    QCOMPARE(issuedVBlanks[1], issuedVBlanks[0] + periodNs);
+    QCOMPARE(issuedVBlanks[1], qint64(1'040'000'000));
 }
 
-void KisCanvasFramePacerContractTest::lateSwapHoldsTheFrameUntilTheNextDeadline()
+void KisCanvasFramePacerContractTest::backloggedLatchHoldsTheNextIssueOnce()
 {
     auto state = std::make_shared<TimingState>();
     state->manualClock = true;
-    state->manualNowNs = 1'030'000'000;
+    state->manualNowNs = 1'000'000'000;
+    LatchFeed feed;
     KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    feed.install(pacer);
 
     QVector<qint64> issuedVBlanks;
+    int issues = 0;
     connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        ++issues;
         issuedVBlanks.append(pacer.lastIssuedVBlankNs());
-        if (issuedVBlanks.size() == 1) {
-            // The swap comes after the deadline, so the compositor takes it at
-            // the following deadline; the next issue is held for it. The GPU
-            // sample keeps the paint budget at its initial value.
-            state->manualNowNs = 1'045'000'000;
+        if (issues == 1) {
+            feed.composingFrameId = 41;
             pacer.notifyFrameComposing();
-            pacer.notifyFrameGpuDone(3'000'000);
+            // The latch came 10.001 ms after the aimed deadline, over half of
+            // the 20 ms period: the queue still held that frame.
+            feed.sample = {41, 1'030'001'000};
+            feed.haveSample = true;
+        } else if (issues == 2) {
+            feed.composingFrameId = 42;
+            pacer.notifyFrameComposing();
+            feed.sample = {42, 1'070'001'000};
+            feed.haveSample = true;
         }
     });
 
     pacer.requestFrame();
     QElapsedTimer wait;
     wait.start();
-    while (issuedVBlanks.isEmpty() && wait.elapsed() < 1000) {
+    while (issuedVBlanks.size() < 1 && wait.elapsed() < 1000) {
         runEventLoop(5);
     }
     QCOMPARE(issuedVBlanks.size(), 1);
-    QCOMPARE(issuedVBlanks[0], qint64(1'040'000'000));
+    QCOMPARE(issuedVBlanks[0], qint64(1'020'000'000));
 
-    // The request arrives so late that its issue time is now: the pacer holds
-    // this attempt for the deadline, and the update leaves for the blank after
-    // it once the clock has passed that deadline.
-    state->manualNowNs = 1'052'000'000;
+    // The next update is held for the blank whose issue the backlog reaches.
+    state->manualNowNs = 1'025'000'000;
     pacer.requestFrame();
-    runEventLoop(5);
+    runEventLoop(20);
     QCOMPARE(issuedVBlanks.size(), 1);
 
-    state->manualNowNs = 1'070'000'000;
+    // The same latch time cannot hold a second issue: the hold waits for a
+    // frame swapped after it. This attempt issues for the following blank.
+    state->manualNowNs = 1'055'000'000;
     wait.restart();
     while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
         runEventLoop(5);
     }
-
     QCOMPARE(issuedVBlanks.size(), 2);
-    QCOMPARE(issuedVBlanks[1], qint64(1'080'000'000));
+    QCOMPARE(issuedVBlanks[1], qint64(1'060'000'000));
+
+    // The frame swapped after the hold reports a latch past its deadline, so
+    // the next issue is held again.
+    state->manualNowNs = 1'075'000'000;
+    pacer.requestFrame();
+    runEventLoop(30);
+    QCOMPARE(issuedVBlanks.size(), 2);
 }
 
 void KisCanvasFramePacerContractTest::frameWithoutADeadlineKeepsTheIssueTime()
