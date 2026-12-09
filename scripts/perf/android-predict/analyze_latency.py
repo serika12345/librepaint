@@ -830,7 +830,12 @@ def print_front_buffer(runs, group_env=""):
 
 
 def print_deadline_landing(runs, group_env=""):
-    """Print how many swaps arrived at or before the requested present."""
+    """Print how many swaps arrived at or before the requested present.
+
+    The reference app records the requested present just before the swap, so
+    this figure does not tell whether a frame met its deadline. The chosen
+    FrameTimeline deadline is the figure for that decision.
+    """
     grouped = collections.OrderedDict()
     for run in runs:
         if run["meta"].get("warmup") == "1":
@@ -850,7 +855,7 @@ def print_deadline_landing(runs, group_env=""):
         entry["frames"] += len(run["frame_ids"])
     if not grouped:
         return
-    print("## swap before the requested present")
+    print("## swap before the requested present (not a deadline check)")
     for group, entry in grouped.items():
         fraction = entry["landed"] / entry["total"] if entry["total"] else 0.0
         print("   condition=%-16s landed=%d/%d=%.3f chosen_timeline=%d/%d" % (
