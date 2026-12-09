@@ -455,8 +455,8 @@ traced=0
 # per-layer frame timeline. Perfetto ends on the configured duration, ten
 # seconds after the stylus plan, so no one kills the tracing process and the
 # device cannot panic inside a signal.
-plan_duration_ms() {
-    python3 - "$1" <<'PY'
+plan_millis() {
+    python3 - "$1" "$2" <<'PY'
 import json
 import sys
 total = 0.0
@@ -468,14 +468,14 @@ with open(sys.argv[1], encoding="utf-8") as handle:
         entry = json.loads(line)
         if entry.get("command") == "delay":
             total += float(entry.get("duration", 0))
-print(int(total) + 10000)
+print(int(total) + int(sys.argv[2]))
 PY
 }
 
 start_trace() {
     local run_dir=$1
     local trace_ms
-    trace_ms=$(plan_duration_ms "$run_dir/strokes.json")
+    trace_ms=$(plan_millis "$run_dir/strokes.json" 10000)
     cat >"$run_dir/perfetto.cfg" <<EOF
 buffers { size_kb: 65536 }
 data_sources {
@@ -642,6 +642,14 @@ for slot in $(seq 1 "$total"); do
         if [[ "${traced_run:-}" == "$run_dir" ]]; then
             sleep 3
             sample_display_state "$run_dir"
+            # The front buffer is visible while the app renders every vsync.
+            # Capture 65 % into the plan, inside the strokes, before the app
+            # goes idle and the compositor shows its own blank buffer again.
+            measured_s=$(($(plan_millis "$run_dir/strokes.json" 0) * 65 / 100000))
+            if (( measured_s > 3 )); then
+                sleep $((measured_s - 3))
+            fi
+            "${adb_cmd[@]}" exec-out screencap -p >"$run_dir/screen-during.png" 2>/dev/null || true
         fi
         if ! wait "$uinput_pid"; then
             finish_trace "$run_dir"
@@ -661,7 +669,7 @@ for slot in $(seq 1 "$total"); do
         # Keep the drawn frame before the app exits, so the result can show
         # that the front buffer did not tear or drop the stroke.
         if [[ "$condition" == "front-buffer" ]]; then
-            "${adb_cmd[@]}" exec-out screencap -p >"$run_dir/screen.png" 2>/dev/null || true
+            "${adb_cmd[@]}" exec-out screencap -p >"$run_dir/screen-after.png" 2>/dev/null || true
         fi
         "${adb_cmd[@]}" shell am force-stop "$package"
 
