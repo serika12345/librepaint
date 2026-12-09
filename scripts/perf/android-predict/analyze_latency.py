@@ -1612,7 +1612,7 @@ def main():
         print_stages(selected, args.group_env)
     print_deadline_landing(selected, args.group_env)
     print_front_buffer(selected, args.group_env)
-    print_front_buffer_comparison(selected, "swap-deadline", args.group_env)
+    print_front_buffer_comparison(results, "swap-deadline", args.group_env)
     paired = paired_comparisons(
         results, ("hover", "ink", "stroke_start", "contact_move"),
         args.group_env, groups)
