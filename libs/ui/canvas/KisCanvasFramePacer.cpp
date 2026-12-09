@@ -76,6 +76,12 @@ constexpr qint64 prepareLeadNs = 3'000'000;
 // The number of recent issued frames whose deadlines the pacer keeps for the
 // latch times that arrive one or two refreshes later.
 constexpr int frameDeadlineWindow = 32;
+// The probe reports a latch time one or two refreshes after the swap, so a
+// record whose target is within this many periods still describes the queue
+// the next issue meets. A record from before a gap between strokes is older
+// and says nothing about the frame about to be queued (andgate2: about 31
+// periods).
+constexpr qint64 latchBacklogWindowPeriods = 2;
 
 // armTimer() counts whole milliseconds and drops the remainder of the wait.
 // The pull and the issue must be planned on that same grid.
@@ -790,6 +796,13 @@ bool KisCanvasFramePacer::judgeNewestLatch(quint64 *frameId, qint64 *delayNs,
     }
     const qint64 deadlineNs = frameDeadlineNs(sample.frameId);
     if (deadlineNs <= 0) return false;
+
+    // A record from before a gap between strokes names the queue state of that
+    // earlier stroke, not the frame this issue is about to queue. Use the
+    // record only when its target is within the latch window; otherwise issue
+    // without holding.
+    const qint64 recordAgeNs = m_timing->nowNs() - deadlineNs;
+    if (recordAgeNs > m_periodNs * latchBacklogWindowPeriods) return false;
 
     const LatchBacklogDecision decision =
         judgeLatchBacklog(sample.latchNs, deadlineNs, m_periodNs);

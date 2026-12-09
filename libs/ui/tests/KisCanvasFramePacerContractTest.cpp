@@ -214,6 +214,7 @@ private Q_SLOTS:
     void latchDelayOverHalfAPeriodShowsBacklog();
     void latchedFrameKeepsTheIssue();
     void backloggedLatchHoldsTheNextIssueOnce();
+    void latchRecordOlderThanTwoPeriodsDoesNotHoldTheIssue();
     void frameWithoutADeadlineKeepsTheIssueTime();
 };
 
@@ -1439,6 +1440,58 @@ void KisCanvasFramePacerContractTest::backloggedLatchHoldsTheNextIssueOnce()
     state->manualNowNs = 1'075'000'000;
     pacer.requestFrame();
     runEventLoop(30);
+    QCOMPARE(issuedVBlanks.size(), 2);
+}
+
+void KisCanvasFramePacerContractTest::latchRecordOlderThanTwoPeriodsDoesNotHoldTheIssue()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    LatchFeed feed;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    feed.install(pacer);
+
+    QVector<qint64> issuedVBlanks;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        issuedVBlanks.append(pacer.lastIssuedVBlankNs());
+    });
+
+    // The first frame aims at 1.020 s; its latch arrives 10.001 ms late, over
+    // half the period, so the record shows a backlog.
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlanks.size() < 1 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 1);
+    QCOMPARE(issuedVBlanks[0], qint64(1'020'000'000));
+    feed.composingFrameId = 41;
+    pacer.notifyFrameComposing();
+    feed.sample = {41, 1'030'001'000};
+    feed.haveSample = true;
+
+    // A stroke starts 41 ms after that target, more than two 20 ms periods.
+    // The newest latch record names the stroke before the gap, so the first
+    // issue must not be held for it.
+    state->manualNowNs = 1'061'000'000;
+    pacer.requestFrame();
+    wait.restart();
+    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(issuedVBlanks[1], qint64(1'080'000'000));
+
+    // A frame swapped after that issue reports a backlog within the window,
+    // so the next issue is held for it.
+    feed.composingFrameId = 42;
+    pacer.notifyFrameComposing();
+    feed.sample = {42, 1'090'001'000};
+    state->manualNowNs = 1'095'000'000;
+    pacer.requestFrame();
+    runEventLoop(20);
     QCOMPARE(issuedVBlanks.size(), 2);
 }
 
