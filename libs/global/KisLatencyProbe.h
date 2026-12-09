@@ -79,7 +79,8 @@ class QCoreApplication;
  * OpenGL canvas, 2 for the OpenGL child window canvas and 3 for the QPainter
  * canvas). canvas_backend_fallback records a switch to the QPainter canvas
  * (extra = 1 when the platform reports no OpenGL support, 2 when OpenGL
- * initialization returned OPENGL_FAILED).
+ * initialization returned OPENGL_FAILED). opengl_shader_failure records the
+ * display shader compilation failure that disables the OpenGL canvas.
  *
  * The renderer choice and its first frame check are recorded because
  * selectSurfaceConfig() runs before the usage logger is initialized, so a

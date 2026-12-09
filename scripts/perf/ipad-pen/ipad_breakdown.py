@@ -46,6 +46,12 @@ With several directories the script prints, for every interval, the per-run
 median, the median of those medians, the per-run P95 and the median of those
 P95 values.
 
+A run counts only when the canvas ran on OpenGL: canvas_backend must be 1 or 2
+and no opengl_shader_failure mark may be present. Otherwise the script names
+the runs on stderr and exits with status 1, because the QPainter canvas does
+not have the pen input path these intervals split and accepts no option to
+include it.
+
 Usage: ipad_breakdown.py [--json OUT] RUN_DIR [RUN_DIR ...]
 """
 
@@ -94,6 +100,14 @@ DISPATCH_GAP_NS = 100_000
 # A Qt move closer than this to the previous one is the second event of the
 # same dispatch turn; a longer interval waits for the next display frame.
 MOVE_BURST_MS = 4.0
+# canvas_backend values of the OpenGL canvas: 1 is the QOpenGLWidget canvas and
+# 2 the OpenGL child window canvas (libs/ui/canvas/kis_canvas2.cpp). The value 3
+# is the QPainter canvas, which does not run the pen input path this script
+# splits.
+OPENGL_CANVAS_BACKENDS = (1, 2)
+# Marks that make a run unusable: a shader compilation failure disables the
+# OpenGL canvas and switches the run to QPainter.
+ANOMALY_EVENTS = ("opengl_shader_failure",)
 
 
 def load_calibration(directory):
@@ -382,7 +396,34 @@ def run_breakdown(directory):
             "frame_swapped_interval": describe_ms(swap_intervals),
         },
         "batching": batching(events),
+        "canvas_backend": [int(entry[1])
+                           for entry in events.get("canvas_backend", [])],
+        "anomaly_counts": {name: len(events.get(name, []))
+                           for name in ANOMALY_EVENTS},
     }
+
+
+def run_anomalies(run):
+    """Reasons a run cannot be measured, one message per condition.
+
+    A run measures the OpenGL canvas only when canvas_backend is 1 or 2 and no
+    shader compilation failure disabled OpenGL during the run.
+    """
+    anomalies = []
+    backends = run.get("canvas_backend") or []
+    if not backends:
+        anomalies.append("canvas_backend 記録なし")
+    outside = [value for value in backends
+               if value not in OPENGL_CANVAS_BACKENDS]
+    if outside:
+        anomalies.append("canvas_backend=%s"
+                         % ",".join(str(value) for value in outside))
+    counts = run.get("anomaly_counts") or {}
+    for name in ANOMALY_EVENTS:
+        count = counts.get(name, 0)
+        if count:
+            anomalies.append("%s %d件" % (name, count))
+    return anomalies
 
 
 def merge_ms(per_run):
@@ -531,6 +572,13 @@ def format_report(summary):
         lines.append("  ink   input_to_capture n=%d p50=%s p95=%s" % (
             ink.get("n", 0), format_value(ink.get("p50")),
             format_value(ink.get("p95"))))
+        backends = ",".join(str(value)
+                            for value in run.get("canvas_backend") or [])
+        counts = run.get("anomaly_counts") or {}
+        lines.append("  canvas_backend %s %s" % (
+            backends or "記録なし",
+            " ".join("%s %d" % (name, counts.get(name, 0))
+                     for name in ANOMALY_EVENTS)))
     for kind in ("hover", "ink"):
         intervals = summary["intervals"][kind]
         if not intervals:
@@ -560,7 +608,12 @@ def main(argv=None):
             json.dump(summary, handle, indent=1, ensure_ascii=False)
             handle.write("\n")
     print(format_report(summary))
-    return 0
+    anomalies = ["run %d %s: %s" % (number, run["name"], message)
+                 for number, run in enumerate(runs, 1)
+                 for message in run_anomalies(run)]
+    for line in anomalies:
+        print("異常: " + line, file=sys.stderr)
+    return 1 if anomalies else 0
 
 
 if __name__ == "__main__":

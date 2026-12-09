@@ -5,11 +5,12 @@ The iPad breakdown maps the probe clock of the iPad through the iOS uptime
 that ios_pencil_sample rows carry and the flash calibration of the Mac clock.
 These tests replay a synthetic run with known interval times and check that the
 six ink intervals come back unchanged, that a missing mark is reported as
-unrecorded, and that the clock shift uses the row with the smallest dispatch
-delay.
+unrecorded, that the clock shift uses the row with the smallest dispatch
+delay, and that a run without the OpenGL canvas exits with status 1.
 """
 
 import importlib.util
+import io
 import json
 import os
 import tempfile
@@ -66,6 +67,20 @@ def write_probe(directory, offsets):
         handle.write("time,event,x,y,extra,thread\n")
         for time, name, extra in rows:
             handle.write("%d,%s,0.00,0.00,%d,1\n" % (time, name, extra))
+
+
+def add_backend_rows(directory, backend=None, failures=0):
+    """Append the canvas_backend mark and opengl_shader_failure rows."""
+    rows = []
+    if backend is not None:
+        rows.append((BASE_MAC_NS, "canvas_backend", backend))
+    for index in range(failures):
+        rows.append((BASE_MAC_NS + 1000 * (index + 1),
+                     "opengl_shader_failure", 1.0))
+    with open(os.path.join(directory, "probe.csv"), "a",
+              encoding="utf-8") as handle:
+        for time, name, x in rows:
+            handle.write("%d,%s,%.2f,0.00,0,1\n" % (time, name, x))
 
 
 def samples(count=20):
@@ -290,6 +305,57 @@ class DisplayTest(unittest.TestCase):
         self.assertAlmostEqual(
             run["auxiliary"]["qt_tablet_move_to_projection_update"]["median_ms"],
             2.5, places=3)
+
+
+class AnomalyTest(unittest.TestCase):
+    """The exit status names runs that did not use the OpenGL canvas."""
+
+    def run_main(self, backend, failures=0):
+        directory = tempfile.mkdtemp()
+        write_clock(directory)
+        write_probe(directory, FULL_OFFSETS)
+        add_backend_rows(directory, backend, failures)
+        stderr = io.StringIO()
+        with mock.patch.object(ipad_breakdown.capture_analyze, "frame_samples",
+                               return_value=(None, None, None, samples())), \
+                mock.patch("sys.stdout", new_callable=io.StringIO), \
+                mock.patch("sys.stderr", stderr):
+            code = ipad_breakdown.main([directory])
+        return code, stderr.getvalue()
+
+    def test_both_opengl_canvases_pass(self):
+        for backend in ipad_breakdown.OPENGL_CANVAS_BACKENDS:
+            code, stderr = self.run_main(backend)
+            self.assertEqual(code, 0, msg=backend)
+            self.assertEqual(stderr, "", msg=backend)
+
+    def test_qpainter_canvas_fails(self):
+        code, stderr = self.run_main(3)
+        self.assertEqual(code, 1)
+        self.assertIn("canvas_backend=3", stderr)
+
+    def test_missing_canvas_backend_fails(self):
+        code, stderr = self.run_main(None)
+        self.assertEqual(code, 1)
+        self.assertIn("canvas_backend 記録なし", stderr)
+
+    def test_shader_failure_fails_on_the_opengl_canvas(self):
+        code, stderr = self.run_main(2, failures=2)
+        self.assertEqual(code, 1)
+        self.assertIn("opengl_shader_failure 2件", stderr)
+
+    def test_run_keeps_the_backend_and_the_failure_count(self):
+        directory = tempfile.mkdtemp()
+        write_clock(directory)
+        write_probe(directory, FULL_OFFSETS)
+        add_backend_rows(directory, 1, failures=1)
+        with mock.patch.object(ipad_breakdown.capture_analyze, "frame_samples",
+                               return_value=(None, None, None, samples())):
+            run = ipad_breakdown.run_breakdown(directory)
+        self.assertEqual(run["canvas_backend"], [1])
+        self.assertEqual(run["anomaly_counts"], {"opengl_shader_failure": 1})
+        report = ipad_breakdown.format_report(ipad_breakdown.summarize([run]))
+        self.assertIn("canvas_backend 1 opengl_shader_failure 1", report)
 
 
 class SyntheticRunTest(unittest.TestCase):
