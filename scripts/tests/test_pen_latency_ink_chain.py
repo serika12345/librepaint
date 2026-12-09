@@ -49,9 +49,11 @@ def write_capture(path, frames):
 
 def write_presents(path, presents):
     with open(path, "w", encoding="ascii") as handle:
-        handle.write("TimeInQPC,MsUntilDisplayed\n")
+        handle.write("TimeInQPC,MsUntilDisplayed,MsRenderPresentLatency,"
+                     "PresentMode,MsGPUTime,MsGPUBusy,MsGPULatency,MsGPUWait\n")
         for present, until in presents:
-            handle.write("%d,%s\n" % (present, until))
+            handle.write("%d,%s,2.00,Composed: Copy with GPU GDI,3.50,3.20,2.00,0.10\n"
+                         % (present, until))
 
 
 def write_inject(path, samples):
@@ -192,6 +194,15 @@ class InkChainTest(unittest.TestCase):
     def test_present_difference_is_positive(self):
         self.assertEqual(len(self.run["present_difference_ms"]), 2)
         self.assertTrue(all(value > 0.0 for value in self.run["present_difference_ms"]))
+
+    def test_present_gpu_completion(self):
+        first = self.run["chains"][0]
+        self.assertEqual(first["present_mode"], "Composed: Copy with GPU GDI")
+        self.assertAlmostEqual(first["swap_gpu"], 1.94, places=2)
+        self.assertAlmostEqual(first["gpu_target"], 6.49, places=2)
+        self.assertAlmostEqual(first["swap_target"], 8.43, places=2)
+        self.assertAlmostEqual(first["present_gpu_time"], 3.50, places=2)
+        self.assertAlmostEqual(first["present_display_target"], 21.51, places=2)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,9 @@ MsUntilDisplayed two refreshes after the captured display change, so that
 column cannot time the ink. PresentMon still identifies the present that
 carries the frame (its TimeInQPC is within a millisecond of frame_swapped);
 the script reports the difference between its display estimate and the
-captured display change.
+captured display change. MsRenderPresentLatency gives the time from the
+Present() call to GPU completion (the same column is named
+MsUntilRenderComplete in PresentMon 1.x), and MsGPUTime its GPU work.
 
 Steady motion is the span from the first to the last stroke_dirty_issued of
 a stroke. Chain rows are the pulls from one refresh before the first dirty
@@ -87,8 +89,23 @@ def load_capture(path, frequency):
     return sorted(times)
 
 
+def float_or_none(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def offset_ticks(origin, milliseconds, frequency):
+    """Probe ticks from ``origin`` after ``milliseconds``, or None."""
+    value = float_or_none(milliseconds)
+    if value is None:
+        return None
+    return origin + int(round(value * frequency / 1000.0))
+
+
 def load_presents(path, frequency):
-    """(present time, display estimate or None) in probe ticks, by time."""
+    """PresentMon rows in probe ticks, by the Present() call time."""
     presents = []
     with open(path, encoding="utf-8-sig") as handle:
         for row in csv.DictReader(handle):
@@ -96,13 +113,21 @@ def load_presents(path, frequency):
                 present = int(row["TimeInQPC"])
             except (KeyError, TypeError, ValueError):
                 continue
-            until = row.get("MsUntilDisplayed")
-            try:
-                display = present + int(round(float(until) * frequency / 1000.0))
-            except (TypeError, ValueError):
-                display = None
-            presents.append((present, display))
-    presents.sort()
+            render = row.get("MsRenderPresentLatency")
+            if float_or_none(render) is None:
+                render = row.get("MsUntilRenderComplete")
+            presents.append({
+                "present": present,
+                "display": offset_ticks(present, row.get("MsUntilDisplayed"),
+                                        frequency),
+                "gpu": offset_ticks(present, render, frequency),
+                "mode": row.get("PresentMode"),
+                "gpu_time": float_or_none(row.get("MsGPUTime")),
+                "gpu_busy": float_or_none(row.get("MsGPUBusy")),
+                "gpu_latency": float_or_none(row.get("MsGPULatency")),
+                "gpu_wait": float_or_none(row.get("MsGPUWait")),
+            })
+    presents.sort(key=lambda entry: entry["present"])
     return presents
 
 
@@ -206,8 +231,9 @@ def analyze_run(directory):
     tick_ns = 1_000_000_000.0 / frequency
     capture = load_capture(os.path.join(directory, "capture.csv"), frequency)
     presents = load_presents(os.path.join(directory, "presentmon.csv"), frequency)
-    present_times = [row[0] for row in presents]
-    present_display = {present: display for present, display in presents}
+    present_times = [row["present"] for row in presents]
+    present_rows = {row["present"]: row for row in presents}
+    present_limit = PRESENT_LIMIT_NS * frequency // 1_000_000_000
     grid = fit_vsync_grid(events.get("dwm_timing", []))
     if grid is None:
         raise SystemExit("%s: no vertical-blank grid" % directory)
@@ -278,13 +304,17 @@ def analyze_run(directory):
         swap = first_at_or_after(swapped, end)
         if swap is None:
             continue
-        present = nearest(present_times, swap, PRESENT_LIMIT_NS)
-        present_shown = present_display.get(present) if present is not None else None
+        present = nearest(present_times, swap, present_limit)
+        present_row = present_rows.get(present) if present is not None else None
+        present_shown = present_row["display"] if present_row is not None else None
         displayed = first_at_or_after(capture, end)
         if displayed is None or displayed - end > DISPLAY_LIMIT_REFRESHES * period:
             continue
 
         target_issue = pull_issue(issues, time, target)
+        issue_target = (target_issue[0] + target_issue[1] * 10.0
+                        if target_issue is not None else target)
+        gpu = present_row["gpu"] if present_row is not None else None
         late = projected is None or target_issue is None or projected > target_issue[0]
         pickup = None
         pickup_distance = None
@@ -329,6 +359,21 @@ def analyze_run(directory):
             "end_swap": (swap - end) * tick_ns / 1e6,
             "swap_display": (displayed - swap) * tick_ns / 1e6,
             "swap_present": None if present is None else (present - swap) * tick_ns / 1e6,
+            "present_mode": present_row["mode"] if present_row is not None else None,
+            "swap_gpu": None if gpu is None else (gpu - swap) * tick_ns / 1e6,
+            "gpu_target": None if gpu is None else (issue_target - gpu) * tick_ns / 1e6,
+            "swap_target": (issue_target - swap) * tick_ns / 1e6,
+            "present_gpu_time": (present_row["gpu_time"]
+                                 if present_row is not None else None),
+            "present_gpu_busy": (present_row["gpu_busy"]
+                                 if present_row is not None else None),
+            "present_gpu_latency": (present_row["gpu_latency"]
+                                    if present_row is not None else None),
+            "present_gpu_wait": (present_row["gpu_wait"]
+                                 if present_row is not None else None),
+            "present_display_target": (
+                None if present_shown is None
+                else (present_shown - issue_target) * tick_ns / 1e6),
             "begin_display": (displayed - begin) * tick_ns / 1e6,
             "pull_display": (displayed - time) * tick_ns / 1e6,
             "target_distance": (target - time) * tick_ns / 1e6,
@@ -582,6 +627,10 @@ def summarize(runs):
     present = [value for run in runs for value in run["present_difference_ms"]]
     swap_present = [row["swap_present"] for row in chains if row["swap_present"] is not None]
     present_matched = len(swap_present)
+    swap_gpu = [row["swap_gpu"] for row in chains if row["swap_gpu"] is not None]
+    gpu_target = [row["gpu_target"] for row in chains if row["gpu_target"] is not None]
+    present_modes = collections.Counter(
+        row["present_mode"] for row in chains if row["present_mode"] is not None)
     uploads = collections.Counter()
     for run in runs:
         uploads.update(run["issue_uploads"])
@@ -649,6 +698,12 @@ def summarize(runs):
             "swap_present_p90": percentile(swap_present, 0.90) if swap_present else None,
             "difference_p50": percentile(present, 0.50) if present else None,
             "difference_p90": percentile(present, 0.90) if present else None,
+            "modes": dict(present_modes),
+            "swap_gpu_p50": percentile(swap_gpu, 0.50) if swap_gpu else None,
+            "gpu_target_p05": percentile(gpu_target, 0.05) if gpu_target else None,
+            "gpu_target_p50": percentile(gpu_target, 0.50) if gpu_target else None,
+            "gpu_target_p95": percentile(gpu_target, 0.95) if gpu_target else None,
+            "gpu_after_target": sum(1 for value in gpu_target if value < 0),
         },
     }
 
@@ -677,6 +732,13 @@ def print_report(run, summary):
         print("  %-16s n %4d  p50 %6.2f  p90 %6.2f  p99 %6.2f"
               % (name, values["n"], values["p50"], values["p90"], values["p99"]))
     print("  display vs target: %s" % summary["delta"])
+    present_summary = summary["present"]
+    print("  present modes: %s, GPU after target %d of %d"
+          % (present_summary["modes"], present_summary["gpu_after_target"],
+             present_summary["matched"]))
+    print("  swap->GPU p50 %s ms, GPU->target p05/p50/p95 %s/%s/%s ms"
+          % (present_summary["swap_gpu_p50"], present_summary["gpu_target_p05"],
+             present_summary["gpu_target_p50"], present_summary["gpu_target_p95"]))
     print("  late causes: %s" % summary["late_causes"])
     print("  late pickup paths: %s" % summary["late_pickup_paths"])
     print("  late projection pickup paths: %s" % summary["late_projection_pickup_paths"])
