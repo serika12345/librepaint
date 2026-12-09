@@ -440,6 +440,8 @@ EOF
         done
         if [[ -n "$alternate_name" ]]; then
             printf 'alternate=%s\n' "$alternate_name" >>"$run_dir/meta.txt"
+            printf 'alternate_value=%s\n' "${alternate_values[$alternate_index]}" \
+                >>"$run_dir/meta.txt"
         fi
 
         guard_status=0
@@ -488,4 +490,10 @@ fi
 python3 "$here/analyze_latency.py" "$result"/run-* --json "$result/summary.json" \
     >"$result/summary.txt"
 cat "$result/summary.txt"
+if [[ -n "$alternate_name" ]]; then
+    python3 "$here/analyze_latency.py" "$result"/run-* \
+        --group-env "$alternate_name" \
+        --group-values "${alternate_values[0]},${alternate_values[1]}" \
+        --summary-grouped "$result" >/dev/null
+fi
 echo "pass: $result (failures=$failures)"
