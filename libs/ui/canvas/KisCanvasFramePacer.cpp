@@ -801,8 +801,10 @@ bool KisCanvasFramePacer::judgeNewestLatch(quint64 *frameId, qint64 *delayNs,
     // earlier stroke, not the frame this issue is about to queue. Use the
     // record only when its target is within the latch window; otherwise issue
     // without holding.
-    const qint64 recordAgeNs = m_timing->nowNs() - deadlineNs;
-    if (recordAgeNs > m_periodNs * latchBacklogWindowPeriods) return false;
+    if (KisL1Switches::androidLatchGateFresh()) {
+        const qint64 recordAgeNs = m_timing->nowNs() - deadlineNs;
+        if (recordAgeNs > m_periodNs * latchBacklogWindowPeriods) return false;
+    }
 
     const LatchBacklogDecision decision =
         judgeLatchBacklog(sample.latchNs, deadlineNs, m_periodNs);

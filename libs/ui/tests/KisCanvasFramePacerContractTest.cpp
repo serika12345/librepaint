@@ -181,6 +181,7 @@ private Q_SLOTS:
         // keeps its first value for the process. Set it before any pacer reads
         // it; the slots below drive the deadline judgement through the clock.
         qputenv("LIBREPAINT_ANDROID_LATCH_GATE", "1");
+        qputenv("LIBREPAINT_ANDROID_LATCH_GATE_FRESH", "1");
     }
 
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
