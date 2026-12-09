@@ -65,9 +65,9 @@ KRITAGLOBAL_EXPORT int framePacing();
 KRITAGLOBAL_EXPORT int framePacingMarginUs();
 /// Ink in-app delay: start the stroke update as soon as a point arrives
 /// while the projection update is idle (LIBREPAINT_FRAME_PACING_EAGER_STROKE,
-/// 0 or 1); 1 is the new behaviour and 0 keeps the pull on its timer. The
-/// switch compares the two behaviours on one build. Removal condition: as
-/// framePacing().
+/// 0 or 1); 1 starts the update immediately and the default 0 keeps the pull
+/// on its timer. The switch compares the two behaviours on one build.
+/// Removal condition: as framePacing().
 KRITAGLOBAL_EXPORT bool framePacingEagerStroke();
 
 namespace Detail

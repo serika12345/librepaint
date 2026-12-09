@@ -102,9 +102,8 @@ int readFramePacingMarginUs()
 
 bool readFramePacingEagerStroke()
 {
-    if (!isSet("LIBREPAINT_FRAME_PACING_EAGER_STROKE")) return true;
     const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE").trimmed().toLower();
-    return !(value == "0" || value == "false" || value == "off" || value == "no");
+    return value == "1";
 }
 
 }
