@@ -69,13 +69,13 @@ class QCoreApplication;
  * android_compose_gpu_finished and android_present_missing (all frame marks
  * carry the frame id in x and the timestamp in y, in nanoseconds).
  * pacer_issue (x = microseconds until the vertical blank it aims at, y = the
- * latch judgement of the previous frame: 0 no judgement, 1 judged latched,
- * 2 judged unlatched but issued at the hold limit, extra = the issue reason)
- * marks every paced issue. pacer_skip_unlatched (x = the consecutive hold,
- * y = the issue reason, extra = nanoseconds from now until the deadline that
- * decided the hold) is written when the frame pacer holds a frame because the
- * FrameTimeline deadline of the buffer that the previous frame swapped has
- * not passed.
+ * frame id used for the latch judgement, 0 when none, extra = that frame's
+ * latch delay in nanoseconds, 0 when none) marks every paced issue.
+ * pacer_skip_unlatched (x = the consecutive hold, y = the issue reason,
+ * extra = the latch delay of the frame that showed the backlog) is written
+ * when the frame pacer holds a frame because the newest reported latch time
+ * came more than half a refresh period after the deadline that frame aimed
+ * at.
  *
  * On Windows the child window canvas presents through a DXGI flip swap chain
  * when that path is available. dxgi_present_path records the choice once

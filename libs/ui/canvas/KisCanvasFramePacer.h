@@ -78,6 +78,22 @@ public:
 KRITAUI_EXPORT int earliestDeadlineIndex(const qint64 *deadlineNs, int count,
                                          qint64 readyNs, int fallback);
 
+/// The delay of a frame's reported latch time from the FrameTimeline deadline
+/// it aimed at, and whether that delay exceeds half a refresh period. A
+/// positive delay means the compositor latched the frame after its deadline.
+struct LatchBacklogDecision {
+    qint64 delayNs = 0;
+    bool backlog = false;
+};
+
+/// Compares the latch time of one frame with the deadline it aimed at. The
+/// frame missed its vertical blank when the delay is more than half of
+/// @p periodNs, so the compositor still had that frame queued when the next
+/// one was issued.
+KRITAUI_EXPORT LatchBacklogDecision judgeLatchBacklog(qint64 latchNs,
+                                                      qint64 deadlineNs,
+                                                      qint64 periodNs);
+
 /**
  * Paces the canvas frames to the display refresh (Issue #108, 2026-12-03).
  *
@@ -148,6 +164,26 @@ public:
      */
     void setIssuePreparationHandler(std::function<void()> handler);
 
+    /// One swapped frame whose composition latch time has arrived.
+    struct LatchSample {
+        quint64 frameId = 0;
+        qint64 latchNs = 0;
+    };
+    /**
+     * Where the pacer reads the newest frame whose composition latch time has
+     * arrived. The Android canvas points it at the presentation probe; the
+     * contract test installs its own. No handler means the pacer never holds
+     * a frame for the latch.
+     */
+    void setLatchSampleHandler(std::function<bool(LatchSample *)> handler);
+    /**
+     * The frame id that the presentation layer reserved for the frame being
+     * composed, or 0 when it is unknown. The pacer records the deadline that
+     * frame aims at under this id, so a latch time that arrives later can be
+     * compared with it.
+     */
+    void setComposingFrameIdHandler(std::function<quint64()> handler);
+
     qint64 paintBudgetNs() const;
     qint64 strokeBudgetNs() const;
     /// The recent timer-only pull wake lateness (now minus the pull's timer
@@ -203,12 +239,15 @@ private:
     bool eventLoopIdleAt(qint64 deadlineNs) const;
     void addPullWakeSample(qint64 latenessNs, bool timerOnly);
     int timerOnlySampleCount() const;
-    /// The deadline by which the compositor latches the frame swapped last,
-    /// from the swap time and the FrameTimeline deadline it aimed at. A frame
-    /// swapped before its deadline is latched at that deadline; one swapped
-    /// after it waits for the following deadline. Zero when no frame with a
-    /// deadline has been swapped.
-    qint64 previousLatchDeadlineNs() const;
+    /// Records the deadline that the frame @p frameId aims at, so its latch
+    /// time can be judged when eglGetFrameTimestampsANDROID reports it.
+    void recordFrameDeadline(quint64 frameId, qint64 deadlineNs);
+    /// The deadline that the frame @p frameId aimed at, or 0 when the pacer
+    /// did not issue that frame.
+    qint64 frameDeadlineNs(quint64 frameId) const;
+    /// Judges the newest frame whose latch time has arrived. Returns false
+    /// when no newer latch time exists or its deadline is unknown.
+    bool judgeNewestLatch(quint64 *frameId, qint64 *delayNs, bool *backlog);
     /// The pull's whole-millisecond timer delay: as many milliseconds before
     /// the issue's real fire time as the stroke budget and the pull lead need,
     /// rounded down. A negative delay means the issue has too few whole
@@ -235,15 +274,27 @@ private:
     QTimer m_prepareTimer;
     std::function<bool()> m_projectionPickupHandler;
     std::function<void()> m_issuePreparationHandler;
+    std::function<bool(LatchSample *)> m_latchSampleHandler;
+    std::function<quint64()> m_composingFrameIdHandler;
 
     /// The deadline that the frame issued last aimed at, 0 when it aimed at
-    /// none. notifyFrameComposing() moves it into the swap record.
+    /// none. notifyFrameComposing() stores it for that frame's id.
     qint64 m_issueDeadlineNs = 0;
-    /// When the frame swapped last was handed to the compositor and the
-    /// deadline it aimed at, with the refresh period at that time.
-    qint64 m_lastSwapTimeNs = 0;
-    qint64 m_lastSwapDeadlineNs = 0;
-    qint64 m_lastSwapPeriodNs = 0;
+    /// One frame id and the deadline it aimed at.
+    struct FrameDeadline {
+        quint64 frameId;
+        qint64 deadlineNs;
+    };
+    /// The recent issued frames whose latch times may still arrive.
+    QVector<FrameDeadline> m_frameDeadlines;
+    /// The frame composed last; frames with a greater id were swapped after
+    /// it.
+    quint64 m_lastComposedFrameId = 0;
+    /// The newest frame whose latch time the pacer has judged.
+    quint64 m_lastJudgedFrameId = 0;
+    /// The frame composed last when an issue was held; the next hold waits
+    /// until a frame swapped after it reports its latch time.
+    quint64 m_skipFrameIdFloor = 0;
 
     bool m_pending = false;
     /// True while issueRequested() reaches the canvas, so a skip reported

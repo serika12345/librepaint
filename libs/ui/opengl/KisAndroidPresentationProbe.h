@@ -83,6 +83,23 @@ quint64 frameSwapped();
 /// Pending while the latch timestamp is EGL_TIMESTAMP_PENDING_ANDROID and
 /// Unknown when the probe tracks no surface or the query fails.
 LatchState lastSwapLatchState();
+
+/// The composition latch time of one swapped frame, in CLOCK_MONOTONIC
+/// nanoseconds.
+struct LatchTime {
+    quint64 frameId;
+    qint64 latchNs;
+};
+
+/// The frame id that aboutToCompose() reserved for the frame being composed.
+/// It is valid after aboutToCompose() and before frameSwapped(), and 0 when
+/// the probe tracks no surface or the extension is unavailable.
+quint64 reservedFrameId();
+
+/// The newest swapped frame whose composition latch time
+/// eglGetFrameTimestampsANDROID has reported. Returns false while no latch
+/// time has arrived.
+bool latestLatchTime(LatchTime *sample);
 }
 
 #endif // KIS_ANDROID_PRESENTATION_PROBE_H

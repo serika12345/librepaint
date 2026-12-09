@@ -127,6 +127,19 @@ public:
         return completed;
     }
 
+    quint64 reservedFrameId()
+    {
+        return m_reserved;
+    }
+
+    bool latestLatchTime(KisAndroidPresentationProbe::LatchTime *sample)
+    {
+        if (m_lastLatchFrameId == 0) return false;
+        sample->frameId = m_lastLatchFrameId;
+        sample->latchNs = m_lastLatchNs;
+        return true;
+    }
+
     KisAndroidPresentationProbe::LatchState lastSwapLatchState()
     {
         using KisAndroidPresentationProbe::LatchState;
@@ -320,10 +333,20 @@ private:
             EGLnsecsANDROID values[TimestampCount] = {};
             const EGLBoolean ok = m_getFrameTimestamps(m_display, m_surface, pending.frameId,
                                                         TimestampCount, TimestampNames, values);
-            if (ok == EGL_TRUE && hasTimestamp(values[0])) {
-                recordFrame(pending.frameId, values);
-                m_pending.removeAt(index);
-                continue;
+            if (ok == EGL_TRUE) {
+                // The latch time can arrive before the display present time.
+                // Keep it as soon as it is reported so the pacer judges the
+                // newest latched frame instead of waiting another refresh for
+                // the present time.
+                if (hasTimestamp(values[1])) {
+                    m_lastLatchFrameId = pending.frameId;
+                    m_lastLatchNs = qint64(values[1]);
+                }
+                if (hasTimestamp(values[0])) {
+                    recordFrame(pending.frameId, values);
+                    m_pending.removeAt(index);
+                    continue;
+                }
             }
 
             if (pending.firstSeenMs == 0) pending.firstSeenMs = now;
@@ -379,6 +402,9 @@ private:
     quint64 m_reserved = 0;
     /// The frame id that frameSwapped() reported last.
     quint64 m_lastSwappedId = 0;
+    /// The newest frame whose composition latch time has arrived.
+    quint64 m_lastLatchFrameId = 0;
+    qint64 m_lastLatchNs = 0;
     QList<Pending> m_pending;
 };
 
@@ -404,6 +430,16 @@ quint64 frameSwapped()
 KisAndroidPresentationProbe::LatchState lastSwapLatchState()
 {
     return probe().lastSwapLatchState();
+}
+
+quint64 reservedFrameId()
+{
+    return probe().reservedFrameId();
+}
+
+bool latestLatchTime(LatchTime *sample)
+{
+    return probe().latestLatchTime(sample);
 }
 } // namespace KisAndroidPresentationProbe
 

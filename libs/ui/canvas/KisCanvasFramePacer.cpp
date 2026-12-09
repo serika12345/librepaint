@@ -30,6 +30,8 @@
 #include <android/looper.h>
 #include <dlfcn.h>
 #include <time.h>
+
+#include "opengl/KisAndroidPresentationProbe.h"
 #endif
 
 namespace
@@ -71,9 +73,9 @@ constexpr qint64 maximumPullLeadNs = 2'000'000;
 // lock duration once dxgi_lock records the early and the in-issue cases
 // separately in the measurement logs.
 constexpr qint64 prepareLeadNs = 3'000'000;
-// The pacer holds at most this many issues in a row for a buffer that the
-// compositor has not latched yet; the third attempt issues regardless.
-constexpr int maxUnlatchedSkips = 2;
+// The number of recent issued frames whose deadlines the pacer keeps for the
+// latch times that arrive one or two refreshes later.
+constexpr int frameDeadlineWindow = 32;
 
 // armTimer() counts whole milliseconds and drops the remainder of the wait.
 // The pull and the issue must be planned on that same grid.
@@ -410,6 +412,15 @@ int earliestDeadlineIndex(const qint64 *deadlineNs, int count, qint64 readyNs,
     return chosen >= 0 ? chosen : fallback;
 }
 
+LatchBacklogDecision judgeLatchBacklog(qint64 latchNs, qint64 deadlineNs,
+                                       qint64 periodNs)
+{
+    LatchBacklogDecision decision;
+    decision.delayNs = latchNs - deadlineNs;
+    decision.backlog = periodNs > 0 && decision.delayNs * 2 > periodNs;
+    return decision;
+}
+
 void KisFramePeriodTracker::addFrameTimeNs(qint64 frameTimeNs)
 {
     if (m_hasFrame) {
@@ -523,6 +534,20 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     KisFramePullClock *clock = KisFramePullClock::instance();
     clock->addPacingCanvas();
     connect(clock, &KisFramePullClock::strokesBecameActive, this, &KisCanvasFramePacer::schedule);
+#ifdef Q_OS_ANDROID
+    // The compositor reports the latch time through
+    // eglGetFrameTimestampsANDROID one or two refreshes after the swap. The
+    // pacer learns the frame id when the canvas composes and judges the latch
+    // afterwards from that reported time.
+    m_composingFrameIdHandler = &KisAndroidPresentationProbe::reservedFrameId;
+    m_latchSampleHandler = [](LatchSample *sample) {
+        KisAndroidPresentationProbe::LatchTime latch;
+        if (!KisAndroidPresentationProbe::latestLatchTime(&latch)) return false;
+        sample->frameId = latch.frameId;
+        sample->latchNs = latch.latchNs;
+        return true;
+    };
+#endif
 }
 
 KisCanvasFramePacer::~KisCanvasFramePacer()
@@ -569,6 +594,18 @@ void KisCanvasFramePacer::setIssuePreparationHandler(std::function<void()> handl
     }
 }
 
+void KisCanvasFramePacer::setLatchSampleHandler(
+    std::function<bool(LatchSample *)> handler)
+{
+    m_latchSampleHandler = std::move(handler);
+}
+
+void KisCanvasFramePacer::setComposingFrameIdHandler(
+    std::function<quint64()> handler)
+{
+    m_composingFrameIdHandler = std::move(handler);
+}
+
 void KisCanvasFramePacer::notifyProjectionUpdated()
 {
     if (!m_pullTimeNs) return;
@@ -596,11 +633,17 @@ void KisCanvasFramePacer::notifyFrameComposing()
     const qint64 elapsed = now - m_issueTimeNs;
     m_issueTimeNs = 0;
     // The compositor latches this frame at the FrameTimeline deadline it aimed
-    // at, or at the following deadline when the swap came after it. Keep the
-    // swap time and that deadline; the next issue judges the latch from them.
-    m_lastSwapTimeNs = now;
-    m_lastSwapDeadlineNs = m_issueDeadlineNs;
-    m_lastSwapPeriodNs = m_periodNs;
+    // at, or later when the swap came after it. Keep the deadline under the
+    // frame id; the probe reports the latch time one or two refreshes later.
+    if (m_composingFrameIdHandler) {
+        const quint64 frameId = m_composingFrameIdHandler();
+        if (frameId != 0) {
+            m_lastComposedFrameId = frameId;
+            if (m_issueDeadlineNs > 0) {
+                recordFrameDeadline(frameId, m_issueDeadlineNs);
+            }
+        }
+    }
     if (m_periodNs <= 0 || elapsed < m_periodNs) {
         addSample(m_paintSamples, elapsed);
     }
@@ -718,13 +761,43 @@ qint64 KisCanvasFramePacer::lastIssuedVBlankNs() const
     return m_issuedForNs;
 }
 
-qint64 KisCanvasFramePacer::previousLatchDeadlineNs() const
+qint64 KisCanvasFramePacer::frameDeadlineNs(quint64 frameId) const
 {
-    if (m_lastSwapDeadlineNs <= 0) return 0;
-    if (m_lastSwapTimeNs < m_lastSwapDeadlineNs) {
-        return m_lastSwapDeadlineNs;
+    for (auto it = m_frameDeadlines.crbegin(); it != m_frameDeadlines.crend(); ++it) {
+        if (it->frameId == frameId) return it->deadlineNs;
+        if (it->frameId < frameId) break;
     }
-    return m_lastSwapDeadlineNs + m_lastSwapPeriodNs;
+    return 0;
+}
+
+void KisCanvasFramePacer::recordFrameDeadline(quint64 frameId, qint64 deadlineNs)
+{
+    if (m_frameDeadlines.size() >= frameDeadlineWindow) {
+        m_frameDeadlines.removeFirst();
+    }
+    m_frameDeadlines.append(FrameDeadline{frameId, deadlineNs});
+}
+
+bool KisCanvasFramePacer::judgeNewestLatch(quint64 *frameId, qint64 *delayNs,
+                                           bool *backlog)
+{
+    if (!m_latchSampleHandler || m_periodNs <= 0) return false;
+
+    LatchSample sample;
+    if (!m_latchSampleHandler(&sample)) return false;
+    if (sample.frameId == 0 || sample.frameId <= m_lastJudgedFrameId) {
+        return false;
+    }
+    const qint64 deadlineNs = frameDeadlineNs(sample.frameId);
+    if (deadlineNs <= 0) return false;
+
+    const LatchBacklogDecision decision =
+        judgeLatchBacklog(sample.latchNs, deadlineNs, m_periodNs);
+    m_lastJudgedFrameId = sample.frameId;
+    *frameId = sample.frameId;
+    *delayNs = decision.delayNs;
+    *backlog = decision.backlog;
+    return true;
 }
 
 qint64 KisCanvasFramePacer::lastPullPlannedNs() const
@@ -952,29 +1025,28 @@ void KisCanvasFramePacer::onPickupTimer()
 
 void KisCanvasFramePacer::issue(IssueReason reason)
 {
-    const qint64 decisionNow = m_timing->nowNs();
-
-    // The compositor latches the buffer that the previous issue swapped at its
-    // FrameTimeline deadline, or at the following deadline when the swap came
-    // after it. The pacer knows the swap time and that deadline, so it judges
-    // the latch from them; the presentation probe's latch time arrives after
-    // the decision and cannot answer it. A frame issued before the previous
-    // one is known to be latched leaves one buffer queued for another refresh,
-    // and its swap waits that refresh for the latch. Hold the update for the
-    // following vertical blank instead of dropping it; two holds in a row
-    // bound the wait, and a frame without a deadline changes nothing.
-    qint64 latchDeadlineNs = 0;
+    // The presentation probe reports the composition latch time one or two
+    // refreshes after the swap. Compare the newest reported latch time with
+    // the FrameTimeline deadline that frame aimed at. A delay over half a
+    // refresh period means the compositor still had that frame queued, so one
+    // more frame leaves two buffers waiting and the next swap waits a whole
+    // refresh. Hold this update for one blank, then wait for the latch time
+    // of a frame swapped after the hold before holding again.
+    quint64 judgedFrameId = 0;
+    qint64 latchDelayNs = 0;
+    bool backlog = false;
+    bool judged = false;
     if (reason != NoDisplayTiming && KisL1Switches::androidLatchGate()) {
-        latchDeadlineNs = previousLatchDeadlineNs();
+        judged = judgeNewestLatch(&judgedFrameId, &latchDelayNs, &backlog);
     }
-    const bool judgedUnlatched =
-        latchDeadlineNs > 0 && decisionNow <= latchDeadlineNs;
-    if (judgedUnlatched && m_unlatchedSkips < maxUnlatchedSkips) {
+    const bool swappedAfterHold = judgedFrameId > m_skipFrameIdFloor;
+    if (judged && backlog && swappedAfterHold) {
         ++m_unlatchedSkips;
         // x = the consecutive hold this issue is, y = the issue reason,
-        // extra = nanoseconds from now until the deadline that decided it.
+        // extra = the latch delay of the frame that showed the backlog.
         KisLatencyProbe::mark("pacer_skip_unlatched", double(m_unlatchedSkips),
-                              double(reason), latchDeadlineNs - decisionNow);
+                              double(reason), latchDelayNs);
+        m_skipFrameIdFloor = m_lastComposedFrameId;
         m_issueTimer.stop();
         m_prepareTimer.stop();
         m_pending = true;
@@ -1007,14 +1079,12 @@ void KisCanvasFramePacer::issue(IssueReason reason)
     }
 
     // x = microseconds until the vertical blank the update is meant for,
-    // y = the latch judgement of the previous frame (0 no judgement, 1
-    // latched, 2 unlatched but issued at the hold limit); extra = the issue
-    // reason.
-    const double latchJudgement =
-        latchDeadlineNs == 0 ? 0.0 : (judgedUnlatched ? 2.0 : 1.0);
+    // y = the frame id used for the latch judgement (0 when none), extra =
+    // that frame's latch delay in nanoseconds (0 when none).
     KisLatencyProbe::mark("pacer_issue",
                           double(m_targetVBlankNs - now) / 1000.0,
-                          latchJudgement, reason);
+                          judged ? double(judgedFrameId) : 0.0,
+                          judged ? latchDelayNs : 0);
     m_issuing = true;
     Q_EMIT issueRequested(reason);
     m_issuing = false;
