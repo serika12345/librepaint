@@ -25,7 +25,7 @@ usage() {
     cat >&2 <<'EOF'
 usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--package ID] [--conditions both|on|off] [--out DIR]
-                  [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2]
+                  [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2,...]
                   [--alternate-reverse-half] [--trace] [--trace-seconds N]
 EOF
     exit 2
@@ -76,7 +76,7 @@ while (( $# > 0 )); do
             [[ $# -ge 2 && "$2" == *=* ]] || usage
             alternate_name=${2%%=*}
             IFS=',' read -r -a alternate_values <<<"${2#*=}"
-            [[ -n "$alternate_name" && ${#alternate_values[@]} -eq 2 ]] || usage
+            [[ -n "$alternate_name" && ${#alternate_values[@]} -ge 2 ]] || usage
             shift 2 ;;
         --alternate-reverse-half)
             alternate_reverse_half=1
@@ -347,14 +347,15 @@ for slot in $(seq 1 "$total"); do
     read -r condition prediction warmup \
         < <(python3 "$here/plan.py" slot "$slot" "$conditions")
 
-    # One environment value can vary over the measured slots, alternating in
-    # slot order. The warm-up uses the first value. With
-    # --alternate-reverse-half the measured order flips after the first half,
-    # so both values lead half of the pairs.
+    # One environment value can vary over the measured slots. The warm-up uses
+    # the first value. With two values the measured slots alternate in slot
+    # order; with three or more, one cycle measures every value once and each
+    # cycle starts one value later. With --alternate-reverse-half the measured
+    # order flips after the first half, so both values lead half of the pairs.
     slot_env=("${experiment_env[@]}")
     if [[ -n "$alternate_name" ]]; then
         alternate_index=$(python3 "$here/plan.py" alternate "$slot" "$runs" \
-            "$alternate_reverse_half")
+            "$alternate_reverse_half" "${#alternate_values[@]}")
         slot_env+=("$alternate_name=${alternate_values[$alternate_index]}")
     fi
 
@@ -491,9 +492,10 @@ python3 "$here/analyze_latency.py" "$result"/run-* --json "$result/summary.json"
     >"$result/summary.txt"
 cat "$result/summary.txt"
 if [[ -n "$alternate_name" ]]; then
+    alternate_group_values=$(IFS=,; echo "${alternate_values[*]}")
     python3 "$here/analyze_latency.py" "$result"/run-* \
         --group-env "$alternate_name" \
-        --group-values "${alternate_values[0]},${alternate_values[1]}" \
+        --group-values "$alternate_group_values" \
         --summary-grouped "$result" >/dev/null
 fi
 echo "pass: $result (failures=$failures)"

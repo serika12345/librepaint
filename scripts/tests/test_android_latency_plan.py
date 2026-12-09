@@ -45,6 +45,18 @@ class LatencyPlanTest(unittest.TestCase):
                   for slot in range(1, 22)]
         self.assertEqual(steady[1:], [slot % 2 for slot in range(20)])
 
+    def test_three_value_order_shifts_each_cycle(self):
+        indexes = [plan.alternate_index(slot, 30, False, 3)
+                   for slot in range(1, 32)]
+        self.assertEqual(indexes[0], 0)
+        self.assertEqual(indexes[1:10], [0, 1, 2, 1, 2, 0, 2, 0, 1])
+        self.assertEqual([indexes[1 + cycle * 3:4 + cycle * 3]
+                          for cycle in range(3)],
+                         [[0, 1, 2], [1, 2, 0], [2, 0, 1]])
+        measured = indexes[1:]
+        self.assertEqual([measured.count(value) for value in range(3)],
+                         [10, 10, 10])
+
     def test_stop_after_more_than_three_failures(self):
         self.assertFalse(plan.should_stop(0))
         self.assertFalse(plan.should_stop(3))
