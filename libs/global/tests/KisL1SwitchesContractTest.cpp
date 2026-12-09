@@ -23,6 +23,7 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_L1_OPENGL_RENDERER");
         qunsetenv("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS");
         qunsetenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO");
+        qunsetenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -32,6 +33,7 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
         QCOMPARE(KisL1Switches::brushUpdateRestartOnGo(), true);
+        QCOMPARE(KisL1Switches::framePacingEagerStroke(), true);
     }
 
     void accessorsKeepTheFirstValueForTheProcess()
@@ -125,6 +127,21 @@ private Q_SLOTS:
             QCOMPARE(KisL1Switches::Detail::readBrushUpdateRestartOnGo(), true);
         }
         qunsetenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO");
+    }
+
+    void framePacingEagerStrokeDefaultsOn()
+    {
+        qunsetenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE");
+        QCOMPARE(KisL1Switches::Detail::readFramePacingEagerStroke(), true);
+        for (const char *value : {"0", "false", "off", "no"}) {
+            qputenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE", value);
+            QCOMPARE(KisL1Switches::Detail::readFramePacingEagerStroke(), false);
+        }
+        for (const char *value : {"1", "true", "on", "yes", "", "other"}) {
+            qputenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE", value);
+            QCOMPARE(KisL1Switches::Detail::readFramePacingEagerStroke(), true);
+        }
+        qunsetenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE");
     }
 
     void openGLRendererAcceptsTheThreeConfigNames()

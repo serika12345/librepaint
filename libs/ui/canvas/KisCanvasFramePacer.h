@@ -47,6 +47,11 @@ public:
  * for the measured time from the pull to the projection update, so the
  * newest dabs reach the frame that the compositor takes next. The period and
  * the phase come from the platform; no frame period is assumed.
+ *
+ * A point that arrives while the projection update is idle also starts the
+ * stroke update at once, so the pen no longer waits for the pull timer. The
+ * issue stays on its once-per-refresh time; points that arrive while an
+ * update runs are coalesced into one update after it.
  */
 class KRITAUI_EXPORT KisCanvasFramePacer : public QObject
 {
@@ -60,6 +65,7 @@ public:
 
     KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                         qint64 marginNs,
+                        bool eagerStroke = true,
                         QObject *parent = nullptr);
     ~KisCanvasFramePacer() override;
 
@@ -133,6 +139,13 @@ private:
 
     void schedule();
     void onPullTimer();
+    /// A point arrived: pull the stroke now when the projection update is
+    /// idle and the issue still leaves the stroke its budget.
+    void onEagerPullRequested();
+    /// Start the one coalesced eager pull that waited for a projection
+    /// update to end.
+    void startPendingEager();
+    void startEagerPull(qint64 nowNs);
     void onIssueTimer();
     void onPickupTimer();
     void onPrepareTimer();
@@ -176,6 +189,7 @@ private:
 private:
     std::unique_ptr<KisDisplayTiming> m_timing;
     const qint64 m_marginNs;
+    const bool m_eagerStroke;
 
     QTimer m_pullTimer;
     QTimer m_issueTimer;
@@ -194,6 +208,10 @@ private:
     qint64 m_pulledForNs = 0;
     qint64 m_issuedForNs = 0;
     qint64 m_pullTimeNs = 0;
+    /// A point arrived while the projection update ran; one update follows.
+    bool m_eagerPending = false;
+    /// The pull whose projection update has not arrived was an eager one.
+    bool m_pullIsEager = false;
     qint64 m_pullPlannedNs = 0;
     qint64 m_pullDeadlineNs = 0;
     qint64 m_pullLeadAppliedNs = 0;

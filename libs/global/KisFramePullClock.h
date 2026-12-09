@@ -42,9 +42,16 @@ public:
 
     /// Ask every active stroke for an update now.
     void requestPull();
+    /// A pen point arrived for an active stroke while a canvas paces its
+    /// frames. The canvas may pull the stroke update now instead of at the
+    /// timer. The stroke threads call this; the canvas receives it on its
+    /// own thread.
+    void requestEagerPull();
 
 Q_SIGNALS:
     void pullRequested();
+    /// A pen point asked the pacer to pull before its timer.
+    void eagerPullRequested();
     /// The number of active strokes went from zero to one.
     void strokesBecameActive();
 

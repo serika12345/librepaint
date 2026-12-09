@@ -181,10 +181,12 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
 
 KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                                          qint64 marginNs,
+                                         bool eagerStroke,
                                          QObject *parent)
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
+    , m_eagerStroke(eagerStroke)
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer, &m_prepareTimer}) {
         timer->setSingleShot(true);
@@ -215,6 +217,8 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     KisFramePullClock *clock = KisFramePullClock::instance();
     clock->addPacingCanvas();
     connect(clock, &KisFramePullClock::strokesBecameActive, this, &KisCanvasFramePacer::schedule);
+    connect(clock, &KisFramePullClock::eagerPullRequested, this,
+            &KisCanvasFramePacer::onEagerPullRequested);
 }
 
 KisCanvasFramePacer::~KisCanvasFramePacer()
@@ -232,7 +236,8 @@ std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
 
     const int marginUs = KisL1Switches::framePacingMarginUs();
     const qint64 marginNs = marginUs >= 0 ? qint64(marginUs) * 1000 : defaultMarginNs;
-    return std::make_unique<KisCanvasFramePacer>(std::move(timing), marginNs);
+    return std::make_unique<KisCanvasFramePacer>(std::move(timing), marginNs,
+                                                 KisL1Switches::framePacingEagerStroke());
 }
 
 void KisCanvasFramePacer::requestFrame()
@@ -275,8 +280,21 @@ void KisCanvasFramePacer::notifyProjectionUpdated()
         addSample(m_strokeSamples, elapsed);
     }
 
-    if (m_pending && m_pulledForNs == m_targetVBlankNs && m_issuedForNs != m_targetVBlankNs) {
+    // An eager pull wrote its dabs before the pull timer. The frame keeps the
+    // issue time that the schedule chose; issuing here would put two frames
+    // into one refresh.
+    const bool eagerPull = m_pullIsEager;
+    m_pullIsEager = false;
+
+    if (!eagerPull && m_pending && m_pulledForNs == m_targetVBlankNs &&
+        m_issuedForNs != m_targetVBlankNs) {
         issue(ProjectionAfterPull);
+    }
+
+    if (m_eagerPending) {
+        // Points that arrived while this update ran get one update after it,
+        // outside the pickup that delivered this one.
+        QTimer::singleShot(0, this, &KisCanvasFramePacer::startPendingEager);
     }
 }
 
@@ -550,6 +568,7 @@ void KisCanvasFramePacer::onPullTimer()
     const qint64 now = m_timing->nowNs();
     m_pulledForNs = m_targetVBlankNs;
     m_pullTimeNs = now;
+    m_pullIsEager = false;
     // A pull that wakes after its timer deadline leaves less than the
     // measured stroke budget before the issue; x = microseconds late and
     // extra = 1 when the GUI thread was busy at the deadline rather than
@@ -579,6 +598,57 @@ void KisCanvasFramePacer::onPullTimer()
                           double(m_targetVBlankNs - now) / 1000.0,
                           double(paintBudgetNs()) / 1000.0,
                           strokeBudgetNs() / 1000);
+    KisFramePullClock::instance()->requestPull();
+}
+
+void KisCanvasFramePacer::onEagerPullRequested()
+{
+    if (!m_eagerStroke) return;
+    if (KisFramePullClock::instance()->activeStrokes() <= 0) return;
+
+    // The stroke start normally armed the issue. A point that arrives before
+    // any frame is planned arms it now, so the deadline below is known.
+    if (m_issueAtNs == 0) schedule();
+    if (m_issueAtNs == 0) return;
+
+    const qint64 now = m_timing->nowNs();
+    const qint64 budget = strokeBudgetNs();
+    const qint64 deadline = m_issueAtNs - budget;
+    if (now > deadline) {
+        // The issue is too close for the stroke update. The pull before the
+        // issue takes these points, as it did before this switch.
+        KisLatencyProbe::mark("pacer_eager_deferred",
+                              double(now - deadline) / 1000.0,
+                              double(budget) / 1000.0, 0);
+        return;
+    }
+
+    if (m_pullTimeNs != 0) {
+        // The projection update is still running; start one update after it.
+        m_eagerPending = true;
+        return;
+    }
+
+    startEagerPull(now);
+}
+
+void KisCanvasFramePacer::startPendingEager()
+{
+    if (!m_eagerPending) return;
+    m_eagerPending = false;
+    onEagerPullRequested();
+}
+
+void KisCanvasFramePacer::startEagerPull(qint64 nowNs)
+{
+    m_pulledForNs = m_targetVBlankNs;
+    m_pullTimeNs = nowNs;
+    m_pullIsEager = true;
+    // x = microseconds until the target vertical blank, y = the stroke budget
+    // in microseconds, both for the ink chain.
+    KisLatencyProbe::mark("pacer_eager_stroke",
+                          double(m_targetVBlankNs - nowNs) / 1000.0,
+                          double(strokeBudgetNs()) / 1000.0, 0);
     KisFramePullClock::instance()->requestPull();
 }
 

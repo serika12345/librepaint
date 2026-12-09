@@ -172,6 +172,11 @@ private Q_SLOTS:
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
     void notificationsBeforeTheTurnCauseOnePickup();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
+    void eagerStrokePullsWhenTheProjectionIsIdle();
+    void eagerStrokeCoalescesPointsDuringAProjectionUpdate();
+    void eagerStrokeDefersPointsAfterTheIssueDeadline();
+    void eagerStrokeKeepsOneIssuePerRefresh();
+    void disabledEagerStrokeKeepsThePullOnTheTimer();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -1032,6 +1037,177 @@ void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnc
     state->manualNowNs += 7'000'000;
     pacer.notifyFrameComposing();
     QCOMPARE(pacer.paintBudgetNs(), qint64(7'000'000));
+}
+
+void KisCanvasFramePacerContractTest::eagerStrokePullsWhenTheProjectionIsIdle()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 2'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs, true);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    qint64 pullAtNs = -1;
+    int pulls = 0;
+    const QMetaObject::Connection pullMark =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
+            pulls++;
+            if (pullAtNs < 0) pullAtNs = state->manualNowNs.load();
+        });
+
+    // The stroke start arms the timer pull for 2'010 ms. A point at 2'001 ms
+    // must start the update at the point instead of waiting for that timer.
+    clock->strokeStarted();
+    state->manualNowNs = 2'001'000'000;
+    clock->requestEagerPull();
+    const int pullsAtThePoint = pulls;
+    const qint64 eagerPullAtNs = pullAtNs;
+    clock->strokeEnded();
+    disconnect(pullMark);
+
+    QCOMPARE(pullsAtThePoint, 1);
+    QCOMPARE(eagerPullAtNs, qint64(2'001'000'000));
+}
+
+void KisCanvasFramePacerContractTest::eagerStrokeCoalescesPointsDuringAProjectionUpdate()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 2'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs, true);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    int pulls = 0;
+    int issues = 0;
+    const QMetaObject::Connection pullMark =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
+            pulls++;
+        });
+    const QMetaObject::Connection issueMark =
+        connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+            issues++;
+        });
+
+    clock->strokeStarted();
+    state->manualNowNs = 2'001'000'000;
+    clock->requestEagerPull();
+    QCOMPARE(pulls, 1);
+
+    // Two more points arrive while the pulled projection update runs.
+    state->manualNowNs = 2'002'000'000;
+    clock->requestEagerPull();
+    state->manualNowNs = 2'003'000'000;
+    clock->requestEagerPull();
+    QCOMPARE(pulls, 1);
+
+    // The update ends; the coalesced update starts after the pickup returns.
+    pacer.requestFrame();
+    pacer.notifyProjectionUpdated();
+    QElapsedTimer wait;
+    wait.start();
+    while (pulls < 2 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    clock->strokeEnded();
+    disconnect(pullMark);
+    disconnect(issueMark);
+
+    QCOMPARE(pulls, 2);
+    QCOMPARE(issues, 0);
+}
+
+void KisCanvasFramePacerContractTest::eagerStrokeDefersPointsAfterTheIssueDeadline()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 2'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs, true);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    int pulls = 0;
+    const QMetaObject::Connection pullMark =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
+            pulls++;
+        });
+
+    // The stroke start plans the issue for 2'012 ms and its pull for 2'010 ms.
+    // The eager deadline is the issue minus the 2 ms stroke budget, 2'010 ms.
+    clock->strokeStarted();
+    QCOMPARE(pacer.lastPullPlannedNs(), qint64(2'010'000'000));
+
+    state->manualNowNs = 2'011'000'000;
+    clock->requestEagerPull();
+    const int pullsAfterTheLatePoint = pulls;
+    clock->strokeEnded();
+    disconnect(pullMark);
+
+    QCOMPARE(pullsAfterTheLatePoint, 0);
+}
+
+void KisCanvasFramePacerContractTest::eagerStrokeKeepsOneIssuePerRefresh()
+{
+    auto state = std::make_shared<TimingState>();
+    state->clock.start();
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs, true);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    int issues = 0;
+    const QMetaObject::Connection issueMark =
+        connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+            issues++;
+        });
+
+    // The stroke answers every pull with a projection update, as the image
+    // does after the stroke writes its dabs.
+    const QMetaObject::Connection answer =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
+            pacer.requestFrame();
+            pacer.notifyProjectionUpdated();
+        });
+
+    // Points arrive every 2 ms, more often than the display refreshes. The
+    // eager pulls must not add issues: one issue per refresh stays.
+    QTimer points;
+    points.setTimerType(Qt::PreciseTimer);
+    connect(&points, &QTimer::timeout, clock, &KisFramePullClock::requestEagerPull);
+    clock->strokeStarted();
+    points.start(2);
+    runEventLoop(300);
+    points.stop();
+    clock->strokeEnded();
+    disconnect(answer);
+    disconnect(issueMark);
+
+    QVERIFY2(issues >= 8 && issues <= 16,
+             qPrintable(QString("%1 issues in 300 ms at a 20 ms refresh").arg(issues)));
+}
+
+void KisCanvasFramePacerContractTest::disabledEagerStrokeKeepsThePullOnTheTimer()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 2'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs, false);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    int pulls = 0;
+    const QMetaObject::Connection pullMark =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] {
+            pulls++;
+        });
+
+    clock->strokeStarted();
+    const qint64 plannedPullNs = pacer.lastPullPlannedNs();
+    state->manualNowNs = 2'001'000'000;
+    clock->requestEagerPull();
+    const int pullsAtThePoint = pulls;
+    clock->strokeEnded();
+    disconnect(pullMark);
+
+    // The switch off keeps the former rule: the point waits for the timer.
+    QCOMPARE(pullsAtThePoint, 0);
+    QVERIFY2(plannedPullNs > qint64(2'001'000'000),
+             qPrintable(QString("pull planned at %1").arg(plannedPullNs)));
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)

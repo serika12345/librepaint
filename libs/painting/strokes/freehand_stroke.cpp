@@ -414,6 +414,10 @@ void FreehandStrokeStrategy::tryDoUpdateOnNewData()
     // without the update helper) keeps the update period.
     if (m_d->receivesFramePulls && KisFramePullClock::instance()->isPacing()) {
         KisLatencyProbe::mark("brush_update_skip", 5, 0);
+        // A paced canvas may write this point without waiting for its pull
+        // timer. The pacer keeps the issue on its once-per-refresh time and
+        // leaves the pull on the timer when the switch is off.
+        KisFramePullClock::instance()->requestEagerPull();
         return;
     }
     tryDoUpdate();

@@ -100,6 +100,13 @@ int readFramePacingMarginUs()
     return value >= 0 && value <= 16000 ? value : -1;
 }
 
+bool readFramePacingEagerStroke()
+{
+    if (!isSet("LIBREPAINT_FRAME_PACING_EAGER_STROKE")) return true;
+    const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE").trimmed().toLower();
+    return !(value == "0" || value == "false" || value == "off" || value == "no");
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -152,6 +159,12 @@ int framePacing()
 int framePacingMarginUs()
 {
     static const int value = Detail::readFramePacingMarginUs();
+    return value;
+}
+
+bool framePacingEagerStroke()
+{
+    static const bool value = Detail::readFramePacingEagerStroke();
     return value;
 }
 }

@@ -49,3 +49,8 @@ void KisFramePullClock::requestPull()
 {
     Q_EMIT pullRequested();
 }
+
+void KisFramePullClock::requestEagerPull()
+{
+    Q_EMIT eagerPullRequested();
+}

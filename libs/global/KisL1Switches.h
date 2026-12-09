@@ -63,6 +63,12 @@ KRITAGLOBAL_EXPORT int framePacing();
 /// (LIBREPAINT_FRAME_PACING_MARGIN_US, 0 to 16000); -1 keeps the default.
 /// Removal condition: as framePacing().
 KRITAGLOBAL_EXPORT int framePacingMarginUs();
+/// Ink in-app delay: start the stroke update as soon as a point arrives
+/// while the projection update is idle (LIBREPAINT_FRAME_PACING_EAGER_STROKE,
+/// 0 or 1); 1 is the new behaviour and 0 keeps the pull on its timer. The
+/// switch compares the two behaviours on one build. Removal condition: as
+/// framePacing().
+KRITAGLOBAL_EXPORT bool framePacingEagerStroke();
 
 namespace Detail
 {
@@ -84,6 +90,11 @@ KRITAGLOBAL_EXPORT int readBrushMinUpdatePeriodMs(const QString &platformName);
 KRITAGLOBAL_EXPORT bool readBrushUpdateRestartOnGo();
 KRITAGLOBAL_EXPORT int readFramePacing();
 KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
+/// Read the eager stroke switch without the process cache. The variable
+/// defaults to 1; only the documented off forms turn the new behaviour off.
+/// The contract test uses this form to check every accepted form in one
+/// process.
+KRITAGLOBAL_EXPORT bool readFramePacingEagerStroke();
 }
 }
 
