@@ -153,6 +153,7 @@ enum class Mode {
     SwapImmediate,
     SwapEarliest,
     SwapDeadline,
+    SwapDeadlineReplace,
     FrontBuffer,
     SwapPredicted,
 };
@@ -164,6 +165,9 @@ Mode parseMode(const std::string &name)
     }
     if (name == "swap-deadline") {
         return Mode::SwapDeadline;
+    }
+    if (name == "swap-deadline-replace") {
+        return Mode::SwapDeadlineReplace;
     }
     if (name == "front-buffer") {
         return Mode::FrontBuffer;
@@ -253,6 +257,15 @@ public:
             LOGI("reference eglMakeCurrent failed");
             return false;
         }
+        if (m_mode == Mode::SwapDeadlineReplace) {
+            // Ask BufferQueue to replace an unlatched queued buffer instead of
+            // waiting for it. x is the requested interval and y is the result.
+            const EGLBoolean intervalSet = eglSwapInterval(m_display, 0);
+            m_recorder.mark("android_swap_interval_set", 0,
+                            intervalSet == EGL_TRUE ? 1 : 0, 0);
+            LOGI("reference swap_interval_set=%d",
+                 intervalSet == EGL_TRUE ? 1 : 0);
+        }
         if (!createProgram()) {
             return false;
         }
@@ -263,7 +276,7 @@ public:
         recordSettings();
         configureMode();
         clearSurface();
-        if (m_mode == Mode::SwapDeadline && m_status == 1) {
+        if (isDeadlineMode() && m_status == 1) {
             startDeadlineThread();
         }
         return true;
@@ -343,7 +356,7 @@ public:
         std::lock_guard<std::mutex> sceneLock(m_sceneMutex);
         m_width = width > 0 ? width : 1;
         m_height = height > 0 ? height : 1;
-        if (m_mode != Mode::SwapDeadline) {
+        if (!isDeadlineMode()) {
             // The deadline mode owns the EGL context on its render thread and
             // applies the viewport at the start of the next frame.
             glViewport(0, 0, m_width, m_height);
@@ -485,7 +498,7 @@ public:
         m_recorder.mark("frame_swapped", swapped == EGL_TRUE ? 1 : 0, 0, 0);
         if (frameId != 0) {
             m_recorder.mark("android_frame_id", static_cast<double>(frameId), 0, 0);
-            if (m_mode == Mode::SwapDeadline && expectedNanos > 0) {
+            if (isDeadlineMode() && expectedNanos > 0) {
                 // x = the frame whose swap landed on the chosen timeline,
                 // y = the expected presentation time, extra = the deadline.
                 m_recorder.mark("android_deadline_present",
@@ -538,6 +551,12 @@ public:
     }
 
 private:
+    bool isDeadlineMode() const
+    {
+        return m_mode == Mode::SwapDeadline
+            || m_mode == Mode::SwapDeadlineReplace;
+    }
+
     struct Pending {
         EGLuint64KHR frameId;
         long long drawStart;
@@ -872,7 +891,7 @@ private:
     void configureMode()
     {
         m_status = 1;
-        if (m_mode == Mode::SwapDeadline) {
+        if (isDeadlineMode()) {
             m_status = hasVsyncApi() ? 1 : 0;
             m_recorder.mark("android_deadline_available", m_status, 0,
                             m_status == 1 ? 1 : 0);

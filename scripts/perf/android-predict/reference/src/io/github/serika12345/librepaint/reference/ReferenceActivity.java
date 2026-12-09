@@ -24,8 +24,8 @@ import java.lang.reflect.Method;
  * Small GLES reference app for the Android pen display latency experiment.
  *
  * One activity selects one of five presentation modes with the intent extra
- * "mode": swap-immediate, swap-earliest, swap-deadline, front-buffer and
- * swap-predicted.
+ * "mode": swap-immediate, swap-earliest, swap-deadline,
+ * swap-deadline-replace, front-buffer and swap-predicted.
  * The app draws a white background, a black 21 px square at the pen position
  * and a black 20 px line while the pen touches, the same shapes as the
  * desktop wayland_reference_app.c. The native renderer records the probe
@@ -196,7 +196,7 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
         if ("swap-predicted".equals(mode)) {
             initPredictor();
         }
-        if ("swap-deadline".equals(mode)) {
+        if (isDeadlineMode()) {
             requestDeadlineRender();
         } else {
             long frameId = nativeRender();
@@ -214,7 +214,7 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
             return;
         }
         nativeResize(width, height);
-        if ("swap-deadline".equals(mode)) {
+        if (isDeadlineMode()) {
             requestDeadlineRender();
         } else {
             long frameId = nativeRender();
@@ -346,7 +346,7 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
             }
             return;
         }
-        if ("swap-deadline".equals(mode)) {
+        if (isDeadlineMode()) {
             if (pendingRelease) {
                 pendingRelease = false;
                 nativeRequestEndStrokeAfterRender();
@@ -357,6 +357,11 @@ public final class ReferenceActivity extends Activity implements SurfaceHolder.C
         long frameId = nativeRender();
         schedulePoll(frameId);
         finishRelease();
+    }
+
+    private boolean isDeadlineMode() {
+        return "swap-deadline".equals(mode)
+                || "swap-deadline-replace".equals(mode);
     }
 
     private void requestDeadlineRender() {
