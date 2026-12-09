@@ -26,6 +26,7 @@ usage() {
 usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--package ID] [--conditions both|on|off] [--out DIR]
                   [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2]
+                  [--alternate-order first|balanced]
                   [--trace] [--trace-seconds N]
 EOF
     exit 2
@@ -55,6 +56,7 @@ result=
 experiment_env=()
 alternate_name=
 alternate_values=()
+alternate_balanced=0
 do_trace=0
 trace_seconds=0
 
@@ -76,6 +78,14 @@ while (( $# > 0 )); do
             alternate_name=${2%%=*}
             IFS=',' read -r -a alternate_values <<<"${2#*=}"
             [[ -n "$alternate_name" && ${#alternate_values[@]} -eq 2 ]] || usage
+            shift 2 ;;
+        --alternate-order)
+            [[ $# -ge 2 ]] || usage
+            case "$2" in
+                first) alternate_balanced=0 ;;
+                balanced) alternate_balanced=1 ;;
+                *) usage ;;
+            esac
             shift 2 ;;
         --trace) do_trace=1; shift ;;
         --trace-seconds)
@@ -339,15 +349,11 @@ for slot in $(seq 1 "$total"); do
     read -r condition prediction warmup \
         < <(python3 "$here/plan.py" slot "$slot" "$conditions")
 
-    # One environment value can vary over the measured slots, alternating in
-    # slot order. The warm-up uses the first value.
+    # One environment value can vary over the measured slots. plan.py owns
+    # the alternation; --alternate-order balanced swaps every second pair.
     slot_env=("${experiment_env[@]}")
     if [[ -n "$alternate_name" ]]; then
-        if (( warmup == 1 )); then
-            alternate_index=0
-        else
-            alternate_index=$(( (slot - 2) % 2 ))
-        fi
+        alternate_index=$(python3 "$here/plan.py" alternate "$slot" "$alternate_balanced")
         slot_env+=("$alternate_name=${alternate_values[$alternate_index]}")
     fi
 

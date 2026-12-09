@@ -34,6 +34,17 @@ class LatencyPlanTest(unittest.TestCase):
         self.assertEqual(plan.slot_assignment(1, "off"), ("off", 0, 1))
         self.assertEqual(plan.slot_assignment(2, "off"), ("off", 0, 0))
 
+    def test_alternate_values_cycle_in_slot_order(self):
+        indexes = [plan.alternate_index(slot, False) for slot in range(1, 8)]
+        self.assertEqual(indexes, [0, 0, 1, 0, 1, 0, 1])
+
+    def test_balanced_alternate_order_reverses_every_second_pair(self):
+        indexes = [plan.alternate_index(slot, True) for slot in range(1, 22)]
+        self.assertEqual(indexes[1:7], [0, 1, 1, 0, 0, 1])
+        starts = indexes[1::2]
+        self.assertEqual(starts.count(0), 5)
+        self.assertEqual(starts.count(1), 5)
+
     def test_stop_after_more_than_three_failures(self):
         self.assertFalse(plan.should_stop(0))
         self.assertFalse(plan.should_stop(3))
@@ -52,7 +63,8 @@ class LatencyPlanTest(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             self.assertEqual(plan.main(["plan.py", "slots", "both", "10"]), 0)
             self.assertEqual(plan.main(["plan.py", "slot", "2", "both"]), 0)
-        self.assertEqual(output.getvalue(), "21\noff 0 0\n")
+            self.assertEqual(plan.main(["plan.py", "alternate", "4", "1"]), 0)
+        self.assertEqual(output.getvalue(), "21\noff 0 0\n1\n")
         self.assertEqual(plan.main(["plan.py", "stop", "4"]), 0)
         self.assertEqual(plan.main(["plan.py", "stop", "3"]), 1)
         self.assertEqual(plan.main(["plan.py", "complete", "both", "10", "10", "10"]), 0)
