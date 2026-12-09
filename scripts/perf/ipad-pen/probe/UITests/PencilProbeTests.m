@@ -53,8 +53,9 @@ static void loadFrameworks(void)
     loadFrameworks();
     XCTAssertNotEqual(IOHIDEventSetFloatValue, NULL);
     XCTAssertNotNil(NSClassFromString(@"RCPSyntheticEventStream"));
-    // testPlayPlan draws into the measured application, not this one.
-    if ([self.name containsString:@"testPlayPlan"]) return;
+    // testPlayPlan draws into the measured application and testFlash starts
+    // the probe in flash mode, so neither uses this default application.
+    if ([self.name containsString:@"testPlayPlan"] || [self.name containsString:@"testFlash"]) return;
     self.app = [XCUIApplication new];
     [self.app launch];
     XCTAssertTrue([self.app.staticTexts[@"status"] waitForExistenceWithTimeout:10]);
@@ -123,6 +124,23 @@ static void loadFrameworks(void)
         [NSThread sleepForTimeInterval:1];
         NSLog(@"PencilProbe CAL point %g,%g -> %@", point.x, point.y, [self status]);
     }
+}
+
+// Flashes the probe window for the clock calibration. The probe writes the
+// samples under the identifier and the test logs that identifier, so
+// run-ipad.sh copies the file after the last capture instead of launching the
+// probe through devicectl or copying the file while the capture runs.
+- (void)testFlash
+{
+    // The identifier names the probe file, and the test log carries it back so
+    // run-ipad.sh can copy the file after the last capture.
+    NSString *identifier = [NSString stringWithFormat:@"%lld", (long long)([NSDate date].timeIntervalSince1970 * 1000)];
+    NSLog(@"PencilProbe FLASHID %@", identifier);
+    XCUIApplication *probe = [[XCUIApplication alloc] initWithBundleIdentifier:@"local.librepaint.pencilprobe"];
+    probe.launchArguments = @[@"-flash", @"-flash-id", identifier];
+    [probe launch];
+    [NSThread sleepForTimeInterval:12];
+    [probe terminate];
 }
 
 // Plays the strokes of tmp/plan.json (ipad_measure.py plan) into the

@@ -75,7 +75,10 @@ final class Flasher: NSObject {
     var lines: [String] = []
     let period: Int
     let count: Int
-    init(view: UIView, period: Int, count: Int) { self.view = view; self.period = period; self.count = count; super.init() }
+    let identifier: String?
+    init(view: UIView, period: Int, count: Int, identifier: String?) {
+        self.view = view; self.period = period; self.count = count; self.identifier = identifier; super.init()
+    }
     func start() {
         NSLog("PencilProbe flash start")
         link = CADisplayLink(target: self, selector: #selector(tick(_:)))
@@ -92,7 +95,11 @@ final class Flasher: NSObject {
         lines.append(String(format: "%@,%.6f,%.6f", white ? "white" : "black", l.targetTimestamp, CACurrentMediaTime()))
         if lines.count >= count {
             l.invalidate()
-            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("flash-\(Int(Date().timeIntervalSince1970 * 1000)).csv")
+            // -flash-id NAME names the file, so run-ipad.sh knows the file of
+            // each flash without listing the application container.
+            let name = self.identifier.map { "flash-\($0).csv" }
+                ?? "flash-\(Int(Date().timeIntervalSince1970 * 1000)).csv"
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
             try? (["color,target_s,callback_s"] + lines).joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
             NSLog("PencilProbe flash done %@", url.path)
         }
@@ -115,10 +122,12 @@ final class ViewController: UIViewController {
             let arguments = ProcessInfo.processInfo.arguments
             let index = arguments.firstIndex(of: "-flash-count")
             let count = index.flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil } ?? 60
+            let idIndex = arguments.firstIndex(of: "-flash-id")
+            let identifier = idIndex.flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
             // An odd period of 120 Hz frames makes the changes alternate
             // between frames the 60 Hz capture sees and frames it skips, so the
             // calibration can tell the on-time changes from the late ones.
-            flasher = Flasher(view: cover, period: 13, count: count)
+            flasher = Flasher(view: cover, period: 13, count: count, identifier: identifier)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.flasher?.start() }
         }
     }

@@ -7,8 +7,15 @@
 #   2. starts one screen capture of the iPad (ipad_capture.mm),
 #   3. flashes the probe application to map the iPad clock to the Mac clock,
 #   4. plays the trajectory.py strokes into LibrePaint (testPlayPlan),
-#   5. flashes again, stops the capture and collects the probe file,
-#   6. writes inject.csv and capture.csv for capture_analyze.py.
+#   5. flashes again and stops the capture,
+#   6. writes inject.csv and capture.csv for capture_analyze.py after the
+#      probe and flash files of every run are collected.
+# The probe project, the capture application, the clock calibration, the
+# canvas snapshot and the stroke plan are prepared once per invocation, so
+# several runs with different application environments share them.
+# The flash runs as a UI test whose log carries the probe file name. The probe
+# and flash files of all runs are copied once after the last capture, so the
+# post-capture wait is paid once instead of once per run.
 # The capture corrects its clock in steps of about 0.8 ms as the two clocks
 # drift apart, so each sample's offset is interpolated between the flash
 # before and the flash after the strokes.
@@ -23,12 +30,15 @@
 #   IPAD_APP_ENV           extra application environment pairs as a JSON object,
 #                          added to the ones the latency probe needs
 #                          (example: '{"LIBREPAINT_CANVAS_CHILD_WINDOW":"1"}')
+#   IPAD_APP_ENV_ROUNDS    per-run extra pairs as a JSON array of objects. The
+#                          run count is the array length, RUNS must match it, and
+#                          each round replaces the pairs of IPAD_APP_ENV.
 # The first run asks for the camera permission of IPadCapture.app, and the
 # iPad needs UI Automation enabled in its developer settings. When the capture
 # gets no frames, reconnecting the iPad's cable switches it to screen capture.
 set -euo pipefail
 
-[ "$#" -eq 3 ] || { sed -n '15,25p' "$0" >&2; exit 2; }
+[ "$#" -eq 3 ] || { sed -n '15,40p' "$0" >&2; exit 2; }
 name=$1 runs=$2 out=$3
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
@@ -37,15 +47,29 @@ bundle=${LIBREPAINT_BUNDLE:-local.librepaint.ipad.xcodedev}
 trajectory=${TRAJECTORY_JSON:-'{"strokes":6,"speed":0.5,"dwell":0.3,"rate":240.0,"margin":0.1}'}
 settle=${SETTLE_SECONDS:-15}
 # LibrePaint's environment: the latency probe settings, plus the pairs from
-# IPAD_APP_ENV so a run can select a canvas path.
+# IPAD_APP_ENV (or from each entry of IPAD_APP_ENV_ROUNDS) so a run can select
+# a canvas path.
 app_env_json=$(python3 -c 'import json, sys
-base = {"LIBREPAINT_LATENCY_LOG": "Library/Application Support/latency.csv",
-        "LIBREPAINT_SKIP_AUTOSAVE_RECOVERY": "1"}
+base = {"LIBREPAINT_SKIP_AUTOSAVE_RECOVERY": "1"}
 extra = json.loads(sys.argv[1]) if sys.argv[1].strip() else {}
+rounds = json.loads(sys.argv[2]) if sys.argv[2].strip() else None
 if not isinstance(extra, dict):
     sys.exit("IPAD_APP_ENV must be a JSON object")
-base.update({str(key): str(value) for key, value in extra.items()})
-print(json.dumps(base, separators=(",", ":")))' "${IPAD_APP_ENV:-}")
+if rounds is not None and not isinstance(rounds, list):
+    sys.exit("IPAD_APP_ENV_ROUNDS must be a JSON array")
+for entry in (rounds if rounds is not None else [extra]):
+    if not isinstance(entry, dict):
+        sys.exit("IPAD_APP_ENV_ROUNDS entries must be JSON objects")
+    env = dict(base)
+    env.update({str(key): str(value) for key, value in extra.items()})
+    env.update({str(key): str(value) for key, value in entry.items()})
+    print(json.dumps(env, separators=(",", ":")))' "${IPAD_APP_ENV:-}" "${IPAD_APP_ENV_ROUNDS:-}")
+run_envs=()
+while IFS= read -r line; do run_envs+=("$line"); done <<< "$app_env_json"
+if [ -n "${IPAD_APP_ENV_ROUNDS:-}" ]; then
+  [ "$runs" -eq "${#run_envs[@]}" ] ||
+    { echo "IPAD_APP_ENV_ROUNDS has ${#run_envs[@]} entries but RUNS is $runs" >&2; exit 2; }
+fi
 # The CoreDevice connection drops now and then; each devicectl call is tried
 # three times.
 dctl() {
@@ -67,52 +91,78 @@ measure=(python3 -I "$here/ipad_measure.py")
 probe_bundle=local.librepaint.pencilprobe
 runner_bundle=local.librepaint.pencilprobe.uitests.xctrunner
 mkdir -p "$work" "$out"
+# The capture application is started through open, which runs it with a
+# working directory of /, so every path it receives must be absolute.
+out=$(cd "$out" && pwd)
+stamp=$(date +%Y%m%d-%H%M%S)
+stage_log="$out/$name-$stamp-stages.log"
+flash_index="$out/$name-$stamp-flash.txt"
+# A capture that is left running holds the iPad camera and makes the next
+# capture receive no frames, so an exit stops the capture through its stop file.
+capture_dir=""
+cleanup() { [ -z "$capture_dir" ] || printf '' > "$capture_dir/stop"; }
+trap cleanup EXIT
 
 host_ns() { python3 -c 'import time; print(time.clock_gettime_ns(time.CLOCK_UPTIME_RAW))'; }
+# Records the start or end of a stage as "uptime_ns wall_clock label", so the
+# per-stage durations and the reasons for a slow stage can be read afterwards.
+stage() {
+  printf '%s %s %s\n' "$(host_ns)" "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "$stage_log" >&2
+}
 xctest() {
   (cd "$probe" && xcodebuild test-without-building -scheme PencilProbe -destination "id=$udid" \
      -derivedDataPath "$derived" -only-testing:"PencilProbeUITests/PencilProbeTests/$1") > "$2" 2>&1
 }
-# Flashes the probe application and copies its log of target times to $1.
+# Flashes the probe application for the samples that go to $1 and records the
+# probe file name in the flash index. A devicectl launch waits minutes while
+# the screen capture is active, so the UI test starts the probe and logs the
+# file name; the file itself is copied after the last capture. $2 is the test
+# log and $3 the stage prefix.
 flash() {
-  dctl device process launch --device "$device" --terminate-existing "$probe_bundle" -- -flash > /dev/null
-  sleep 11
-  local file
-  file=$(dctl device info files --device "$device" --domain-type appDataContainer \
-           --domain-identifier "$probe_bundle" --subdirectory Documents | grep -oE 'flash-[0-9]+\.csv' | sort | tail -1)
-  dctl device copy from --device "$device" --domain-type appDataContainer \
-    --domain-identifier "$probe_bundle" --source "Documents/$file" --destination "$1" > /dev/null
+  stage "$3"
+  xctest testFlash "$2"
+  local id
+  id=$(sed -n 's/.*PencilProbe FLASHID //p' "$2" | tail -1)
+  [ -n "$id" ] ||
+    { tail -20 "$2" >&2; echo "ANOMALY flash test logged no identifier" >&2; exit 1; }
+  printf '%s %s\n' "$id" "$1" >> "$flash_index"
+  stage "$3 done"
 }
 launch_librepaint() {
+  local env_json=$1
   dctl device process launch --device "$device" --terminate-existing \
-    --environment-variables "$app_env_json" \
+    --environment-variables "$env_json" \
     "$bundle" --nosplash --new-image RGBA,U8,2048,1536 > /dev/null
   sleep "$settle"
 }
 
 # Probe project, capture application and the native-to-window calibration.
+stage setup probe-copy
 rm -rf "$probe"
 mkdir -p "$probe"
 cp -R "$here/probe/App" "$here/probe/UITests" "$probe/"
 python3 -I "$here/probe/genproj.py" "$probe" "$team"
+stage setup probe-build
 (cd "$probe" && xcodebuild build-for-testing -scheme PencilProbe -destination "id=$udid" \
    -derivedDataPath "$derived" -allowProvisioningUpdates -quiet) > "$work/probe-build.log" 2>&1 ||
   { cat "$work/probe-build.log" >&2; exit 1; }
+stage setup capture-build
 "$here/build-capture-app.sh" "$work" > /dev/null
 # testCalibrate now and then logs every CAL point as "-> ready" and ends
 # without a "-> done" line, which gives no calibration. Wait and run the test
 # again; stop after three retries.
+stage setup calibrate
 cal_reason=""
 calibrated() {
   if ! xctest testCalibrate "$work/calibrate.log"; then
     cal_reason="testCalibrate failed"
     return 1
   fi
-  if grep -qE 'PencilProbe CAL point .* -> done ' "$work/calibrate.log"; then
-    return 0
+  if ! "${measure[@]}" calibration "$work/calibrate.log" > "$work/calibration.json" 2> "$work/calibration.err"; then
+    cal_reason=$(tail -1 "$work/calibration.err")
+    return 1
   fi
-  cal_reason="CAL points without -> done"
-  return 1
+  return 0
 }
 retries=0
 while ! calibrated; do
@@ -125,38 +175,88 @@ while ! calibrated; do
   echo "run-ipad: calibration retry $retries after $cal_reason" >&2
   sleep 90
 done
-"${measure[@]}" calibration "$work/calibrate.log" > "$work/calibration.json"
 
 # The canvas stays in the same place from one launch to the next, so one
 # snapshot gives the stroke plan and the capture bands of every run.
-launch_librepaint
+stage setup snapshot-launch
+launch_librepaint "${run_envs[0]}"
 rm -rf "$work/snapshot"
+stage setup snapshot-capture
+capture_dir="$work/snapshot"
+pkill -f "$capture_app/Contents/MacOS/ipad_capture" 2>/dev/null || true
 open -W "$capture_app" --args "$work/snapshot" 2
+capture_dir=""
 "${measure[@]}" canvas "$work/snapshot/first-frame.pgm" > "$work/canvas.json"
 width=$(head -c 64 "$work/snapshot/first-frame.pgm" | awk 'NR == 2 { print $1 }')
+stage setup plan
 "${measure[@]}" plan --calibration "$work/calibration.json" --canvas "$work/canvas.json" \
   --capture-width "$width" --bundle "$bundle" --options "$trajectory" \
   --plan-out "$work/plan.json" --bands-out "$work/bands.txt"
+# A devicectl copy to the device takes minutes, so it runs while the first run
+# starts and the play waits for it below.
+stage setup plan-copy
+plan_copy_log="$work/plan-copy.log"
 dctl device copy to --device "$device" --domain-type appDataContainer \
-  --domain-identifier "$runner_bundle" --source "$work/plan.json" --destination tmp/plan.json > /dev/null
+  --domain-identifier "$runner_bundle" --source "$work/plan.json" --destination tmp/plan.json > "$plan_copy_log" 2>&1 &
+plan_copy_pid=$!
+plan_copied=0
+stage setup done
 
-stamp=$(date +%Y%m%d-%H%M%S)
 for n in $(seq 1 "$runs"); do
   run="$out/$name-$stamp-$n"
   mkdir -p "$run"
-  launch_librepaint
+  run_env=$(python3 -c 'import json, sys
+env = json.loads(sys.argv[1])
+env["LIBREPAINT_LATENCY_LOG"] = "Library/Application Support/latency-%s.csv" % sys.argv[2]
+print(json.dumps(env, separators=(",", ":")))' "${run_envs[$((n - 1))]}" "$n")
+  printf '%s\n' "$run_env" > "$run/app-env.json"
+  stage "run $n launch"
+  launch_librepaint "$run_env"
+  stage "run $n capture-start"
+  capture_dir="$run/capture"
+  pkill -f "$capture_app/Contents/MacOS/ipad_capture" 2>/dev/null || true
   open "$capture_app" --args "$run/capture" 600 "$work/bands.txt"
   for _ in $(seq 100); do [ -f "$run/capture/ready" ] && break; sleep 0.3; done
   [ -f "$run/capture/ready" ] || { echo "ANOMALY capture got no frames; reconnect the iPad" >&2; exit 1; }
-  before_from=$(host_ns); flash "$run/flash-before.csv"; before_to=$(host_ns)
+  before_from=$(host_ns); flash "$run/flash-before.csv" "$run/flash-before.log" "run $n flash-before"; before_to=$(host_ns)
+  if [ "$plan_copied" = 0 ]; then
+    stage "run $n plan-copy-wait"
+    wait "$plan_copy_pid" || { tail -20 "$plan_copy_log" >&2; echo "ANOMALY plan copy failed" >&2; exit 1; }
+    plan_copied=1
+  fi
+  stage "run $n play"
   xctest testPlayPlan "$run/play.log"
-  after_from=$(host_ns); flash "$run/flash-after.csv"; after_to=$(host_ns)
+  after_from=$(host_ns); flash "$run/flash-after.csv" "$run/flash-after.log" "run $n flash-after"; after_to=$(host_ns)
+  stage "run $n capture-stop"
+  printf '%s %s %s %s\n' "$before_from" "$before_to" "$after_from" "$after_to" > "$run/clock-window.txt"
   touch "$run/capture/stop"
   while [ ! -f "$run/capture/done" ]; do sleep 0.5; done
+  capture_dir=""
+  stage "run $n done"
+  echo "run $n: $run"
+done
+
+# Every probe file is copied once the last capture has stopped. The first
+# devicectl file operation after a capture waits minutes, and repeating it per
+# run cost about four minutes per run; the later copies of this loop are fast.
+stage collect
+while read -r id dest; do
+  stage "collect flash $id"
+  dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$probe_bundle" \
+    --source "Documents/flash-$id.csv" --destination "$dest" > /dev/null
+done < "$flash_index"
+for n in $(seq 1 "$runs"); do
+  run="$out/$name-$stamp-$n"
+  stage "collect probe $n"
   dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$bundle" \
-    --source "Library/Application Support/latency.csv" --destination "$run/probe.csv" > /dev/null
+    --source "Library/Application Support/latency-$n.csv" --destination "$run/probe.csv" > /dev/null
+done
+stage inject
+for n in $(seq 1 "$runs"); do
+  run="$out/$name-$stamp-$n"
+  stage "analyze $n"
+  read -r before_from before_to after_from after_to < "$run/clock-window.txt"
   status=0
-  # set -e does not apply inside a || list, so the steps are chained with &&.
   "${measure[@]}" offset "$run/capture/frames.csv" "$run/flash-before.csv" --from-ns "$before_from" --to-ns "$before_to" > "$run/clock-before.json" &&
     "${measure[@]}" offset "$run/capture/frames.csv" "$run/flash-after.csv" --from-ns "$after_from" --to-ns "$after_to" > "$run/clock-after.json" &&
     "${measure[@]}" inject --probe "$run/probe.csv" --plan "$work/plan.json" \
@@ -164,3 +264,4 @@ for n in $(seq 1 "$runs"); do
     cp "$run/capture/capture.csv" "$run/capture.csv" || status=$?
   echo "run $n: $run (status $status)"
 done
+stage done
