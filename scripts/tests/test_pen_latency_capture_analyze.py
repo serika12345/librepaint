@@ -705,5 +705,78 @@ class InkCalibrationTest(unittest.TestCase):
         self.assertEqual(result["excluded"], "ink dwell offsets disagree by 50 px")
 
 
+INK_DELAY_NS = 6_000_000
+INK_SHIFT_PX = 20.0
+
+
+def write_ink_input_run(directory, per_input, last_frame_ns=None):
+    """One pressed stroke whose display lags the input by 6 ms.
+
+    The displayed line end is 20 px ahead of the injected x, so every dwell
+    gives the same calibration offset. With per_input the capture holds one
+    frame per injected sample, at the injection plus the delay. Otherwise the
+    capture frames come every 10 ms and show the newest sample that is at
+    least the delay old.
+    """
+    band = "stroke0"
+    inject = [(980_000_000, "dwell", 0.0), (990_000_000, "dwell", 0.0)]
+    inject += [(1_000_000_000 + 4_000_000 * i, "move", 10.0 * (i + 1)) for i in range(10)]
+    inject += [(1_040_000_000, "dwell", 100.0), (1_050_000_000, "dwell", 100.0)]
+    rows = [(t, phase, band, x, 300.0, 1) for t, phase, x in inject]
+    write_csv(os.path.join(directory, "inject.csv"),
+              ["time_ns", "phase", "band", "x", "y", "pressed"], rows)
+
+    shown = []
+    if per_input:
+        shown = [(t + INK_DELAY_NS, x) for t, _phase, x in inject]
+    else:
+        frame = 900_000_000
+        while frame <= 1_100_000_000:
+            newest = [entry for entry in inject if entry[0] <= frame - INK_DELAY_NS]
+            if newest:
+                shown.append((frame, newest[-1][2]))
+            frame += 10_000_000
+    if last_frame_ns is not None:
+        shown = [entry for entry in shown if entry[0] <= last_frame_ns]
+    captured = []
+    for frame_ns, x in shown:
+        dense = int(round(x + INK_SHIFT_PX))
+        captured.append((frame_ns, frame_ns + 1_000_000, band, 0, dense + 200,
+                         dense - 200, dense, "", ""))
+    write_csv(os.path.join(directory, "capture.csv"), CAPTURE_FIELDS, captured)
+
+
+class AllInkInputTest(unittest.TestCase):
+    def test_a_once_per_frame_display_counts_every_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_ink_input_run(directory, per_input=False)
+            result = capture_analyze.analyze_run(directory)
+        stat = result["ink.all_input_to_capture"]
+        self.assertEqual(stat["n"], 10)
+        self.assertEqual(stat["unmatched"], 0)
+        self.assertGreaterEqual(stat["p50"], 6.0)
+        self.assertLessEqual(stat["p95"], 14.5)
+        self.assertGreater(stat["n"], result["ink.input_to_capture"]["n"])
+
+    def test_a_display_for_every_input_counts_the_same_wait(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_ink_input_run(directory, per_input=True)
+            result = capture_analyze.analyze_run(directory)
+        stat = result["ink.all_input_to_capture"]
+        self.assertEqual(stat["n"], 10)
+        self.assertEqual(stat["unmatched"], 0)
+        self.assertAlmostEqual(stat["p50"], INK_DELAY_NS / 1e6, places=6)
+        self.assertAlmostEqual(stat["p95"], INK_DELAY_NS / 1e6, places=6)
+        self.assertAlmostEqual(stat["p99"], INK_DELAY_NS / 1e6, places=6)
+
+    def test_points_that_are_never_displayed_are_counted_as_unmatched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_ink_input_run(directory, per_input=False, last_frame_ns=1_020_000_000)
+            result = capture_analyze.analyze_run(directory)
+        stat = result["ink.all_input_to_capture"]
+        self.assertEqual(stat["n"] + stat["unmatched"], 10)
+        self.assertEqual(stat["unmatched"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()

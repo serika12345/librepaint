@@ -329,6 +329,75 @@ def frame_samples(directory):
     return frame_times, offsets, offset, samples
 
 
+def all_input_samples(directory):
+    """Return (values_ms, unmatched) for every moving ink injection point.
+
+    The value is the time from one injected moving ink sample to the first
+    captured frame at or after it whose displayed line end, after the same
+    calibration offset as frame_samples, is at or beyond the injected position
+    in the pass direction. A point whose frame is not captured within
+    MAX_LATENCY_NS is not counted and is added to unmatched instead.
+    """
+    injected = read_inject(os.path.join(directory, "inject.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frame_times = list(frames)
+    all_passes = passes(injected)
+    offsets = collections.defaultdict(list)
+    for pass_ in all_passes:
+        offsets[pass_.kind].extend(dwell_offsets(pass_, frames, frame_times))
+    offset = statistics.median(offsets["ink"]) if offsets["ink"] else None
+    if offset is None:
+        return [], sum(len(pass_.move) for pass_ in all_passes if pass_.kind == "ink")
+    values = []
+    unmatched = 0
+    for pass_ in all_passes:
+        if pass_.kind != "ink":
+            continue
+        shown = []
+        begin = bisect.bisect_left(frame_times, pass_.times[0])
+        end = bisect.bisect_right(frame_times, pass_.times[-1] + MAX_LATENCY_NS)
+        for t in frame_times[begin:end]:
+            detection = frames[t].get(pass_.band)
+            if detection is None:
+                continue
+            line_end = position("ink", detection)
+            if line_end is None:
+                continue
+            shown.append((t, line_end - offset))
+        shown_times = [entry[0] for entry in shown]
+        for sample in pass_.move:
+            injected_ns, x = sample[0], sample[3]
+            crossed = None
+            index = bisect.bisect_left(shown_times, injected_ns)
+            for t, line_end in shown[index:]:
+                if pass_.direction * (line_end - x) >= 0:
+                    crossed = t
+                    break
+            if crossed is None:
+                unmatched += 1
+            else:
+                values.append((crossed - injected_ns) / 1e6)
+    return values, unmatched
+
+
+def all_input_stats(directory):
+    """Median, P95, P99, sample count and unmatched count of all_input_samples."""
+    values, unmatched = all_input_samples(directory)
+    stat = {"n": len(values), "unmatched": unmatched}
+    if values:
+        stat["p50"] = statistics.median(values)
+        stat["p95"] = analyze.percentile(values, 0.95)
+        stat["p99"] = analyze.percentile(values, 0.99)
+    return stat
+
+
+def format_all_input(stat):
+    if not stat.get("n"):
+        return "n=0 unmatched=%d" % stat.get("unmatched", 0)
+    return "p50=%5.1f p95=%5.1f p99=%5.1f n=%d unmatched=%d" % (
+        stat["p50"], stat["p95"], stat["p99"], stat["n"], stat.get("unmatched", 0))
+
+
 META_FOREGROUND = "app_foreground_capture"
 META_FOREGROUND_INJECT = "foreground_inject_start"
 PRESENTATION_MIN_RATIO = 0.8
@@ -543,6 +612,7 @@ def analyze_run(directory):
 
     intervals = [(b - a) / 1e6 for a, b in zip(frame_times, frame_times[1:]) if b - a < 100_000_000]
     result = {key: analyze.describe(values) for key, values in sorted(stats.items())}
+    result["ink.all_input_to_capture"] = all_input_stats(directory)
     result.update(l2p_summary(l2p_tip_samples(directory)))
     result.update(l2p_settle(directory))
     result.update(l2p_stop_metrics(directory))
@@ -1092,6 +1162,9 @@ def main(argv):
                 continue
             if key == "l2p.stop_unsettled":
                 print("   %-28s n=%d of=%d" % (key, stat["n"], stat["of"]))
+                continue
+            if key == "ink.all_input_to_capture":
+                print("   %-28s %s" % (key, format_all_input(stat)))
                 continue
             if key == "l2p.prediction_clear_reason":
                 print("   %-28s %s" % (key, " ".join(

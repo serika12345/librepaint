@@ -986,6 +986,26 @@ def aggregate(runs, metrics):
     return aggregated
 
 
+def aggregate_all_input(runs):
+    """Median, P95, P99, samples and unmatched points of the all ink input metric.
+
+    The metric is not a judgement metric of a scenario, so the aggregation
+    carries it beside the scenario metrics to keep the summary readable.
+    """
+    entries = [run.get("all_input") for run in runs if (run.get("all_input") or {}).get("n")]
+    if not entries:
+        return None
+    medians = [entry["p50"] for entry in entries]
+    return {
+        "median": statistics.median(medians),
+        "p95": statistics.median([entry["p95"] for entry in entries]),
+        "p99": statistics.median([entry["p99"] for entry in entries]),
+        "samples": sum(entry["n"] for entry in entries),
+        "unmatched": sum(entry.get("unmatched", 0) for entry in entries),
+        "runs": len(entries),
+    }
+
+
 def aggregate_thread_cpu(runs):
     """Median of the per-run thread CPU values inside the input window."""
     entries = [run.get("thread_cpu") for run in runs if run.get("thread_cpu")]
@@ -1356,6 +1376,8 @@ def run_record(path, host, scenario):
         "power_state": power_state(path),
         "speed_groups": result.get("ink.speed_groups", []),
         "speed_change": result.get("ink.speed_change", []),
+        "all_input": capture_metric(result.get("ink.all_input_to_capture", {"n": 0}),
+                                    "ink.all_input_to_capture", offset),
         "conditions": canvas_conditions(path),
     }
 
@@ -1412,6 +1434,7 @@ def summarize(run_root, hosts, scenario):
             data["foreground_inject_lost"] = sum(
                 1 for run in window if (run.get("foreground_inject") or {}).get("foreground") is False)
             data["metrics"] = aggregate(window, scenario["metrics"])
+            data["all_input"] = aggregate_all_input(window)
             data["thread_cpu"] = aggregate_thread_cpu(window)
             data["power"] = aggregate_power(window)
             data["presentmon"] = {
@@ -1895,6 +1918,19 @@ def main(argv):
     if speed_lines:
         print("== ink speed groups")
         print("\n".join(speed_lines))
+    all_input_lines = []
+    for host, entry in summary["hosts"].items():
+        for target, data in entry["targets"].items():
+            stat = data.get("all_input")
+            if not stat:
+                continue
+            all_input_lines.append(
+                "   %s/%s: median %.1f ms, P95 %.1f ms, P99 %.1f ms, %d samples, %d unmatched, %d run(s)" % (
+                    host, target, stat["median"], stat["p95"], stat["p99"],
+                    stat["samples"], stat["unmatched"], stat["runs"]))
+    if all_input_lines:
+        print("== all ink inputs to capture")
+        print("\n".join(all_input_lines))
     thread_lines = []
     for host, entry in summary["hosts"].items():
         for target, data in entry["targets"].items():
