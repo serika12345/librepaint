@@ -17,10 +17,12 @@ PenReference writes two kinds of probe rows:
 
 The capture analyzer gives, for every captured ink frame, the time the pen was
 at the displayed position (input) and the captured frame's time (display),
-both on the Mac clock. The commit that produced the frame follows the input
-and precedes the display, as in ipad_breakdown.py. Input -> commit is the part
+both on the Mac clock. The commit is the first one after the application
+recorded the input, and it precedes the display. Input -> commit is the part
 inside the application; commit -> display is the wait for the display and the
-capture.
+capture. A frame whose first commit after the recorded input is later than the
+display is left out, which keeps the frames that show predicted ink committed
+before that input arrived out of the two intervals.
 
 The probe rows also give input -> app: the touch timestamp to the row the
 application wrote, for the newest touch of each dispatch. This is the part
@@ -81,6 +83,35 @@ def dispatch_ms(events):
     return [(group[-1][0] - group[-1][3] * 1000) / 1e6 for group in groups]
 
 
+def input_records(events, calibration):
+    """The time the application recorded each touch, keyed by the touch time.
+
+    A later event can report an older touch again, so the earliest row that
+    carries a touch is the dispatch that delivered it. The capture samples
+    give the time the pen was at the shown position, which falls between two
+    touches; the latest touch at or before that time is the input the
+    application had drawn from.
+    """
+    records = {}
+    for entry in events.get("ios_pencil_sample", []):
+        touch_ns = ios_to_mac(entry[3] * 1000, calibration)
+        row_ns = ios_to_mac(entry[0], calibration)
+        if touch_ns not in records or row_ns < records[touch_ns]:
+            records[touch_ns] = row_ns
+    return records
+
+
+def commit_after_input(commits, touch_times, record_times, input_ns):
+    """The first commit after the application recorded the input, or None."""
+    index = bisect.bisect_right(touch_times, input_ns)
+    if index == 0:
+        return None
+    commit_index = bisect.bisect_right(commits, record_times[index - 1])
+    if commit_index == len(commits):
+        return None
+    return commits[commit_index]
+
+
 def run_breakdown(directory):
     probe = os.path.join(directory, "probe.csv")
     if not os.path.exists(probe):
@@ -92,15 +123,17 @@ def run_breakdown(directory):
     commits = sorted(ios_to_mac(entry[0], calibration)
                      for entry in events.get("ref_commit", []))
     modes = [int(entry[3]) for entry in events.get("ref_mode", [])]
+    records = input_records(events, calibration)
+    touch_times = sorted(records)
+    record_times = [records[touch] for touch in touch_times]
     frame_times, _, _, samples = capture_analyze.frame_samples(directory)
 
     values = {"input_to_display": [], "input_to_commit": [], "commit_to_display": []}
     for sample in samples:
         display_ns, input_ns = sample[1], sample[2]
         values["input_to_display"].append((display_ns - input_ns) / 1e6)
-        index = bisect.bisect_left(commits, input_ns)
-        if index < len(commits) and commits[index] <= display_ns:
-            commit_ns = commits[index]
+        commit_ns = commit_after_input(commits, touch_times, record_times, input_ns)
+        if commit_ns is not None and commit_ns <= display_ns:
             values["input_to_commit"].append((commit_ns - input_ns) / 1e6)
             values["commit_to_display"].append((display_ns - commit_ns) / 1e6)
 
