@@ -26,8 +26,7 @@ usage() {
 usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--package ID] [--conditions both|on|off] [--out DIR]
                   [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2]
-                  [--alternate-order first|balanced]
-                  [--trace] [--trace-seconds N]
+                  [--alternate-reverse-half] [--trace] [--trace-seconds N]
 EOF
     exit 2
 }
@@ -56,7 +55,7 @@ result=
 experiment_env=()
 alternate_name=
 alternate_values=()
-alternate_balanced=0
+alternate_reverse_half=0
 do_trace=0
 trace_seconds=0
 
@@ -87,6 +86,9 @@ while (( $# > 0 )); do
                 *) usage ;;
             esac
             shift 2 ;;
+        --alternate-reverse-half)
+            alternate_reverse_half=1
+            shift ;;
         --trace) do_trace=1; shift ;;
         --trace-seconds)
             [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
@@ -106,6 +108,10 @@ case "$conditions" in both|on|off) ;; *) usage ;; esac
 # one condition.
 if [[ -n "$alternate_name" && "$conditions" == both ]]; then
     echo "error: --alternate needs --conditions on or off" >&2
+    usage
+fi
+if (( alternate_reverse_half )) && [[ -z "$alternate_name" ]]; then
+    echo "error: --alternate-reverse-half needs --alternate" >&2
     usage
 fi
 
@@ -349,11 +355,14 @@ for slot in $(seq 1 "$total"); do
     read -r condition prediction warmup \
         < <(python3 "$here/plan.py" slot "$slot" "$conditions")
 
-    # One environment value can vary over the measured slots. plan.py owns
-    # the alternation; --alternate-order balanced swaps every second pair.
+    # One environment value can vary over the measured slots, alternating in
+    # slot order. The warm-up uses the first value. With
+    # --alternate-reverse-half the measured order flips after the first half,
+    # so both values lead half of the pairs.
     slot_env=("${experiment_env[@]}")
     if [[ -n "$alternate_name" ]]; then
-        alternate_index=$(python3 "$here/plan.py" alternate "$slot" "$alternate_balanced")
+        alternate_index=$(python3 "$here/plan.py" alternate "$slot" "$runs" \
+            "$alternate_reverse_half")
         slot_env+=("$alternate_name=${alternate_values[$alternate_index]}")
     fi
 
