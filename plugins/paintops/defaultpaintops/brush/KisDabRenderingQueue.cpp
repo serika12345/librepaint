@@ -190,6 +190,7 @@ KisDabRenderingJobSP KisDabRenderingQueue::addDab(const KisDabCacheUtils::DabReq
     }
 
     m_d->jobs.append(job);
+    KisLatencyProbe::mark("dab_job_add", seqNo, int(job->type));
 
     KisDabRenderingJobSP jobToRun;
     if (job->status == KisDabRenderingJob::Running) {

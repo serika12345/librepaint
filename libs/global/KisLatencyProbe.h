@@ -120,7 +120,9 @@ class QCoreApplication;
  * completed dab: brush_prepared_missing carries x = the seqNo of the next job
  * to be painted (-1 without one), y = its status (0 New, 1 Running,
  * 2 Completed, -1 without one) and extra = the last completed seqNo * 100000
- * + the number of jobs in the queue. dab_job_completed marks a rendering job
+ * + the number of jobs in the queue. dab_job_add marks a dab appended to the
+ * queue before its runner starts (x = its seqNo, y = type: 0 Dab,
+ * 1 Postprocess, 2 Copy). dab_job_completed marks a rendering job
  * that returned (x = its seqNo). brush_update_attempt marks an update
  * attempt before it reads the queue: x = the jobs that completed since the
  * previous attempt and extra = the last completed seqNo. brush_update_skip
