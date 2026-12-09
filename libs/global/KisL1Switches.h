@@ -48,6 +48,13 @@ KRITAGLOBAL_EXPORT int framePacing();
 /// (LIBREPAINT_FRAME_PACING_MARGIN_US, 0 to 16000); -1 keeps the default.
 /// Removal condition: as framePacing().
 KRITAGLOBAL_EXPORT int framePacingMarginUs();
+/// How the frame pacing handles an input that runs schedule() after the armed
+/// pull's deadline (LIBREPAINT_FRAME_PACING_PULL_AT_ONCE): true, the default,
+/// pulls at once for the armed blank; false moves the target on every such
+/// input as before the change c9cd64cae2. Removal condition: after the
+/// ipadstall3 measurement, delete the path the result rejects and this
+/// variable.
+KRITAGLOBAL_EXPORT bool framePacingPullAtOnce();
 
 namespace Detail
 {
@@ -60,6 +67,7 @@ KRITAGLOBAL_EXPORT bool readDisableMoveCompression();
 KRITAGLOBAL_EXPORT QString readOpenGLRenderer();
 KRITAGLOBAL_EXPORT int readFramePacing();
 KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
+KRITAGLOBAL_EXPORT bool readFramePacingPullAtOnce();
 }
 }
 

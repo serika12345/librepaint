@@ -165,6 +165,7 @@ private Q_SLOTS:
     void strokeStartingWithAGrownBudgetReplansThePull();
     void growingBudgetMovesAnArmedPullEarlier();
     void scheduleAfterThePullDeadlinePullsForTheArmedTarget();
+    void thePullAtOnceSwitchRestoresTheMoveOnEveryArrival();
     void requestFrameBeforeThePullDeadlineKeepsThePlan();
     void theLeadDoesNotMoveAnArmedTargetPastThePullDeadline();
     void thePullIsPlannedBeforeTheRecentWakeLateness();
@@ -753,6 +754,53 @@ void KisCanvasFramePacerContractTest::scheduleAfterThePullDeadlinePullsForTheArm
 
     QCOMPARE(issuedVBlanks.size(), 1);
     QCOMPARE(issuedVBlanks.first(), qint64(2'020'000'000));
+}
+
+void KisCanvasFramePacerContractTest::thePullAtOnceSwitchRestoresTheMoveOnEveryArrival()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs, false);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+    QVERIFY(measureStrokeBudget(pacer, clock, state, 5'000'000));
+
+    // The same hover frame and stroke as above, with
+    // LIBREPAINT_FRAME_PACING_PULL_AT_ONCE=0: the switch must keep the
+    // behaviour before c9cd64cae2.
+    state->manualNowNs = 2'000'000'000;
+    pacer.requestFrame();
+    clock->strokeStarted();
+    QCOMPARE(pacer.lastPullPlannedNs(), qint64(2'007'000'000));
+
+    int pulls = 0;
+    qint64 issuedVBlankNs = 0;
+    QMetaObject::Connection pullMark =
+        connect(clock, &KisFramePullClock::pullRequested, this, [&] { pulls++; });
+    QMetaObject::Connection issueMark =
+        connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+            issuedVBlankNs = pacer.lastIssuedVBlankNs();
+            clock->strokeEnded();
+        });
+
+    // An input after the pull deadline moves the target to the next blank
+    // instead of pulling for the armed one.
+    state->manualNowNs = 2'007'500'000;
+    pacer.requestFrame();
+    QCOMPARE(pacer.lastPullPlannedNs(), qint64(2'027'000'000));
+    QCOMPARE(pulls, 0);
+
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlankNs == 0 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    disconnect(pullMark);
+    disconnect(issueMark);
+    if (issuedVBlankNs == 0) clock->strokeEnded();
+
+    QCOMPARE(pulls, 1);
+    QCOMPARE(issuedVBlankNs, qint64(2'040'000'000));
 }
 
 void KisCanvasFramePacerContractTest::requestFrameBeforeThePullDeadlineKeepsThePlan()

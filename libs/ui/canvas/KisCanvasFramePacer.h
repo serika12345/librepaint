@@ -63,8 +63,15 @@ public:
         NoDisplayTiming = 2
     };
 
+    /// pullAtOnce selects how schedule() handles an input that arrives after
+    /// the armed pull's deadline: true pulls at once for the armed blank,
+    /// false moves the target on every such input as before
+    /// (LIBREPAINT_FRAME_PACING_PULL_AT_ONCE). Removal condition: after the
+    /// ipadstall3 measurement, delete the path the result rejects and the
+    /// parameter with it.
     KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                         qint64 marginNs,
+                        bool pullAtOnce = true,
                         QObject *parent = nullptr);
     ~KisCanvasFramePacer() override;
 
@@ -185,6 +192,7 @@ private:
 private:
     std::unique_ptr<KisDisplayTiming> m_timing;
     const qint64 m_marginNs;
+    const bool m_pullAtOnce;
 
     QTimer m_pullTimer;
     QTimer m_issueTimer;

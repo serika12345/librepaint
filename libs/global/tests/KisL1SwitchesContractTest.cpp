@@ -21,6 +21,7 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_L1_MAXIMIZE_WINDOW");
         qunsetenv("LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION");
         qunsetenv("LIBREPAINT_L1_OPENGL_RENDERER");
+        qunsetenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -29,6 +30,7 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::maximizeWindow(), false);
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
+        QCOMPARE(KisL1Switches::framePacingPullAtOnce(), true);
     }
 
     void accessorsKeepTheFirstValueForTheProcess()
@@ -39,10 +41,26 @@ private Q_SLOTS:
         qputenv("LIBREPAINT_L1_SWAP_INTERVAL", "1");
         qputenv("LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION", "1");
         qputenv("LIBREPAINT_L1_OPENGL_RENDERER", "desktop");
+        qputenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE", "0");
 
         QCOMPARE(KisL1Switches::swapInterval(), -1);
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
+        QCOMPARE(KisL1Switches::framePacingPullAtOnce(), true);
+    }
+
+    void framePacingPullAtOnceDefaultsToOneAndAcceptsZero()
+    {
+        qunsetenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE");
+        QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), true);
+        for (const char *value : {"1", "on", "true", "yes"}) {
+            qputenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE", value);
+            QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), true);
+        }
+        for (const char *value : {"0", "off", "false", "no"}) {
+            qputenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE", value);
+            QCOMPARE(KisL1Switches::Detail::readFramePacingPullAtOnce(), false);
+        }
     }
 
     void swapIntervalAcceptsZeroAndOne()

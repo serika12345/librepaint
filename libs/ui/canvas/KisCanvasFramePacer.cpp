@@ -202,10 +202,12 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform(
 
 KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                                          qint64 marginNs,
+                                         bool pullAtOnce,
                                          QObject *parent)
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
+    , m_pullAtOnce(pullAtOnce)
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer, &m_prepareTimer}) {
         timer->setSingleShot(true);
@@ -254,7 +256,8 @@ std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform(
 
     const int marginUs = KisL1Switches::framePacingMarginUs();
     const qint64 marginNs = marginUs >= 0 ? qint64(marginUs) * 1000 : defaultMarginNs;
-    return std::make_unique<KisCanvasFramePacer>(std::move(timing), marginNs);
+    return std::make_unique<KisCanvasFramePacer>(
+        std::move(timing), marginNs, KisL1Switches::framePacingPullAtOnce());
 }
 
 void KisCanvasFramePacer::requestFrame()
@@ -477,7 +480,7 @@ void KisCanvasFramePacer::schedule()
             return;
         }
         if (pullDelayMs < 0) {
-            if (m_issueFireNs > now) {
+            if (m_pullAtOnce && m_issueFireNs > now) {
                 // The pull's deadline has passed but the issue still fires
                 // ahead. Pull now and keep the armed target: an input that
                 // runs schedule() after the deadline would otherwise move the

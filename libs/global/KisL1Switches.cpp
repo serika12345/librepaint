@@ -72,6 +72,13 @@ int readFramePacingMarginUs()
     return value >= 0 && value <= 16000 ? value : -1;
 }
 
+bool readFramePacingPullAtOnce()
+{
+    const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING_PULL_AT_ONCE").trimmed().toLower();
+    if (value == "off" || value == "0" || value == "false" || value == "no") return false;
+    return true;
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -112,6 +119,12 @@ int framePacing()
 int framePacingMarginUs()
 {
     static const int value = Detail::readFramePacingMarginUs();
+    return value;
+}
+
+bool framePacingPullAtOnce()
+{
+    static const bool value = Detail::readFramePacingPullAtOnce();
     return value;
 }
 }
