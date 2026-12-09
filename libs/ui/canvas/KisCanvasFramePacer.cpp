@@ -202,7 +202,7 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform(
 
 KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                                          qint64 marginNs,
-                                         bool pullAtOnce,
+                                         int pullAtOnce,
                                          QObject *parent)
     : QObject(parent)
     , m_timing(std::move(timing))
@@ -480,7 +480,20 @@ void KisCanvasFramePacer::schedule()
             return;
         }
         if (pullDelayMs < 0) {
-            if (m_pullAtOnce && m_issueFireNs > now) {
+            if (m_pullAtOnce != 0 && m_issueFireNs > now) {
+                if (m_pullAtOnce == 2) {
+                    // Keep both timers and the armed target. The armed pull
+                    // timer is already due and fires as soon as this input
+                    // leaves the event loop, so the pull stays out of the
+                    // input path. Without an armed pull timer, a 0 ms timer
+                    // pulls at the next turn; its own deadline is this
+                    // schedule, so the wake lateness stays honest.
+                    if (!m_pullTimer.isActive()) {
+                        m_pullDeadlineNs = now;
+                        armTimer(m_pullTimer, now, now);
+                    }
+                    return;
+                }
                 // The pull's deadline has passed but the issue still fires
                 // ahead. Pull now and keep the armed target: an input that
                 // runs schedule() after the deadline would otherwise move the
