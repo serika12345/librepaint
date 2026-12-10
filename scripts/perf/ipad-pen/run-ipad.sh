@@ -40,6 +40,9 @@
 # The first run asks for the camera permission of IPadCapture.app, and the
 # iPad needs UI Automation enabled in its developer settings. When the capture
 # gets no frames, reconnecting the iPad's cable switches it to screen capture.
+# The screen capture device disappears for a few seconds after the setup
+# capture stops, so each run waits up to 30 s for the capture application to
+# see the device again before it starts its own capture.
 set -euo pipefail
 
 [ "$#" -eq 3 ] || { sed -n '24,39p' "$0" >&2; exit 2; }
@@ -148,6 +151,37 @@ launch_app() { # environment_json
 print(json.load(open(sys.argv[1]))["result"]["process"]["processIdentifier"])' "$launch_json" 2>/dev/null || true)
   sleep "$settle"
 }
+# The setup capture releases the screen capture device, and a round capture
+# started while the device is gone exits with "no iPad screen device". The
+# capture application reports the state in its log, so a short capture checks
+# it. It returns nonzero when the device is missing.
+screen_device_visible() { # check_dir
+  rm -rf "$1"
+  mkdir -p "$1"
+  open -W "$capture_app" --args "$1" 1 > /dev/null 2>&1 || true
+  [ -f "$1/capture.log" ] &&
+    ! grep -q "no iPad screen device\|camera access denied" "$1/capture.log"
+}
+# Checks the device every second for at most 30 s and records the wait. The
+# extra second lets the check capture release the device before the round.
+wait_screen_device() { # check_dir
+  local dir=$1 start_ns waited
+  start_ns=$(host_ns)
+  while :; do
+    if screen_device_visible "$dir"; then
+      sleep 1
+      waited=$(( ($(host_ns) - start_ns) / 1000000000 ))
+      stage "screen-device wait ${waited}s: visible"
+      return 0
+    fi
+    waited=$(( ($(host_ns) - start_ns) / 1000000000 ))
+    [ "$waited" -lt 30 ] || break
+    sleep 1
+  done
+  stage "screen-device wait ${waited}s: not visible"
+  echo "ANOMALY no iPad screen device after 30 seconds; the round fails" >&2
+  return 1
+}
 
 # Probe project, capture application and the native-to-window calibration.
 stage setup probe-copy
@@ -234,6 +268,8 @@ print(json.dumps(env, separators=(",", ":")))' "${run_envs[$((n - 1))]}" "$n")
   printf '%s\n' "$run_env" > "$run/app-env.json"
   stage "run $n launch"
   if [ "$same_bundle" = 0 ]; then launch_app "$run_env"; fi
+  stage "run $n screen-device wait"
+  wait_screen_device "$run/capture-check" || exit 1
   stage "run $n capture-start"
   capture_dir="$run/capture"
   pkill -f "$capture_app/Contents/MacOS/ipad_capture" 2>/dev/null || true
