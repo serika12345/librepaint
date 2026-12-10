@@ -50,9 +50,18 @@ class QCoreApplication;
  * taken from the record that recordAndroidTouchEventTime stores for the
  * platform touch event, and android_ink_device records the same device
  * identity at a press. android_java_receive is written when the Activity
- * receives a stylus touch event; its own time is that app delivery time and
- * extra is the kernel event time, so the input to input manager interval
- * separates into the platform delivery and the Qt delivery. KisAndroidPresentationProbe (libs/ui/opengl) adds
+ * receives a stylus touch event; its own time is that app delivery time, x is
+ * the event's history point count and extra is the kernel event time, so the
+ * input to input manager interval separates into the platform delivery and the
+ * Qt delivery. android_ui_dispatched is written after the Activity returns
+ * from dispatchTouchEvent (extra = the same kernel event time), so it bounds
+ * the append to Qt's window system event queue from above.
+ * android_qt_dequeue is written when the Qt GUI thread hands the queued
+ * QTabletEvent to the application (extra = the same kernel event time). The
+ * stall intervals of the Android UI thread and the Qt GUI thread are the
+ * android_ui_stall_begin/end and android_qt_stall_begin/end pairs; x is the
+ * interval in microseconds and only an interval of 4 ms or more is recorded.
+ * KisAndroidPresentationProbe (libs/ui/opengl) adds
  * android_present_available, android_present_clock, android_timestamp_support,
  * android_compositor_timing (x = composite interval, y = composite-to-present
  * latency, extra = composite deadline, all in nanoseconds),
@@ -185,6 +194,11 @@ namespace KisLatencyProbe
 KRITAGLOBAL_EXPORT bool enabled();
 /// Records @p event, which must be a string literal or otherwise outlive the process.
 KRITAGLOBAL_EXPORT void mark(const char *event, double x = 0.0, double y = 0.0, qint64 extra = 0);
+/// Records @p event at the current time shifted by @p offsetNanos, which places
+/// the start of an interval that has already ended. The negative offset moves
+/// the row before rows that were recorded earlier.
+KRITAGLOBAL_EXPORT void markAt(const char *event, qint64 offsetNanos, double x = 0.0, double y = 0.0,
+                               qint64 extra = 0);
 /// Records Windows pointer, Wintab and mouse messages when the probe is enabled.
 KRITAGLOBAL_EXPORT void installNativeFilter(QCoreApplication *app);
 /// Stores the nanosecond event time of an Android platform touch event for the
@@ -195,6 +209,17 @@ KRITAGLOBAL_EXPORT void recordAndroidTouchEventTime(qint64 timestampMs, qint64 e
 /// Returns the stored event time for @p timestampMs and removes the record.
 /// Returns 0 when the probe is off or no record matches.
 KRITAGLOBAL_EXPORT qint64 takeAndroidTouchEventTimeNanos(qint64 timestampMs);
+/// Returns the stored event time for @p timestampMs without removing it, so a
+/// mark that only observes the event keeps the record for the ink mark.
+KRITAGLOBAL_EXPORT qint64 peekAndroidTouchEventTimeNanos(qint64 timestampMs);
+/// On Android, installs the probe's Qt GUI thread event filter, which marks the
+/// dequeue of a tablet event, and the 1 ms tick that records a stall of that
+/// thread. Does nothing when the probe is off or on another platform.
+KRITAGLOBAL_EXPORT void installAndroidInputProbe();
+/// Records @p gapNanos since the last tick of the Android UI thread (@p
+/// uiThread true) or of the Qt GUI thread as a stall pair. Does nothing when
+/// the gap is shorter than 4 ms or the probe is off.
+KRITAGLOBAL_EXPORT void recordAndroidStall(bool uiThread, qint64 gapNanos);
 }
 
 #endif

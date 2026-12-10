@@ -5,7 +5,13 @@
 
 #include <QAbstractNativeEventFilter>
 #include <QCoreApplication>
+#include <QEvent>
 #include <QFile>
+#include <QTimer>
+
+#ifdef Q_OS_ANDROID
+#include <QTabletEvent>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -104,6 +110,13 @@ public:
         m_pending.push_back(entry);
     }
 
+    void markAt(const char *event, qint64 offsetNanos, double x, double y, qint64 extra)
+    {
+        const Entry entry{now() + offsetNanos, event, x, y, extra, threadId()};
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_pending.push_back(entry);
+    }
+
 private:
     void run()
     {
@@ -183,6 +196,66 @@ public:
     }
 };
 #endif
+
+#ifdef Q_OS_ANDROID
+// Marks the moment the Qt GUI thread hands a queued tablet event to the
+// application, which is the point where the window system event has been
+// taken out of QWindowSystemInterface's queue. The application event filter
+// sees the event first at the QWindow and again at each widget, so only the
+// window delivery is marked.
+class AndroidInputFilter : public QObject
+{
+public:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (!object->isWindowType()) return false;
+        switch (event->type()) {
+        case QEvent::TabletPress:
+        case QEvent::TabletMove:
+        case QEvent::TabletRelease: {
+            const auto *tablet = static_cast<const QTabletEvent *>(event);
+            const qint64 timestampMs = qint64(tablet->timestamp());
+            qint64 eventTimeNanos = KisLatencyProbe::peekAndroidTouchEventTimeNanos(timestampMs);
+            if (eventTimeNanos <= 0) eventTimeNanos = timestampMs * 1000000;
+            KisLatencyProbe::mark("android_qt_dequeue", 0, 0, eventTimeNanos);
+            break;
+        }
+        default:
+            break;
+        }
+        return false;
+    }
+};
+
+// The GUI thread tick that turns a gap between ticks into a stall pair. A
+// 1 ms timer fires on the event loop, so a tick that comes 4 ms or more after
+// the previous one means the thread spent that time inside one call.
+class GuiStallTicker : public QObject
+{
+public:
+    GuiStallTicker()
+        : m_last(now())
+    {
+        m_timer.setInterval(1);
+        m_timer.setTimerType(Qt::PreciseTimer);
+        connect(&m_timer, &QTimer::timeout, this, [this] {
+            const qint64 tick = now();
+            KisLatencyProbe::recordAndroidStall(false, tick - m_last);
+            m_last = tick;
+        });
+    }
+
+    void start()
+    {
+        m_last = now();
+        m_timer.start();
+    }
+
+private:
+    QTimer m_timer;
+    qint64 m_last;
+};
+#endif
 } // namespace
 
 namespace KisLatencyProbe
@@ -196,6 +269,37 @@ void mark(const char *event, double x, double y, qint64 extra)
 {
     Recorder &instance = recorder();
     if (instance.enabled()) instance.mark(event, x, y, extra);
+}
+
+void markAt(const char *event, qint64 offsetNanos, double x, double y, qint64 extra)
+{
+    Recorder &instance = recorder();
+    if (instance.enabled()) instance.markAt(event, offsetNanos, x, y, extra);
+}
+
+void installAndroidInputProbe()
+{
+#ifdef Q_OS_ANDROID
+    if (!enabled()) return;
+    static bool installed = false;
+    if (installed) return;
+    installed = true;
+    QCoreApplication::instance()->installEventFilter(new AndroidInputFilter);
+    auto *ticker = new GuiStallTicker;
+    ticker->start();
+#endif
+}
+
+void recordAndroidStall(bool uiThread, qint64 gapNanos)
+{
+    constexpr qint64 minimumGapNanos = 4000000;
+    Recorder &instance = recorder();
+    if (!instance.enabled() || gapNanos < minimumGapNanos) return;
+    const double gapMicros = double(gapNanos) / 1000.0;
+    instance.markAt(uiThread ? "android_ui_stall_begin" : "android_qt_stall_begin",
+                    -gapNanos, gapMicros, 0, 0);
+    instance.mark(uiThread ? "android_ui_stall_end" : "android_qt_stall_end",
+                  gapMicros, 0, 0);
 }
 
 void installNativeFilter(QCoreApplication *app)
@@ -230,6 +334,16 @@ qint64 takeAndroidTouchEventTimeNanos(qint64 timestampMs)
     }
     return 0;
 }
+
+qint64 peekAndroidTouchEventTimeNanos(qint64 timestampMs)
+{
+    std::lock_guard<std::mutex> lock(g_androidTouchMutex);
+    for (const AndroidTouchTime &entry : g_androidTouchTimes) {
+        if (entry.timestampMs > timestampMs) break;
+        if (entry.timestampMs == timestampMs) return entry.eventTimeNanos;
+    }
+    return 0;
+}
 }
 
 #ifdef Q_OS_ANDROID
@@ -237,13 +351,36 @@ extern "C" JNIEXPORT void JNICALL
 Java_org_krita_android_JNIWrappers_recordStylusEventTime(JNIEnv *,
                                                          jclass,
                                                          jlong eventTimeMs,
-                                                         jlong eventTimeNanos)
+                                                         jlong eventTimeNanos,
+                                                         jint historySize)
 {
     // The activity has just received the event: the mark's own time is that
-    // app delivery time and extra is the kernel event time.
-    KisLatencyProbe::mark("android_java_receive", 0.0, 0.0,
+    // app delivery time, x is the number of older samples the event carries
+    // and extra is the kernel event time.
+    KisLatencyProbe::mark("android_java_receive", double(historySize), 0.0,
                           qint64(eventTimeNanos));
     KisLatencyProbe::recordAndroidTouchEventTime(qint64(eventTimeMs),
                                                  qint64(eventTimeNanos));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_krita_android_JNIWrappers_recordDispatchedEvent(JNIEnv *,
+                                                         jclass,
+                                                         jlong eventTimeNanos)
+{
+    KisLatencyProbe::mark("android_ui_dispatched", 0.0, 0.0,
+                          qint64(eventTimeNanos));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_krita_android_JNIWrappers_recordUiStall(JNIEnv *, jclass, jlong gapNanos)
+{
+    KisLatencyProbe::recordAndroidStall(true, qint64(gapNanos));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_krita_android_JNIWrappers_latencyProbeEnabled(JNIEnv *, jclass)
+{
+    return KisLatencyProbe::enabled() ? JNI_TRUE : JNI_FALSE;
 }
 #endif

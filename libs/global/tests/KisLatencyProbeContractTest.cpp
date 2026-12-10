@@ -20,6 +20,20 @@ private:
     QTemporaryDir m_dir;
     QString m_path;
 
+    QStringList probeRows()
+    {
+        QFile file(m_path);
+        if (!file.open(QIODevice::ReadOnly)) return {};
+        QStringList rows;
+        const QStringList lines = QString::fromUtf8(file.readAll())
+                                      .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString &line : lines) {
+            if (line.startsWith(QLatin1Char('#')) || line.startsWith(QLatin1String("time,"))) continue;
+            rows.append(line);
+        }
+        return rows;
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -84,6 +98,39 @@ private Q_SLOTS:
         // A zero event time is not a record.
         KisLatencyProbe::recordAndroidTouchEventTime(1006, 0);
         QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1006), qint64(0));
+    }
+
+    void peeksAndroidTouchEventTimeWithoutRemovingIt()
+    {
+        // The Qt GUI thread marks the dequeue with the same kernel event time
+        // that the input manager later takes, so the peek must return the
+        // value the take returns and leave the record in place.
+        KisLatencyProbe::recordAndroidTouchEventTime(2000, 555);
+        QCOMPARE(KisLatencyProbe::peekAndroidTouchEventTimeNanos(1999), qint64(0));
+        QCOMPARE(KisLatencyProbe::peekAndroidTouchEventTimeNanos(2000), qint64(555));
+        QCOMPARE(KisLatencyProbe::peekAndroidTouchEventTimeNanos(2000), qint64(555));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(2000), qint64(555));
+        QCOMPARE(KisLatencyProbe::peekAndroidTouchEventTimeNanos(2000), qint64(0));
+    }
+
+    void recordsOneStallPairOnlyForLongGaps()
+    {
+        QVERIFY(KisLatencyProbe::enabled());
+        const QStringList before = probeRows();
+        KisLatencyProbe::recordAndroidStall(true, 1000);
+        KisLatencyProbe::recordAndroidStall(false, 3999999);
+        QCOMPARE(probeRows().size(), before.size());
+
+        KisLatencyProbe::recordAndroidStall(true, 5000000);
+        QStringList rows;
+        QTRY_COMPARE_WITH_TIMEOUT((rows = probeRows()).size(), before.size() + 2, 5000);
+        const QStringList begin = rows.at(rows.size() - 2).split(QLatin1Char(','));
+        const QStringList end = rows.at(rows.size() - 1).split(QLatin1Char(','));
+        QCOMPARE(begin.value(1), QStringLiteral("android_ui_stall_begin"));
+        QCOMPARE(begin.value(2), QStringLiteral("5000.00"));
+        QCOMPARE(end.value(1), QStringLiteral("android_ui_stall_end"));
+        QCOMPARE(end.value(2), QStringLiteral("5000.00"));
+        QVERIFY(end.value(0).toLongLong() - begin.value(0).toLongLong() >= 4900000);
     }
 };
 

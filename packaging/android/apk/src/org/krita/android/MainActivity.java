@@ -20,6 +20,8 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
@@ -53,6 +55,8 @@ public class MainActivity extends QtActivity {
     private boolean haveLibsLoaded = false;
     private boolean serviceStarted = false;
     private boolean inFullScreen = false;
+    private boolean stallLoopStarted = false;
+    private static final long STALL_THRESHOLD_NANOS = 4_000_000L;
     private SplashDialog mSplashDialog = null;
     private OsPrediction mOsPrediction = null;
     private static volatile long predictionHorizonNanos = 16_700_000L;
@@ -162,7 +166,11 @@ public class MainActivity extends QtActivity {
             recordStylusEventTime(event);
             requestUnbufferedInput(event);
         }
-        return super.dispatchTouchEvent(event);
+        final boolean handled = super.dispatchTouchEvent(event);
+        if (haveLibsLoaded) {
+            recordDispatchedEvent(event);
+        }
+        return handled;
     }
 
     @Override
@@ -233,7 +241,8 @@ public class MainActivity extends QtActivity {
     /**
      * Passes the nanosecond event time of a stylus touch to the latency probe.
      * Qt's tablet event only carries MotionEvent.getEventTime() (milliseconds),
-     * so the probe reads the matching nanosecond time from this record.
+     * so the probe reads the matching nanosecond time from this record. The
+     * history point count tells how many older samples the event carries.
      */
     private void recordStylusEventTime(MotionEvent event) {
         if (event.getPointerCount() == 0) {
@@ -241,8 +250,52 @@ public class MainActivity extends QtActivity {
         }
         final int tool = event.getToolType(0);
         if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) {
-            JNIWrappers.recordStylusEventTime(event.getEventTime(), event.getEventTimeNanos());
+            JNIWrappers.recordStylusEventTime(event.getEventTime(), event.getEventTimeNanos(),
+                    event.getHistorySize());
+            startStallLoop();
         }
+    }
+
+    /**
+     * Marks the end of the Activity's dispatch of a stylus touch. The Activity
+     * hands the event to Qt's view inside that call, so this instant bounds
+     * the append to Qt's window system event queue from above.
+     */
+    private void recordDispatchedEvent(MotionEvent event) {
+        if (event.getPointerCount() == 0) {
+            return;
+        }
+        final int tool = event.getToolType(0);
+        if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) {
+            JNIWrappers.recordDispatchedEvent(event.getEventTimeNanos());
+        }
+    }
+
+    /**
+     * Starts the 1 ms tick that reports a stall of the Android UI thread as a
+     * pair of latency probe marks. The loop runs only when the probe names an
+     * output file, so a normal session has no extra messages on this thread.
+     */
+    private void startStallLoop() {
+        if (stallLoopStarted || !JNIWrappers.latencyProbeEnabled()) {
+            return;
+        }
+        stallLoopStarted = true;
+        final Handler handler = new Handler(Looper.getMainLooper());
+        handler.post(new Runnable() {
+            private long last = System.nanoTime();
+
+            @Override
+            public void run() {
+                final long now = System.nanoTime();
+                final long gap = now - last;
+                last = now;
+                if (gap >= STALL_THRESHOLD_NANOS) {
+                    JNIWrappers.recordUiStall(gap);
+                }
+                handler.postDelayed(this, 1);
+            }
+        });
     }
 
     private void recordPrediction(MotionEvent event) {

@@ -256,6 +256,7 @@ void install(QWidget *canvasWidget)
     bridge.addCanvas(canvasWidget);
     if (KisLatencyProbe::enabled()) {
         KisLatencyProbe::mark("android_bridge_installed", 0, 0, 1);
+        KisLatencyProbe::installAndroidInputProbe();
     }
 
     static bool registered = false;

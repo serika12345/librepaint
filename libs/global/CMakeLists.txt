@@ -299,6 +299,7 @@ target_include_directories(kritagloballatencyprobeobjects
 target_link_libraries(kritagloballatencyprobeobjects
     PUBLIC
         Qt${QT_MAJOR_VERSION}::Core
+        Qt${QT_MAJOR_VERSION}::Gui
 )
 set_target_properties(kritagloballatencyprobeobjects PROPERTIES
     AUTOMOC OFF
