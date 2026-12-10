@@ -90,9 +90,11 @@ public class MainActivity extends QtActivity {
         // through Qt's backing-store composition. Qt 6.12 selects a
         // TextureView for every window after the first top-level window, and a
         // TextureView surface does not present the app's direct EGL frames.
+        // The child window canvas is the Android default; only
+        // LIBREPAINT_CANVAS_CHILD_WINDOW=0 selects the QOpenGLWidget path.
         // TODO(perf): Remove this when Qt selects a SurfaceView for child
         // windows (see QAndroidPlatformWindow::initialize).
-        if ("1".equals(System.getenv("LIBREPAINT_CANVAS_CHILD_WINDOW"))) {
+        if (!"0".equals(System.getenv("LIBREPAINT_CANVAS_CHILD_WINDOW"))) {
             try {
                 Os.setenv("QT_ANDROID_SURFACE_CONTAINER_TYPE", "0", true);
             } catch (ErrnoException error) {

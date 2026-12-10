@@ -112,6 +112,19 @@ bool readAndroidLatchGate()
     return qgetenv("LIBREPAINT_ANDROID_LATCH_GATE").trimmed().toLower() != "0";
 }
 
+int readCanvasChildWindow()
+{
+    if (!isSet("LIBREPAINT_CANVAS_CHILD_WINDOW")) return -1;
+    const int value = integerValue("LIBREPAINT_CANVAS_CHILD_WINDOW", -1);
+    return value == 0 || value == 1 ? value : -1;
+}
+
+bool canvasChildWindowFor(const QString &platformName, int switchValue)
+{
+    if (switchValue >= 0) return switchValue == 1;
+    return platformName.startsWith(QLatin1String("android"));
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -189,6 +202,17 @@ bool androidLatchGate()
 {
     static const bool value = Detail::readAndroidLatchGate();
     return value;
+}
+
+int canvasChildWindow()
+{
+    static const int value = Detail::readCanvasChildWindow();
+    return value;
+}
+
+bool canvasChildWindowFor(const QString &platformName)
+{
+    return Detail::canvasChildWindowFor(platformName, canvasChildWindow());
 }
 }
 

@@ -27,6 +27,7 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_ANDROID_FRAME_TIMELINE");
         qunsetenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT");
         qunsetenv("LIBREPAINT_ANDROID_LATCH_GATE");
+        qunsetenv("LIBREPAINT_CANVAS_CHILD_WINDOW");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -38,6 +39,11 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::strokePrediction(), false);
         QCOMPARE(KisL1Switches::androidFrameTimeline(), QString());
         QCOMPARE(KisL1Switches::androidLatchGate(), true);
+        QCOMPARE(KisL1Switches::canvasChildWindow(), -1);
+        QCOMPARE(KisL1Switches::canvasChildWindowFor(QStringLiteral("android")),
+                 true);
+        QCOMPARE(KisL1Switches::canvasChildWindowFor(QStringLiteral("xcb")),
+                 false);
     }
 
     void accessorsKeepTheFirstValueForTheProcess()
@@ -140,6 +146,40 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::Detail::readAndroidLatchGate(), false);
         qputenv("LIBREPAINT_ANDROID_LATCH_GATE", "1");
         QCOMPARE(KisL1Switches::Detail::readAndroidLatchGate(), true);
+    }
+
+    void canvasChildWindowReadsZeroAndOne()
+    {
+        qunsetenv("LIBREPAINT_CANVAS_CHILD_WINDOW");
+        QCOMPARE(KisL1Switches::Detail::readCanvasChildWindow(), -1);
+        qputenv("LIBREPAINT_CANVAS_CHILD_WINDOW", "0");
+        QCOMPARE(KisL1Switches::Detail::readCanvasChildWindow(), 0);
+        qputenv("LIBREPAINT_CANVAS_CHILD_WINDOW", "1");
+        QCOMPARE(KisL1Switches::Detail::readCanvasChildWindow(), 1);
+        for (const char *value : {"2", "on", "false"}) {
+            qputenv("LIBREPAINT_CANVAS_CHILD_WINDOW", value);
+            QCOMPARE(KisL1Switches::Detail::readCanvasChildWindow(), -1);
+        }
+        qunsetenv("LIBREPAINT_CANVAS_CHILD_WINDOW");
+    }
+
+    void canvasChildWindowIsTheAndroidDefault()
+    {
+        // Android uses the child window canvas when the switch is unset; the
+        // other platforms keep the QOpenGLWidget canvas. The switch overrides
+        // the default on every platform.
+        QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
+                     QStringLiteral("android"), -1), true);
+        QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
+                     QStringLiteral("xcb"), -1), false);
+        QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
+                     QStringLiteral("wayland"), -1), false);
+        QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
+                     QStringLiteral("windows"), -1), false);
+        QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
+                     QStringLiteral("android"), 0), false);
+        QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
+                     QStringLiteral("xcb"), 1), true);
     }
 
     void openGLRendererAcceptsTheThreeConfigNames()

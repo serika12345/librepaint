@@ -86,6 +86,16 @@ KRITAGLOBAL_EXPORT bool androidUnbufferedInput();
 /// vertical blank. Removal condition: remove in L4 after the result shows on
 /// every OS.
 KRITAGLOBAL_EXPORT bool androidLatchGate();
+/// Canvas surface (LIBREPAINT_CANVAS_CHILD_WINDOW): 0 selects the
+/// QOpenGLWidget canvas, 1 the native child window canvas on every platform,
+/// -1 keeps the platform default. Removal condition: remove when the child
+/// window canvas is the default on every platform and the QOpenGLWidget path
+/// is deleted.
+KRITAGLOBAL_EXPORT int canvasChildWindow();
+/// True when the child window canvas is selected on the named platform. The
+/// platform default is the child window canvas on Android and the
+/// QOpenGLWidget canvas elsewhere; canvasChildWindow() overrides it.
+KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName);
 
 namespace Detail
 {
@@ -104,6 +114,9 @@ KRITAGLOBAL_EXPORT int readAndroidFrameRate();
 KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();
 KRITAGLOBAL_EXPORT bool readAndroidUnbufferedInput();
 KRITAGLOBAL_EXPORT bool readAndroidLatchGate();
+KRITAGLOBAL_EXPORT int readCanvasChildWindow();
+KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName,
+                                             int switchValue);
 }
 }
 

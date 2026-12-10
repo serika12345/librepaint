@@ -13,8 +13,8 @@
  *
  * The probe reads the drawing surface with eglGetCurrentSurface() when the
  * canvas has just swapped: the Qt RHI surface for the QOpenGLWidget canvas, or
- * the native child window's own EGL surface for
- * LIBREPAINT_CANVAS_CHILD_WINDOW=1. It reserves the next frame id with
+ * the native child window's own EGL surface for the child window canvas, which
+ * is the Android default. It reserves the next frame id with
  * eglGetNextFrameIdANDROID() before the swap and later reads the display
  * present, composition latch, first composition start, requested present,
  * rendering complete (GPU finish), dequeue ready and first composition GPU
