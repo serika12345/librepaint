@@ -273,6 +273,32 @@ if [ "$same_bundle" = 0 ] && [ -n "$app_pid" ]; then
     stage "collect terminate $app_pid failed"
 fi
 
+# A process that is still connected to the device keeps every file copy failing,
+# so the list of such processes is written to the stage log right before the
+# copies, and a capture or a test runner that names this device is stopped.
+device_processes() {
+  pgrep -fl '[d]evicectl|[x]codebuild|[i]pad_capture|[t]estmanagerd|[s]ysdiagnose|[l]og collect' || true
+}
+stop_device_processes() {
+  local stopped=0 waited=0
+  if pgrep -f '[i]pad_capture' > /dev/null; then
+    pkill -f '[i]pad_capture' || true
+    stage "collect stop leftover capture"
+    stopped=1
+  fi
+  while pgrep -f "[x]codebuild.*$udid" > /dev/null; do
+    if [ "$waited" -ge 30 ]; then
+      pkill -f "[x]codebuild.*$udid" || true
+      stage "collect stop leftover xcodebuild"
+      stopped=1
+      break
+    fi
+    waited=$((waited + 2))
+    sleep 2
+  done
+  [ "$stopped" = 0 ] || sleep 2
+}
+
 # The first devicectl file operation after a capture can fail with
 # CoreDeviceError 7000 while the connection recovers. Retry the same copy after
 # 30 s, at most 12 times and 6 minutes in total, and record each retry and the
@@ -296,6 +322,8 @@ collect_copy() { # bundle source destination
 # devicectl file operation after a capture waits minutes, and repeating it per
 # run cost about four minutes per run; the later copies of this loop are fast.
 stage collect
+device_processes | while IFS= read -r line; do stage "collect process $line"; done
+stop_device_processes
 while read -r id dest; do
   stage "collect flash $id"
   collect_copy "$probe_bundle" "Documents/flash-$id.csv" "$dest" || exit 1
