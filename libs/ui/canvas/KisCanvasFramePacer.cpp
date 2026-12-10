@@ -34,9 +34,7 @@ constexpr double budgetQuantile = 0.9;
 // Default distance between the expected end of the paint and the vertical
 // blank. LIBREPAINT_FRAME_PACING_MARGIN_US overrides it for measurements.
 // TODO(perf): The 1 ms margin is a fixed value measured on one Surface Pro 7;
-// it leaves 8-15 % of the frames one refresh late on the WGL path. With the
-// DXGI flip path, 0.9 % of the presents landed after their target and 1.2 %
-// of the issues found the waitable object not ready in the 2026-12-07 run.
+// it leaves 8-15 % of the frames one refresh late.
 // Replace the fixed margin with the upper quantile of the measured
 // present-to-target distance once the probe reports the display time of a
 // presented frame in process; PresentMon reports it only outside the app.
@@ -48,14 +46,6 @@ constexpr qint64 latePullThresholdNs = 500'000;
 // lateness so the timer's own delay does not eat the stroke budget. A wake
 // later than this is not timer lateness but GUI work before the pull.
 constexpr qint64 maximumPullLeadNs = 2'000'000;
-// The interop lock of the flip back buffer took P50 2.27 ms on the Surface
-// (2026-12-07 audit), so the preparation wake that locks it is planned this
-// long before the issue. The lock itself falls back into the issue when the
-// preparation wake was too late, so a short lead costs a frame none.
-// TODO(perf): replace the fixed lead with the upper quantile of the measured
-// lock duration once dxgi_lock records the early and the in-issue cases
-// separately in the measurement logs.
-constexpr qint64 prepareLeadNs = 3'000'000;
 
 // armTimer() counts whole milliseconds and drops the remainder of the wait.
 // The pull and the issue must be planned on that same grid.
@@ -188,7 +178,7 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     , m_marginNs(marginNs)
     , m_eagerStroke(eagerStroke)
 {
-    for (QTimer *timer : {&m_pullTimer, &m_issueTimer, &m_prepareTimer}) {
+    for (QTimer *timer : {&m_pullTimer, &m_issueTimer}) {
         timer->setSingleShot(true);
         timer->setTimerType(Qt::PreciseTimer);
     }
@@ -197,7 +187,6 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     connect(&m_pullTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onPullTimer);
     connect(&m_issueTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onIssueTimer);
     connect(&m_pickupTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onPickupTimer);
-    connect(&m_prepareTimer, &QTimer::timeout, this, &KisCanvasFramePacer::onPrepareTimer);
 
     // A pull wake is timer lateness only when the GUI thread was idle in the
     // event loop at the pull's deadline. The dispatcher brackets its wait with
@@ -258,14 +247,6 @@ void KisCanvasFramePacer::setProjectionPickupHandler(std::function<bool()> handl
     m_projectionPickupHandler = std::move(handler);
 }
 
-void KisCanvasFramePacer::setIssuePreparationHandler(std::function<void()> handler)
-{
-    m_issuePreparationHandler = std::move(handler);
-    if (!m_issuePreparationHandler) {
-        m_prepareTimer.stop();
-    }
-}
-
 void KisCanvasFramePacer::notifyProjectionUpdated()
 {
     if (!m_pullTimeNs) return;
@@ -307,13 +288,6 @@ void KisCanvasFramePacer::notifyFrameComposing()
     if (m_periodNs <= 0 || elapsed < m_periodNs) {
         addSample(m_paintSamples, elapsed);
     }
-
-    // The flip path reports the GPU completion after this call. When that
-    // stops arriving, two composing frames mean the session fell back to WGL
-    // and the composing samples describe the paint again.
-    if (++m_composingSinceGpu >= 2) {
-        m_gpuSamples.clear();
-    }
 }
 
 void KisCanvasFramePacer::notifyFrameSkipped()
@@ -329,21 +303,8 @@ void KisCanvasFramePacer::notifyFrameSkipped()
     schedule();
 }
 
-void KisCanvasFramePacer::notifyFrameGpuDone(qint64 ns)
-{
-    m_composingSinceGpu = 0;
-    if (ns <= 0) return;
-    if (m_periodNs > 0 && ns >= m_periodNs) return;
-    addSample(m_gpuSamples, ns);
-}
-
 qint64 KisCanvasFramePacer::paintBudgetNs() const
 {
-    // The flip path's GPU completion includes the unlock, the present and the
-    // GPU work that the composing sample misses.
-    if (!m_gpuSamples.isEmpty()) {
-        return upperSample(m_gpuSamples, initialPaintBudgetNs, minimumBudgetNs);
-    }
     return upperSample(m_paintSamples, initialPaintBudgetNs, minimumBudgetNs);
 }
 
@@ -481,15 +442,12 @@ void KisCanvasFramePacer::schedule()
                 // both the pull and the issue from firing (2026-12-09,
                 // ipadstall1). The iPad measured no 50 to 1000 ms gap in the
                 // issue stream with this path and 138 such gaps without it
-                // (2026-12-10, ipadstall5). The iPad measured no 50 to 1000 ms gap in the
-                // issue stream with this path and 138 such gaps without it
                 // (2026-12-10, ipadstall5).
                 m_pullTimer.stop();
                 pullFrame(true);
                 return;
             }
             m_issueTimer.stop();
-            m_prepareTimer.stop();
         } else {
             m_pullPlannedNs = plannedPullAt;
             m_pullDeadlineNs = now + pullDelayMs * 1'000'000;
@@ -550,30 +508,6 @@ void KisCanvasFramePacer::schedule()
         armTimer(m_pullTimer, m_pullDeadlineNs, now);
     }
     armTimer(m_issueTimer, issueAt, now);
-    armPrepareTimer(issueAt, now);
-}
-
-void KisCanvasFramePacer::armPrepareTimer(qint64 issueAtNs, qint64 nowNs)
-{
-    if (!m_issuePreparationHandler) {
-        m_prepareTimer.stop();
-        return;
-    }
-    const qint64 prepareAtNs = issueAtNs - prepareLeadNs;
-    if (prepareAtNs <= nowNs) {
-        // The issue is too close for a separate preparation wake; the canvas
-        // locks inside the issue instead.
-        m_prepareTimer.stop();
-        return;
-    }
-    armTimer(m_prepareTimer, prepareAtNs, nowNs);
-}
-
-void KisCanvasFramePacer::onPrepareTimer()
-{
-    if (m_issuePreparationHandler) {
-        m_issuePreparationHandler();
-    }
 }
 
 void KisCanvasFramePacer::onPullTimer()
@@ -704,7 +638,6 @@ void KisCanvasFramePacer::onPickupTimer()
 void KisCanvasFramePacer::issue(IssueReason reason)
 {
     m_issueTimer.stop();
-    m_prepareTimer.stop();
 
     // A projection update may have reached the canvas queue after the pull
     // and before this frame; its notification may still be queued for the GUI

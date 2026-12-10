@@ -92,23 +92,10 @@ public:
     /// block until a vertical blank, so it does not measure the paint.
     void notifyFrameComposing();
     /**
-     * The canvas did not present the issued frame: the flip waitable object
-     * was not ready at the issue, or the present failed and the path fell
-     * back to WGL. The update stays pending and is planned for a later blank.
+     * The canvas could not draw the issued frame. The update stays pending
+     * and is planned for a later blank.
      */
     void notifyFrameSkipped();
-    /**
-     * The GPU finished the frame that the latest issue started; ns is the
-     * time from the issue to the completion. Once these samples exist they
-     * replace the composing samples as the paint budget.
-     */
-    void notifyFrameGpuDone(qint64 ns);
-    /**
-     * Called shortly before a frame is issued, so the canvas can lock its
-     * present target and keep that wait out of the issue to present path.
-     * No handler means no preparation timer.
-     */
-    void setIssuePreparationHandler(std::function<void()> handler);
 
     qint64 paintBudgetNs() const;
     qint64 strokeBudgetNs() const;
@@ -153,10 +140,6 @@ private:
     void pullFrame(bool fromSchedule);
     void onIssueTimer();
     void onPickupTimer();
-    void onPrepareTimer();
-    /// Arms the preparation wake shortly before @p issueAtNs, or stops it
-    /// when there is no handler or the time has already passed.
-    void armPrepareTimer(qint64 issueAtNs, qint64 nowNs);
     /// Drain the canvas projection queue once. The probe marks the pickup only
     /// when it took an update; extra says which place took it.
     bool pickupProjection(qint64 markExtra);
@@ -199,9 +182,7 @@ private:
     QTimer m_pullTimer;
     QTimer m_issueTimer;
     QTimer m_pickupTimer;
-    QTimer m_prepareTimer;
     std::function<bool()> m_projectionPickupHandler;
-    std::function<void()> m_issuePreparationHandler;
 
     bool m_pending = false;
     /// True while issueRequested() reaches the canvas, so a skip reported
@@ -233,11 +214,6 @@ private:
     qint64 m_loopWokeAtNs = 0;
 
     QVector<qint64> m_paintSamples;
-    QVector<qint64> m_gpuSamples;
-    /// Composing samples seen since the latest GPU completion. Two of them
-    /// mean the GPU completion stopped arriving (the WGL fallback), so the
-    /// flip path's samples no longer describe the paint.
-    int m_composingSinceGpu = 0;
     QVector<qint64> m_strokeSamples;
     QVector<PullWakeSample> m_pullWakeSamples;
 };

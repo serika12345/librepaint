@@ -192,12 +192,6 @@ target_compile_definitions(KisCanvasSurfaceWindowContractTest PRIVATE
     LIBREPAINT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 kis_add_test(
-    KisDxgiFlipPresenterContractTest.cpp
-    TEST_NAME KisDxgiFlipPresenterContractTest
-    LINK_LIBRARIES kritaapplicationui kritaglobal Qt${QT_MAJOR_VERSION}::Test
-    )
-
-kis_add_test(
     KisCanvasUpdatesCompressorContractTest.cpp
     ../canvas/kis_canvas_updates_compressor.cpp
     TEST_NAME KisCanvasUpdatesCompressorContractTest

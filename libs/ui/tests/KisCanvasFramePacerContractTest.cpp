@@ -153,7 +153,6 @@ class KisCanvasFramePacerContractTest : public QObject
 private Q_SLOTS:
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
     void skippedFrameIsIssuedForTheNextVBlank();
-    void gpuCompletionSetsThePaintBudget();
     void activeStrokeIsPulledBeforeTheIssue();
     void strokeFramesTargetABlankThatLeavesThePullItsBudget();
     void strokeStartingWhileAnIssueIsArmedKeepsItsTarget();
@@ -239,8 +238,8 @@ void KisCanvasFramePacerContractTest::skippedFrameIsIssuedForTheNextVBlank()
     connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
         issuedVBlanks.append(pacer.lastIssuedVBlankNs());
         if (issuedVBlanks.size() == 1) {
-            // The canvas could not take the frame (the flip waitable object
-            // was not ready). The update must stay pending.
+            // The canvas could not draw the frame. The update must stay
+            // pending.
             pacer.notifyFrameSkipped();
         }
     });
@@ -264,22 +263,6 @@ void KisCanvasFramePacerContractTest::skippedFrameIsIssuedForTheNextVBlank()
     // The second issue consumed the update; no third issue follows.
     runEventLoop(40);
     QCOMPARE(issuedVBlanks.size(), 2);
-}
-
-void KisCanvasFramePacerContractTest::gpuCompletionSetsThePaintBudget()
-{
-    auto state = std::make_shared<TimingState>();
-    state->manualClock = true;
-    state->manualNowNs = 1'000'000'000;
-    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
-
-    // Without any sample the pacer starts from its fixed first-frame budget.
-    QVERIFY(pacer.paintBudgetNs() < 4'500'000);
-
-    // The flip path ends the paint at the GPU completion, which includes the
-    // unlock, the present and the GPU work after them.
-    pacer.notifyFrameGpuDone(4'500'000);
-    QCOMPARE(pacer.paintBudgetNs(), qint64(4'500'000));
 }
 
 void KisCanvasFramePacerContractTest::activeStrokeIsPulledBeforeTheIssue()

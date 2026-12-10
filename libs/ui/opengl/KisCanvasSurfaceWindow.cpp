@@ -15,10 +15,6 @@
 #include <QSurfaceFormat>
 #include <QWidget>
 
-#ifdef Q_OS_WIN
-#include "opengl/KisDxgiFlipPresenter.h"
-#endif
-
 namespace
 {
 
@@ -47,32 +43,10 @@ KisCanvasSurfaceWindow::KisCanvasSurfaceWindow(const QString &platformName)
     // Without this flag QWindowContainer clears the focus of the canvas widget
     // when the child window is clicked, on macOS and possibly Windows.
     setFlag(Qt::WindowDoesNotAcceptFocus);
-#ifdef Q_OS_WIN
-    // The pacer polls the GPU completion of the last presented frame here
-    // instead of inside the issue. Precise timers fire at whole milliseconds,
-    // so the completion is seen up to one millisecond after the GPU finished;
-    // the paint budget takes the recent upper quantile of those samples.
-    // TODO(perf): measure the GPU query's signal time against PresentMon's
-    // MsUntilRenderComplete and replace the 1 ms poll with the cheapest
-    // interval that keeps the budget within one millisecond of the completion.
-    m_gpuQueryTimer.setTimerType(Qt::PreciseTimer);
-    m_gpuQueryTimer.setInterval(1);
-    connect(&m_gpuQueryTimer, &QTimer::timeout, this,
-            &KisCanvasSurfaceWindow::pollGpuDone);
-#endif
 }
 
 KisCanvasSurfaceWindow::~KisCanvasSurfaceWindow()
 {
-#ifdef Q_OS_WIN
-    if (m_presenter) {
-        // Unregistering the interop objects needs the canvas context.
-        if (m_context && m_context->isValid() && m_context->makeCurrent(this)) {
-            m_presenter->release();
-        }
-        m_presenter.reset();
-    }
-#endif
     if (m_context) {
         if (m_context->surface() == this && QOpenGLContext::currentContext() == m_context) {
             m_context->doneCurrent();
@@ -168,52 +142,8 @@ void KisCanvasSurfaceWindow::doneCurrent()
 
 GLuint KisCanvasSurfaceWindow::frameTargetFramebuffer() const
 {
-#ifdef Q_OS_WIN
-    if (m_presenter && m_presenter->isFrameLocked()) {
-        return m_presenter->targetFramebuffer();
-    }
-#endif
     return m_context ? m_context->defaultFramebufferObject() : 0;
 }
-
-bool KisCanvasSurfaceWindow::frameTargetIsFlipped() const
-{
-#ifdef Q_OS_WIN
-    // The DXGI back buffer's first row is the top of the window; the canvas
-    // framebuffer's first row is its bottom, so the final blit flips Y.
-    return m_presenter && m_presenter->isFrameLocked();
-#else
-    return false;
-#endif
-}
-
-void KisCanvasSurfaceWindow::preparePresent()
-{
-#ifdef Q_OS_WIN
-    const bool wasCurrent =
-        m_context && QOpenGLContext::currentContext() == m_context;
-    if (!makeCurrent()) {
-        return;
-    }
-    ensurePresenter();
-    if (m_presenter) {
-        m_presenter->prepareFrame();
-    }
-    if (!wasCurrent) {
-        doneCurrent();
-    }
-#endif
-}
-
-#ifdef Q_OS_WIN
-void KisCanvasSurfaceWindow::ensurePresenter()
-{
-    if (!m_presenterChecked) {
-        m_presenterChecked = true;
-        m_presenter = KisDxgiFlipPresenter::createForWindow(this);
-    }
-}
-#endif
 
 void KisCanvasSurfaceWindow::requestFrame()
 {
@@ -250,31 +180,7 @@ bool KisCanvasSurfaceWindow::beginFrame()
     if (m_beginFrameHook) {
         return m_beginFrameHook();
     }
-    if (!makeCurrent()) {
-        return false;
-    }
-
-#ifdef Q_OS_WIN
-    ensurePresenter();
-    if (m_presenter) {
-        switch (m_presenter->beginFrame()) {
-        case KisDxgiFlipPresenter::BeginResult::Ready:
-            return true;
-        case KisDxgiFlipPresenter::BeginResult::Skip:
-            // The previous frame still waits for its display. Draw nothing
-            // here; the pacer re-plans this update for the next blank.
-            doneCurrent();
-            return false;
-        case KisDxgiFlipPresenter::BeginResult::Fallback:
-            // The presenter stopped and released its device; the rest of the
-            // session presents with the WGL SwapBuffers path.
-            m_presenter.reset();
-            break;
-        }
-    }
-#endif
-
-    return true;
+    return makeCurrent();
 }
 
 void KisCanvasSurfaceWindow::endFrame()
@@ -286,24 +192,6 @@ void KisCanvasSurfaceWindow::endFrame()
     if (!m_context || QOpenGLContext::currentContext() != m_context) {
         return;
     }
-#ifdef Q_OS_WIN
-    if (m_presenter && m_presenter->isFrameLocked()) {
-        m_presenter->endFrame();
-        if (m_presenter->hasFailed()) {
-            // The painted frame was not presented and the presenter released
-            // its target. The update belongs to a later blank and is redrawn
-            // with the WGL path.
-            m_presenter.reset();
-            Q_EMIT frameSkipped();
-            return;
-        }
-        if (m_presenter->startGpuQuery()) {
-            m_gpuQueryTries = 0;
-            m_gpuQueryTimer.start();
-        }
-        return;
-    }
-#endif
     m_context->swapBuffers(this);
 }
 
@@ -361,32 +249,6 @@ void KisCanvasSurfaceWindow::requestImmediateRetry()
         m_retryingFrame = false;
     }, Qt::QueuedConnection);
 }
-
-#ifdef Q_OS_WIN
-void KisCanvasSurfaceWindow::pollGpuDone()
-{
-    if (!m_presenter) {
-        m_gpuQueryTimer.stop();
-        return;
-    }
-
-    qint64 usFromIssue = 0;
-    if (m_presenter->pollGpuDone(&usFromIssue)) {
-        m_gpuQueryTimer.stop();
-        Q_EMIT frameGpuDone(usFromIssue);
-        return;
-    }
-
-    // A query that never signals would leave the timer running for the rest of
-    // the session. Two refresh periods is long enough for a flip frame even
-    // when it missed its display.
-    if (++m_gpuQueryTries > 50) {
-        m_gpuQueryTimer.stop();
-        qWarning() << "DXGI flip: the GPU completion query did not signal;"
-                   << "the paint budget keeps the earlier samples";
-    }
-}
-#endif
 
 bool KisCanvasSurfaceWindow::event(QEvent *e)
 {
