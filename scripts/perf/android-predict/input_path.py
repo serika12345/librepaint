@@ -32,6 +32,7 @@ Usage: input_path.py RUN_DIR [RUN_DIR ...]
 """
 
 import argparse
+import bisect
 import collections
 import csv
 import os
@@ -81,7 +82,7 @@ def collect_samples(events):
     for stage, name in STAGE_MARKS.items():
         by_kernel = collections.defaultdict(list)
         for entry in events.get(name, []):
-            by_kernel[entry[3]].append(entry[0])
+            by_kernel[entry[3]].append(entry)
         pending[stage] = by_kernel
 
     samples = []
@@ -89,12 +90,16 @@ def collect_samples(events):
     for entry in events.get(SAMPLE_MARK, []):
         kernel = entry[3]
         times = {"kernel": kernel}
+        history = 0.0
         for stage, name in STAGE_MARKS.items():
             queue = pending[stage].get(kernel)
             if not queue:
                 times = None
                 break
-            times[MARK_FIELDS[name]] = queue.pop(0)
+            mark = queue.pop(0)
+            times[MARK_FIELDS[name]] = mark[0]
+            if name == "android_java_receive":
+                history = mark[1]
         if times is None:
             missing += 1
             continue
@@ -104,7 +109,7 @@ def collect_samples(events):
             values[stage] = (times[SPAN_FIELDS[STAGES.index(stage) + 1]]
                              - times[SPAN_FIELDS[STAGES.index(stage)]]) / MS
         values["total"] = (times["ink"] - times["kernel"]) / MS
-        samples.append({"times": times, "values": values})
+        samples.append({"times": times, "values": values, "history": history})
     return samples, missing
 
 
@@ -146,7 +151,12 @@ def overlapping(stalls, begin, end):
 
 
 def marks_inside(events, thread, begin, end):
-    """Return the probe mark names the thread wrote inside one interval."""
+    """Return the probe mark names the thread wrote inside [begin, end).
+
+    The window ends before the mark that closes it, so a dequeue mark at the
+    end of the wait is not counted as the work the thread did while the event
+    waited.
+    """
     counts = collections.Counter()
     for name, series in events.items():
         if name.startswith(STALL_EVENTS[0]) or name.startswith(STALL_EVENTS[1]):
@@ -154,7 +164,7 @@ def marks_inside(events, thread, begin, end):
         for entry in series:
             if entry[4] != thread:
                 continue
-            if begin <= entry[0] <= end:
+            if begin <= entry[0] < end:
                 counts[name] += 1
     return counts
 
@@ -163,10 +173,37 @@ def median(values):
     return statistics.median(values) if values else 0.0
 
 
+def thread_marks(events, thread):
+    """Return the (time, name) of the thread's non-stall marks, sorted by time."""
+    marks = []
+    for name, series in events.items():
+        if name.startswith(STALL_EVENTS[0]) or name.startswith(STALL_EVENTS[1]):
+            continue
+        for entry in series:
+            if entry[4] == thread:
+                marks.append((entry[0], name))
+    marks.sort()
+    return marks
+
+
+def neighbours(marks, times, begin, end):
+    """Return the last mark before a stall and the first mark after it."""
+    left = bisect.bisect_left(times, begin)
+    right = bisect.bisect_left(times, end)
+    before = marks[left - 1][1] if left else "-"
+    after = marks[right][1] if right < len(marks) else "-"
+    return before, after
+
+
 def print_run(name, samples, missing):
     p99, run_median, above, middle = group_samples(samples)
     print("== %s samples=%d missing=%d p99=%.2fms above=%d median=%.2fms middle=%d"
           % (name, len(samples), missing, p99, len(above), run_median, len(middle)))
+    for group_name, group in (("P99+", above), ("median", middle)):
+        print("   %-7s %s history=%.1f" % (group_name, " ".join(
+            "%s=%.2f" % (stage, median([sample["values"][stage] for sample in group]))
+            for stage in STAGES + ("total",)),
+            median([sample["history"] for sample in group])))
     return above, middle
 
 
@@ -188,10 +225,12 @@ def print_longest(samples):
 
 
 def print_stalls(entries):
-    """Count the stalls inside the longest stage of every P99 sample.
+    """Report the stalls that overlap the longest stage of the P99 samples.
 
     @p entries pairs one run's probe events with the P99 samples of that run,
-    because a stall interval only spans marks of its own run.
+    because a stall interval only spans marks of its own run. A stall that
+    several samples cross is counted once, and the samples column counts the
+    samples that meet it.
     """
     print("-- stalls inside the longest stage of the P99 samples")
     print("stage             stall                  thread  samples  stalls  stall_ms")
@@ -205,30 +244,54 @@ def print_stalls(entries):
     for stage in STAGES:
         if stage not in per_stage:
             continue
-        grouped = collections.defaultdict(list)
+        grouped = collections.defaultdict(dict)
         for events, sample_stalls in per_stage[stage]:
             for stall in sample_stalls:
-                grouped[(stall["name"], stall["thread"])].append(stall)
-        for (stall_name, thread), hits in sorted(grouped.items()):
+                grouped[(stall["name"], stall["thread"])][(stall["thread"], stall["begin"])] = stall
+        for (stall_name, thread), distinct in sorted(grouped.items()):
             samples = sum(1 for _events, sample_stalls in per_stage[stage]
                           if any(stall["name"] == stall_name and stall["thread"] == thread
                                  for stall in sample_stalls))
             print("%-17s %-22s %7d %8d %7d %8.2f"
-                  % (stage, stall_name, thread, samples, len(hits),
-                     median([stall["gap_ms"] for stall in hits])))
+                  % (stage, stall_name, thread, samples, len(distinct),
+                     median([stall["gap_ms"] for stall in distinct.values()])))
 
     print("-- marks inside those stalls, by the stalled thread")
     print("thread  event                         count")
     per_thread = collections.defaultdict(collections.Counter)
+    counted = set()
     for stage, sample_stalls in per_stage.items():
         for events, stalls_of_sample in sample_stalls:
             for stall in stalls_of_sample:
+                key = (stall["thread"], stall["begin"])
+                if key in counted:
+                    continue
+                counted.add(key)
                 per_thread[stall["thread"]].update(
                     marks_inside(events, stall["thread"], stall["begin"], stall["end"]))
     for thread in sorted(per_thread):
         for event, count in sorted(per_thread[thread].items(),
                                    key=lambda item: (-item[1], item[0])):
             print("%6d  %-28s %6d" % (thread, event, count))
+
+    print("-- the mark before and after each stall, by the stalled thread")
+    print("thread  before                        after                         stalls")
+    pairs = collections.Counter()
+    seen = set()
+    for stage, sample_stalls in per_stage.items():
+        for events, stalls_of_sample in sample_stalls:
+            for stall in stalls_of_sample:
+                key = (stall["thread"], stall["begin"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                marks = thread_marks(events, stall["thread"])
+                before, after = neighbours(marks, [time for time, _name in marks],
+                                           stall["begin"], stall["end"])
+                pairs[(stall["thread"], before, after)] += 1
+    for (thread, before, after), count in sorted(pairs.items()):
+        if count:
+            print("%6d  %-29s %-29s %6d" % (thread, before, after, count))
 
 
 def main():
