@@ -63,6 +63,8 @@ public:
         NoDisplayTiming = 2
     };
 
+    /// An input that arrives after the armed pull's deadline pulls at once
+    /// for the armed blank.
     KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                         qint64 marginNs,
                         bool eagerStroke = true,
@@ -146,6 +148,9 @@ private:
     /// update to end.
     void startPendingEager();
     void startEagerPull(qint64 nowNs);
+    /// Pulls the stroke update now. fromSchedule marks a pull that schedule()
+    /// takes after the pull deadline instead of a timer wake.
+    void pullFrame(bool fromSchedule);
     void onIssueTimer();
     void onPickupTimer();
     void onPrepareTimer();
