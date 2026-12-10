@@ -41,8 +41,8 @@
 # iPad needs UI Automation enabled in its developer settings. When the capture
 # gets no frames, reconnecting the iPad's cable switches it to screen capture.
 # The screen capture device disappears for a few seconds after the setup
-# capture stops, so each run waits up to 30 s for the capture application to
-# see the device again before it starts its own capture.
+# capture stops, so each run starts its own capture again until the capture
+# application sees the device, for at most 30 s.
 set -euo pipefail
 
 [ "$#" -eq 3 ] || { sed -n '24,39p' "$0" >&2; exit 2; }
@@ -151,34 +151,42 @@ launch_app() { # environment_json
 print(json.load(open(sys.argv[1]))["result"]["process"]["processIdentifier"])' "$launch_json" 2>/dev/null || true)
   sleep "$settle"
 }
-# The setup capture releases the screen capture device, and a round capture
-# started while the device is gone exits with "no iPad screen device". The
-# capture application reports the device in its log without starting a stream,
-# because stopping a capture makes the device disappear again.
-screen_device_visible() { # check_dir
-  rm -rf "$1"
-  mkdir -p "$1"
-  open -W "$capture_app" --args "$1" -1 > /dev/null 2>&1 || true
-  grep -q "screen device visible" "$1/capture.log" 2>/dev/null
-}
-# Checks the device every second for at most 30 s and records the wait. The
-# extra second lets the check capture release the device before the round.
-wait_screen_device() { # check_dir
-  local dir=$1 start_ns waited
+# The setup capture releases the screen capture device, and a capture started
+# while the device is gone exits with "no iPad screen device". A failed start
+# has no frames and leaves the device alone, so the capture is started again
+# every second until the device appears, for at most 30 s. The wait is
+# recorded, and a missing device after 30 s fails the run.
+start_capture() { # dir bands seconds
+  local dir=$1 bands=$2 seconds=$3 start_ns waited
   start_ns=$(host_ns)
   while :; do
-    if screen_device_visible "$dir"; then
-      sleep 1
+    rm -rf "$dir"
+    pkill -f "$capture_app/Contents/MacOS/ipad_capture" 2>/dev/null || true
+    open "$capture_app" --args "$dir" "$seconds" "$bands"
+    while :; do
+      if [ -f "$dir/ready" ]; then
+        waited=$(( ($(host_ns) - start_ns) / 1000000000 ))
+        stage "capture wait ${waited}s: visible"
+        return 0
+      fi
       waited=$(( ($(host_ns) - start_ns) / 1000000000 ))
-      stage "screen-device wait ${waited}s: visible"
-      return 0
+      [ "$waited" -lt 30 ] || break
+      grep -q "no iPad screen device\|camera access denied" "$dir/capture.log" 2>/dev/null && break
+      sleep 0.3
+    done
+    if [ "$waited" -lt 30 ] &&
+      grep -q "no iPad screen device" "$dir/capture.log" 2>/dev/null; then
+      sleep 1
+      continue
     fi
-    waited=$(( ($(host_ns) - start_ns) / 1000000000 ))
-    [ "$waited" -lt 30 ] || break
-    sleep 1
+    break
   done
-  stage "screen-device wait ${waited}s: not visible"
-  echo "ANOMALY no iPad screen device after 30 seconds; the round fails" >&2
+  stage "capture wait ${waited}s: no device"
+  if grep -q "no iPad screen device" "$dir/capture.log" 2>/dev/null; then
+    echo "ANOMALY no iPad screen device after ${waited}s; the round fails" >&2
+  else
+    echo "ANOMALY capture got no frames; reconnect the iPad" >&2
+  fi
   return 1
 }
 
@@ -267,14 +275,9 @@ print(json.dumps(env, separators=(",", ":")))' "${run_envs[$((n - 1))]}" "$n")
   printf '%s\n' "$run_env" > "$run/app-env.json"
   stage "run $n launch"
   if [ "$same_bundle" = 0 ]; then launch_app "$run_env"; fi
-  stage "run $n screen-device wait"
-  wait_screen_device "$run/capture-check" || exit 1
   stage "run $n capture-start"
   capture_dir="$run/capture"
-  pkill -f "$capture_app/Contents/MacOS/ipad_capture" 2>/dev/null || true
-  open "$capture_app" --args "$run/capture" 600 "$work/bands.txt"
-  for _ in $(seq 100); do [ -f "$run/capture/ready" ] && break; sleep 0.3; done
-  [ -f "$run/capture/ready" ] || { echo "ANOMALY capture got no frames; reconnect the iPad" >&2; exit 1; }
+  start_capture "$run/capture" "$work/bands.txt" 600 || exit 1
   before_from=$(host_ns); flash "$run/flash-before.csv" "$run/flash-before.log" "run $n flash-before"; before_to=$(host_ns)
   if [ "$same_bundle" = 1 ]; then stage "run $n probe-launch"; launch_app "$run_env"; fi
   if [ "$plan_copied" = 0 ]; then
