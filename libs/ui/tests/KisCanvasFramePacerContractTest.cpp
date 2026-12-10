@@ -153,48 +153,6 @@ bool measureLatePull(KisCanvasFramePacer &pacer, KisFramePullClock *clock,
     runEventLoop(30);
     return pulled;
 }
-
-// Leaves the pacer with one onset sample of @p onsetNs: the first pull of the
-// stroke is left without an update, so the next pull is the onset, and its
-// update arrives @p onsetNs after the pull. One more pull is left unanswered,
-// which makes the next scheduled pull an onset candidate again.
-bool measureOnsetBudget(KisCanvasFramePacer &pacer, KisFramePullClock *clock,
-                        const std::shared_ptr<TimingState> &state,
-                        qint64 onsetNs)
-{
-    int pulls = 0;
-    bool answered = false;
-    const QMetaObject::Connection answer =
-        QObject::connect(clock, &KisFramePullClock::pullRequested, [&] {
-            pulls++;
-            if (pulls == 1) {
-                // The manual clock must move for the next schedule to choose a
-                // blank after the one that this unanswered pull serves.
-                state->manualNowNs += 20'000'000;
-            } else if (pulls == 2) {
-                state->manualNowNs += onsetNs;
-                pacer.notifyProjectionUpdated();
-                answered = true;
-                // Move past the blank that this pull serves, so the next
-                // schedule plans a pull for the following one.
-                state->manualNowNs += 20'000'000;
-            }
-        });
-
-    // Step past the blank that the previous stroke's pull served, so this
-    // stroke's schedule plans a new pull.
-    state->manualNowNs += 20'000'000;
-    clock->strokeStarted();
-    QElapsedTimer wait;
-    wait.start();
-    while (pulls < 3 && wait.elapsed() < 2000) {
-        runEventLoop(5);
-    }
-    clock->strokeEnded();
-    QObject::disconnect(answer);
-    runEventLoop(30);
-    return answered && pulls >= 3;
-}
 }
 
 class KisCanvasFramePacerContractTest : public QObject
@@ -229,8 +187,6 @@ private Q_SLOTS:
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
     void notificationsBeforeTheTurnCauseOnePickup();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
-    void onsetPullBudgetComesFromASeparateWindow();
-    void onsetBudgetSwitchOffKeepsTheStrokeBudget();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -1390,64 +1346,6 @@ void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnc
     state->manualNowNs += 7'000'000;
     pacer.notifyFrameComposing();
     QCOMPARE(pacer.paintBudgetNs(), qint64(7'000'000));
-}
-
-void KisCanvasFramePacerContractTest::onsetPullBudgetComesFromASeparateWindow()
-{
-    qputenv("LIBREPAINT_PACER_ONSET_BUDGET", "1");
-    auto state = std::make_shared<TimingState>();
-    state->manualClock = true;
-    state->manualNowNs = 1'000'000'000;
-    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
-    KisFramePullClock *clock = KisFramePullClock::instance();
-
-    // A mid-stroke pull costs 1 ms; the onset pull costs 6 ms. The second
-    // sample must not raise the stroke budget.
-    QVERIFY(measureStrokeBudget(pacer, clock, state, 1'000'000));
-    QCOMPARE(pacer.strokeBudgetNs(), qint64(1'000'000));
-    QVERIFY(measureOnsetBudget(pacer, clock, state, 6'000'000));
-    QCOMPARE(pacer.strokeBudgetNs(), qint64(1'000'000));
-    QCOMPARE(pacer.onsetBudgetNs(), qint64(6'000'000));
-
-    // The pull after an unanswered pull plans with the onset window: the issue
-    // is 12 ms after now, so the 1 ms stroke budget alone would leave the pull
-    // at 3.009 s, and the 6 ms onset budget leaves it at 3.006 s.
-    state->manualNowNs = 3'000'000'000;
-    clock->strokeStarted();
-    pacer.requestFrame();
-    const qint64 plannedPullNs = pacer.lastPullPlannedNs();
-    clock->strokeEnded();
-    runEventLoop(30);
-
-    QCOMPARE(plannedPullNs, qint64(3'006'000'000));
-    qunsetenv("LIBREPAINT_PACER_ONSET_BUDGET");
-}
-
-void KisCanvasFramePacerContractTest::onsetBudgetSwitchOffKeepsTheStrokeBudget()
-{
-    qputenv("LIBREPAINT_PACER_ONSET_BUDGET", "0");
-    auto state = std::make_shared<TimingState>();
-    state->manualClock = true;
-    state->manualNowNs = 1'000'000'000;
-    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
-    KisFramePullClock *clock = KisFramePullClock::instance();
-
-    // With the switch off, the onset update feeds the stroke budget as it did
-    // before the onset window existed, and no onset sample is kept.
-    QVERIFY(measureStrokeBudget(pacer, clock, state, 1'000'000));
-    QVERIFY(measureOnsetBudget(pacer, clock, state, 6'000'000));
-    QCOMPARE(pacer.strokeBudgetNs(), qint64(6'000'000));
-    QCOMPARE(pacer.onsetBudgetNs(), qint64(0));
-
-    state->manualNowNs = 3'000'000'000;
-    clock->strokeStarted();
-    pacer.requestFrame();
-    const qint64 plannedPullNs = pacer.lastPullPlannedNs();
-    clock->strokeEnded();
-    runEventLoop(30);
-
-    QCOMPARE(plannedPullNs, qint64(3'006'000'000));
-    qunsetenv("LIBREPAINT_PACER_ONSET_BUDGET");
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)

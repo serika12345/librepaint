@@ -192,8 +192,6 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
-    , m_onsetBudgetEnabled(
-          qEnvironmentVariableIntValue("LIBREPAINT_PACER_ONSET_BUDGET") == 1)
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer, &m_prepareTimer}) {
         timer->setSingleShot(true);
@@ -279,18 +277,9 @@ void KisCanvasFramePacer::notifyProjectionUpdated()
     // missed this frame and must not inflate the budget.
     const qint64 now = m_timing->nowNs();
     const qint64 elapsed = now - m_pullTimeNs;
-    const bool onset = m_pullPendingOnset;
     m_pullTimeNs = 0;
-    m_pullUpdated = true;
     if (m_periodNs <= 0 || elapsed < m_periodNs) {
-        // While the switch is off every update feeds the stroke budget, as
-        // before it. With it on, the onset's cost stays in its own window and
-        // does not raise the budget of the mid-stroke pulls.
-        if (onset && m_onsetBudgetEnabled) {
-            addSample(m_onsetSamples, elapsed);
-        } else {
-            addSample(m_strokeSamples, elapsed);
-        }
+        addSample(m_strokeSamples, elapsed);
     }
 
     if (m_pending && m_pulledForNs == m_targetVBlankNs && m_issuedForNs != m_targetVBlankNs) {
@@ -350,21 +339,6 @@ qint64 KisCanvasFramePacer::paintBudgetNs() const
 qint64 KisCanvasFramePacer::strokeBudgetNs() const
 {
     return upperSample(m_strokeSamples, initialStrokeBudgetNs, minimumBudgetNs);
-}
-
-qint64 KisCanvasFramePacer::onsetBudgetNs() const
-{
-    // No onset sample yet leaves the decision to the stroke budget.
-    return upperSample(m_onsetSamples, 0, 0);
-}
-
-qint64 KisCanvasFramePacer::nextPullBudgetNs(qint64 periodNs) const
-{
-    const qint64 stroke = std::min(strokeBudgetNs(), periodNs / 2);
-    if (!m_onsetBudgetEnabled || m_pullUpdated) return stroke;
-    const qint64 onset = onsetBudgetNs();
-    if (onset <= 0) return stroke;
-    return std::min(std::max(onset, stroke), periodNs / 2);
 }
 
 qint64 KisCanvasFramePacer::pullLeadNs() const
@@ -503,7 +477,8 @@ void KisCanvasFramePacer::schedule()
     // refresh still gets at most one issue.
     if (m_issueTimer.isActive()) {
         if (!strokesActive || m_pulledForNs == m_targetVBlankNs) return;
-        const qint64 armedStrokeBudget = nextPullBudgetNs(m_periodNs);
+        const qint64 armedStrokeBudget =
+            std::min(strokeBudgetNs(), m_periodNs / 2);
         const qint64 pullDelayMs = planPullDelayMs(m_issueFireNs, now,
                                                    armedStrokeBudget, pullLead);
         const qint64 plannedPullAt = m_issueAtNs - armedStrokeBudget - pullLead;
@@ -522,7 +497,6 @@ void KisCanvasFramePacer::schedule()
                 // issue stream with this path and 138 such gaps without it
                 // (2026-12-10, ipadstall5).
                 m_pullTimer.stop();
-                m_pullBudgetAppliedNs = armedStrokeBudget;
                 pullFrame(true);
                 return;
             }
@@ -532,7 +506,6 @@ void KisCanvasFramePacer::schedule()
             m_pullPlannedNs = plannedPullAt;
             m_pullDeadlineNs = now + pullDelayMs * 1'000'000;
             m_pullLeadAppliedNs = pullLead;
-            m_pullBudgetAppliedNs = armedStrokeBudget;
             markArm(now, -1);
             armTimer(m_pullTimer, m_pullDeadlineNs, now);
             return;
@@ -548,7 +521,7 @@ void KisCanvasFramePacer::schedule()
     m_periodNs = period;
 
     const qint64 paintBudget = std::min(paintBudgetNs(), period * 3 / 4);
-    const qint64 strokeBudget = nextPullBudgetNs(period);
+    const qint64 strokeBudget = std::min(strokeBudgetNs(), period / 2);
 
     // The first vertical blank that leaves time for the paint and the margin,
     // and never a second update for a refresh that already has one. While a
@@ -586,7 +559,6 @@ void KisCanvasFramePacer::schedule()
         m_pullPlannedNs = issueAt - strokeBudget - pullLead;
         m_pullDeadlineNs = planPullNs(m_issueFireNs, now, strokeBudget, pullLead);
         m_pullLeadAppliedNs = pullLead;
-        m_pullBudgetAppliedNs = strokeBudget;
         armTimer(m_pullTimer, m_pullDeadlineNs, now);
     }
     armTimer(m_issueTimer, issueAt, now);
@@ -628,16 +600,6 @@ void KisCanvasFramePacer::pullFrame(bool fromSchedule)
     const qint64 now = m_timing->nowNs();
     m_pulledForNs = m_targetVBlankNs;
     m_pullTimeNs = now;
-    // An onset pull follows a pull that brought no stroke update. Whether this
-    // pull really carries an update is known when the update arrives; the
-    // mark records the candidate so the measurement can pair the two.
-    m_pullPendingOnset = !m_pullUpdated;
-    m_pullUpdated = false;
-    if (m_pullBudgetAppliedNs <= 0) {
-        m_pullBudgetAppliedNs = m_periodNs > 0
-            ? std::min(strokeBudgetNs(), m_periodNs / 2)
-            : strokeBudgetNs();
-    }
     // A pull that wakes after its timer deadline leaves less than the
     // measured stroke budget before the issue; x = microseconds late and
     // extra = 1 when the GUI thread was busy at the deadline rather than
@@ -668,14 +630,6 @@ void KisCanvasFramePacer::pullFrame(bool fromSchedule)
                           double(m_targetVBlankNs - now) / 1000.0,
                           double(paintBudgetNs()) / 1000.0,
                           strokeBudgetNs() / 1000);
-    // x = 1 when this pull follows a pull without a stroke update, so the
-    // update it brings is an onset; y = the budget that planned this pull in
-    // microseconds and extra = the onset window's upper sample, 0 while the
-    // window is empty or the onset budget switch is off.
-    KisLatencyProbe::mark("pacer_pull_onset",
-                          m_pullPendingOnset ? 1.0 : 0.0,
-                          double(m_pullBudgetAppliedNs) / 1000.0,
-                          onsetBudgetNs() / 1000);
     KisFramePullClock::instance()->requestPull();
 }
 

@@ -113,10 +113,6 @@ public:
 
     qint64 paintBudgetNs() const;
     qint64 strokeBudgetNs() const;
-    /// The recent time from an onset pull to its projection update: the first
-    /// pull after a pull that brought no stroke update. These samples are kept
-    /// apart from the mid-stroke ones when LIBREPAINT_PACER_ONSET_BUDGET=1.
-    qint64 onsetBudgetNs() const;
     /// The recent timer-only pull wake lateness (now minus the pull's timer
     /// deadline) that the next pull is planned before, capped at 2 ms. A wake
     /// where the GUI thread was busy at the deadline measures that work, not
@@ -155,10 +151,6 @@ private:
     /// Arms the preparation wake shortly before @p issueAtNs, or stops it
     /// when there is no handler or the time has already passed.
     void armPrepareTimer(qint64 issueAtNs, qint64 nowNs);
-    /// The budget for the next pull. After a pull that brought no stroke
-    /// update, the onset window's upper sample replaces the stroke budget when
-    /// the onset budget switch is on; the larger of the two wins.
-    qint64 nextPullBudgetNs(qint64 periodNs) const;
     /// Drain the canvas projection queue once. The probe marks the pickup only
     /// when it took an update; extra says which place took it.
     bool pickupProjection(qint64 markExtra);
@@ -231,20 +223,6 @@ private:
 
     QVector<qint64> m_paintSamples;
     QVector<qint64> m_gpuSamples;
-    /// The onset pulls' time to their projection update, kept apart from
-    /// m_strokeSamples while the onset budget switch is on.
-    QVector<qint64> m_onsetSamples;
-    /// LIBREPAINT_PACER_ONSET_BUDGET=1: plan the pull after an unanswered pull
-    /// with the onset window's budget.
-    const bool m_onsetBudgetEnabled;
-    /// True while the latest pull's update has arrived. A pull that runs with
-    /// this false is the first pull after an unanswered one.
-    bool m_pullUpdated = true;
-    /// True when the latest pull came after a pull without an update: this
-    /// pull may be the stroke's onset.
-    bool m_pullPendingOnset = false;
-    /// The budget that planned the latest pull, for pacer_pull_onset.
-    qint64 m_pullBudgetAppliedNs = 0;
     /// Composing samples seen since the latest GPU completion. Two of them
     /// mean the GPU completion stopped arriving (the WGL fallback), so the
     /// flip path's samples no longer describe the paint.
