@@ -105,6 +105,15 @@ public:
      */
     static bool platformDrawsImmediately(const QString &platformName);
 
+    /**
+     * True when the frame swap on the given platform name leaves the timing
+     * to the frame pacer instead of waiting for a display callback inside
+     * swapBuffers. Android draws through the pacer and keeps swap interval 0,
+     * so the wait stays out of the GUI thread; Wayland draws immediately and
+     * keeps it for the compositor commit.
+     */
+    static bool platformKeepsSwapIntervalZero(const QString &platformName);
+
 Q_SIGNALS:
     void frameIssued();
     void frameSwapped();

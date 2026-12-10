@@ -45,7 +45,7 @@ KisCanvasSurfaceWindow::KisCanvasSurfaceWindow()
     m_immediateDraw = platformDrawsImmediately(platformName);
     setSurfaceType(QSurface::OpenGLSurface);
     setFormat(surfaceFormatForZeroSwapInterval(
-        m_immediateDraw || platformName.startsWith(QLatin1String("android"))));
+        platformKeepsSwapIntervalZero(platformName)));
     // Without this flag QWindowContainer clears the focus of the canvas widget
     // when the child window is clicked, on macOS and possibly Windows.
     setFlag(Qt::WindowDoesNotAcceptFocus);
@@ -122,6 +122,16 @@ bool KisCanvasSurfaceWindow::platformDrawsImmediately(const QString &platformNam
     // mutter latches the newest committed buffer before its deadline. Android
     // draws through the frame pacer, so it does not take this path.
     return platformName.startsWith(QLatin1String("wayland"));
+}
+
+bool KisCanvasSurfaceWindow::platformKeepsSwapIntervalZero(const QString &platformName)
+{
+    // Android keeps the swap interval 0 while the pacer chooses the issue
+    // time, so the surface never waits for a vblank inside swapBuffers on the
+    // GUI thread. The other pacer platforms (Windows, xcb) leave the interval
+    // at the default because their swap path does not pace this way.
+    return platformDrawsImmediately(platformName)
+        || platformName.startsWith(QLatin1String("android"));
 }
 
 bool KisCanvasSurfaceWindow::drawsImmediately() const

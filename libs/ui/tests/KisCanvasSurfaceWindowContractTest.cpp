@@ -139,6 +139,7 @@ private Q_SLOTS:
     void doesNotDrawWithoutPendingWork();
     void drawsImmediatelyOnWaylandOnly();
     void keepsSwapIntervalZeroForImmediateDraw();
+    void pacesTheAndroidChildSurfaceWithSwapIntervalZero();
     void drawsRequestDuringImmediatePaintAfterIt();
     void doesNotDeferABusyCanvasForImmediateDraw();
 };
@@ -347,6 +348,29 @@ void KisCanvasSurfaceWindowContractTest::keepsSwapIntervalZeroForImmediateDraw()
 
     QVERIFY(window.drawsImmediately());
     QCOMPARE(window.format().swapInterval(), 0);
+}
+
+void KisCanvasSurfaceWindowContractTest::pacesTheAndroidChildSurfaceWithSwapIntervalZero()
+{
+    // Android hands the frame timing to the pacer and keeps swap interval 0,
+    // so the surface does not wait for a vblank inside swapBuffers on the GUI
+    // thread. The canvas reads drawsImmediately() to decide that it has a
+    // pacer, and the pacer's issue, latch judgement and GPU budget only run
+    // on a paced canvas.
+    QVERIFY(!KisCanvasSurfaceWindow::platformDrawsImmediately(
+        QStringLiteral("android")));
+    QVERIFY(KisCanvasSurfaceWindow::platformKeepsSwapIntervalZero(
+        QStringLiteral("android")));
+
+    QVERIFY(KisCanvasSurfaceWindow::platformDrawsImmediately(
+        QStringLiteral("wayland")));
+    QVERIFY(KisCanvasSurfaceWindow::platformKeepsSwapIntervalZero(
+        QStringLiteral("wayland")));
+
+    QVERIFY(!KisCanvasSurfaceWindow::platformKeepsSwapIntervalZero(
+        QStringLiteral("xcb")));
+    QVERIFY(!KisCanvasSurfaceWindow::platformKeepsSwapIntervalZero(
+        QStringLiteral("windows")));
 }
 
 void KisCanvasSurfaceWindowContractTest::drawsRequestDuringImmediatePaintAfterIt()
