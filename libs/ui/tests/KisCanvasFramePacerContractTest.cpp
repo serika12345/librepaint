@@ -187,6 +187,8 @@ private Q_SLOTS:
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
     void notificationsBeforeTheTurnCauseOnePickup();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
+    void stillStrokeIssuesAFrameEveryRefreshWithKeepAlive();
+    void stillStrokeIssuesNoFrameWithoutKeepAlive();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -1346,6 +1348,65 @@ void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnc
     state->manualNowNs += 7'000'000;
     pacer.notifyFrameComposing();
     QCOMPARE(pacer.paintBudgetNs(), qint64(7'000'000));
+}
+
+void KisCanvasFramePacerContractTest::stillStrokeIssuesAFrameEveryRefreshWithKeepAlive()
+{
+    auto state = std::make_shared<TimingState>();
+    state->clock.start();
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs, true);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    QVector<Issue> issues;
+    FakeTiming timing(state);
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int reason) {
+        issues.append({timing.nowNs(), pacer.lastIssuedVBlankNs(), reason});
+    });
+
+    // The pen rests inside the stroke: no requestFrame() arrives at all, as
+    // when the input stream waits for the next pen event.
+    clock->strokeStarted();
+    runEventLoop(300);
+    clock->strokeEnded();
+    runEventLoop(60);
+
+    QVERIFY2(issues.size() >= 6 && issues.size() <= 17,
+             qPrintable(QString("%1 frames in 300 ms at a %2 ms refresh")
+                            .arg(issues.size()).arg(periodNs / 1'000'000)));
+    for (int i = 0; i < issues.size(); i++) {
+        QCOMPARE(issues[i].reason, int(KisCanvasFramePacer::StrokeKeepAlive));
+        if (i > 0) {
+            QVERIFY2(issues[i].vblankNs - issues[i - 1].vblankNs >= periodNs,
+                     "two keep-alive frames were issued for one refresh");
+        }
+    }
+    // The stroke ended, so the keep-alive stops with it.
+    const int afterStroke = issues.size();
+    runEventLoop(60);
+    QCOMPARE(issues.size(), afterStroke);
+}
+
+void KisCanvasFramePacerContractTest::stillStrokeIssuesNoFrameWithoutKeepAlive()
+{
+    auto state = std::make_shared<TimingState>();
+    state->clock.start();
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+
+    QVector<Issue> issues;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int reason) {
+        issues.append({0, pacer.lastIssuedVBlankNs(), reason});
+    });
+
+    // The default keeps the present behavior: a resting pen with no update
+    // issues no frame.
+    clock->strokeStarted();
+    runEventLoop(300);
+    clock->strokeEnded();
+    runEventLoop(60);
+
+    QVERIFY2(issues.isEmpty(),
+             qPrintable(QString("%1 frames without an update").arg(issues.size())));
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)

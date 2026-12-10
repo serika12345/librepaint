@@ -48,6 +48,12 @@ KRITAGLOBAL_EXPORT int framePacing();
 /// (LIBREPAINT_FRAME_PACING_MARGIN_US, 0 to 16000); -1 keeps the default.
 /// Removal condition: as framePacing().
 KRITAGLOBAL_EXPORT int framePacingMarginUs();
+/// Ink in-app delay: issue a canvas frame every refresh while a stroke is
+/// active even when no update arrived (LIBREPAINT_PACER_STROKE_KEEPALIVE);
+/// off by default, so a resting pen issues no frame. Removal condition: when
+/// the measurement settles whether a resting pen needs frames to keep the
+/// display path busy.
+KRITAGLOBAL_EXPORT bool strokeKeepAlive();
 
 namespace Detail
 {
@@ -60,6 +66,7 @@ KRITAGLOBAL_EXPORT bool readDisableMoveCompression();
 KRITAGLOBAL_EXPORT QString readOpenGLRenderer();
 KRITAGLOBAL_EXPORT int readFramePacing();
 KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
+KRITAGLOBAL_EXPORT bool readStrokeKeepAlive();
 }
 }
 

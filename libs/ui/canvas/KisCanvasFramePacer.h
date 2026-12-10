@@ -62,13 +62,18 @@ public:
         DeadlineReached = 0,
         ProjectionAfterPull = 1,
         NoDisplayTiming = 2,
-        NoActiveStroke = 3
+        NoActiveStroke = 3,
+        /// No update arrived for this refresh, but a stroke is active and the
+        /// keep-alive switch is on, so the canvas issues the current
+        /// projection to keep the display path presenting frames.
+        StrokeKeepAlive = 4
     };
 
     /// An input that arrives after the armed pull's deadline pulls at once
     /// for the armed blank.
     KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                         qint64 marginNs,
+                        bool strokeKeepAlive = false,
                         QObject *parent = nullptr);
     ~KisCanvasFramePacer() override;
 
@@ -188,6 +193,9 @@ private:
 private:
     std::unique_ptr<KisDisplayTiming> m_timing;
     const qint64 m_marginNs;
+    /// Issue a frame for every refresh of an active stroke even when no
+    /// update arrived (LIBREPAINT_PACER_STROKE_KEEPALIVE).
+    const bool m_strokeKeepAlive;
 
     QTimer m_pullTimer;
     QTimer m_issueTimer;

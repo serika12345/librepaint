@@ -188,10 +188,12 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
 
 KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                                          qint64 marginNs,
+                                         bool strokeKeepAlive,
                                          QObject *parent)
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
+    , m_strokeKeepAlive(strokeKeepAlive)
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer, &m_prepareTimer}) {
         timer->setSingleShot(true);
@@ -239,7 +241,8 @@ std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
 
     const int marginUs = KisL1Switches::framePacingMarginUs();
     const qint64 marginNs = marginUs >= 0 ? qint64(marginUs) * 1000 : defaultMarginNs;
-    return std::make_unique<KisCanvasFramePacer>(std::move(timing), marginNs);
+    return std::make_unique<KisCanvasFramePacer>(std::move(timing), marginNs,
+                                                 KisL1Switches::strokeKeepAlive());
 }
 
 void KisCanvasFramePacer::requestFrame()
@@ -637,6 +640,15 @@ void KisCanvasFramePacer::onIssueTimer()
 {
     if (m_pending && m_issuedForNs != m_targetVBlankNs) {
         issue(DeadlineReached);
+        return;
+    }
+    // With the keep-alive switch on, a stroke that waits for the next input
+    // still issues its current projection for the armed blank, so the display
+    // path presents a frame every refresh and the next input meets a path that
+    // never went idle. One refresh still gets at most one issue.
+    if (m_strokeKeepAlive && m_issuedForNs != m_targetVBlankNs &&
+        KisFramePullClock::instance()->activeStrokes() > 0) {
+        issue(StrokeKeepAlive);
         return;
     }
     schedule();

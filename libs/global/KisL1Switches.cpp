@@ -72,6 +72,11 @@ int readFramePacingMarginUs()
     return value >= 0 && value <= 16000 ? value : -1;
 }
 
+bool readStrokeKeepAlive()
+{
+    return flagValue("LIBREPAINT_PACER_STROKE_KEEPALIVE");
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -112,6 +117,12 @@ int framePacing()
 int framePacingMarginUs()
 {
     static const int value = Detail::readFramePacingMarginUs();
+    return value;
+}
+
+bool strokeKeepAlive()
+{
+    static const bool value = Detail::readStrokeKeepAlive();
     return value;
 }
 }
