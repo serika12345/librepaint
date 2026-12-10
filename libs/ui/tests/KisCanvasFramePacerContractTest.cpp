@@ -97,6 +97,25 @@ struct LatchFeed {
     }
 };
 
+// Feeds the pacer one frame's rendering complete time from the presentation
+// probe, together with the frame id that the composing frame used.
+struct GpuFeed {
+    quint64 composingFrameId = 0;
+    bool haveSample = false;
+    KisCanvasFramePacer::RenderCompleteSample sample;
+
+    void install(KisCanvasFramePacer &pacer)
+    {
+        pacer.setComposingFrameIdHandler([this] { return composingFrameId; });
+        pacer.setRenderCompleteSampleHandler(
+            [this](KisCanvasFramePacer::RenderCompleteSample *out) {
+                if (!haveSample) return false;
+                *out = sample;
+                return true;
+            });
+    }
+};
+
 // Leaves the pacer with one stroke budget sample of budgetNs, measured from a
 // pull to a projection update, and with no timer behind.
 bool measureStrokeBudget(KisCanvasFramePacer &pacer, KisFramePullClock *clock,
@@ -189,6 +208,8 @@ private Q_SLOTS:
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
     void skippedFrameIsIssuedForTheNextVBlank();
     void gpuCompletionSetsThePaintBudget();
+    void androidGpuCompletionSetsThePaintBudget();
+    void androidGpuBudgetOffKeepsTheComposingBudget();
     void activeStrokeIsPulledBeforeTheIssue();
     void strokeFramesTargetABlankThatLeavesThePullItsBudget();
     void strokeStartingWhileAnIssueIsArmedKeepsItsTarget();
@@ -323,6 +344,90 @@ void KisCanvasFramePacerContractTest::gpuCompletionSetsThePaintBudget()
     // unlock, the present and the GPU work after them.
     pacer.notifyFrameGpuDone(4'500'000);
     QCOMPARE(pacer.paintBudgetNs(), qint64(4'500'000));
+}
+
+void KisCanvasFramePacerContractTest::androidGpuCompletionSetsThePaintBudget()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    GpuFeed feed;
+    feed.install(pacer);
+    pacer.setGpuBudgetForTest(true);
+
+    QVector<qint64> issuedVBlanks;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        issuedVBlanks.append(pacer.lastIssuedVBlankNs());
+        if (issuedVBlanks.size() == 1) {
+            // The frame was issued at 1.000 s and composed under frame 41;
+            // the GPU finished 6 ms after the issue.
+            feed.composingFrameId = 41;
+            pacer.notifyFrameComposing();
+            feed.sample = {41, 1'006'000'000};
+            feed.haveSample = true;
+        }
+    });
+
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlanks.isEmpty() && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 1);
+    QCOMPARE(issuedVBlanks[0], qint64(1'020'000'000));
+
+    // The next schedule takes the rendering complete time as the paint
+    // budget: 6 ms from the issue at 1.000 s, not the 0 ms composing wait.
+    state->manualNowNs = 1'025'000'000;
+    pacer.requestFrame();
+    wait.restart();
+    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(pacer.paintBudgetNs(), qint64(6'000'000));
+}
+
+void KisCanvasFramePacerContractTest::androidGpuBudgetOffKeepsTheComposingBudget()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    GpuFeed feed;
+    feed.install(pacer);
+
+    QVector<qint64> issuedVBlanks;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        issuedVBlanks.append(pacer.lastIssuedVBlankNs());
+        if (issuedVBlanks.size() == 1) {
+            feed.composingFrameId = 41;
+            pacer.notifyFrameComposing();
+            feed.sample = {41, 1'006'000'000};
+            feed.haveSample = true;
+        }
+    });
+
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlanks.isEmpty() && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 1);
+
+    state->manualNowNs = 1'025'000'000;
+    pacer.requestFrame();
+    wait.restart();
+    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    // The default keeps the composing sample, whose elapsed time was 0 and
+    // which the minimum budget raises to 0.5 ms.
+    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(pacer.paintBudgetNs(), qint64(500'000));
 }
 
 void KisCanvasFramePacerContractTest::activeStrokeIsPulledBeforeTheIssue()

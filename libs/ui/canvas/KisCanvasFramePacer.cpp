@@ -548,6 +548,18 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
         sample->latchNs = latch.latchNs;
         return true;
     };
+    m_gpuBudget = qEnvironmentVariableIntValue("LIBREPAINT_ANDROID_GPU_BUDGET") == 1;
+    if (m_gpuBudget) {
+        m_renderCompleteSampleHandler = [](RenderCompleteSample *sample) {
+            KisAndroidPresentationProbe::RenderComplete complete;
+            if (!KisAndroidPresentationProbe::latestRenderComplete(&complete)) {
+                return false;
+            }
+            sample->frameId = complete.frameId;
+            sample->renderCompleteNs = complete.renderCompleteNs;
+            return true;
+        };
+    }
 #endif
 }
 
@@ -607,6 +619,17 @@ void KisCanvasFramePacer::setComposingFrameIdHandler(
     m_composingFrameIdHandler = std::move(handler);
 }
 
+void KisCanvasFramePacer::setRenderCompleteSampleHandler(
+    std::function<bool(RenderCompleteSample *)> handler)
+{
+    m_renderCompleteSampleHandler = std::move(handler);
+}
+
+void KisCanvasFramePacer::setGpuBudgetForTest(bool enabled)
+{
+    m_gpuBudget = enabled;
+}
+
 void KisCanvasFramePacer::notifyProjectionUpdated()
 {
     if (!m_pullTimeNs) return;
@@ -632,6 +655,7 @@ void KisCanvasFramePacer::notifyFrameComposing()
 
     const qint64 now = m_timing->nowNs();
     const qint64 elapsed = now - m_issueTimeNs;
+    const qint64 issueNs = m_issueTimeNs;
     m_issueTimeNs = 0;
     // The compositor latches this frame at the FrameTimeline deadline it aimed
     // at, or later when the swap came after it. Keep the deadline under the
@@ -640,9 +664,7 @@ void KisCanvasFramePacer::notifyFrameComposing()
         const quint64 frameId = m_composingFrameIdHandler();
         if (frameId != 0) {
             m_lastComposedFrameId = frameId;
-            if (m_issueDeadlineNs > 0) {
-                recordFrameDeadline(frameId, m_issueDeadlineNs);
-            }
+            recordFrameTiming(frameId, m_issueDeadlineNs, issueNs);
         }
     }
     if (m_periodNs <= 0 || elapsed < m_periodNs) {
@@ -651,8 +673,10 @@ void KisCanvasFramePacer::notifyFrameComposing()
 
     // The flip path reports the GPU completion after this call. When that
     // stops arriving, two composing frames mean the session fell back to WGL
-    // and the composing samples describe the paint again.
-    if (++m_composingSinceGpu >= 2) {
+    // and the composing samples describe the paint again. The Android GPU
+    // budget takes its samples from the presentation probe, so the composing
+    // frames do not mean that the samples stopped.
+    if (!m_gpuBudget && ++m_composingSinceGpu >= 2) {
         m_gpuSamples.clear();
     }
 }
@@ -798,12 +822,40 @@ qint64 KisCanvasFramePacer::frameDeadlineNs(quint64 frameId) const
     return 0;
 }
 
-void KisCanvasFramePacer::recordFrameDeadline(quint64 frameId, qint64 deadlineNs)
+void KisCanvasFramePacer::recordFrameTiming(quint64 frameId, qint64 deadlineNs,
+                                           qint64 issueNs)
 {
     if (m_frameDeadlines.size() >= frameDeadlineWindow) {
         m_frameDeadlines.removeFirst();
     }
-    m_frameDeadlines.append(FrameDeadline{frameId, deadlineNs});
+    m_frameDeadlines.append(FrameDeadline{frameId, deadlineNs, issueNs});
+}
+
+qint64 KisCanvasFramePacer::frameIssueNs(quint64 frameId) const
+{
+    for (auto it = m_frameDeadlines.crbegin(); it != m_frameDeadlines.crend(); ++it) {
+        if (it->frameId == frameId) return it->issueNs;
+        if (it->frameId < frameId) break;
+    }
+    return 0;
+}
+
+void KisCanvasFramePacer::sampleRenderComplete()
+{
+    if (!m_gpuBudget || !m_renderCompleteSampleHandler) return;
+
+    RenderCompleteSample sample;
+    if (!m_renderCompleteSampleHandler(&sample)) return;
+    if (sample.frameId == 0 || sample.frameId <= m_lastRenderCompleteFrameId) return;
+
+    const qint64 issueNs = frameIssueNs(sample.frameId);
+    if (issueNs <= 0) return;
+    const qint64 elapsed = sample.renderCompleteNs - issueNs;
+    if (elapsed < 0) return;
+    m_lastRenderCompleteFrameId = sample.frameId;
+    if (m_periodNs > 0 && elapsed >= m_periodNs) return;
+    addSample(m_gpuSamples, elapsed);
+    m_composingSinceGpu = 0;
 }
 
 bool KisCanvasFramePacer::judgeNewestLatch(quint64 *frameId, qint64 *delayNs,
@@ -858,6 +910,8 @@ void KisCanvasFramePacer::schedule()
 {
     const bool strokesActive = KisFramePullClock::instance()->activeStrokes() > 0;
     if (!m_pending && !strokesActive) return;
+
+    sampleRenderComplete();
 
     const qint64 now = m_timing->nowNs();
     const qint64 pullLead = pullLeadNs();

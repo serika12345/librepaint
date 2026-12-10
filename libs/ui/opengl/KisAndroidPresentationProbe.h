@@ -100,6 +100,18 @@ quint64 reservedFrameId();
 /// eglGetFrameTimestampsANDROID has reported. Returns false while no latch
 /// time has arrived.
 bool latestLatchTime(LatchTime *sample);
+
+/// The GPU completion time of one swapped frame, in CLOCK_MONOTONIC
+/// nanoseconds.
+struct RenderComplete {
+    quint64 frameId;
+    qint64 renderCompleteNs;
+};
+
+/// The newest swapped frame whose rendering complete (GPU finish) time
+/// eglGetFrameTimestampsANDROID has reported. Returns false while no such
+/// time has arrived.
+bool latestRenderComplete(RenderComplete *sample);
 }
 
 #endif // KIS_ANDROID_PRESENTATION_PROBE_H

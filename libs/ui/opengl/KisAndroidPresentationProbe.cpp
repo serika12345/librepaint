@@ -140,6 +140,14 @@ public:
         return true;
     }
 
+    bool latestRenderComplete(KisAndroidPresentationProbe::RenderComplete *sample)
+    {
+        if (m_lastRenderCompleteFrameId == 0) return false;
+        sample->frameId = m_lastRenderCompleteFrameId;
+        sample->renderCompleteNs = m_lastRenderCompleteNs;
+        return true;
+    }
+
     KisAndroidPresentationProbe::LatchState lastSwapLatchState()
     {
         using KisAndroidPresentationProbe::LatchState;
@@ -342,6 +350,13 @@ private:
                     m_lastLatchFrameId = pending.frameId;
                     m_lastLatchNs = qint64(values[1]);
                 }
+                // The GPU completion can arrive before the display present
+                // time as well; keep it for the paint budget as soon as it is
+                // reported.
+                if (hasTimestamp(values[4])) {
+                    m_lastRenderCompleteFrameId = pending.frameId;
+                    m_lastRenderCompleteNs = qint64(values[4]);
+                }
                 if (hasTimestamp(values[0])) {
                     recordFrame(pending.frameId, values);
                     m_pending.removeAt(index);
@@ -405,6 +420,9 @@ private:
     /// The newest frame whose composition latch time has arrived.
     quint64 m_lastLatchFrameId = 0;
     qint64 m_lastLatchNs = 0;
+    /// The newest frame whose rendering complete time has arrived.
+    quint64 m_lastRenderCompleteFrameId = 0;
+    qint64 m_lastRenderCompleteNs = 0;
     QList<Pending> m_pending;
 };
 
@@ -440,6 +458,11 @@ quint64 reservedFrameId()
 bool latestLatchTime(LatchTime *sample)
 {
     return probe().latestLatchTime(sample);
+}
+
+bool latestRenderComplete(RenderComplete *sample)
+{
+    return probe().latestRenderComplete(sample);
 }
 } // namespace KisAndroidPresentationProbe
 

@@ -170,6 +170,26 @@ public:
      */
     void notifyFrameGpuDone(qint64 ns);
     /**
+     * One frame whose rendering complete (GPU finish) time the presentation
+     * probe has reported. The Android GPU budget reads this instead of the
+     * composing time.
+     */
+    struct RenderCompleteSample {
+        quint64 frameId = 0;
+        qint64 renderCompleteNs = 0;
+    };
+    /**
+     * Where the pacer reads the newest frame whose rendering complete time has
+     * arrived. The Android canvas points it at the presentation probe; the
+     * contract test installs its own. No handler means no sample.
+     */
+    void setRenderCompleteSampleHandler(
+        std::function<bool(RenderCompleteSample *)> handler);
+    /// Turns the Android GPU budget on or off for the contract test. The test
+    /// sets it before the pacer issues frames; the environment is read when
+    /// the pacer is constructed.
+    void setGpuBudgetForTest(bool enabled);
+    /**
      * Called shortly before a frame is issued, so the canvas can lock its
      * present target and keep that wait out of the issue to present path.
      * No handler means no preparation timer.
@@ -254,12 +274,19 @@ private:
     bool eventLoopIdleAt(qint64 deadlineNs) const;
     void addPullWakeSample(qint64 latenessNs, bool timerOnly);
     int timerOnlySampleCount() const;
-    /// Records the deadline that the frame @p frameId aims at, so its latch
-    /// time can be judged when eglGetFrameTimestampsANDROID reports it.
-    void recordFrameDeadline(quint64 frameId, qint64 deadlineNs);
+    /// Records the deadline and the issue time of the frame @p frameId, so its
+    /// latch and rendering complete times can be matched when
+    /// eglGetFrameTimestampsANDROID reports them.
+    void recordFrameTiming(quint64 frameId, qint64 deadlineNs, qint64 issueNs);
     /// The deadline that the frame @p frameId aimed at, or 0 when the pacer
     /// did not issue that frame.
     qint64 frameDeadlineNs(quint64 frameId) const;
+    /// When the frame @p frameId was issued, or 0 when the pacer did not
+    /// issue that frame.
+    qint64 frameIssueNs(quint64 frameId) const;
+    /// Adds the newest rendering complete sample as a paint budget sample
+    /// when the Android GPU budget is on and the frame's issue time is known.
+    void sampleRenderComplete();
     /// Judges the newest frame whose latch time has arrived. Returns false
     /// when no newer latch time exists or its deadline is unknown.
     bool judgeNewestLatch(quint64 *frameId, qint64 *delayNs, bool *backlog);
@@ -291,14 +318,20 @@ private:
     std::function<void()> m_issuePreparationHandler;
     std::function<bool(LatchSample *)> m_latchSampleHandler;
     std::function<quint64()> m_composingFrameIdHandler;
+    std::function<bool(RenderCompleteSample *)> m_renderCompleteSampleHandler;
+    /// Whether the paint budget takes the rendering complete time as its end.
+    bool m_gpuBudget = false;
+    /// The newest frame whose rendering complete sample the budget took.
+    quint64 m_lastRenderCompleteFrameId = 0;
 
     /// The deadline that the frame issued last aimed at, 0 when it aimed at
     /// none. notifyFrameComposing() stores it for that frame's id.
     qint64 m_issueDeadlineNs = 0;
-    /// One frame id and the deadline it aimed at.
+    /// One frame id, the deadline it aimed at and when it was issued.
     struct FrameDeadline {
         quint64 frameId;
         qint64 deadlineNs;
+        qint64 issueNs;
     };
     /// The recent issued frames whose latch times may still arrive.
     QVector<FrameDeadline> m_frameDeadlines;
