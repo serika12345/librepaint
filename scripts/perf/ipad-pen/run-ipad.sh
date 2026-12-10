@@ -257,21 +257,38 @@ print(json.dumps(env, separators=(",", ":")))' "${run_envs[$((n - 1))]}" "$n")
   echo "run $n: $run"
 done
 
+# The first devicectl file operation after a capture can fail with
+# CoreDeviceError 7000 while the connection recovers. Retry the same copy after
+# 30 s, at most 6 times and 3 minutes in total, and record each retry and the
+# time waited in the stage log.
+collect_copy() { # bundle source destination
+  local bundle=$1 source=$2 destination=$3 retry=0 waited=0
+  while ! dctl device copy from --device "$device" --domain-type appDataContainer \
+      --domain-identifier "$bundle" --source "$source" --destination "$destination" > /dev/null; do
+    if [ "$retry" -ge 6 ]; then
+      echo "ANOMALY collect $source failed after 6 retries (waited ${waited}s)" >&2
+      return 1
+    fi
+    retry=$((retry + 1))
+    waited=$((waited + 30))
+    stage "collect retry $retry/6 after 30s (waited ${waited}s): $source"
+    sleep 30
+  done
+}
+
 # Every probe file is copied once the last capture has stopped. The first
 # devicectl file operation after a capture waits minutes, and repeating it per
 # run cost about four minutes per run; the later copies of this loop are fast.
 stage collect
 while read -r id dest; do
   stage "collect flash $id"
-  dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$probe_bundle" \
-    --source "Documents/flash-$id.csv" --destination "$dest" > /dev/null
+  collect_copy "$probe_bundle" "Documents/flash-$id.csv" "$dest" || exit 1
 done < "$flash_index"
 for n in $(seq 1 "$runs"); do
   run="$out/$name-$stamp-$n"
   [ -f "$run/probe.csv" ] && continue
   stage "collect probe $n"
-  dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$bundle" \
-    --source "Library/Application Support/latency-$n.csv" --destination "$run/probe.csv" > /dev/null
+  collect_copy "$bundle" "Library/Application Support/latency-$n.csv" "$run/probe.csv" || exit 1
 done
 stage inject
 for n in $(seq 1 "$runs"); do
