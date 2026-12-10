@@ -67,10 +67,12 @@ final class Canvas: UIView {
 }
 
 
-// Flash mode (launch argument -flash): alternates the whole window between
-// black and white every 13 frames of the 120 Hz display link and logs the
-// target display time of each change, so a capture on another machine can map
-// its clock to this one.
+// Flash mode (launch argument -flash): changes the whole window colour every
+// period frames of the 120 Hz display link and logs the target display time of
+// each change, so a capture on another machine can map its clock to this one.
+// With two colours it alternates black and white for the clock calibration;
+// with more colours it steps through a palette, so a capture that samples
+// every second or third display frame still sees a change on every frame.
 final class Flasher: NSObject {
     let view: UIView
     var link: CADisplayLink?
@@ -78,9 +80,15 @@ final class Flasher: NSObject {
     var lines: [String] = []
     let period: Int
     let count: Int
+    let colors: Int
     let identifier: String?
-    init(view: UIView, period: Int, count: Int, identifier: String?) {
-        self.view = view; self.period = period; self.count = count; self.identifier = identifier; super.init()
+    static let palette: [(String, UIColor)] = [
+        ("red", .red), ("green", .green), ("blue", .blue), ("yellow", .yellow),
+        ("magenta", .magenta), ("cyan", .cyan), ("white", .white), ("black", .black),
+    ]
+    init(view: UIView, period: Int, count: Int, colors: Int, identifier: String?) {
+        self.view = view; self.period = period; self.count = count
+        self.colors = colors; self.identifier = identifier; super.init()
     }
     func start() {
         NSLog("PencilProbe flash start")
@@ -91,11 +99,21 @@ final class Flasher: NSObject {
     @objc func tick(_ l: CADisplayLink) {
         frame += 1
         if frame % period != 0 { return }
-        let white = (frame / period) % 2 == 0
+        let step = (frame / period) % colors
+        let name: String
+        let colour: UIColor
+        if colors == 2 {
+            name = step == 0 ? "white" : "black"
+            colour = step == 0 ? .white : .black
+        } else {
+            let entry = Flasher.palette[step % Flasher.palette.count]
+            name = entry.0
+            colour = entry.1
+        }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        view.backgroundColor = white ? .white : .black
+        view.backgroundColor = colour
         CATransaction.commit()
-        lines.append(String(format: "%@,%.6f,%.6f", white ? "white" : "black", l.targetTimestamp, CACurrentMediaTime()))
+        lines.append(String(format: "%@,%.6f,%.6f", name, l.targetTimestamp, CACurrentMediaTime()))
         if lines.count >= count {
             l.invalidate()
             // -flash-id NAME names the file, so run-ipad.sh knows the file of
@@ -127,10 +145,23 @@ final class ViewController: UIViewController {
             let count = index.flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil } ?? 60
             let idIndex = arguments.firstIndex(of: "-flash-id")
             let identifier = idIndex.flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
-            // An odd period of 120 Hz frames makes the changes alternate
+            // -flash-period N changes the colour every N display link frames
+            // and -flash-colors N picks the number of colours (default 13 and
+            // 2). An odd period of 120 Hz frames makes the changes alternate
             // between frames the 60 Hz capture sees and frames it skips, so the
             // calibration can tell the on-time changes from the late ones.
-            flasher = Flasher(view: cover, period: 13, count: count, identifier: identifier)
+            // Period 1 with five colours changes every display frame while
+            // leaving consecutive captured frames different.
+            func argument(_ flag: String, _ fallback: Int) -> Int {
+                guard let at = arguments.firstIndex(of: flag),
+                      arguments.indices.contains(at + 1),
+                      let value = Int(arguments[at + 1]), value > 0 else { return fallback }
+                return value
+            }
+            let period = argument("-flash-period", 13)
+            let colors = argument("-flash-colors", 2)
+            flasher = Flasher(view: cover, period: period, count: count,
+                              colors: colors, identifier: identifier)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.flasher?.start() }
         }
     }
