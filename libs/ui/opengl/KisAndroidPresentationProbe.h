@@ -40,7 +40,8 @@
  *   setFrameRate was called;
  * - android_egl_surface: x/y = the surface size in physical pixels;
  * - android_frame_id: x = the frame id of the frame just swapped, written
- *   right after the frame_swapped mark of that frame;
+ *   right after the frame_swapped mark of that frame; extra = the number of
+ *   swapped frames whose display present time has not arrived;
  * - android_present: x = frame id, y = display present time in nanoseconds,
  *   extra = composition latch time in nanoseconds;
  * - android_compose_start: x = frame id, y = first composition start time in
@@ -77,6 +78,11 @@ void aboutToCompose();
 /// Called right after frame_swapped was marked. Returns the frame id of the
 /// frame that was just swapped, or 0 when the id is unknown.
 quint64 frameSwapped();
+
+/// The number of swapped frames whose display present time has not arrived
+/// yet. The value right after frameSwapped() counts the frames waiting for
+/// the compositor, including the one just swapped.
+int pendingFrameCount();
 
 /// The latch state of the frame that frameSwapped() returned last, read with
 /// eglGetFrameTimestampsANDROID without waiting for the latch. Returns

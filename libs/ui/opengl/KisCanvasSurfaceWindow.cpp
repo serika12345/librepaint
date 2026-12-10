@@ -155,12 +155,14 @@ QOpenGLContext *KisCanvasSurfaceWindow::context()
 
 bool KisCanvasSurfaceWindow::makeCurrent()
 {
+    KisLatencyProbe::ScopedInterval interval("surface_make_current_time");
     QOpenGLContext *ctx = context();
     return ctx && ctx->makeCurrent(this);
 }
 
 void KisCanvasSurfaceWindow::doneCurrent()
 {
+    KisLatencyProbe::ScopedInterval interval("surface_done_current_time");
     if (m_context && QOpenGLContext::currentContext() == m_context) {
         m_context->doneCurrent();
     }
@@ -304,7 +306,10 @@ void KisCanvasSurfaceWindow::endFrame()
         return;
     }
 #endif
-    m_context->swapBuffers(this);
+    {
+        KisLatencyProbe::ScopedInterval interval("canvas_swap_time");
+        m_context->swapBuffers(this);
+    }
 }
 
 void KisCanvasSurfaceWindow::drawFrame()

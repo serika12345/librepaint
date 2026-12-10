@@ -41,6 +41,7 @@
 #include <kis_image.h>
 
 #include <QEvent>
+#include <QElapsedTimer>
 #include <QIcon>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
@@ -93,6 +94,8 @@ public:
     // The fence of the frame before glSyncObject. isBusy() waits for this one,
     // so one frame may still be on the GPU when the next one is painted.
     QScopedPointer<KisOpenGLSync> previousGlSyncObject;
+    /// Times the composition and swap between aboutToCompose and frameSwapped.
+    QElapsedTimer composeTimer;
     KisRepaintDebugger repaintDbg;
 
     GLenum textureFormat = GL_RGBA8;
@@ -194,16 +197,23 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
 
     d->surface->setCursor(cursor());
 
-    connect(d->surface, &KisCanvasSurfaceWindow::frameSwapped, this, [] {
+    connect(d->surface, &KisCanvasSurfaceWindow::frameSwapped, this, [this] {
+        if (d->composeTimer.isValid()) {
+            KisLatencyProbe::mark("frame_compose_time",
+                                  double(d->composeTimer.nsecsElapsed()) / 1000.0);
+            d->composeTimer.invalidate();
+        }
         KisLatencyProbe::mark("frame_swapped");
 #ifdef Q_OS_ANDROID
         const quint64 frameId = KisAndroidPresentationProbe::frameSwapped();
         if (frameId != 0) {
-            KisLatencyProbe::mark("android_frame_id", double(frameId));
+            KisLatencyProbe::mark("android_frame_id", double(frameId), 0,
+                                  KisAndroidPresentationProbe::pendingFrameCount());
         }
 #endif
     });
     connect(d->surface, &KisCanvasSurfaceWindow::frameIssued, this, [this] {
+        d->composeTimer.start();
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, 1);
 #ifdef Q_OS_ANDROID
         // The probe reserves the frame id on the canvas window's own EGL
@@ -382,7 +392,13 @@ void KisOpenGLChildWindowCanvas::paintFrame()
 
     KisLatencyProbe::mark("paintgl_begin");
     struct ProbePaintEnd {
-        ~ProbePaintEnd() { KisLatencyProbe::mark("paintgl_end"); }
+        QElapsedTimer timer;
+        ProbePaintEnd() { timer.start(); }
+        ~ProbePaintEnd()
+        {
+            KisLatencyProbe::mark("paintgl_end",
+                                  double(timer.nsecsElapsed()) / 1000.0);
+        }
     } probePaintEnd;
 
     const QRect updateRect = takeUpdateRect();
@@ -551,6 +567,7 @@ void KisOpenGLChildWindowCanvas::paintToolOutline(const KisOptimizedBrushOutline
 
 bool KisOpenGLChildWindowCanvas::isBusy() const
 {
+    KisLatencyProbe::ScopedInterval interval("canvas_busy_time");
     // One frame may be in flight. Waiting for the newest fence deferred about
     // 75 % of the stroke updates on GNOME Wayland by about 3 ms, because a
     // stroke update usually arrives within 1.5 ms after the previous paint
@@ -692,11 +709,13 @@ QRect KisOpenGLChildWindowCanvas::updateCanvasProjection(KisUpdateInfoSP info)
 {
     // The vector overload holds the surface context lock around this texture
     // upload.
+    KisLatencyProbe::ScopedInterval interval("projection_upload_time");
     return d->renderer->updateCanvasProjection(info);
 }
 
 QVector<QRect> KisOpenGLChildWindowCanvas::updateCanvasProjection(const QVector<KisUpdateInfoSP> &infoObjects)
 {
+    KisLatencyProbe::ScopedInterval interval("projection_upload_time");
     KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
     return KisCanvasWidgetBase::updateCanvasProjection(infoObjects);
 }

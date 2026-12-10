@@ -83,6 +83,7 @@ namespace Sync {
         if(k_glFenceSync) {
             GLsync sync = k_glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
             if (KisOpenGL::needsFenceWorkaround()) {
+                KisLatencyProbe::ScopedInterval interval("gpu_sync_wait_time");
                 k_glClientWaitSync(sync, 0, 1);
             }
             return sync;
@@ -118,6 +119,7 @@ namespace Sync {
 KisOpenGLSync::KisOpenGLSync()
 {
     KisLatencyProbe::mark("gpu_sync_create");
+    KisLatencyProbe::ScopedInterval interval("gpu_sync_create_time");
     m_syncObject = Sync::getSync();
 }
 
@@ -129,11 +131,13 @@ KisOpenGLSync::~KisOpenGLSync()
 
 bool KisOpenGLSync::isSignaled()
 {
+    KisLatencyProbe::ScopedInterval interval("gpu_sync_status_time");
     return Sync::syncStatus(m_syncObject) == Sync::Signaled;
 }
 
 bool KisOpenGLSync::waitForCompletion(qint64 timeoutNanoseconds)
 {
+    KisLatencyProbe::ScopedInterval interval("gpu_sync_wait_time");
     return Sync::waitForCompletion(m_syncObject, timeoutNanoseconds);
 }
 

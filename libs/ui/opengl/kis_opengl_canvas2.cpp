@@ -37,6 +37,7 @@
 #define GL_GLEXT_PROTOTYPES
 
 #include <QEvent>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QOpenGLContext>
 #include <QResizeEvent>
@@ -118,6 +119,8 @@ public:
     // The fence of the frame before glSyncObject. isBusy() waits for this one,
     // so one frame may still be on the GPU when the next one is painted.
     QScopedPointer<KisOpenGLSync> previousGlSyncObject;
+    /// Times the composition and swap between aboutToCompose and frameSwapped.
+    QElapsedTimer composeTimer;
     KisRepaintDebugger repaintDbg;
 #ifdef Q_OS_IOS
     bool applicationActive {true};
@@ -156,12 +159,18 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     cfg.setCanvasState("OPENGL_STARTED");
 
     d->renderer = new KisOpenGLCanvasRenderer(new CanvasBridge(this), image, displayConfig, displayFilter);
-    connect(this, &QOpenGLWidget::frameSwapped, this, [] {
+    connect(this, &QOpenGLWidget::frameSwapped, this, [this] {
+        if (d->composeTimer.isValid()) {
+            KisLatencyProbe::mark("frame_compose_time",
+                                  double(d->composeTimer.nsecsElapsed()) / 1000.0);
+            d->composeTimer.invalidate();
+        }
         KisLatencyProbe::mark("frame_swapped");
 #ifdef Q_OS_ANDROID
         const quint64 frameId = KisAndroidPresentationProbe::frameSwapped();
         if (frameId != 0) {
-            KisLatencyProbe::mark("android_frame_id", double(frameId));
+            KisLatencyProbe::mark("android_frame_id", double(frameId), 0,
+                                  KisAndroidPresentationProbe::pendingFrameCount());
         }
 #endif
     });
@@ -175,6 +184,7 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     // top-level window. The presentation feedback requested here belongs to
     // that commit.
     connect(this, &QOpenGLWidget::aboutToCompose, this, [this] {
+        d->composeTimer.start();
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, windowHandle() ? 1 : 0);
 #ifdef Q_OS_ANDROID
         KisAndroidPresentationProbe::aboutToCompose();
@@ -451,7 +461,13 @@ void KisOpenGLCanvas2::paintGL()
 
     KisLatencyProbe::mark("paintgl_begin");
     struct ProbePaintEnd {
-        ~ProbePaintEnd() { KisLatencyProbe::mark("paintgl_end"); }
+        QElapsedTimer timer;
+        ProbePaintEnd() { timer.start(); }
+        ~ProbePaintEnd()
+        {
+            KisLatencyProbe::mark("paintgl_end",
+                                  double(timer.nsecsElapsed()) / 1000.0);
+        }
     } probePaintEnd;
 
     const QRect updateRect = d->updateRect ? *d->updateRect : QRect();
@@ -532,6 +548,7 @@ void KisOpenGLCanvas2::paintEvent(QPaintEvent *e)
     }
 
     {
+        KisLatencyProbe::ScopedInterval interval("canvas_paint_time");
         QOpenGLWidget::paintEvent(e);
     }
 
@@ -749,6 +766,7 @@ bool KisOpenGLCanvas2::isBusy() const
     }
 #endif
 
+    KisLatencyProbe::ScopedInterval interval("canvas_busy_time");
     // One frame may be in flight. Waiting for the newest fence deferred about
     // 75 % of the stroke updates on GNOME Wayland by about 3 ms, because a
     // stroke update usually arrives within 1.5 ms after the previous paint
@@ -879,6 +897,7 @@ QRect KisOpenGLCanvas2::updateCanvasProjection(KisUpdateInfoSP info)
     }
 #endif
 
+    KisLatencyProbe::ScopedInterval interval("projection_upload_time");
     return d->renderer->updateCanvasProjection(info);
 }
 
@@ -892,6 +911,7 @@ QVector<QRect> KisOpenGLCanvas2::updateCanvasProjection(const QVector<KisUpdateI
     }
 #endif
 
+    KisLatencyProbe::ScopedInterval interval("projection_upload_time");
     KisOpenGLContextSwitchLockSkipOnQt5 contextLock(this);
     return KisCanvasWidgetBase::updateCanvasProjection(infoObjects);
 }

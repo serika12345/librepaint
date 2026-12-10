@@ -327,6 +327,7 @@ void KisToolFreehandHelper::paintPrediction(const QVector<QPointF> &points,
 {
     if (!m_d->strokePredictionEnabled || !isRunning()) return;
 
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(0, points, dtMs));
 }
@@ -772,8 +773,11 @@ void KisToolFreehandHelper::endPaint()
     m_d->strokeInfos.clear();
 
     // last update to complete rendering if there is still something pending
-    m_d->strokesFacade->addJob(m_d->strokeId,
-       new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
+    {
+        KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
+        m_d->strokesFacade->addJob(m_d->strokeId,
+           new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
+    }
 
     m_d->strokesFacade->endStroke(m_d->strokeId);
     m_d->strokeId.clear();
@@ -1051,6 +1055,7 @@ void KisToolFreehandHelper::paintAt(int strokeInfoId,
 {
     KisLatencyProbe::mark("stroke_paint", pi.pos().x(), pi.pos().y());
     m_d->hasPaintAtLeastOnce = true;
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId, pi));
 
@@ -1062,6 +1067,7 @@ void KisToolFreehandHelper::paintLine(int strokeInfoId,
 {
     KisLatencyProbe::mark("stroke_paint", pi2.pos().x(), pi2.pos().y());
     m_d->hasPaintAtLeastOnce = true;
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId, pi1, pi2));
 
@@ -1100,6 +1106,7 @@ void KisToolFreehandHelper::paintBezierCurve(int strokeInfoId,
 #endif
 
     m_d->hasPaintAtLeastOnce = true;
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId,
                                                                 pi1, control1, control2, pi2));

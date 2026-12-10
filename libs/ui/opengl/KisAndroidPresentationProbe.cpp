@@ -132,6 +132,11 @@ public:
         return m_reserved;
     }
 
+    int pendingFrameCount() const
+    {
+        return m_pending.size();
+    }
+
     bool latestLatchTime(KisAndroidPresentationProbe::LatchTime *sample)
     {
         if (m_lastLatchFrameId == 0) return false;
@@ -443,6 +448,11 @@ void aboutToCompose()
 quint64 frameSwapped()
 {
     return probe().frameSwapped();
+}
+
+int pendingFrameCount()
+{
+    return probe().pendingFrameCount();
 }
 
 KisAndroidPresentationProbe::LatchState lastSwapLatchState()

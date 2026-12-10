@@ -60,6 +60,7 @@ void KisOpenGLContextSwitchLockAdapter::lock() {
     // for redundant switches.
     KisLatencyProbe::mark("gl_make_current", 0, 0,
                           (alreadyCurrent ? 1 : 0) | 2);
+    KisLatencyProbe::ScopedInterval interval("gl_make_current_time");
     if (m_targetWidget) {
         m_targetWidget->makeCurrent();
     } else if (m_context && m_surface) {
@@ -70,9 +71,11 @@ void KisOpenGLContextSwitchLockAdapter::lock() {
 void KisOpenGLContextSwitchLockAdapter::unlock() {
     if (m_oldContext) {
         KisLatencyProbe::mark("gl_make_current", 0, 0, 4);
+        KisLatencyProbe::ScopedInterval interval("gl_context_restore_time");
         m_oldContext->makeCurrent(m_oldSurface);
     } else {
         KisLatencyProbe::mark("gl_done_current", 0, 0, 1);
+        KisLatencyProbe::ScopedInterval interval("gl_done_current_time");
         if (m_targetWidget) {
             m_targetWidget->doneCurrent();
         } else if (m_context) {
