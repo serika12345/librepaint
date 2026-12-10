@@ -18,6 +18,10 @@ here are:
   event time. The input_to_delivery interval of an ink sample splits into
   input_to_java (kernel to the Activity) and java_to_delivery (the Activity to
   the input manager) when this mark carries the sample's kernel time.
+- android_ui_dispatched, android_qt_dequeue, android_ui_stall_begin/end and
+  android_qt_stall_begin/end split the java_to_delivery interval into the view
+  dispatch, the window system event queue wait and the Qt widget dispatch, and
+  bracket the stalls of the two threads; input_path.py reads them.
 - qt_tablet_move, outline_request, stroke_begin, stroke_paint, stroke_dab,
   projection_update, paintgl_begin, paintgl_end, frame_swapped.
 - android_frame_id: x = the EGL frame id of the frame just swapped.
