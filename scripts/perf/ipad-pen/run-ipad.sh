@@ -265,6 +265,16 @@ stage setup done
 same_bundle=0
 if [ "$bundle" = "$probe_bundle" ]; then same_bundle=1; fi
 
+# The setup launch leaves the probe running. Xcode cannot connect to the
+# destination while that application is the one the active capture shows, so
+# stop it before the first flash; each run launches it again after the flash.
+if [ "$same_bundle" = 1 ] && [ -n "$app_pid" ]; then
+  stage "setup probe-terminate $app_pid"
+  dctl device process terminate --device "$device" --pid "$app_pid" > /dev/null ||
+    stage "setup probe-terminate $app_pid failed"
+  app_pid=""
+fi
+
 for n in $(seq 1 "$runs"); do
   run="$out/$name-$stamp-$n"
   mkdir -p "$run"
@@ -294,6 +304,15 @@ print(json.dumps(env, separators=(",", ":")))' "${run_envs[$((n - 1))]}" "$n")
     dctl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$bundle" \
       --source "Library/Application Support/latency-$n.csv" --destination "$run/probe.csv" > /dev/null
   fi
+  # A test runner that has just finished can keep the destination busy for the
+  # next test; stop it and let the connection settle before the second flash.
+  runner_pid=$(dctl device info processes --device "$device" 2>/dev/null |
+    awk '/xctrunner/ { print $1; exit }')
+  if [ -n "$runner_pid" ]; then
+    dctl device process terminate --device "$device" --pid "$runner_pid" > /dev/null ||
+      stage "run $n runner-terminate $runner_pid failed"
+  fi
+  sleep 5
   after_from=$(host_ns); flash "$run/flash-after.csv" "$run/flash-after.log" "run $n flash-after"; after_to=$(host_ns)
   stage "run $n capture-stop"
   printf '%s %s %s %s\n' "$before_from" "$before_to" "$after_from" "$after_to" > "$run/clock-window.txt"

@@ -73,6 +73,9 @@ final class Canvas: UIView {
 // With two colours it alternates black and white for the clock calibration;
 // with more colours it steps through a palette, so a capture that samples
 // every second or third display frame still sees a change on every frame.
+// -flash-square N changes only a square of N percent of the short side in the
+// top-right corner and leaves the rest of the window still, so a capture can
+// tell which changes it notices when most of the screen is static.
 final class Flasher: NSObject {
     let view: UIView
     var link: CADisplayLink?
@@ -127,6 +130,38 @@ final class Flasher: NSObject {
     }
 }
 
+// Capture heartbeat (environment variable LIBREPAINT_CAPTURE_HEARTBEAT=1):
+// changes a square of 2 % of the short side in the top-right corner on every
+// display frame. The square is a view of the window, above the reference
+// canvas, so the canvas drawing path is unchanged. Measurements use it to see
+// whether the screen capture sends a frame when only a small part changes.
+final class CaptureHeartbeat: NSObject {
+    let square: UIView
+    var link: CADisplayLink?
+    var frame = 0
+    static let palette: [UIColor] = [.red, .green, .blue, .yellow, .magenta]
+    init(window: UIWindow) {
+        let side = (min(window.bounds.width, window.bounds.height) * 0.02).rounded(.down)
+        let top = window.safeAreaInsets.top
+        square = UIView(frame: CGRect(x: window.bounds.width - side, y: top,
+                                      width: side, height: side))
+        super.init()
+        square.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
+        square.isUserInteractionEnabled = false
+        square.backgroundColor = .gray
+        window.addSubview(square)
+        window.bringSubviewToFront(square)
+        link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link?.preferredFrameRateRange = CAFrameRateRange(minimum: 120, maximum: 120, preferred: 120)
+        link?.add(to: .main, forMode: .common)
+        NSLog("PencilProbe capture heartbeat side %.0f", side)
+    }
+    @objc func tick(_ l: CADisplayLink) {
+        frame += 1
+        square.backgroundColor = CaptureHeartbeat.palette[frame % CaptureHeartbeat.palette.count]
+    }
+}
+
 final class ViewController: UIViewController {
     var flasher: Flasher?
     override func loadView() { view = Canvas(frame: .zero) }
@@ -160,7 +195,19 @@ final class ViewController: UIViewController {
             }
             let period = argument("-flash-period", 13)
             let colors = argument("-flash-colors", 2)
-            flasher = Flasher(view: cover, period: period, count: count,
+            let squarePercent = argument("-flash-square", 0)
+            var target = cover
+            if squarePercent > 0 {
+                let side = (min(view.bounds.width, view.bounds.height) * CGFloat(squarePercent) / 100).rounded(.down)
+                let square = UIView(frame: CGRect(x: view.bounds.width - side, y: 0,
+                                                  width: side, height: side))
+                square.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
+                square.backgroundColor = .gray
+                cover.addSubview(square)
+                target = square
+                NSLog("PencilProbe flash square %d %% side %.0f", squarePercent, side)
+            }
+            flasher = Flasher(view: target, period: period, count: count,
                               colors: colors, identifier: identifier)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.flasher?.start() }
         }
@@ -170,16 +217,23 @@ final class ViewController: UIViewController {
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
+    var heartbeat: CaptureHeartbeat?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         window = UIWindow(frame: UIScreen.main.bounds)
         if let mode = PenReference.mode(in: ProcessInfo.processInfo.arguments) {
             window?.rootViewController = PenReference.root(mode: mode)
             window?.makeKeyAndVisible()
+            if ProcessInfo.processInfo.environment["LIBREPAINT_CAPTURE_HEARTBEAT"] == "1" {
+                heartbeat = CaptureHeartbeat(window: window!)
+            }
             application.isIdleTimerDisabled = true
             return true
         }
         window?.rootViewController = ViewController()
         window?.makeKeyAndVisible()
+        if ProcessInfo.processInfo.environment["LIBREPAINT_CAPTURE_HEARTBEAT"] == "1" {
+            heartbeat = CaptureHeartbeat(window: window!)
+        }
         return true
     }
 }
