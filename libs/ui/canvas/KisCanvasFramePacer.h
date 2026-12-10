@@ -152,18 +152,6 @@ public:
      */
     void notifyFrameSkipped();
     /**
-     * The canvas completed the swap of the frame that the latest issue
-     * started. When the swap finished after the blank that the frame aimed at,
-     * the compositor latches the frame one refresh late, so the next issue
-     * waits for the blank after it. The hold runs only with
-     * LIBREPAINT_ANDROID_SWAP_LATE_HOLD=1.
-     */
-    void notifyFrameSwapped();
-    /// Turns the swap-late hold on or off for the contract test. The switch
-    /// accessor keeps its first value for the process, so the test cannot
-    /// change the environment between cases.
-    void setSwapLateHoldForTest(bool enabled);
-    /**
      * The GPU finished the frame that the latest issue started; ns is the
      * time from the issue to the completion. Once these samples exist they
      * replace the composing samples as the paint budget.
@@ -185,9 +173,9 @@ public:
      */
     void setRenderCompleteSampleHandler(
         std::function<bool(RenderCompleteSample *)> handler);
-    /// Turns the Android GPU budget on or off for the contract test. The test
-    /// sets it before the pacer issues frames; the environment is read when
-    /// the pacer is constructed.
+    /// Turns the Android GPU budget on or off for the contract test. Android
+    /// turns it on for every pacer, and the desktop test build has no
+    /// presentation probe, so the test uses this to exercise the path.
     void setGpuBudgetForTest(bool enabled);
     /**
      * Called shortly before a frame is issued, so the canvas can lock its
@@ -343,13 +331,6 @@ private:
     /// The frame composed last when an issue was held; the next hold waits
     /// until a frame swapped after it reports its latch time.
     quint64 m_skipFrameIdFloor = 0;
-    /// The blank whose swap finished after it, and that swap's lateness. The
-    /// next schedule holds the issue one refresh past the blank; 0 when no
-    /// hold is pending.
-    qint64 m_swapLateVBlankNs = 0;
-    qint64 m_swapLateDelayNs = 0;
-    /// Whether the swap-late hold runs for this pacer.
-    bool m_swapLateHold = false;
 
     bool m_pending = false;
     /// True while issueRequested() reaches the canvas, so a skip reported

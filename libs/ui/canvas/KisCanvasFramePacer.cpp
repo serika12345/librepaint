@@ -504,7 +504,6 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
-    , m_swapLateHold(KisL1Switches::androidSwapLateHold())
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer, &m_prepareTimer}) {
         timer->setSingleShot(true);
@@ -548,18 +547,16 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
         sample->latchNs = latch.latchNs;
         return true;
     };
-    m_gpuBudget = qEnvironmentVariableIntValue("LIBREPAINT_ANDROID_GPU_BUDGET") == 1;
-    if (m_gpuBudget) {
-        m_renderCompleteSampleHandler = [](RenderCompleteSample *sample) {
-            KisAndroidPresentationProbe::RenderComplete complete;
-            if (!KisAndroidPresentationProbe::latestRenderComplete(&complete)) {
-                return false;
-            }
-            sample->frameId = complete.frameId;
-            sample->renderCompleteNs = complete.renderCompleteNs;
-            return true;
-        };
-    }
+    m_gpuBudget = true;
+    m_renderCompleteSampleHandler = [](RenderCompleteSample *sample) {
+        KisAndroidPresentationProbe::RenderComplete complete;
+        if (!KisAndroidPresentationProbe::latestRenderComplete(&complete)) {
+            return false;
+        }
+        sample->frameId = complete.frameId;
+        sample->renderCompleteNs = complete.renderCompleteNs;
+        return true;
+    };
 #endif
 }
 
@@ -692,33 +689,6 @@ void KisCanvasFramePacer::notifyFrameSkipped()
         return;
     }
     schedule();
-}
-
-void KisCanvasFramePacer::notifyFrameSwapped()
-{
-    if (!m_swapLateHold || m_issueDeadlineNs <= 0 || m_periodNs <= 0) return;
-
-    const qint64 now = m_timing->nowNs();
-    const qint64 late = now - m_issueDeadlineNs;
-    if (late <= 0) return;
-
-    // The frame issued last swapped after the blank it aimed at, so the
-    // compositor latches it one refresh late. A second swap in the same
-    // refresh leaves two buffers waiting; hold the next issue for the blank
-    // after the late one.
-    m_swapLateVBlankNs = m_issueDeadlineNs;
-    m_swapLateDelayNs = late;
-    if (m_issueTimer.isActive()) {
-        // Drop the plan for the following blank so schedule() moves it.
-        m_issueTimer.stop();
-        m_prepareTimer.stop();
-        schedule();
-    }
-}
-
-void KisCanvasFramePacer::setSwapLateHoldForTest(bool enabled)
-{
-    m_swapLateHold = enabled;
 }
 
 void KisCanvasFramePacer::notifyFrameGpuDone(qint64 ns)
@@ -1005,30 +975,10 @@ void KisCanvasFramePacer::schedule()
     // Windows it is usually the next one, ahead of now (2026-12-03 Surface
     // record: 1.8 to 14 ms ahead). Round up to the first grid point at or
     // after the earliest possible time.
-    auto gridTarget = [lastVBlank, period](qint64 fromNs) {
-        const qint64 distance = fromNs - lastVBlank;
-        qint64 steps = distance / period;
-        if (steps * period < distance) steps++;
-        return lastVBlank + steps * period;
-    };
-    // The frame issued last swapped after the blank it aimed at, so the
-    // compositor latches it one refresh late. Issuing the next frame for the
-    // following blank would put two swaps in one refresh; hold that issue one
-    // refresh longer.
-    const bool holdSwapLate = m_swapLateVBlankNs > 0;
-    if (holdSwapLate) {
-        earliest += period;
-    }
-    const qint64 target = gridTarget(earliest);
-    m_targetVBlankNs = target;
-    const qint64 steps = (target - lastVBlank) / period;
-    if (holdSwapLate) {
-        // x = microseconds the swap finished after the blank it aimed at.
-        KisLatencyProbe::mark("pacer_hold_swap_late",
-                              double(m_swapLateDelayNs) / 1000.0);
-        m_swapLateVBlankNs = 0;
-        m_swapLateDelayNs = 0;
-    }
+    const qint64 distance = earliest - lastVBlank;
+    qint64 steps = distance / period;
+    if (steps * period < distance) steps++;
+    m_targetVBlankNs = lastVBlank + steps * period;
 
     const qint64 issueAt = m_targetVBlankNs - paintBudget - m_marginNs;
     m_issueAtNs = issueAt;
