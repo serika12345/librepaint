@@ -181,7 +181,7 @@ private Q_SLOTS:
     void hoverFrameIsIssuedWithoutWaitingForTheVBlank();
     void hoverRequestsInOneRefreshAreEachIssuedAtOnce();
     void strokeStartingAfterAHoverIssueKeepsTheNextBlank();
-    void strokeStartingWhileTheIssueTimerRunsReplansThePull();
+    void strokeStartingWhileTheIssueTimerRunsPullsForTheArmedBlank();
     void strokeStartingWhileTheNextBlankWaitsKeepsIt();
     void projectionArrivingAfterThePullIsPickedUpBeforeTheIssue();
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
@@ -1093,7 +1093,7 @@ void KisCanvasFramePacerContractTest::strokeStartingAfterAHoverIssueKeepsTheNext
     QCOMPARE(issuedVBlanks.at(1), qint64(2'040'000'000));
 }
 
-void KisCanvasFramePacerContractTest::strokeStartingWhileTheIssueTimerRunsReplansThePull()
+void KisCanvasFramePacerContractTest::strokeStartingWhileTheIssueTimerRunsPullsForTheArmedBlank()
 {
     auto state = std::make_shared<TimingState>();
     state->manualClock = true;
@@ -1103,8 +1103,8 @@ void KisCanvasFramePacerContractTest::strokeStartingWhileTheIssueTimerRunsReplan
     QCOMPARE(clock->activeStrokes(), 0);
 
     // The hover request arms its issue 1 ms after now, too close for the
-    // stroke budget. The stroke starts before that timer fires, so the re-plan
-    // branch must stop the armed issue and build the stroke's plan.
+    // stroke budget. The stroke starts before that timer fires, so the pacer
+    // pulls at once for the armed blank and keeps its issue.
     pacer.requestFrame();
 
     int issueCount = 0;
@@ -1118,9 +1118,9 @@ void KisCanvasFramePacerContractTest::strokeStartingWhileTheIssueTimerRunsReplan
 
     state->manualNowNs = 2'011'500'000;
     clock->strokeStarted();
-    // The stroke takes the blank after the next one: its pull is planned
-    // 18 ms after the stroke start and its issue 20 ms after it.
-    QCOMPARE(pacer.lastPullPlannedNs(), qint64(2'029'500'000));
+    // The pull has no timer: it runs inside the schedule that the stroke
+    // start triggers. The armed issue keeps the blank 9 ms after now.
+    QCOMPARE(pacer.lastPullPlannedNs(), qint64(0));
 
     QElapsedTimer wait;
     wait.start();
@@ -1131,7 +1131,7 @@ void KisCanvasFramePacerContractTest::strokeStartingWhileTheIssueTimerRunsReplan
     if (issueCount == 0) clock->strokeEnded();
 
     QCOMPARE(issueCount, 1);
-    QCOMPARE(issuedVBlankNs, qint64(2'040'000'000));
+    QCOMPARE(issuedVBlankNs, qint64(2'020'000'000));
 }
 
 void KisCanvasFramePacerContractTest::strokeStartingWhileTheNextBlankWaitsKeepsIt()
