@@ -128,7 +128,9 @@ flash() {
   stage "$3"
   xctest testFlash "$2"
   local id
-  id=$(sed -n 's/.*PencilProbe FLASHID //p' "$2" | tail -1)
+  # xcodebuild writes the test log with CRLF, and a trailing CR in the name
+  # makes the copy ask for a file that does not exist.
+  id=$(sed -n 's/.*PencilProbe FLASHID //p' "$2" | tail -1 | tr -d '\r')
   [ -n "$id" ] ||
     { tail -20 "$2" >&2; echo "ANOMALY flash test logged no identifier" >&2; exit 1; }
   printf '%s %s\n' "$id" "$1" >> "$flash_index"
