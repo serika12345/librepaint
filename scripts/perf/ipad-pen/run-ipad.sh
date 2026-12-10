@@ -96,6 +96,7 @@ measure=(python3 -I "$here/ipad_measure.py")
 probe_bundle=local.librepaint.pencilprobe
 runner_bundle=local.librepaint.pencilprobe.uitests.xctrunner
 mkdir -p "$work" "$out"
+app_pid=""
 # The capture application is started through open, which runs it with a
 # working directory of /, so every path it receives must be absolute.
 out=$(cd "$out" && pwd)
@@ -134,9 +135,15 @@ flash() {
   stage "$3 done"
 }
 launch_app() { # environment_json
+  # The process identifier is recorded so the collection can terminate the
+  # measured application before it copies the files.
+  local launch_json="$work/launch-$stamp.json"
   # The arguments are split on spaces, as the shell does for a command line.
   dctl device process launch --device "$device" --terminate-existing \
-    --environment-variables "$1" "$bundle" $app_args > /dev/null
+    --environment-variables "$1" --json-output "$launch_json" \
+    "$bundle" $app_args > /dev/null
+  app_pid=$(python3 -c 'import json, sys
+print(json.load(open(sys.argv[1]))["result"]["process"]["processIdentifier"])' "$launch_json" 2>/dev/null || true)
   sleep "$settle"
 }
 
@@ -257,21 +264,30 @@ print(json.dumps(env, separators=(",", ":")))' "${run_envs[$((n - 1))]}" "$n")
   echo "run $n: $run"
 done
 
+# The measured application is terminated before the copies. The second flash
+# terminates the reference application in the probe bundle, so only the
+# default application is still running here.
+if [ "$same_bundle" = 0 ] && [ -n "$app_pid" ]; then
+  stage "collect terminate $app_pid"
+  dctl device process terminate --device "$device" --pid "$app_pid" > /dev/null ||
+    stage "collect terminate $app_pid failed"
+fi
+
 # The first devicectl file operation after a capture can fail with
 # CoreDeviceError 7000 while the connection recovers. Retry the same copy after
-# 30 s, at most 6 times and 3 minutes in total, and record each retry and the
+# 30 s, at most 12 times and 6 minutes in total, and record each retry and the
 # time waited in the stage log.
 collect_copy() { # bundle source destination
   local bundle=$1 source=$2 destination=$3 retry=0 waited=0
   while ! dctl device copy from --device "$device" --domain-type appDataContainer \
       --domain-identifier "$bundle" --source "$source" --destination "$destination" > /dev/null; do
-    if [ "$retry" -ge 6 ]; then
-      echo "ANOMALY collect $source failed after 6 retries (waited ${waited}s)" >&2
+    if [ "$retry" -ge 12 ]; then
+      echo "ANOMALY collect $source failed after 12 retries (waited ${waited}s)" >&2
       return 1
     fi
     retry=$((retry + 1))
     waited=$((waited + 30))
-    stage "collect retry $retry/6 after 30s (waited ${waited}s): $source"
+    stage "collect retry $retry/12 after 30s (waited ${waited}s): $source"
     sleep 30
   done
 }
