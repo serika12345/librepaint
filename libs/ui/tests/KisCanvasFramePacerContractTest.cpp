@@ -181,6 +181,9 @@ private Q_SLOTS:
         // keeps its first value for the process. Set it before any pacer reads
         // it; the slots below drive the deadline judgement through the clock.
         qputenv("LIBREPAINT_ANDROID_LATCH_GATE", "1");
+        // The swap-late hold is off unless the environment says 1. Leaving it
+        // at 0 keeps the default path for the slots that do not turn it on.
+        qputenv("LIBREPAINT_ANDROID_SWAP_LATE_HOLD", "0");
     }
 
     void updatesAreIssuedOncePerRefreshBeforeItsVBlank();
@@ -216,6 +219,9 @@ private Q_SLOTS:
     void backloggedLatchHoldsTheNextIssueOnce();
     void latchWithinTwoPeriodsHoldsTheNextIssue();
     void frameWithoutADeadlineKeepsTheIssueTime();
+    void lateSwapHoldsTheNextIssueForOneRefresh();
+    void earlySwapKeepsTheNormalTarget();
+    void swapLateHoldOffKeepsTheNormalTarget();
 };
 
 void KisCanvasFramePacerContractTest::updatesAreIssuedOncePerRefreshBeforeItsVBlank()
@@ -1514,6 +1520,116 @@ void KisCanvasFramePacerContractTest::frameWithoutADeadlineKeepsTheIssueTime()
 
     QCOMPARE(issuedVBlanks.size(), 2);
     QCOMPARE(issuedVBlanks[1], qint64(1'020'000'000));
+}
+
+void KisCanvasFramePacerContractTest::lateSwapHoldsTheNextIssueForOneRefresh()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    pacer.setSwapLateHoldForTest(true);
+
+    QVector<qint64> issuedVBlanks;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        issuedVBlanks.append(pacer.lastIssuedVBlankNs());
+    });
+
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlanks.size() < 1 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 1);
+    QCOMPARE(issuedVBlanks[0], qint64(1'020'000'000));
+
+    // The swap finished 5 ms after the blank the frame aimed at. The
+    // compositor latches that frame one refresh late, so the next issue waits
+    // for the blank at 1.060 s instead of the following one at 1.040 s.
+    state->manualNowNs = 1'025'000'000;
+    pacer.notifyFrameSwapped();
+    pacer.requestFrame();
+
+    wait.restart();
+    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(issuedVBlanks[1], qint64(1'060'000'000));
+}
+
+void KisCanvasFramePacerContractTest::earlySwapKeepsTheNormalTarget()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    pacer.setSwapLateHoldForTest(true);
+
+    QVector<qint64> issuedVBlanks;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        issuedVBlanks.append(pacer.lastIssuedVBlankNs());
+    });
+
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlanks.size() < 1 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 1);
+    QCOMPARE(issuedVBlanks[0], qint64(1'020'000'000));
+
+    // The swap finished 5 ms before the blank, so the frame latches on time
+    // and the next issue keeps the following blank.
+    state->manualNowNs = 1'015'000'000;
+    pacer.notifyFrameSwapped();
+    pacer.requestFrame();
+
+    wait.restart();
+    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(issuedVBlanks[1], qint64(1'040'000'000));
+}
+
+void KisCanvasFramePacerContractTest::swapLateHoldOffKeepsTheNormalTarget()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    // initTestCase leaves LIBREPAINT_ANDROID_SWAP_LATE_HOLD at 0, so this
+    // pacer keeps the normal path.
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+
+    QVector<qint64> issuedVBlanks;
+    connect(&pacer, &KisCanvasFramePacer::issueRequested, this, [&](int) {
+        issuedVBlanks.append(pacer.lastIssuedVBlankNs());
+    });
+
+    pacer.requestFrame();
+    QElapsedTimer wait;
+    wait.start();
+    while (issuedVBlanks.size() < 1 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 1);
+    QCOMPARE(issuedVBlanks[0], qint64(1'020'000'000));
+
+    // The same late swap as the hold case changes nothing while the switch
+    // is 0.
+    state->manualNowNs = 1'025'000'000;
+    pacer.notifyFrameSwapped();
+    pacer.requestFrame();
+
+    wait.restart();
+    while (issuedVBlanks.size() < 2 && wait.elapsed() < 1000) {
+        runEventLoop(5);
+    }
+    QCOMPARE(issuedVBlanks.size(), 2);
+    QCOMPARE(issuedVBlanks[1], qint64(1'040'000'000));
 }
 
 QTEST_MAIN(KisCanvasFramePacerContractTest)

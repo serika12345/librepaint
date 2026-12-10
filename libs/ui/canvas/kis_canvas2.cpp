@@ -875,6 +875,8 @@ void KisCanvas2::createOpenGLCanvas()
         if (openGLCanvas) {
             connect(openGLCanvas, &QOpenGLWidget::aboutToCompose,
                     m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+            connect(openGLCanvas, &QOpenGLWidget::frameSwapped,
+                    m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameSwapped);
         }
 #ifndef Q_OS_IOS
         else if (childCanvas) {
@@ -883,6 +885,8 @@ void KisCanvas2::createOpenGLCanvas()
             if (surface) {
                 connect(surface, &KisCanvasSurfaceWindow::frameIssued,
                         m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
+                connect(surface, &KisCanvasSurfaceWindow::frameSwapped,
+                        m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameSwapped);
                 // The flip path reports the GPU completion of the frame, which
                 // includes the unlock, the present and the GPU work after it.
                 connect(surface, &KisCanvasSurfaceWindow::frameGpuDone,

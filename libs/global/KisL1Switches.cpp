@@ -112,6 +112,12 @@ bool readAndroidLatchGate()
     return qgetenv("LIBREPAINT_ANDROID_LATCH_GATE").trimmed().toLower() != "0";
 }
 
+bool readAndroidSwapLateHold()
+{
+    // The swap-late hold is an opt-in experiment: only 1 turns it on.
+    return qgetenv("LIBREPAINT_ANDROID_SWAP_LATE_HOLD").trimmed() == "1";
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -188,6 +194,12 @@ bool androidUnbufferedInput()
 bool androidLatchGate()
 {
     static const bool value = Detail::readAndroidLatchGate();
+    return value;
+}
+
+bool androidSwapLateHold()
+{
+    static const bool value = Detail::readAndroidSwapLateHold();
     return value;
 }
 }

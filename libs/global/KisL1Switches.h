@@ -86,6 +86,12 @@ KRITAGLOBAL_EXPORT bool androidUnbufferedInput();
 /// vertical blank. Removal condition: remove in L4 after the result shows on
 /// every OS.
 KRITAGLOBAL_EXPORT bool androidLatchGate();
+/// Android swap-late hold experiment
+/// (LIBREPAINT_ANDROID_SWAP_LATE_HOLD): 1 holds the next issue for one
+/// refresh when the frame issued last swapped after the blank it aimed at;
+/// unset and 0 keep the normal behaviour. Removal condition: remove when the
+/// andhold1 result settles whether the hold belongs in the default path.
+KRITAGLOBAL_EXPORT bool androidSwapLateHold();
 
 namespace Detail
 {
@@ -104,6 +110,7 @@ KRITAGLOBAL_EXPORT int readAndroidFrameRate();
 KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();
 KRITAGLOBAL_EXPORT bool readAndroidUnbufferedInput();
 KRITAGLOBAL_EXPORT bool readAndroidLatchGate();
+KRITAGLOBAL_EXPORT bool readAndroidSwapLateHold();
 }
 }
 

@@ -27,6 +27,7 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_ANDROID_FRAME_TIMELINE");
         qunsetenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT");
         qunsetenv("LIBREPAINT_ANDROID_LATCH_GATE");
+        qunsetenv("LIBREPAINT_ANDROID_SWAP_LATE_HOLD");
     }
 
     void unsetVariablesKeepNormalBehaviour()
@@ -38,6 +39,7 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::strokePrediction(), false);
         QCOMPARE(KisL1Switches::androidFrameTimeline(), QString());
         QCOMPARE(KisL1Switches::androidLatchGate(), true);
+        QCOMPARE(KisL1Switches::androidSwapLateHold(), false);
     }
 
     void accessorsKeepTheFirstValueForTheProcess()
@@ -140,6 +142,20 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::Detail::readAndroidLatchGate(), false);
         qputenv("LIBREPAINT_ANDROID_LATCH_GATE", "1");
         QCOMPARE(KisL1Switches::Detail::readAndroidLatchGate(), true);
+    }
+
+    void androidSwapLateHoldIsOffUnlessOne()
+    {
+        qunsetenv("LIBREPAINT_ANDROID_SWAP_LATE_HOLD");
+        QCOMPARE(KisL1Switches::Detail::readAndroidSwapLateHold(), false);
+        for (const char *value : {"0", "", "true", "on"}) {
+            qputenv("LIBREPAINT_ANDROID_SWAP_LATE_HOLD", value);
+            QCOMPARE(KisL1Switches::Detail::readAndroidSwapLateHold(), false);
+        }
+        qputenv("LIBREPAINT_ANDROID_SWAP_LATE_HOLD", " 1 ");
+        QCOMPARE(KisL1Switches::Detail::readAndroidSwapLateHold(), true);
+        qputenv("LIBREPAINT_ANDROID_SWAP_LATE_HOLD", "1");
+        QCOMPARE(KisL1Switches::Detail::readAndroidSwapLateHold(), true);
     }
 
     void openGLRendererAcceptsTheThreeConfigNames()
