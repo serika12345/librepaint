@@ -153,14 +153,13 @@ print(json.load(open(sys.argv[1]))["result"]["process"]["processIdentifier"])' "
 }
 # The setup capture releases the screen capture device, and a round capture
 # started while the device is gone exits with "no iPad screen device". The
-# capture application reports the state in its log, so a short capture checks
-# it. It returns nonzero when the device is missing.
+# capture application reports the device in its log without starting a stream,
+# because stopping a capture makes the device disappear again.
 screen_device_visible() { # check_dir
   rm -rf "$1"
   mkdir -p "$1"
-  open -W "$capture_app" --args "$1" 1 > /dev/null 2>&1 || true
-  [ -f "$1/capture.log" ] &&
-    ! grep -q "no iPad screen device\|camera access denied" "$1/capture.log"
+  open -W "$capture_app" --args "$1" -1 > /dev/null 2>&1 || true
+  grep -q "screen device visible" "$1/capture.log" 2>/dev/null
 }
 # Checks the device every second for at most 30 s and records the wait. The
 # extra second lets the check capture release the device before the round.

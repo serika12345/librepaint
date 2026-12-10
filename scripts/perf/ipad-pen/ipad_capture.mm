@@ -17,6 +17,7 @@
 //                done when the files are written.
 //
 // The capture ends after SECONDS or when a file named stop appears in OUT_DIR.
+// A negative SECONDS only reports whether the screen device is visible.
 //
 // BANDS_FILE has one band per line: name x0 x1 y0 y1 in captured pixels. A
 // pixel is dark when all its channels are below 128; a column of a band is
@@ -174,6 +175,10 @@ int main(int argc, char **argv)
         AVCaptureDevice *device = nil;
         for (int i = 0; i < 100 && !(device = findDevice()); i++) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         if (!device) { NSLog(@"no iPad screen device"); return 4; }
+        // A negative duration only reports that the device is visible. A
+        // caller uses it to wait for the device without starting a stream,
+        // because stopping a capture makes the device disappear for a while.
+        if (seconds < 0) { NSLog(@"screen device visible"); return 0; }
         // Starting the stream right after the device appears fails with '!dev'.
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:2]];
 
