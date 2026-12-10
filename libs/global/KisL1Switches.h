@@ -69,6 +69,12 @@ KRITAGLOBAL_EXPORT int framePacingMarginUs();
 /// on its timer. The switch compares the two behaviours on one build.
 /// Removal condition: as framePacing().
 KRITAGLOBAL_EXPORT bool framePacingEagerStroke();
+/// Ink in-app delay: issue a canvas frame every refresh while a stroke is
+/// active even when no update arrived (LIBREPAINT_PACER_STROKE_KEEPALIVE);
+/// off by default, so a resting pen issues no frame. Removal condition: when
+/// the measurement settles whether a resting pen needs frames to keep the
+/// display path busy.
+KRITAGLOBAL_EXPORT bool strokeKeepAlive();
 
 namespace Detail
 {
@@ -95,6 +101,7 @@ KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
 /// The contract test uses this form to check every accepted form in one
 /// process.
 KRITAGLOBAL_EXPORT bool readFramePacingEagerStroke();
+KRITAGLOBAL_EXPORT bool readStrokeKeepAlive();
 }
 }
 

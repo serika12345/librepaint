@@ -840,7 +840,13 @@ void KisCanvas2::createOpenGLCanvas()
             return pickupPendingProjectionUpdates();
         });
 
-        connect(m_d->framePacer.get(), &KisCanvasFramePacer::issueRequested, this, [this] {
+        connect(m_d->framePacer.get(), &KisCanvasFramePacer::issueRequested, this, [this](int reason) {
+            // A keep-alive frame carries no new update, so nothing is pending
+            // to repaint; repaint the whole canvas so the display path still
+            // presents a frame for this refresh.
+            if (reason == KisCanvasFramePacer::StrokeKeepAlive) {
+                m_d->updateSceneRequested = true;
+            }
             m_d->issuingPacedUpdate = true;
             slotDoCanvasUpdate();
             m_d->issuingPacedUpdate = false;
