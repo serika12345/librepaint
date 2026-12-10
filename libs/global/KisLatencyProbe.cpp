@@ -277,6 +277,19 @@ void markAt(const char *event, qint64 offsetNanos, double x, double y, qint64 ex
     if (instance.enabled()) instance.markAt(event, offsetNanos, x, y, extra);
 }
 
+ScopedInterval::ScopedInterval(const char *event)
+    : m_event(event)
+{
+    if (enabled()) m_timer.start();
+}
+
+ScopedInterval::~ScopedInterval()
+{
+    if (m_timer.isValid()) {
+        mark(m_event, double(m_timer.nsecsElapsed()) / 1000.0);
+    }
+}
+
 void installAndroidInputProbe()
 {
 #ifdef Q_OS_ANDROID

@@ -5,6 +5,7 @@
 #define KIS_LATENCY_PROBE_H
 
 #include "kritaglobal_export.h"
+#include <QElapsedTimer>
 #include <QtGlobal>
 
 class QCoreApplication;
@@ -85,6 +86,17 @@ class QCoreApplication;
  * when the frame pacer holds a frame because the newest reported latch time
  * came more than half a refresh period after the deadline that frame aimed
  * at.
+ *
+ * The call-duration marks in andinput3 carry microseconds in x and are written
+ * at the end of the call: gl_make_current_time and gl_context_restore_time,
+ * gl_done_current_time, surface_make_current_time, surface_done_current_time,
+ * canvas_swap_time, canvas_paint_time, canvas_busy_time,
+ * projection_upload_time, stroke_job_time, gpu_sync_create_time,
+ * gpu_sync_status_time, gpu_sync_wait_time and frame_compose_time. The last
+ * one covers QOpenGLWidget's composition through the swap
+ * (aboutToCompose to frameSwapped) and the child window's swap only
+ * (frameIssued to frameSwapped). paintgl_end carries the paintGL duration in
+ * x.
  *
  * On Windows the child window canvas presents through a DXGI flip swap chain
  * when that path is available. dxgi_present_path records the choice once
@@ -199,6 +211,22 @@ KRITAGLOBAL_EXPORT void mark(const char *event, double x = 0.0, double y = 0.0, 
 /// the row before rows that were recorded earlier.
 KRITAGLOBAL_EXPORT void markAt(const char *event, qint64 offsetNanos, double x = 0.0, double y = 0.0,
                                qint64 extra = 0);
+/// Records @p event with the elapsed microseconds in x when it goes out of
+/// scope. The row is written at the end of the interval, so a reader takes the
+/// start as the row time minus x. Nothing is recorded when the probe is off.
+class KRITAGLOBAL_EXPORT ScopedInterval
+{
+public:
+    explicit ScopedInterval(const char *event);
+    ~ScopedInterval();
+    ScopedInterval(const ScopedInterval &) = delete;
+    ScopedInterval &operator=(const ScopedInterval &) = delete;
+
+private:
+    const char *m_event;
+    QElapsedTimer m_timer;
+};
+
 /// Records Windows pointer, Wintab and mouse messages when the probe is enabled.
 KRITAGLOBAL_EXPORT void installNativeFilter(QCoreApplication *app);
 /// Stores the nanosecond event time of an Android platform touch event for the

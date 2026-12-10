@@ -132,6 +132,23 @@ private Q_SLOTS:
         QCOMPARE(end.value(2), QStringLiteral("5000.00"));
         QVERIFY(end.value(0).toLongLong() - begin.value(0).toLongLong() >= 4900000);
     }
+
+    void recordsScopedIntervalDuration()
+    {
+        QVERIFY(KisLatencyProbe::enabled());
+        const QStringList before = probeRows();
+        {
+            KisLatencyProbe::ScopedInterval interval("test_interval_time");
+            QTest::qSleep(20);
+        }
+        QStringList rows;
+        QTRY_COMPARE_WITH_TIMEOUT((rows = probeRows()).size(), before.size() + 1, 5000);
+        const QStringList row = rows.constLast().split(QLatin1Char(','));
+        QCOMPARE(row.value(1), QStringLiteral("test_interval_time"));
+        // x is the elapsed microseconds, recorded at the end of the interval.
+        QVERIFY(row.value(2).toDouble() >= 15000.0);
+        QVERIFY(row.value(2).toDouble() < 500000.0);
+    }
 };
 
 QTEST_GUILESS_MAIN(KisLatencyProbeContractTest)
