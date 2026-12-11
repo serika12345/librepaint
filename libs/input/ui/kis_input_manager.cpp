@@ -310,6 +310,11 @@ bool KisInputManager::eventFilter(QObject* object, QEvent* event)
                                       tabletEvent->position().x(),
                                       tabletEvent->position().y(),
                                       eventTimeNanos);
+                KisLatencyProbe::AndroidInkContactInput contactInput;
+                contactInput.x = tabletEvent->position().x();
+                contactInput.y = tabletEvent->position().y();
+                contactInput.kernelTimeNanos = eventTimeNanos;
+                KisLatencyProbe::recordAndroidInkContactInput(contactInput);
                 if (event->type() == QEvent::TabletPress) {
                     const QPointingDevice *device = tabletEvent->pointingDevice();
                     KisLatencyProbe::mark("android_ink_device", tabletEvent->uniqueId(),

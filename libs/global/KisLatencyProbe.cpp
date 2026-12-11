@@ -164,6 +164,10 @@ struct AndroidTouchTime {
 std::mutex g_androidTouchMutex;
 std::deque<AndroidTouchTime> g_androidTouchTimes;
 
+std::mutex g_androidInkContactMutex;
+KisLatencyProbe::AndroidInkContactInput g_androidInkContactInput;
+bool g_androidInkContactValid = false;
+
 #ifdef Q_OS_WIN
 class NativeFilter : public QAbstractNativeEventFilter
 {
@@ -356,6 +360,22 @@ qint64 peekAndroidTouchEventTimeNanos(qint64 timestampMs)
         if (entry.timestampMs == timestampMs) return entry.eventTimeNanos;
     }
     return 0;
+}
+
+void recordAndroidInkContactInput(const AndroidInkContactInput &input)
+{
+    if (!enabled()) return;
+    std::lock_guard<std::mutex> lock(g_androidInkContactMutex);
+    g_androidInkContactInput = input;
+    g_androidInkContactValid = true;
+}
+
+bool lastAndroidInkContactInput(AndroidInkContactInput *input)
+{
+    std::lock_guard<std::mutex> lock(g_androidInkContactMutex);
+    if (!g_androidInkContactValid) return false;
+    *input = g_androidInkContactInput;
+    return true;
 }
 }
 

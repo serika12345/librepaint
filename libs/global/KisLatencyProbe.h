@@ -85,7 +85,19 @@ class QCoreApplication;
  * extra = the latch delay of the frame that showed the backlog) is written
  * when the frame pacer holds a frame because the newest reported latch time
  * came more than half a refresh period after the deadline that frame aimed
- * at.
+ * at. android_vsync (x = the Choreographer frame time, a vertical blank, in
+ * nanoseconds) marks every vsync the Android display timing receives.
+ * pacer_front_buffer_issue (x = microseconds from the issue to the vertical
+ * blank the pacer was aiming at) marks an update issued during the front
+ * buffer contact mode without a deadline. android_front_buffer_mode (x = 1
+ * for the single buffer and 0 for the back buffer, y = the swap result,
+ * extra = the render buffer switch's EGL error), android_front_buffer_swap
+ * (x = the swap result, extra = its EGL error) and
+ * android_front_buffer_auto_refresh (x = the eglSurfaceAttrib result, extra =
+ * its EGL error) record the switches. android_contact_frame (x/y = the newest
+ * contact input in the window's logical coordinates, extra = its kernel event
+ * time) marks each contact frame, and android_front_buffer_finish carries the
+ * same values with glFinish's return as the mark time.
  *
  * The call-duration marks in andinput3 carry microseconds in x and are written
  * at the end of the call: gl_make_current_time and gl_context_restore_time,
@@ -240,6 +252,19 @@ KRITAGLOBAL_EXPORT qint64 takeAndroidTouchEventTimeNanos(qint64 timestampMs);
 /// Returns the stored event time for @p timestampMs without removing it, so a
 /// mark that only observes the event keeps the record for the ink mark.
 KRITAGLOBAL_EXPORT qint64 peekAndroidTouchEventTimeNanos(qint64 timestampMs);
+/// The newest contact ink input that the input manager marked: the position in
+/// the canvas widget's coordinates and the kernel event time.
+struct AndroidInkContactInput {
+    double x = 0.0;
+    double y = 0.0;
+    qint64 kernelTimeNanos = 0;
+};
+/// Stores the newest contact ink input for the Android frame probes. It runs
+/// on the GUI thread, before the frame that shows the input is painted.
+KRITAGLOBAL_EXPORT void recordAndroidInkContactInput(const AndroidInkContactInput &input);
+/// Returns the newest contact ink input. Returns false when no contact input
+/// has arrived.
+KRITAGLOBAL_EXPORT bool lastAndroidInkContactInput(AndroidInkContactInput *input);
 /// On Android, installs the probe's Qt GUI thread event filter, which marks the
 /// dequeue of a tablet event, and the 1 ms tick that records a stall of that
 /// thread. Does nothing when the probe is off or on another platform.

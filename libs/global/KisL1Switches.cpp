@@ -118,6 +118,12 @@ bool readAndroidFrontBufferProbe()
     return integerValue("LIBREPAINT_ANDROID_FRONT_BUFFER_PROBE", 0) == 1;
 }
 
+bool readAndroidFrontBuffer()
+{
+    if (!isSet("LIBREPAINT_ANDROID_FRONT_BUFFER")) return false;
+    return integerValue("LIBREPAINT_ANDROID_FRONT_BUFFER", 0) == 1;
+}
+
 int readCanvasChildWindow()
 {
     if (!isSet("LIBREPAINT_CANVAS_CHILD_WINDOW")) return -1;
@@ -219,6 +225,12 @@ bool androidLatchGate()
 bool androidFrontBufferProbe()
 {
     static const bool value = Detail::readAndroidFrontBufferProbe();
+    return value;
+}
+
+bool androidFrontBuffer()
+{
+    static const bool value = Detail::readAndroidFrontBuffer();
     return value;
 }
 
