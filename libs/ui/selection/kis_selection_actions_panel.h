@@ -96,6 +96,8 @@ private:
 
     ///Moves all the widgets that are a part of the panel
     void movePanelWidgets();
+    /// Restricts input to the buttons and the handle on a Wayland native child.
+    void applyInputMask();
 
     QPoint mouseEventPos(const QMouseEvent *mouseEvent);
     QPoint tabletEventPos(const QTabletEvent *tabletEvent);

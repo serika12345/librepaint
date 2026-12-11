@@ -14,15 +14,18 @@
 
 #include <QAbstractButton>
 #include <QAction>
+#include <QGuiApplication>
 #include <QList>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
+#include <QPointer>
 #include <QRegion>
 #include <QTabletEvent>
+#include <QTimer>
 #include <QTouchEvent>
 #include <QWidget>
+#include <QWindow>
 #include <qcontainerfwd.h>
 #include <QtGlobal>
 #include <qnamespace.h>
@@ -62,7 +65,9 @@ struct KisSelectionActionsPanel::Private {
     DragHandle m_dragHandle;
 
     KisCanvasOverlay *m_overlay {nullptr};
-    QWidget *m_container {nullptr};
+    QPointer<QWidget> m_container;
+    QPointer<QWidget> m_canvasWidget;
+    QSize m_lastCanvasSize;
     QWidget *m_handleWidget {nullptr};
     QList<QAbstractButton *> m_buttons;
     int m_buttonCount = 1;
@@ -132,6 +137,8 @@ KisSelectionActionsPanel::KisSelectionActionsPanel(KisViewManager *viewManager)
     d->m_overlay = new KisCanvasOverlay(d->m_container, this);
     if (canvas) {
         d->m_overlay->attach(canvas);
+        d->m_canvasWidget = canvas;
+        d->m_lastCanvasSize = canvas->size();
     }
 
     Source::connectEnvironment(viewManager, this);
@@ -143,6 +150,13 @@ KisSelectionActionsPanel::KisSelectionActionsPanel(KisViewManager *viewManager)
 
 KisSelectionActionsPanel::~KisSelectionActionsPanel()
 {
+    // In NativeChild mode the container is an own window, so the canvas does
+    // not own it. Destroy the overlay first so it can drop the event filter
+    // before the content goes away.
+    delete d->m_overlay;
+    d->m_overlay = nullptr;
+    delete d->m_container;
+    d->m_container = nullptr;
 }
 
 void KisSelectionActionsPanel::draw(QPainter &painter, const KoColorDisplayRendererInterface *displayRendererInterface)
@@ -315,6 +329,9 @@ bool KisSelectionActionsPanel::eventFilter(QObject *obj, QEvent *event)
             paintContainer();
             return true;
         }
+        if (event->type() == QEvent::Show) {
+            applyInputMask();
+        }
 
         // The bar background is not a drag handle. Leave these events to the
         // container, which ignores them so the canvas below receives them.
@@ -389,6 +406,8 @@ void KisSelectionActionsPanel::canvasWidgetChanged(KisCanvasWidgetBase* canvas)
     }
 
     d->m_overlay->attach(canvasWidget);
+    d->m_canvasWidget = canvasWidget;
+    d->m_lastCanvasSize = canvasWidget->size();
 
     if (d->m_visible) {
         d->m_overlay->setVisible(true);
@@ -715,10 +734,6 @@ void KisSelectionActionsPanel::movePanelWidgets()
         QRect(d->m_dragHandle.position - QPoint(CONTAINER_MARGIN, CONTAINER_MARGIN),
               barSize + QSize(2 * CONTAINER_MARGIN, 2 * CONTAINER_MARGIN)));
 
-    QPainterPath barShape;
-    barShape.addRoundedRect(QRectF(d->m_container->rect()).adjusted(1, 1, -1, -1), 6, 6);
-    d->m_container->setMask(QRegion(barShape.toFillPolygon().toPolygon()));
-
     const QPoint contentOrigin(CONTAINER_MARGIN, CONTAINER_MARGIN);
     if (d->orientation == Orientation::Vertical) {
         d->m_handleWidget->move(contentOrigin.x(),
@@ -744,7 +759,35 @@ void KisSelectionActionsPanel::movePanelWidgets()
     }
 
     d->m_container->show();
+    applyInputMask();
     d->m_container->update();
+}
+
+void KisSelectionActionsPanel::applyInputMask()
+{
+    // The bar keeps drawing its rounded outline including the rounded corners.
+    // On Wayland only the buttons and the handle take input; the margin and
+    // the rounded background let a press reach the canvas underneath. QWindow
+    // documents setMask() as an input region on Wayland, and the Qt Wayland
+    // platform plugin only updates the input region and the opaque area with
+    // it, so the drawn buffer keeps the corners. The mask needs the window's
+    // surface, so this runs after show().
+    if (!d->m_overlay || !d->m_container ||
+        d->m_overlay->mode() != KisCanvasOverlayMode::NativeChild ||
+        !QGuiApplication::platformName().startsWith(QStringLiteral("wayland"))) {
+        return;
+    }
+
+    QRegion inputRegion;
+    for (QAbstractButton *button : d->m_buttons) {
+        inputRegion += button->geometry();
+    }
+    if (d->m_handleWidget->isEnabled()) {
+        inputRegion += d->m_handleWidget->geometry();
+    }
+    if (QWindow *window = d->m_container->windowHandle()) {
+        window->setMask(inputRegion);
+    }
 }
 
 QPoint KisSelectionActionsPanel::mouseEventPos(const QMouseEvent *mouseEvent)
@@ -846,6 +889,22 @@ void KisSelectionActionsPanel::configChanged(bool skipResettingOffset)
 
 void KisSelectionActionsPanel::canvasStateChanged()
 {
+    QWidget *canvasWidget = d->m_canvasWidget;
+    if (d->m_overlay && canvasWidget && d->m_lastCanvasSize != canvasWidget->size()) {
+        // Resizing the canvas can replace the platform surface below the
+        // overlay. Reattach after the canvas has settled, so the own window
+        // becomes a child of the new canvas window instead of the old one.
+        d->m_lastCanvasSize = canvasWidget->size();
+        QTimer::singleShot(100, this, [this] {
+            if (d->m_overlay && d->m_canvasWidget) {
+                d->m_overlay->attach(d->m_canvasWidget);
+                updatePositioning();
+                if (d->m_container) {
+                    d->m_container->repaint();
+                }
+            }
+        });
+    }
     updatePositioning();
 }
 

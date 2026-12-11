@@ -6,11 +6,12 @@
 #include "canvas/KisCanvasOverlay.h"
 
 #include "canvas/kis_canvas_widget_base.h"
+#include "opengl/KisOpenGLChildWindowCanvas.h"
 
 #include <QEvent>
 #include <QGraphicsOpacityEffect>
 #include <QGuiApplication>
-#include <QSurfaceFormat>
+#include <QRegion>
 #include <QWidget>
 #include <QWindow>
 
@@ -25,7 +26,7 @@ KisCanvasOverlayMode canvasOverlayModeFor(bool nativeCanvas, const QString &plat
         return KisCanvasOverlayMode::ToolWindow;
     }
 
-    // Wayland keeps the child window transparent, and every other native
+    // Wayland keeps the overlay in its own buffer, and every other native
     // canvas keeps the behavior it had before the overlay existed.
     return KisCanvasOverlayMode::NativeChild;
 }
@@ -35,6 +36,7 @@ KisCanvasOverlay::KisCanvasOverlay(QWidget *content, QObject *parent)
     , m_content(content)
 {
     Q_ASSERT(m_content);
+    m_independentWindow = m_content->isWindow();
     m_content->setProperty("librepaintCanvasOverlay", true);
     m_content->installEventFilter(this);
 }
@@ -44,6 +46,7 @@ KisCanvasOverlay::~KisCanvasOverlay()
     if (m_content) {
         m_content->removeEventFilter(this);
     }
+    detachCanvas();
 }
 
 void KisCanvasOverlay::attach(QWidget *canvasWidget)
@@ -52,65 +55,165 @@ void KisCanvasOverlay::attach(QWidget *canvasWidget)
         return;
     }
 
-    m_canvasWidget = canvasWidget;
+    detachCanvas();
 
-    // An independent window keeps its own native window. Reparenting it
-    // through QWidget::setParent() would clear its window flags, so the caller
-    // owns the parent of such a component.
-    if (!m_content->isWindow()) {
-        m_content->setParent(canvasWidget);
-    }
+    m_canvasWidget = canvasWidget;
+    canvasWidget->installEventFilter(this);
+
+    // A QWindow made a child with QWindow::setParent() becomes a QObject child
+    // of the canvas window, and QWindow deletes its child windows in its own
+    // destructor. The QWidget Destroy event arrives after that, so detach on
+    // destroyed(), which QWidget emits before it deletes its window handle.
+    connect(canvasWidget, &QObject::destroyed, this, [this](QObject *object) {
+        if (object != m_canvasWidget) {
+            return;
+        }
+        if (m_content && !m_independentWindow &&
+            m_mode != KisCanvasOverlayMode::ChildWidget) {
+            m_content->hide();
+        }
+        detachCanvas();
+        if (m_content && !m_independentWindow &&
+            m_mode != KisCanvasOverlayMode::ChildWidget) {
+            if (QWindow *window = m_content->windowHandle()) {
+                window->setMask(QRegion());
+                if (window->parent()) {
+                    window->setParent(nullptr);
+                }
+            }
+        }
+    });
 
     auto *canvas = dynamic_cast<KisCanvasWidgetBase *>(canvasWidget);
     const bool nativeCanvas = canvas && canvas->drawsOnNativeSurface();
     applyMode(canvasOverlayModeFor(nativeCanvas, QGuiApplication::platformName()));
 }
 
-void KisCanvasOverlay::applyMode(KisCanvasOverlayMode mode)
+void KisCanvasOverlay::detachCanvas()
 {
-    m_mode = mode;
-    // ToolWindow needs a top-level tool window; the next work implements it.
-    // Until then it keeps the native child window of NativeChild.
-    const bool independentWindow = m_content->isWindow();
-    const bool native = mode != KisCanvasOverlayMode::ChildWidget && !independentWindow;
+    if (!m_canvasWidget) {
+        return;
+    }
 
-    // QWidgetPrivate::create() in Qt 6.11 sets the alpha buffer only when the
-    // window flags contain Qt::Window. A native child window keeps the
-    // requested surface format, so WA_TranslucentBackground alone leaves it
-    // opaque. Create the native child while the default format requests 8-bit
-    // alpha, because QWidgetWindow reads the default format when it is made.
-    // TODO(perf): Remove the default-format guard when a Qt release sets the
-    // alpha buffer for native child windows as well.
-    const bool translucentNativeChild =
-        native && mode == KisCanvasOverlayMode::NativeChild &&
-        m_content->testAttribute(Qt::WA_TranslucentBackground);
+    m_canvasWidget->removeEventFilter(this);
+    m_canvasWidget = nullptr;
 
-    QSurfaceFormat previousFormat;
-    if (translucentNativeChild) {
-        previousFormat = QSurfaceFormat::defaultFormat();
-        QSurfaceFormat requestedFormat = previousFormat;
-        requestedFormat.setAlphaBufferSize(8);
-        QSurfaceFormat::setDefaultFormat(requestedFormat);
-
-        // An earlier attach may already have made the QWindow without the
-        // native surface. Its format can still be changed before the surface
-        // exists.
+    // A native child window holds the canvas window as its platform parent.
+    // Clear it before the canvas window changes or goes away, so the content
+    // keeps its own buffer and can follow the next canvas.
+    if (m_content && !m_independentWindow && m_mode != KisCanvasOverlayMode::ChildWidget) {
         if (QWindow *window = m_content->windowHandle()) {
-            if (!window->handle()) {
-                QSurfaceFormat windowFormat = window->format();
-                windowFormat.setAlphaBufferSize(8);
-                window->setFormat(windowFormat);
+            window->setMask(QRegion());
+            if (window->parent()) {
+                window->setParent(nullptr);
             }
         }
     }
+}
 
-    m_content->setAttribute(Qt::WA_NativeWindow, native);
-    if (translucentNativeChild) {
-        m_content->winId();
-        QSurfaceFormat::setDefaultFormat(previousFormat);
+void KisCanvasOverlay::applyMode(KisCanvasOverlayMode mode)
+{
+    m_mode = mode;
+
+    if (!m_content) {
+        return;
+    }
+
+    // An independent window owns its flags and position. The overlay only
+    // keeps it out of the canvas hierarchy.
+    if (m_independentWindow) {
+        m_content->setProperty("librepaintCanvasOverlayMode", int(mode));
+        return;
+    }
+
+    if (mode == KisCanvasOverlayMode::ChildWidget) {
+        makeChildWidget();
+    } else {
+        makeOwnWindow();
     }
 
     m_content->setProperty("librepaintCanvasOverlayMode", int(mode));
+}
+
+void KisCanvasOverlay::makeChildWidget()
+{
+    if (!m_content) {
+        return;
+    }
+
+    const bool wasVisible = m_content->isVisible();
+
+    if (m_content->isWindow()) {
+        m_content->hide();
+        if (QWindow *window = m_content->windowHandle()) {
+            window->setMask(QRegion());
+            window->setParent(nullptr);
+        }
+    }
+
+    if (m_canvasWidget && m_content->parentWidget() != m_canvasWidget) {
+        m_content->setParent(m_canvasWidget, Qt::Widget);
+    }
+    m_content->setAttribute(Qt::WA_NativeWindow, false);
+
+    if (wasVisible) {
+        m_content->show();
+    }
+}
+
+void KisCanvasOverlay::makeOwnWindow()
+{
+    if (!m_content) {
+        return;
+    }
+
+    const bool wasVisible = m_content->isVisible();
+
+    if (!m_content->isWindow()) {
+        m_content->hide();
+        m_content->setParent(nullptr, Qt::Window | Qt::FramelessWindowHint |
+                                        Qt::NoDropShadowWindowHint);
+    }
+
+    // The overlay shows content. It must not take keyboard focus from the
+    // canvas or from the main window's toolbar.
+    m_content->setWindowFlag(Qt::WindowDoesNotAcceptFocus, true);
+    m_content->setAttribute(Qt::WA_ShowWithoutActivating, true);
+    m_content->setAttribute(Qt::WA_NativeWindow, true);
+    m_content->winId();
+
+    QWindow *window = m_content->windowHandle();
+
+    // The canvas widget itself is not native; its drawing surface is. Making
+    // the overlay a child of that surface keeps the position relative to the
+    // canvas and puts the overlay above the canvas buffer.
+    QWindow *canvasWindow = nullptr;
+    if (auto *childCanvas = dynamic_cast<KisOpenGLChildWindowCanvas *>(m_canvasWidget.data())) {
+        canvasWindow = childCanvas->surfaceWindow();
+    }
+    if (!canvasWindow && m_canvasWidget) {
+        canvasWindow = m_canvasWidget->windowHandle();
+    }
+    if (!canvasWindow && m_canvasWidget) {
+        m_canvasWidget->winId();
+        canvasWindow = m_canvasWidget->windowHandle();
+    }
+    if (window && window->parent() != canvasWindow) {
+        // Recreating the platform surface on a reattach remaps the window.
+        // Showing a widget that stayed visible is a no-op, so hide it first.
+        const bool contentVisible = m_content->isVisible();
+        if (contentVisible) {
+            m_content->hide();
+        }
+        window->setParent(canvasWindow);
+        if (contentVisible) {
+            m_content->show();
+        }
+    }
+
+    if (wasVisible) {
+        m_content->show();
+    }
 }
 
 void KisCanvasOverlay::move(const QPoint &canvasPos)
@@ -119,7 +222,7 @@ void KisCanvasOverlay::move(const QPoint &canvasPos)
         return;
     }
 
-    if (m_content->isWindow() && m_canvasWidget) {
+    if (m_independentWindow && m_canvasWidget) {
         m_content->move(m_canvasWidget->mapToGlobal(canvasPos));
     } else {
         m_content->move(canvasPos);

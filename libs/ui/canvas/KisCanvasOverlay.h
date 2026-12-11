@@ -8,13 +8,16 @@
 
 #include <QObject>
 #include <QPoint>
+#include <QPointer>
 #include <QString>
 
 #include "kritaui_export.h"
 
+class KisCanvasOverlayTest;
 class QEvent;
 class QGraphicsOpacityEffect;
 class QWidget;
+class QWindow;
 
 /**
  * How a widget that covers the canvas is placed above the canvas.
@@ -23,8 +26,9 @@ enum class KisCanvasOverlayMode {
     /// The canvas draws through Qt's backing store, so the overlay is a child
     /// widget of the canvas.
     ChildWidget,
-    /// The canvas draws into a native child window, so the overlay needs its
-    /// own native child window to stay above the canvas surface.
+    /// The canvas draws into a native child window, so the overlay becomes an
+    /// own window that draws into its own buffer. Its QWindow is made a child
+    /// of the canvas QWindow, which keeps it above the canvas surface.
     NativeChild,
     /// A top-level tool window. The next work implements it; until then it
     /// behaves like NativeChild.
@@ -72,13 +76,19 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    friend class KisCanvasOverlayTest;
+
     void applyMode(KisCanvasOverlayMode mode);
+    void detachCanvas();
+    void makeChildWidget();
+    void makeOwnWindow();
 
 private:
-    QWidget *m_content = nullptr;
-    QWidget *m_canvasWidget = nullptr;
+    QPointer<QWidget> m_content;
+    QPointer<QWidget> m_canvasWidget;
     QGraphicsOpacityEffect *m_opacity = nullptr;
     KisCanvasOverlayMode m_mode = KisCanvasOverlayMode::ChildWidget;
+    bool m_independentWindow = false;
 };
 
 #endif // KIS_CANVAS_OVERLAY_H

@@ -5,6 +5,7 @@
 
 #include <QtTest>
 #include <QWidget>
+#include <QWindow>
 
 #include "canvas/KisCanvasOverlay.h"
 
@@ -17,6 +18,10 @@ private Q_SLOTS:
     void mode();
     void independentWindowMovesInGlobalCoordinates();
     void childContentMovesInCanvasCoordinates();
+    void nativeChildContentIsOwnWindowUnderCanvasWindow();
+    void childWidgetContentHasNoMask();
+    void reattachAndDestroyFollowTheCanvas();
+    void switchingToChildWidgetRestoresChildContent();
 };
 
 void KisCanvasOverlayTest::mode_data()
@@ -97,6 +102,108 @@ void KisCanvasOverlayTest::childContentMovesInCanvasCoordinates()
     QVERIFY(!content.isWindow());
     overlay.move(QPoint(5, 7));
     QCOMPARE(content.pos(), QPoint(5, 7));
+}
+
+void KisCanvasOverlayTest::nativeChildContentIsOwnWindowUnderCanvasWindow()
+{
+    QWidget canvas;
+    canvas.resize(400, 300);
+    canvas.winId();
+
+    QWidget holder;
+    QWidget content(&holder);
+    content.setAttribute(Qt::WA_TranslucentBackground);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&canvas);
+    overlay.applyMode(KisCanvasOverlayMode::NativeChild);
+
+    QVERIFY(content.isWindow());
+    QVERIFY(!content.parentWidget());
+    QVERIFY(content.windowHandle());
+    QCOMPARE(content.windowHandle()->parent(), canvas.windowHandle());
+    QVERIFY(content.testAttribute(Qt::WA_NativeWindow));
+
+    overlay.move(QPoint(5, 7));
+    QCOMPARE(content.pos(), QPoint(5, 7));
+
+    overlay.setVisible(true);
+    QVERIFY(content.isVisible());
+}
+
+void KisCanvasOverlayTest::childWidgetContentHasNoMask()
+{
+    QWidget canvas;
+    canvas.resize(400, 300);
+    QWidget content(&canvas);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&canvas);
+
+    QCOMPARE(overlay.mode(), KisCanvasOverlayMode::ChildWidget);
+    QVERIFY(!content.isWindow());
+    QCOMPARE(content.parentWidget(), &canvas);
+    QVERIFY(content.mask().isEmpty());
+    QVERIFY(!content.testAttribute(Qt::WA_NativeWindow));
+}
+
+void KisCanvasOverlayTest::reattachAndDestroyFollowTheCanvas()
+{
+    QWidget first;
+    first.resize(400, 300);
+    first.winId();
+    QWidget second;
+    second.resize(420, 320);
+    second.winId();
+
+    QWidget holder;
+    QWidget content(&holder);
+    content.setAttribute(Qt::WA_TranslucentBackground);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&first);
+    overlay.applyMode(KisCanvasOverlayMode::NativeChild);
+    QCOMPARE(content.windowHandle()->parent(), first.windowHandle());
+
+    overlay.attach(&second);
+    overlay.applyMode(KisCanvasOverlayMode::NativeChild);
+    QCOMPARE(content.windowHandle()->parent(), second.windowHandle());
+
+    auto *third = new QWidget;
+    third->resize(440, 340);
+    third->winId();
+    overlay.attach(third);
+    overlay.applyMode(KisCanvasOverlayMode::NativeChild);
+    QCOMPARE(content.windowHandle()->parent(), third->windowHandle());
+
+    delete third;
+
+    QVERIFY(content.windowHandle());
+    QVERIFY(!content.windowHandle()->parent());
+    QVERIFY(!content.isVisible());
+}
+
+void KisCanvasOverlayTest::switchingToChildWidgetRestoresChildContent()
+{
+    QWidget canvas;
+    canvas.resize(400, 300);
+    canvas.winId();
+
+    QWidget holder;
+    QWidget content(&holder);
+    content.setAttribute(Qt::WA_TranslucentBackground);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&canvas);
+    overlay.applyMode(KisCanvasOverlayMode::NativeChild);
+    QVERIFY(content.isWindow());
+
+    overlay.applyMode(KisCanvasOverlayMode::ChildWidget);
+
+    QVERIFY(!content.isWindow());
+    QCOMPARE(content.parentWidget(), &canvas);
+    QVERIFY(!content.testAttribute(Qt::WA_NativeWindow));
+    QVERIFY(content.mask().isEmpty());
 }
 
 int main(int argc, char *argv[])
