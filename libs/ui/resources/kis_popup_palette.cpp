@@ -48,6 +48,7 @@
 #include "kis_canvas_controller.h"
 #include "kis_acyclic_signal_connector.h"
 #include "events/KisMouseClickEater.h"
+#include <application/ui/orchestration/KisPlatformPluginInterfaceFactory.h>
 
 #include <math.h>
 #include <qabstractitemmodel.h>
@@ -123,7 +124,26 @@ private:
 
 KisPopupPalette::KisPopupPalette(KisViewManager* viewManager, KisCoordinatesConverter* coordinatesConverter ,KisFavoriteResourceManager* manager,
                                  const KoColorDisplayRendererInterface *displayRenderer, QWidget *parent)
-    : QWidget(parent)
+    : QWidget(parent,
+
+        /**
+         * Note on the flags used:
+         * We use Qt::Popup on Wayland because it makes the popup receive a native
+         * surface and render separately from the main HDR-canvas surface. We cannot
+         * use this mode on all platforms, because:
+         *
+         * 1) On X11 the Qt::Popup flag works fine, but it make the popup use the
+         *    global system show-up animation, which might be disruptive for the
+         *    painter.
+         *
+         * 2) On Windows Qt::Popup + Qt::FramelessWindowHint + Qt::WA_TranslucentBackground
+         *    just don't work. It shows black background instead. It also has some weird
+         *    jumping when opened, because we call to move() **after** the popup becomes
+         *    visible.
+         */
+        KisPlatformPluginInterfaceFactory::instance()->surfaceColorManagedByOS() ?
+            Qt::Popup :
+            Qt::FramelessWindowHint)
     , m_coordinatesConverter(coordinatesConverter)
     , m_viewManager(viewManager)
     , m_actionManager(viewManager->actionManager())
@@ -570,8 +590,16 @@ void KisPopupPalette::showBottomBarWidget(bool visible)
 }
 
 void KisPopupPalette::setParent(QWidget *parent) {
-    QWidget::setParent(parent);
-    m_overlay->attach(parent);
+    // QWidget::setParent(parent) clears the window flags. Keep the flags the
+    // constructor chose, because Qt::Popup is what keeps the palette above
+    // the floating dockers on a color-managed surface.
+    QWidget::setParent(parent,
+        KisPlatformPluginInterfaceFactory::instance()->surfaceColorManagedByOS() ?
+            Qt::Popup :
+            Qt::FramelessWindowHint);
+    if (m_overlay) {
+        m_overlay->attach(parent);
+    }
 }
 
 
@@ -785,9 +813,14 @@ void KisPopupPalette::resizeEvent(QResizeEvent* resizeEvent) {
     calculateRotationSnapAreas();
     m_resetCanvasRotationIndicatorRect = rotationIndicatorRect(0);
     m_canvasRotationIndicatorRect = rotationIndicatorRect(m_coordinatesConverter->rotationAngle());
-    // Ensure that the resized geometry fits within the desired rect...
+    // Ensure that the resized geometry fits within the desired rect. A
+    // window reports its position in global coordinates; the overlay takes
+    // canvas coordinates from every component.
+    const QPoint canvasPos = isWindow() && parentWidget() ?
+        parentWidget()->mapFromGlobal(pos()) :
+        pos();
 
-    ensureWithinParent(pos(), true);
+    ensureWithinParent(canvasPos, true);
 }
 
 QPainterPath KisPopupPalette::drawDonutPathFull(int x, int y, int inner_radius, int outer_radius)

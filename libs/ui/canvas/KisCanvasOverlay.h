@@ -44,7 +44,9 @@ KRITAUI_EXPORT KisCanvasOverlayMode canvasOverlayModeFor(bool nativeCanvas, cons
  * Places one canvas component above the canvas through one point.
  *
  * The caller passes canvas coordinates to move() and setVisible(), so the
- * component does not check the canvas type itself.
+ * component does not check the canvas type itself. A component that is an
+ * independent window keeps its window flags: the overlay does not make it a
+ * native child window and converts the canvas position to global coordinates.
  */
 class KRITAUI_EXPORT KisCanvasOverlay : public QObject
 {
@@ -74,6 +76,7 @@ private:
 
 private:
     QWidget *m_content = nullptr;
+    QWidget *m_canvasWidget = nullptr;
     QGraphicsOpacityEffect *m_opacity = nullptr;
     KisCanvasOverlayMode m_mode = KisCanvasOverlayMode::ChildWidget;
 };

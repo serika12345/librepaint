@@ -4,6 +4,7 @@
  */
 
 #include <QtTest>
+#include <QWidget>
 
 #include "canvas/KisCanvasOverlay.h"
 
@@ -14,6 +15,8 @@ class KisCanvasOverlayTest : public QObject
 private Q_SLOTS:
     void mode_data();
     void mode();
+    void independentWindowMovesInGlobalCoordinates();
+    void childContentMovesInCanvasCoordinates();
 };
 
 void KisCanvasOverlayTest::mode_data()
@@ -62,5 +65,47 @@ void KisCanvasOverlayTest::mode()
     QCOMPARE(int(canvasOverlayModeFor(nativeCanvas, platformName)), mode);
 }
 
-QTEST_MAIN(KisCanvasOverlayTest)
+void KisCanvasOverlayTest::independentWindowMovesInGlobalCoordinates()
+{
+    QWidget canvas;
+    canvas.resize(400, 300);
+    canvas.move(40, 50);
+
+    QWidget content;
+    content.setWindowFlags(Qt::Popup);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&canvas);
+
+    // The overlay keeps an independent window out of the native child window
+    // path, and the component passes canvas coordinates only.
+    QVERIFY(content.isWindow());
+    QVERIFY(!content.testAttribute(Qt::WA_NativeWindow));
+    overlay.move(QPoint(5, 7));
+    QCOMPARE(content.pos(), canvas.mapToGlobal(QPoint(5, 7)));
+}
+
+void KisCanvasOverlayTest::childContentMovesInCanvasCoordinates()
+{
+    QWidget canvas;
+    canvas.resize(400, 300);
+    QWidget content(&canvas);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&canvas);
+
+    QVERIFY(!content.isWindow());
+    overlay.move(QPoint(5, 7));
+    QCOMPARE(content.pos(), QPoint(5, 7));
+}
+
+int main(int argc, char *argv[])
+{
+    qputenv("QT_QPA_PLATFORM", QByteArrayLiteral("offscreen"));
+    QApplication app(argc, argv);
+
+    KisCanvasOverlayTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+
 #include "KisCanvasOverlayTest.moc"
