@@ -127,9 +127,11 @@ bool readAndroidFrontBuffer()
 
 bool readAndroidFrontBufferPartial()
 {
-    // The partial copy is the default: unset and 1 copy the changed part of
-    // the framebuffer, and only 0 copies the whole framebuffer.
-    return qgetenv("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL").trimmed().toLower() != "0";
+    // The whole copy is the default: unset and 0 copy the whole framebuffer,
+    // and 1 copies only the changed part. The andfront8 measurement did not
+    // meet the ink criterion, so the default stays on the measured-safe path.
+    if (!isSet("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL")) return false;
+    return integerValue("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL", 0) == 1;
 }
 
 int readCanvasChildWindow()

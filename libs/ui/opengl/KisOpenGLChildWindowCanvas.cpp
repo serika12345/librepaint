@@ -308,8 +308,8 @@ public:
     /// back buffer handoff. LIBREPAINT_ANDROID_FRONT_BUFFER=0 turns it off.
     bool frontBufferEnabled = KisL1Switches::androidFrontBuffer();
     /// andfront8: copy only the changed part of the intermediate framebuffer
-    /// into the single buffer. LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL=0
-    /// copies the whole framebuffer.
+    /// into the single buffer when LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL=1.
+    /// The default copies the whole framebuffer.
     bool frontBufferPartialEnabled = KisL1Switches::androidFrontBufferPartial();
     AndroidFrontBufferState frontBufferState = AndroidFrontBufferState::Back;
     /// The EGL surface may still carry the single-buffer attribute after a

@@ -100,11 +100,12 @@ KRITAGLOBAL_EXPORT bool androidFrontBufferProbe();
 /// accepted path on Android.
 KRITAGLOBAL_EXPORT bool androidFrontBuffer();
 /// Android front buffer partial blit
-/// (LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL): unset and 1 copy only the
-/// changed part of the intermediate framebuffer into the window while the
-/// contact front buffer is active; 0 copies the whole framebuffer. Removal
-/// condition: remove the switch when the partial copy is the accepted path
-/// and the andfront8 result shows no differing pixels on the tablet.
+/// (LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL): 1 copies only the changed part
+/// of the intermediate framebuffer into the window while the contact front
+/// buffer is active; unset and 0 copy the whole framebuffer. The andfront8
+/// measurement did not meet the ink criterion, so the whole copy is the
+/// default. Removal condition: remove the switch when the partial copy meets
+/// the ink criterion on the tablet and shows no differing pixels.
 KRITAGLOBAL_EXPORT bool androidFrontBufferPartial();
 /// Canvas surface (LIBREPAINT_CANVAS_CHILD_WINDOW): 0 selects the
 /// QOpenGLWidget canvas, 1 the native child window canvas on every platform,

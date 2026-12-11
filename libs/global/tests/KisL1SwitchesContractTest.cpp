@@ -44,7 +44,7 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::androidLatchGate(), true);
         QCOMPARE(KisL1Switches::androidFrontBufferProbe(), false);
         QCOMPARE(KisL1Switches::androidFrontBuffer(), true);
-        QCOMPARE(KisL1Switches::androidFrontBufferPartial(), true);
+        QCOMPARE(KisL1Switches::androidFrontBufferPartial(), false);
         QCOMPARE(KisL1Switches::canvasChildWindow(), -1);
         QCOMPARE(KisL1Switches::canvasChildWindowFor(QStringLiteral("android")),
                  true);
@@ -180,17 +180,15 @@ private Q_SLOTS:
         }
     }
 
-    void androidFrontBufferPartialDefaultsToOne()
+    void androidFrontBufferPartialDefaultsToOff()
     {
         qunsetenv("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL");
-        QCOMPARE(KisL1Switches::Detail::readAndroidFrontBufferPartial(), true);
+        QCOMPARE(KisL1Switches::Detail::readAndroidFrontBufferPartial(), false);
         qputenv("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL", "1");
         QCOMPARE(KisL1Switches::Detail::readAndroidFrontBufferPartial(), true);
-        qputenv("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL", "0");
-        QCOMPARE(KisL1Switches::Detail::readAndroidFrontBufferPartial(), false);
-        for (const char *value : {"2", "-1", "on", ""}) {
+        for (const char *value : {"0", "2", "-1", "on", ""}) {
             qputenv("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL", value);
-            QCOMPARE(KisL1Switches::Detail::readAndroidFrontBufferPartial(), true);
+            QCOMPARE(KisL1Switches::Detail::readAndroidFrontBufferPartial(), false);
         }
     }
 
