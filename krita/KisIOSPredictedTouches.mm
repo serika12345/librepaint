@@ -40,6 +40,8 @@ static KisPredictedTouchesRecognizer *s_recognizer = nil;
 static id s_windowDidBecomeVisibleObserver = nil;
 static id s_windowDidBecomeKeyObserver = nil;
 static id s_applicationDidBecomeActiveObserver = nil;
+static id s_lowLatencyUpdateLink = nil;
+static bool s_lowLatencyUpdateLinkRecorded = false;
 
 @implementation KisPredictedTouchesRecognizer
 
@@ -145,6 +147,48 @@ static id s_applicationDidBecomeActiveObserver = nil;
 
 @end
 
+static void installLowLatencyUpdateLink(UIView *window)
+{
+    if (s_lowLatencyUpdateLink) {
+        return;
+    }
+
+    // 1 requests low-latency event dispatch; 2 additionally requests immediate
+    // presentation. Any other value leaves UIKit's default behaviour.
+    const int mode = qEnvironmentVariableIntValue("LIBREPAINT_IOS_LOW_LATENCY");
+    if (mode != 1 && mode != 2) {
+        return;
+    }
+
+    if (@available(iOS 18.0, *)) {
+        UIUpdateLink *link = [UIUpdateLink updateLinkForView:window];
+        link.wantsLowLatencyEventDispatch = YES;
+        link.wantsImmediatePresentation = (mode == 2);
+        [link addActionToPhase:UIUpdateActionPhase.afterLowLatencyEventDispatch
+                       handler:^(UIUpdateLink *updateLink, UIUpdateInfo *updateInfo) {
+            Q_UNUSED(updateLink);
+            if (s_lowLatencyUpdateLinkRecorded) {
+                return;
+            }
+            s_lowLatencyUpdateLinkRecorded = true;
+            // UIUpdateInfo reports what the system granted, so the probe row
+            // tells whether the request reached the low-latency update and
+            // whether immediate presentation is expected.
+            KisLatencyProbe::mark("ios_update_link",
+                                  updateInfo.lowLatencyEventDispatchConfirmed ? 1.0 : 0.0,
+                                  updateInfo.immediatePresentationExpected ? 1.0 : 0.0,
+                                  mode);
+        }];
+        link.enabled = YES;
+        s_lowLatencyUpdateLink = link;
+
+        KisLatencyProbe::mark("ios_update_link_request",
+                              link.wantsLowLatencyEventDispatch ? 1.0 : 0.0,
+                              link.wantsImmediatePresentation ? 1.0 : 0.0,
+                              mode);
+    }
+}
+
 static bool attachPredictedTouchesRecognizer()
 {
     if (!s_applicationView) {
@@ -164,6 +208,7 @@ static bool attachPredictedTouchesRecognizer()
         [attachedView removeGestureRecognizer:s_recognizer];
     }
     [window addGestureRecognizer:s_recognizer];
+    installLowLatencyUpdateLink(window);
 
     KisPlatformPredictionBuffer::instance().setSupplierInstalled(true);
     KisLatencyProbe::mark("prediction_os_attach", 0, 0, 1);
