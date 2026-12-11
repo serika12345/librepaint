@@ -35,6 +35,9 @@ Every display time is a captured frame of a 60 Hz capture, so it is up to
 16.7 ms after the frame it shows; the capture interval section reports that
 quantization.
 
+The ref_mode row holds the code of the drawing path (ReferenceMode.code in
+PenReference.swift); report names it with MODE_NAMES.
+
 Usage: ipad_reference.py [--json OUT] RUN_DIR [RUN_DIR ...]
 """
 
@@ -54,6 +57,21 @@ from ipad_breakdown import (describe_ms, format_ms_table, load_calibration,  # n
                             merge_ms, offset_at)
 
 POINTS = ("input", "commit", "display")
+
+# The names of the drawing paths, keyed by the code in the ref_mode rows.
+MODE_NAMES = {
+    0: "metal-immediate",
+    1: "metal-displaylink",
+    2: "metal-predicted",
+    3: "pencilkit",
+    4: "metal-lowlatency",
+    5: "metal-immediate-present",
+}
+
+
+def mode_name(code):
+    """The drawing path name for a ref_mode code, or the number when unknown."""
+    return MODE_NAMES.get(code, str(code))
 
 # The rows of one touch event are written within a few microseconds of each
 # other; touches that arrive in one dispatch are this close.
@@ -162,7 +180,7 @@ def format_report(runs):
     for number, run in enumerate(runs, 1):
         metrics = run["metrics"]
         lines.append("run %d %s mode %s samples %d commits %d" % (
-            number, run["name"], run["mode"], run["samples"], run["commits"]))
+            number, run["name"], mode_name(run["mode"]), run["samples"], run["commits"]))
         lines.append("  clock offset %.3f s slope %.1f ns/s" % (
             run["clock"]["offset_ns"] / 1e9, run["clock"]["slope_ns_per_s"]))
         for key in ("input_to_display", "input_to_commit", "commit_to_display"):

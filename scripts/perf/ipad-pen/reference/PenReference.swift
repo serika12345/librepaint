@@ -10,6 +10,10 @@
 //   metal-displaylink  collect the touches and draw them in the CADisplayLink
 //                    callback, once per frame
 //   metal-predicted  metal-immediate plus a line to the last predicted touch
+//   metal-lowlatency  enable low-latency pencil event dispatch through a
+//                    UIUpdateLink (iOS 18) and draw and present in the
+//                    afterLowLatencyEventDispatch phase
+//   metal-immediate-present  metal-lowlatency plus wantsImmediatePresentation
 //   pencilkit        PKCanvasView with the system pen ink
 //
 // Without -reference, and with -flash, the probe application keeps its touch
@@ -96,7 +100,27 @@ enum ReferenceMode: String {
     case metalImmediate = "metal-immediate"
     case metalDisplaylink = "metal-displaylink"
     case metalPredicted = "metal-predicted"
+    case metalLowlatency = "metal-lowlatency"
+    case metalImmediatePresent = "metal-immediate-present"
     case pencilkit
+
+    // The modes that ask UIKit for low-latency pencil event dispatch. On a
+    // system before iOS 18 the link is absent and the modes draw immediately.
+    var usesUpdateLink: Bool {
+        self == .metalLowlatency || self == .metalImmediatePresent
+    }
+
+    // The ref_mode code in the probe, which ipad_reference.py names.
+    var code: Int64 {
+        switch self {
+        case .metalImmediate: return 0
+        case .metalDisplaylink: return 1
+        case .metalPredicted: return 2
+        case .pencilkit: return 3
+        case .metalLowlatency: return 4
+        case .metalImmediatePresent: return 5
+        }
+    }
 }
 
 // A gesture recognizer that reports every pencil touch without taking the
@@ -150,6 +174,11 @@ final class MetalCanvas: UIView {
     private(set) var hoverPoint: CGPoint = .zero
     private(set) var hovering = false
     private(set) var pressed = false
+    // The low-latency modes record MTLDrawable.presentedTime; the other modes
+    // keep the probe rows they had.
+    var recordsPresentedTime = false
+    private var presentedCount: Int64 = 0
+    private let presentedLock = NSLock()
 
     override class var layerClass: AnyClass { CAMetalLayer.self }
 
@@ -287,6 +316,22 @@ final class MetalCanvas: UIView {
     // predicted segment. The commit time is the probe's ref_commit.
     func present(predictedTo predicted: CGPoint?) {
         guard let ink, let drawable = (layer as! CAMetalLayer).nextDrawable() else { return }
+        if recordsPresentedTime {
+            // presentedTime is on the mach clock that UITouch.timestamp uses.
+            // The row's x is the drawable count and extra the presented time
+            // in microseconds, the unit of the touch timestamps. The
+            // simulator's MTLDrawable lacks both members.
+            #if !targetEnvironment(simulator)
+            presentedLock.lock()
+            presentedCount += 1
+            let index = presentedCount
+            presentedLock.unlock()
+            drawable.addPresentedHandler { presented in
+                Probe.shared.mark("ref_presented", Double(index), 0,
+                                  Int64((presented.presentedTime * 1e6).rounded()))
+            }
+            #endif
+        }
         let command = queue.makeCommandBuffer()!
         if let blit = command.makeBlitCommandEncoder() {
             blit.copy(from: ink, sourceSlice: 0, sourceLevel: 0,
@@ -316,7 +361,10 @@ final class RootController: UIViewController {
     private let mode: ReferenceMode
     private var metal: MetalCanvas?
     private var displayLink: CADisplayLink?
+    private var updateLink: AnyObject?
     private var pending = [CGPoint]()
+    private var pendingPresent = false
+    private var finishing = false
 
     init(mode: ReferenceMode) {
         self.mode = mode
@@ -364,8 +412,73 @@ final class RootController: UIViewController {
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 120, maximum: 120, preferred: 120)
             link.add(to: .main, forMode: .common)
             displayLink = link
+        } else if mode.usesUpdateLink {
+            installUpdateLink(canvas)
         } else {
             // The first frame on screen: white, as the canvas the capture looks for.
+            canvas.present(predictedTo: nil)
+        }
+    }
+
+    // Asks UIKit for low-latency pencil event dispatch (UIUpdateLink.h: the
+    // low-latency phase group runs only when the application requests it) and
+    // draws and presents in the phase after the low-latency event handlers.
+    // UIUpdateActionPhase.h: changes made before or during
+    // LowLatencyCATransactionCommit appear on screen with this update.
+    private func installUpdateLink(_ canvas: MetalCanvas) {
+        if #available(iOS 18.0, *) {
+            let link = UIUpdateLink(view: canvas)
+            link.wantsLowLatencyEventDispatch = true
+            link.wantsImmediatePresentation = mode == .metalImmediatePresent
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 120, maximum: 120, preferred: 120)
+            link.addAction(to: .afterLowLatencyEventDispatch) { [weak self, weak canvas] _, info in
+                guard let self else { return }
+                // UIUpdateInfo reports what the system granted, so the probe
+                // says whether the low-latency update happened and whether
+                // immediate presentation is expected.
+                Probe.shared.mark("ios_update_link",
+                                  info.isLowLatencyEventDispatchConfirmed ? 1 : 0,
+                                  info.isImmediatePresentationExpected ? 1 : 0,
+                                  self.mode.code)
+                self.flushPending(canvas)
+            }
+            // An update whose events arrived outside the low-latency group has
+            // no afterLowLatencyEventDispatch action; this fallback still
+            // presents what the touches collected.
+            link.addAction(to: .afterUpdateComplete) { [weak self, weak canvas] _, _ in
+                self?.flushPending(canvas)
+            }
+            link.isEnabled = true
+            updateLink = link
+            canvas.recordsPresentedTime = true
+            Probe.shared.mark("ios_update_link_request",
+                              link.wantsLowLatencyEventDispatch ? 1 : 0,
+                              link.wantsImmediatePresentation ? 1 : 0, mode.code)
+        }
+    }
+
+    // Adds the collected points to the ink, finishes a stroke that ended, and
+    // presents the result once.
+    private func flushPending(_ canvas: MetalCanvas?) {
+        guard let canvas else { return }
+        let points = pending
+        if !points.isEmpty {
+            pending.removeAll(keepingCapacity: true)
+            pendingPresent = true
+            if canvas.pressed {
+                canvas.add(points)
+            } else {
+                canvas.start(at: points[0])
+                canvas.add(Array(points.dropFirst()))
+            }
+        }
+        if finishing {
+            finishing = false
+            canvas.finish()
+            pendingPresent = true
+        }
+        if pendingPresent {
+            pendingPresent = false
             canvas.present(predictedTo: nil)
         }
     }
@@ -391,7 +504,7 @@ final class RootController: UIViewController {
             points += samples.map { $0.location(in: canvas) }
         }
         guard let first = points.first else { return }
-        if mode == .metalDisplaylink {
+        if mode == .metalDisplaylink || updateLink != nil {
             pending += points
             return
         }
@@ -407,7 +520,7 @@ final class RootController: UIViewController {
             log(samples, in: canvas)
             points += samples.map { $0.location(in: canvas) }
         }
-        if mode == .metalDisplaylink {
+        if mode == .metalDisplaylink || updateLink != nil {
             pending += points
             return
         }
@@ -428,11 +541,17 @@ final class RootController: UIViewController {
             log(samples, in: canvas)
             points += samples.map { $0.location(in: canvas) }
         }
-        canvas.finish()
         if mode == .metalDisplaylink {
+            canvas.finish()
             pending += points
             return
         }
+        if updateLink != nil {
+            pending += points
+            finishing = true
+            return
+        }
+        canvas.finish()
         canvas.add(points)
         canvas.present(predictedTo: nil)
     }
@@ -450,9 +569,12 @@ final class RootController: UIViewController {
         guard let canvas = metal else { return }
         let active = gesture.state == .began || gesture.state == .changed
         canvas.setHover(gesture.location(in: canvas), active: active)
-        if mode != .metalDisplaylink {
-            canvas.present(predictedTo: nil)
+        if mode == .metalDisplaylink { return }
+        if updateLink != nil {
+            pendingPresent = true
+            return
         }
+        canvas.present(predictedTo: nil)
     }
 
     // MARK: - pencilkit
@@ -489,8 +611,9 @@ final class RootController: UIViewController {
 
 // The entry the probe application calls: -reference <mode> selects a drawing
 // path, and the probe log holds the mode it ran in (0 metal-immediate,
-// 1 metal-displaylink, 2 metal-predicted, 3 pencilkit), so a run that lost
-// its launch argument is visible in the analysis.
+// 1 metal-displaylink, 2 metal-predicted, 3 pencilkit, 4 metal-lowlatency,
+// 5 metal-immediate-present), so a run that lost its launch argument is
+// visible in the analysis.
 enum PenReference {
     static func mode(in arguments: [String]) -> ReferenceMode? {
         guard let index = arguments.firstIndex(of: "-reference"),
@@ -500,9 +623,7 @@ enum PenReference {
 
     static func root(mode: ReferenceMode) -> UIViewController {
         Probe.shared.start()
-        let codes: [ReferenceMode: Int64] = [.metalImmediate: 0, .metalDisplaylink: 1,
-                                             .metalPredicted: 2, .pencilkit: 3]
-        Probe.shared.mark("ref_mode", 0, 0, codes[mode] ?? -1)
+        Probe.shared.mark("ref_mode", 0, 0, mode.code)
         return RootController(mode: mode)
     }
 }

@@ -128,5 +128,14 @@ class CommitAfterRecordTest(unittest.TestCase):
         self.assertEqual(run["metrics"]["input_to_commit"]["median_ms"], 19.5)
 
 
+class ModeNameTest(unittest.TestCase):
+    def test_the_low_latency_modes_have_names(self):
+        self.assertEqual(ipad_reference.mode_name(4), "metal-lowlatency")
+        self.assertEqual(ipad_reference.mode_name(5), "metal-immediate-present")
+
+    def test_an_unknown_code_keeps_its_number(self):
+        self.assertEqual(ipad_reference.mode_name(9), "9")
+
+
 if __name__ == "__main__":
     unittest.main()

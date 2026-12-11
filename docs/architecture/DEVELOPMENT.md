@@ -1694,7 +1694,7 @@ LibrePaintの記録の点が計画より少ない場合に出る。
 
 ### ペン表示の参照アプリの計測
 
-iPadOSが許す最速のペン表示をLibrePaintと同じ取り込みと解析で測る。参照の4方式を試験用のアプリPencilProbeに組み込み、起動引数`-reference <mode>`で選ぶ。方式は`metal-immediate`、`metal-displaylink`、`metal-predicted`、`pencilkit`である。無料の開発プロファイルで実機に入るアプリは3つまでのため、参照のための別のアプリは作らない。`-reference`のない起動と`-flash`の起動では、従来のタッチの記録と時計の較正の動作を保つ。
+iPadOSが許す最速のペン表示をLibrePaintと同じ取り込みと解析で測る。参照の6方式を試験用のアプリPencilProbeに組み込み、起動引数`-reference <mode>`で選ぶ。方式は`metal-immediate`、`metal-displaylink`、`metal-predicted`、`metal-lowlatency`、`metal-immediate-present`、`pencilkit`である。`metal-lowlatency`と`metal-immediate-present`はiOS 18の`UIUpdateLink`で低遅延の配送を要求し、`metal-immediate-present`は即時表示も要求する。無料の開発プロファイルで実機に入るアプリは3つまでのため、参照のための別のアプリは作らない。`-reference`のない起動と`-flash`の起動では、従来のタッチの記録と時計の較正の動作を保つ。
 
 ```sh
 IPAD_DEVELOPMENT_TEAM=<チーム> scripts/perf/ipad-pen/run-ipad.sh NAME RUNS OUT_DIR
