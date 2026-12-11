@@ -1259,7 +1259,9 @@ def guard_run(run, logcat_text, package=""):
     # so its contact frames carry an android_front_buffer_finish mark and no
     # display present time. The present checks below describe the back buffered
     # path only; the finish marks replace the contact frame count.
-    front_buffer = run["meta"].get("env.LIBREPAINT_ANDROID_FRONT_BUFFER") == "1"
+    # An empty value records the unset default, which this build makes the
+    # single-buffer contact mode; 0 records the back buffered path.
+    front_buffer = run["meta"].get("env.LIBREPAINT_ANDROID_FRONT_BUFFER", "0") in ("1", "")
     # The frame pipeline marks are what separates the GPU finish, the queue
     # time and the composition latch; a run without them cannot answer where
     # the frame waited.
