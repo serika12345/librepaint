@@ -266,3 +266,8 @@ QString KisCanvasWidgetBase::currentBitDepthUserReport() const
 {
     return QString("Canvas bit depth management is not supported\n");
 }
+
+bool KisCanvasWidgetBase::drawsOnNativeSurface() const
+{
+    return false;
+}

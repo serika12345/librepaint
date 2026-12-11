@@ -177,6 +177,12 @@ target_link_libraries(KisStrokePredictionRenderContractTest
     )
 
 kis_add_test(
+    KisCanvasOverlayTest.cpp
+    TEST_NAME KisCanvasOverlayTest
+    LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
+    )
+
+kis_add_test(
     KisCanvasFramePacerContractTest.cpp
     TEST_NAME KisCanvasFramePacerContractTest
     LINK_LIBRARIES kritaapplicationui kritaglobal Qt${QT_MAJOR_VERSION}::Test

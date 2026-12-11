@@ -204,6 +204,7 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
     d->container = QWidget::createWindowContainer(d->surface, this);
     d->container->setFocusPolicy(Qt::NoFocus);
     d->container->setFocusProxy(this);
+    d->container->setProperty("librepaintCanvasSurface", true);
 
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -768,6 +769,11 @@ KisOpenGLChildWindowCanvas::BitDepthMode KisOpenGLChildWindowCanvas::currentBitD
         d->surface->format().blueBufferSize() == 10 ?
             BitDepthMode::Depth10Bit :
             BitDepthMode::Depth8Bit;
+}
+
+bool KisOpenGLChildWindowCanvas::drawsOnNativeSurface() const
+{
+    return true;
 }
 
 QString KisOpenGLChildWindowCanvas::currentBitDepthUserReport() const

@@ -99,6 +99,8 @@ public: // Implement KisAbstractCanvasWidget
     BitDepthMode currentBitDepthMode() const override;
     QString currentBitDepthUserReport() const override;
 
+    bool drawsOnNativeSurface() const override;
+
 public Q_SLOTS:
     void slotConfigChanged();
     void slotPixelGridModeChanged();
