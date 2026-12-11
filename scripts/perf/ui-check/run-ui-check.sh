@@ -8,9 +8,8 @@
 # docker, a second main window, the popup palette and the selection actions
 # panel. check_ui.py judges the result.
 #
-# Usage: [UI_CHECK_SESSION=gnome|xorg|kwin] run-ui-check.sh OUT_DIR -- COMMAND [ARGS...]
-#   gnome (default) uses the logged-in GNOME session of this Linux host and
-#   its screencast. xorg starts an Xorg server in a container
+# Usage: [UI_CHECK_SESSION=xorg|kwin] run-ui-check.sh OUT_DIR -- COMMAND [ARGS...]
+#   xorg starts an Xorg server in a container
 #   (xorg-server.sh) with an openbox window manager, so the application runs
 #   on a real X server, and captures with xwd. kwin starts KWin, the KDE
 #   Plasma compositor, in a container (kwin-server.sh), so the application
@@ -21,13 +20,17 @@
 #   (LIBREPAINT_L1_MAXIMIZE_WINDOW=1) so that the click at KWIN_CLICK
 #   (default 60,1070, logical pixels) lands on the status bar.
 #   COMMAND receives the canvas path as its last argument. OUT_DIR receives
-#   states.jsonl, <state>.png for every state and app.log. STATUS_BAR_CLICK
-#   (default 700,948, captured pixels of a 1920x1080 screen) is the harmless
-#   spot clicked after the start state in the GNOME session.
+#   states.jsonl, <state>.png for every state and app.log.
+#   The gnome session stops without capturing: it is the logged-in desktop,
+#   and its capture cannot be limited to the application window. A Wayland
+#   client cannot learn where the compositor placed its window, so mutter's
+#   ScreenCast RecordArea cannot be given the window's area, and mutter's
+#   window stream delivers whole-monitor frames. Use the kwin session for the
+#   Wayland path.
 set -euo pipefail
 
 if [ "$#" -lt 3 ] || [ "$2" != "--" ]; then
-  sed -n '10,18p' "$0" >&2
+  sed -n '/^# Usage:/,/^#   COMMAND/p' "$0" >&2
   exit 2
 fi
 out=$1
@@ -35,12 +38,22 @@ shift 2
 here=$(cd "$(dirname "$0")" && pwd)
 pen=$(cd "$here/../pen-latency" && pwd)
 session=${UI_CHECK_SESSION:-gnome}
-case "$session" in gnome | xorg | kwin) ;; *) echo "UI_CHECK_SESSION is gnome, xorg or kwin" >&2; exit 2 ;; esac
+case "$session" in
+xorg | kwin) ;;
+gnome)
+  cat >&2 <<'EOF'
+the gnome session stops: its capture cannot be limited to the application window.
+A Wayland client cannot learn where the compositor placed its window, so mutter's
+ScreenCast RecordArea cannot be given the window's area, and mutter's window stream
+delivers whole-monitor frames. Use the kwin session for the Wayland path:
+UI_CHECK_SESSION=kwin.
+EOF
+  exit 2
+  ;;
+*) echo "UI_CHECK_SESSION is xorg or kwin" >&2; exit 2 ;;
+esac
 uid=$(id -u)
 export XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
-if [ "$session" = gnome ]; then
-  eval "$(systemctl --user show-environment | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_SESSION_TYPE)=' | sed 's/^/export /')"
-fi
 
 rm -rf "$out"
 mkdir -p "$out"
@@ -94,7 +107,7 @@ elif [ "$session" = kwin ]; then
 fi
 
 snapshot() {
-  local state=$1 click=
+  local state=$1
   if [ "$session" = xorg ]; then
     "$xenv/bin/xwd" -root -silent | "$xenv/bin/magick" xwd:- "$out/$state.png" || true
     return
@@ -108,14 +121,6 @@ snapshot() {
     fi
     return
   fi
-  # After the start state, click once on the status bar label below the
-  # canvas: a Wayland compositor opens a popup only for a recent input event,
-  # which a user always has and the plugin's programmatic click lacks.
-  [ "$state" = start ] && click="--click ${STATUS_BAR_CLICK:-700,948}"
-  nix-shell "$pen/linux-env.nix" --run \
-    "python3 '$pen/mutter_capture.py' --out '$out/$state' --snapshot --keep-pointer --wait 3 $click" > /dev/null 2>&1 || true
-  [ -f "$out/$state/first-frame.png" ] && mv "$out/$state/first-frame.png" "$out/$state.png"
-  rm -rf "${out:?}/$state"
 }
 
 LIBREPAINT_UI_CHECK_OUT=$states HOME=$work/home XDG_CONFIG_HOME=$work/home/config XDG_DATA_HOME=$work/data \
