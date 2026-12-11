@@ -11,6 +11,7 @@ must compare its own rectangles. The last test pins the difference rule: a
 stroke that crosses a component's rectangle must not pass as the component.
 """
 
+import json
 import os
 import struct
 import sys
@@ -126,6 +127,49 @@ class CaptureLayoutTest(unittest.TestCase):
         self.assertTrue(result(results, "selection bar"))
         self.assertLess(samples["palette"]["fraction"], check_ui.MIN_OVERLAY_DIFFERENCE)
         self.assertLess(samples["palette"]["span"][0], check_ui.MIN_OVERLAY_SPAN)
+
+    def test_screen_capture_adds_the_window_origin(self):
+        palette, selection, popup = [100, 100, 50, 50], [200, 150, 40, 40], [10, 10, 30, 30]
+        entries = states("wayland", False, [0, 0, 800, 600], palette, selection, popup)
+        origin = (320, 146)
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "start.client.json"), "w") as stream:
+                json.dump({"origin": list(origin), "size": [400, 300]}, stream)
+            write_png(os.path.join(root, "docker.png"), 800, 600, [])
+            write_png(os.path.join(root, "popup.png"), 800, 600,
+                      [(popup[0] + origin[0], popup[1] + 20 + origin[1],
+                        popup[0] + origin[0] + 30, popup[1] + 20 + origin[1] + 30)])
+            write_png(os.path.join(root, "palette.png"), 800, 600,
+                      [(palette[0] + origin[0], palette[1] + origin[1],
+                        palette[0] + origin[0] + palette[2], palette[1] + origin[1] + palette[3])])
+            write_png(os.path.join(root, "selection_bar.png"), 800, 600,
+                      [(selection[0] + origin[0], selection[1] + origin[1],
+                        selection[0] + origin[0] + selection[2], selection[1] + origin[1] + selection[3])])
+            samples = check_ui.collect_samples(root, entries)
+            results = check_ui.judge(entries, "wayland", samples)
+        self.assertTrue(result(results, "popup"))
+        self.assertTrue(result(results, "palette"))
+        self.assertTrue(result(results, "selection bar"))
+
+    def test_screen_capture_origin_does_not_hide_an_absent_component(self):
+        palette, selection, popup = [100, 100, 50, 50], [200, 150, 40, 40], [10, 10, 30, 30]
+        entries = states("wayland", False, [0, 0, 800, 600], palette, selection, popup)
+        origin = (320, 146)
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "start.client.json"), "w") as stream:
+                json.dump({"origin": list(origin), "size": [400, 300]}, stream)
+            write_png(os.path.join(root, "docker.png"), 800, 600, [])
+            write_png(os.path.join(root, "popup.png"), 800, 600,
+                      [(popup[0] + origin[0], popup[1] + 20 + origin[1],
+                        popup[0] + origin[0] + 30, popup[1] + 20 + origin[1] + 30)])
+            write_png(os.path.join(root, "palette.png"), 800, 600, [])
+            write_png(os.path.join(root, "selection_bar.png"), 800, 600,
+                      [(selection[0] + origin[0], selection[1] + origin[1],
+                        selection[0] + origin[0] + selection[2], selection[1] + origin[1] + selection[3])])
+            samples = check_ui.collect_samples(root, entries)
+            results = check_ui.judge(entries, "wayland", samples)
+        self.assertFalse(result(results, "palette"))
+        self.assertTrue(result(results, "selection bar"))
 
 
 if __name__ == "__main__":

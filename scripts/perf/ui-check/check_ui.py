@@ -37,6 +37,12 @@ A capture of the application window alone, as run-ui-check-windows.ps1
 records, marks the start state with "capture": "window" and its image size.
 The palette and selection bar rectangles then come from their "_image" fields
 in image pixels, and no screen-to-image scale is applied.
+
+The KWin runner captures the workspace while the plugin records the
+rectangles in the window's own coordinates, because a Wayland client does not
+know where KWin placed its window. It writes the origin of the client area to
+start.client.json in the states directory, and this file adds that origin to
+the rectangles that are in window coordinates.
 """
 
 import argparse
@@ -127,7 +133,24 @@ def window_capture(start):
     return start.get("capture") == "window" and bool(start.get("image"))
 
 
-def overlay_rect(state, name, start, image):
+def client_origin(root, start):
+    """Return where the client area starts in a whole-workspace capture.
+
+    The KWin runner writes start.client.json when it locates the active
+    window's client image in the workspace. A window capture starts at the
+    client area, and a session without the file records global rectangles.
+    """
+    if window_capture(start):
+        return (0.0, 0.0)
+    try:
+        with open(os.path.join(root, "start.client.json")) as stream:
+            origin = json.load(stream)["origin"]
+    except (OSError, KeyError, ValueError, IndexError, TypeError):
+        return (0.0, 0.0)
+    return (float(origin[0]), float(origin[1]))
+
+
+def overlay_rect(state, name, start, image, origin=(0.0, 0.0)):
     """Return the component's rectangle in image pixels, or None.
 
     The plugin records "_image" rectangles when the capture holds only the
@@ -143,7 +166,8 @@ def overlay_rect(state, name, start, image):
         if popups[0].get("rect_image"):
             return popups[0]["rect_image"]
         scale = screenshot_scale(image, start)
-        return [rect[0] * scale, rect[1] * scale, rect[2] * scale, rect[3] * scale]
+        return [rect[0] * scale + origin[0], rect[1] * scale + origin[1],
+                rect[2] * scale, rect[3] * scale]
     image_key = "rect_image" if name == "palette" else "button_image"
     if window_capture(start) and state.get(image_key) is not None:
         return state[image_key]
@@ -152,7 +176,8 @@ def overlay_rect(state, name, start, image):
     if rect is None:
         return None
     scale = screenshot_scale(image, start)
-    return [rect[0] * scale, rect[1] * scale, rect[2] * scale, rect[3] * scale]
+    return [rect[0] * scale + origin[0], rect[1] * scale + origin[1],
+            rect[2] * scale, rect[3] * scale]
 
 
 def rect_difference(image, reference, rect):
@@ -263,6 +288,7 @@ def collect_samples(root, states):
     """Compare each component's rectangle with the same rectangle without it."""
     by_state = {entry["state"]: entry for entry in states}
     start = by_state.get("start", {})
+    origin = client_origin(root, start)
     samples = {}
     for state_name, reference_name in OVERLAY_REFERENCE.items():
         image_path = os.path.join(root, state_name + ".png")
@@ -271,7 +297,7 @@ def collect_samples(root, states):
             continue
         image = read_png(image_path)
         reference = read_png(reference_path)
-        rect = overlay_rect(by_state.get(state_name, {}), state_name, start, image)
+        rect = overlay_rect(by_state.get(state_name, {}), state_name, start, image, origin)
         if rect is None:
             continue
         difference = rect_difference(image, reference, rect)

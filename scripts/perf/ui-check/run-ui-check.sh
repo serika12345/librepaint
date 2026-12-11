@@ -100,8 +100,13 @@ snapshot() {
     return
   fi
   if [ "$session" = kwin ]; then
+    # The plugin records rectangles in the window's own coordinates on
+    # Wayland. The start capture locates the client area in the workspace and
+    # writes its origin next to the image for check_ui.py.
+    origin=()
+    [ "$state" = start ] && origin=(--client-origin "$out/$state.client.json")
     DBUS_SESSION_BUS_ADDRESS=unix:path=$out/kwin/runtime/bus GI_TYPELIB_PATH=$kenv/lib/girepository-1.0 \
-      "$kenv/bin/python3" -I "$here/kwin_screenshot.py" "$out/$state.png" 2>> "$out/screenshot.log" || true
+      "$kenv/bin/python3" -I "$here/kwin_screenshot.py" "$out/$state.png" "${origin[@]}" 2>> "$out/screenshot.log" || true
     # A Wayland compositor opens a popup only for a recent input event.
     if [ "$state" = start ]; then
       "$kenv/bin/python3" -I "$here/kwin_click.py" "${KWIN_CLICK:-60,1070}" "$kenv/fake-input" 2>> "$out/click.log" || true
