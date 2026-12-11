@@ -14,6 +14,7 @@
 #include "KisWraparoundAxis.h"
 #ifdef Q_OS_ANDROID
 #include "opengl/KisAndroidPresentationProbe.h"
+#include <KisL1Switches.h>
 #endif
 #include "canvas/KisDisplayConfig.h"
 #include "canvas/kis_canvas_resource_provider.h"
@@ -71,6 +72,11 @@
 #if defined(QT_OPENGL_ES_3)
 #include <GLES3/gl3.h>
 #endif
+#ifdef Q_OS_ANDROID
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <cstring>
+#endif
 #include <qpainter.h>
 #include <qscopedpointer.h>
 #include <qsharedpointer.h>
@@ -78,6 +84,104 @@
 #include <optional>
 
 static bool OPENGL_CHILD_SUCCESS = false;
+
+#ifdef Q_OS_ANDROID
+namespace
+{
+
+// andfront5: reports whether the canvas surface's EGL config can draw into a
+// single render buffer, and switches the surface once when the config has the
+// bit. The compositor then reads the buffer that the app draws into, without
+// the back buffer handoff. The whole probe runs once per process and only
+// when LIBREPAINT_ANDROID_FRONT_BUFFER_PROBE is set; the drawing path keeps
+// its back buffer behaviour.
+void probeAndroidFrontBuffer()
+{
+    static bool probed = false;
+    if (probed) {
+        return;
+    }
+    probed = true;
+
+    if (!KisL1Switches::androidFrontBufferProbe()) {
+        return;
+    }
+
+    const EGLDisplay display = eglGetCurrentDisplay();
+    const EGLContext context = eglGetCurrentContext();
+    const EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
+    if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT
+        || surface == EGL_NO_SURFACE) {
+        KisLatencyProbe::mark("android_front_buffer_context", 0);
+        return;
+    }
+
+    const char *extensions = eglQueryString(display, EGL_EXTENSIONS);
+    const bool mutableRenderBufferExtension =
+        extensions && std::strstr(extensions, "EGL_KHR_mutable_render_buffer");
+    const bool frontBufferAutoRefreshExtension =
+        extensions && std::strstr(extensions, "EGL_ANDROID_front_buffer_auto_refresh");
+    KisLatencyProbe::mark("android_front_buffer_extensions",
+                          mutableRenderBufferExtension ? 1 : 0,
+                          frontBufferAutoRefreshExtension ? 1 : 0);
+
+    EGLint configId = 0;
+    if (eglQuerySurface(display, surface, EGL_CONFIG_ID, &configId) != EGL_TRUE) {
+        KisLatencyProbe::mark("android_front_buffer_config", -1, 0, eglGetError());
+        return;
+    }
+
+    // EGL_CONFIG_ID is the one integer attribute that eglChooseConfig matches
+    // exactly, so this returns the config of the current surface.
+    const EGLint chooseAttributes[] = { EGL_CONFIG_ID, configId, EGL_NONE };
+    EGLConfig config = nullptr;
+    EGLint configCount = 0;
+    EGLint surfaceType = 0;
+    const bool configFound =
+        eglChooseConfig(display, chooseAttributes, &config, 1, &configCount) == EGL_TRUE
+        && configCount == 1
+        && eglGetConfigAttrib(display, config, EGL_SURFACE_TYPE, &surfaceType) == EGL_TRUE;
+    bool hasMutableRenderBufferBit = false;
+#ifdef EGL_MUTABLE_RENDER_BUFFER_BIT_KHR
+    hasMutableRenderBufferBit =
+        configFound && (surfaceType & EGL_MUTABLE_RENDER_BUFFER_BIT_KHR) != 0;
+#else
+    Q_UNUSED(surfaceType);
+#endif
+    KisLatencyProbe::mark("android_front_buffer_config",
+                          configFound ? surfaceType : -1,
+                          hasMutableRenderBufferBit ? 1 : 0,
+                          configId);
+
+    if (!hasMutableRenderBufferBit) {
+        return;
+    }
+
+    const EGLBoolean setSingle =
+        eglSurfaceAttrib(display, surface, EGL_RENDER_BUFFER, EGL_SINGLE_BUFFER);
+    KisLatencyProbe::mark("android_front_buffer_single_buffer",
+                          setSingle == EGL_TRUE ? 1 : 0, 0, eglGetError());
+
+    const EGLBoolean swapped = eglSwapBuffers(display, surface);
+    KisLatencyProbe::mark("android_front_buffer_swap",
+                          swapped == EGL_TRUE ? 1 : 0, 0, eglGetError());
+
+    EGLint renderBuffer = -1;
+    const EGLBoolean queried =
+        eglQueryContext(display, context, EGL_RENDER_BUFFER, &renderBuffer);
+    KisLatencyProbe::mark("android_front_buffer_query",
+                          queried == EGL_TRUE ? 1 : 0,
+                          queried == EGL_TRUE ? renderBuffer : -1,
+                          eglGetError());
+
+    const EGLBoolean restored =
+        eglSurfaceAttrib(display, surface, EGL_RENDER_BUFFER, EGL_BACK_BUFFER);
+    KisLatencyProbe::mark("android_front_buffer_restore",
+                          restored == EGL_TRUE ? 1 : 0, 0, eglGetError());
+}
+
+} // namespace
+#endif
 
 struct KisOpenGLChildWindowCanvas::Private
 {
@@ -376,6 +480,13 @@ bool KisOpenGLChildWindowCanvas::hasPendingFrame() const
 void KisOpenGLChildWindowCanvas::paintFrame()
 {
     ensureGlResources();
+
+#ifdef Q_OS_ANDROID
+    // paintFrame runs with the surface current (KisCanvasSurfaceWindow's
+    // beginFrame), which the EGL queries of the probe require.
+    probeAndroidFrontBuffer();
+#endif
+
     if (!d->fbo) {
         return;
     }
