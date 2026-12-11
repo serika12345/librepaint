@@ -177,6 +177,7 @@ public:
 #include <resources/KoCssStylePreset.h>
 
 #include "events/KisLongPressEventFilter.h"
+#include "events/KisWidgetPaintLogFilter.h"
 
 #include <dialogs/KisAsyncAnimationFramesSaveDialog.h>
 #include "document/kis_file_layer.h"
@@ -702,6 +703,11 @@ bool KisApplication::start(const KisApplicationArguments &args)
     KisConfigNotifier *cfgNotifier = KisConfigNotifier::instance();
     connect(cfgNotifier, &KisConfigNotifier::sigLongPressChanged, this, &KisApplication::slotSetLongPress);
     slotSetLongPress(cfg.longPressEnabled());
+
+    // Widget paint logging for latency investigation builds.
+    if (auto *paintLogFilter = KisWidgetPaintLogFilter::createFromEnvironment(this)) {
+        installEventFilter(paintLogFilter);
+    }
 
     // Create a new image, if needed
     if (doNewImage) {
