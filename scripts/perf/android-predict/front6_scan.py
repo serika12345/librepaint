@@ -269,6 +269,16 @@ def main(argv):
             interval["pairs"], statistics.median(back[:interval["pairs"]]),
             statistics.median(front[:interval["pairs"]]), interval["mean"],
             interval["low"], interval["high"], interval["verdict"]))
+    back95 = [row["p95"] for row in per_run.values()
+              if row["condition"] == "0" and row["p95"] is not None]
+    front95 = [row["p95"] for row in per_run.values()
+               if row["condition"] == "1" and row["p95"] is not None]
+    interval = perf_run.paired_interval(back95, front95)
+    if interval:
+        print("   p95 pairs=%d back=%.3f front=%.3f diff=%+.3f ci=[%+.3f, %+.3f] %s" % (
+            interval["pairs"], statistics.median(back95[:interval["pairs"]]),
+            statistics.median(front95[:interval["pairs"]]), interval["mean"],
+            interval["low"], interval["high"], interval["verdict"]))
     return 0
 
 

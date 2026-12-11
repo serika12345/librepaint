@@ -1384,7 +1384,8 @@ def main():
     conditions = [value for value in args.conditions.split(",") if value]
     groups = None
     if args.group_env:
-        conditions = [value for value in args.group_values.split(",") if value]
+        # The empty value is the unset default, so it stays in the list.
+        conditions = args.group_values.split(",")
         groups = tuple(conditions)
     print_per_run(results, args.group_env)
     print_pooled(results, conditions, args.group_env)
