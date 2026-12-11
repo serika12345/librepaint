@@ -95,9 +95,9 @@ class QCoreApplication;
  * (x = the swap result, extra = its EGL error) and
  * android_front_buffer_auto_refresh (x = the eglSurfaceAttrib result, extra =
  * its EGL error) record the switches. android_contact_frame (x/y = the newest
- * contact input in the window's logical coordinates, extra = its kernel event
- * time) marks each contact frame, and android_front_buffer_finish carries the
- * same values with glFinish's return as the mark time.
+ * contact input in the top-level window's device pixels, extra = its kernel
+ * event time) marks each contact frame, and android_front_buffer_finish
+ * carries the same values with glFinish's return as the mark time.
  *
  * The call-duration marks in andinput3 carry microseconds in x and are written
  * at the end of the call: gl_make_current_time and gl_context_restore_time,

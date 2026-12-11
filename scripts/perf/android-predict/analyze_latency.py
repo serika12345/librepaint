@@ -1255,6 +1255,11 @@ def guard_run(run, logcat_text, package=""):
                 reasons.append("no stroke paint in stroke %d" % (index + 1))
 
     frames = summarize_frames(run)
+    # The single-buffer contact mode shows the canvas without a swap handoff,
+    # so its contact frames carry an android_front_buffer_finish mark and no
+    # display present time. The present checks below describe the back buffered
+    # path only; the finish marks replace the contact frame count.
+    front_buffer = run["meta"].get("env.LIBREPAINT_ANDROID_FRONT_BUFFER") == "1"
     # The frame pipeline marks are what separates the GPU finish, the queue
     # time and the composition latch; a run without them cannot answer where
     # the frame waited.
@@ -1264,7 +1269,8 @@ def guard_run(run, logcat_text, package=""):
         reasons.append("no requested present timestamps")
     if frames["presented"] == 0:
         reasons.append("no display present times")
-    elif frames["frame_ids"] and frames["presented"] < frames["frame_ids"] // 2:
+    elif not front_buffer and frames["frame_ids"] \
+            and frames["presented"] < frames["frame_ids"] // 2:
         # Isolated swaps without a present time are frames the compositor
         # dropped; they are not displayed, so they do not enter the metric.
         # Only a mostly missing record, or a long consecutive run, means the
@@ -1279,14 +1285,21 @@ def guard_run(run, logcat_text, package=""):
         run_length = run_length + 1 if previous is not None and frame_id == previous + 1 else 1
         previous = frame_id
         longest_missing = max(longest_missing, run_length)
-    if longest_missing > 30:
+    if not front_buffer and longest_missing > 30:
         reasons.append("present times missing for %d consecutive frames" % longest_missing)
 
     hover, hover_unmatched = match_hover(run)
     ink, _start, _move, ink_unmatched, ink_excluded, contact_frames = match_ink(run)
     if not hover.get("input_to_present"):
         reasons.append("no matched hover frames")
-    if not ink.get("input_to_present"):
+    if front_buffer:
+        finishes = events.get("android_front_buffer_finish", [])
+        if not finishes:
+            reasons.append("no front buffer finishes")
+        mode = {int(entry[1]) for entry in events.get("android_front_buffer_mode", [])}
+        if 1 not in mode or 0 not in mode:
+            reasons.append("the canvas did not switch to the single buffer and back")
+    elif not ink.get("input_to_present"):
         reasons.append("no matched contact frames")
     if ink_unmatched > max(5, contact_frames // 10):
         reasons.append("unmatched contact frames: %d" % ink_unmatched)

@@ -109,6 +109,36 @@ def meta(**overrides):
     return values
 
 
+def front_buffer_stroke_rows(finish_marks=True, mode_marks=True):
+    """One stroked contact run of the single-buffer contact mode.
+
+    The contact frames carry an android_front_buffer_finish mark instead of a
+    swap and a display present time, as the single buffer shows the frame
+    without the buffer handoff.
+    """
+    rows = hover_rows()
+    rows.append((195 * MS, "stroke_begin", 0, 0, 7))
+    if mode_marks:
+        rows.append((196 * MS, "android_front_buffer_mode", 1, 1, 0))
+    for index in range(12):
+        kernel = 190 + index * 20
+        delivery = kernel + 10
+        rows += [
+            (delivery * MS, "android_ink_input", 0, 0, kernel * MS),
+            ((delivery + 1) * MS, "stroke_paint", 0, 0, 0),
+            ((delivery + 2) * MS, "projection_update", 0, 0, 0),
+            ((delivery + 3) * MS, "paintgl_begin", 0, 0, 0),
+        ]
+        if finish_marks:
+            rows.append(((delivery + 4) * MS, "android_front_buffer_finish",
+                         0.0, 0.0, kernel * MS))
+        rows.append(((delivery + 5) * MS, "stroke_dab", 0, 0, 0))
+    rows.append((600 * MS, "qt_event", 4, 0, 0))
+    if mode_marks:
+        rows.append((601 * MS, "android_front_buffer_mode", 0, 1, 0))
+    return rows
+
+
 def write_strokes(path, presses):
     with open(path, "w", encoding="utf-8") as handle:
         for _ in range(presses):
@@ -479,6 +509,30 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertEqual(interval["pairs"], 2)
         self.assertAlmostEqual(interval["off_median"], 21.0)
         self.assertAlmostEqual(interval["on_median"], 25.0)
+
+    def test_guard_accepts_front_buffer_finishes_without_presents(self):
+        directory = os.path.join(self.temp.name, "run-30")
+        write_run(directory, front_buffer_stroke_rows(),
+                  meta(**{"env.LIBREPAINT_ANDROID_FRONT_BUFFER": "1"}))
+        result = analyze_latency.guard_directory(directory)
+        self.assertTrue(result["ok"], result["reasons"])
+
+    def test_guard_rejects_a_front_buffer_run_without_finishes(self):
+        directory = os.path.join(self.temp.name, "run-31")
+        write_run(directory, front_buffer_stroke_rows(finish_marks=False),
+                  meta(**{"env.LIBREPAINT_ANDROID_FRONT_BUFFER": "1"}))
+        result = analyze_latency.guard_directory(directory)
+        self.assertFalse(result["ok"])
+        self.assertIn("no front buffer finishes", result["reasons"])
+
+    def test_guard_rejects_a_front_buffer_run_without_the_switch_back(self):
+        directory = os.path.join(self.temp.name, "run-32")
+        write_run(directory, front_buffer_stroke_rows(mode_marks=False),
+                  meta(**{"env.LIBREPAINT_ANDROID_FRONT_BUFFER": "1"}))
+        result = analyze_latency.guard_directory(directory)
+        self.assertFalse(result["ok"])
+        self.assertIn("the canvas did not switch to the single buffer and back",
+                      result["reasons"])
 
     def test_guard_detects_abort(self):
         logcat = "12-07 02:07:31.735 16918 16918 F libc: Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE)\n"

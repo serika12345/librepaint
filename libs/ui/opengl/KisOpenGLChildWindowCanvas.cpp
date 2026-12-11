@@ -578,12 +578,14 @@ void KisOpenGLChildWindowCanvas::recordAndroidContactFrame(bool finished)
         return;
     }
 
-    // The input positions are in this widget's coordinates; the layer that
-    // SurfaceFlinger composes is the top-level window.
+    // The input positions are in this widget's logical coordinates; the layer
+    // that SurfaceFlinger composes is the top-level window in device pixels,
+    // the space that the panel transform of dumpsys SurfaceFlinger maps.
     const QPoint canvasOrigin = mapTo(window(), QPoint(0, 0));
+    const qreal dpr = devicePixelRatioF();
     KisLatencyProbe::mark(
         finished ? "android_front_buffer_finish" : "android_contact_frame",
-        canvasOrigin.x() + input.x, canvasOrigin.y() + input.y,
+        (canvasOrigin.x() + input.x) * dpr, (canvasOrigin.y() + input.y) * dpr,
         input.kernelTimeNanos);
 }
 #endif
