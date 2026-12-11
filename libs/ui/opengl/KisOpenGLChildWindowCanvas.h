@@ -119,6 +119,14 @@ private:
     void scheduleFrame();
     QRect takeUpdateRect();
 
+#ifdef Q_OS_ANDROID
+    void updateAndroidFrontBufferMode(bool contact);
+    /// Marks the input that the frame shows: the newest contact input mapped
+    /// to the window's logical coordinates, with its kernel event time. The
+    /// finish mark is written after glFinish, the other at the paint end.
+    void recordAndroidContactFrame(bool finished);
+#endif
+
     struct Private;
     Private *const d;
 
