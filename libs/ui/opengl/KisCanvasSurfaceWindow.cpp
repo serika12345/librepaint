@@ -135,8 +135,21 @@ QOpenGLContext *KisCanvasSurfaceWindow::context()
         m_context = nullptr;
         return nullptr;
     }
-    KisLatencyProbe::mark("canvas_swap_interval", 0, 0,
-                          m_context->format().swapInterval());
+    // Record the interval the driver reports for this context, not only the
+    // requested one: the Windows driver decides whether it applies interval 0.
+    int swapInterval = m_context->format().swapInterval();
+#ifdef Q_OS_WIN
+    if (m_context->makeCurrent(this)) {
+        using GetSwapInterval = int (*)();
+        const auto getSwapInterval = reinterpret_cast<GetSwapInterval>(
+            m_context->getProcAddress("wglGetSwapIntervalEXT"));
+        swapInterval = getSwapInterval ? getSwapInterval() : -1;
+        m_context->doneCurrent();
+    } else {
+        swapInterval = -1;
+    }
+#endif
+    KisLatencyProbe::mark("canvas_swap_interval", 0, 0, swapInterval);
     return m_context;
 }
 
