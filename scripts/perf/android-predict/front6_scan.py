@@ -188,7 +188,10 @@ def selected_runs(directory):
 
 
 def condition_of(run):
-    return run["meta"].get("alternate_value", "?")
+    value = run["meta"].get("alternate_value", "?")
+    # The unset default and the explicit 1 both select the front buffer; only
+    # the explicit 0 selects the back buffer.
+    return "1" if value in ("", "1") else value
 
 
 def main(argv):

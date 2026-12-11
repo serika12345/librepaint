@@ -14,6 +14,7 @@
 # Usage:
 #   scripts/perf/android-predict/latency.sh --serial 192.168.100.15:40993
 #   scripts/perf/android-predict/latency.sh --serial ... --runs 10
+#   scripts/perf/android-predict/latency.sh --serial ... --plan strokes.json
 #   scripts/perf/android-predict/latency.sh --serial ... --apk APK --skip-build
 #
 # The result directory (build/perf/android-latency/<UTC stamp>/) holds one
@@ -26,7 +27,8 @@ usage() {
 usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--package ID] [--conditions both|on|off] [--out DIR]
                   [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2,...]
-                  [--alternate-reverse-half] [--trace] [--trace-seconds N]
+                  [--alternate-reverse-half] [--plan FILE] [--trace]
+                  [--trace-seconds N]
 EOF
     exit 2
 }
@@ -56,6 +58,7 @@ experiment_env=()
 alternate_name=
 alternate_values=()
 alternate_reverse_half=0
+plan=
 do_trace=0
 trace_seconds=0
 
@@ -81,6 +84,10 @@ while (( $# > 0 )); do
         --alternate-reverse-half)
             alternate_reverse_half=1
             shift ;;
+        --plan)
+            [[ $# -ge 2 ]] || usage
+            plan=$2
+            shift 2 ;;
         --trace) do_trace=1; shift ;;
         --trace-seconds)
             [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
@@ -222,6 +229,12 @@ sleep 4
 canvas="$result/canvas.png"
 python3 "$repo_root/scripts/perf/pen-latency/canvas.py" "$canvas"
 scenario="$result/scenario.json"
+if [[ -n "$plan" ]]; then
+    # The layout of the opened document is the same as the run that produced
+    # the plan, so the captured screen is not needed for the stylus path.
+    [[ -f "$plan" ]] || { echo "error: the plan file does not exist: $plan" >&2; exit 1; }
+    install -m 0644 "$plan" "$scenario"
+fi
 "${adb_cmd[@]}" push "$canvas" "$device_files/canvas.png" >/dev/null
 
 # A notification shade left open covers the canvas and takes the strokes.
@@ -341,7 +354,7 @@ failures=0
 good_on=0
 good_off=0
 slot_env=()
-scenario_ready=0
+scenario_ready=$([[ -n "$plan" ]] && echo 1 || echo 0)
 
 for slot in $(seq 1 "$total"); do
     read -r condition prediction warmup \
@@ -395,6 +408,17 @@ for slot in $(seq 1 "$total"); do
             traced_run=$run_dir
         fi
 
+        # The process CPU time covers the stylus plan only, so the two canvas
+        # modes are compared on the same work.
+        app_pid=$("${adb_cmd[@]}" shell pidof "$package" | tr -d '\r' | awk '{print $1}')
+        cpu_start=
+        cpu_end=
+        if [[ -n "$app_pid" ]]; then
+            cpu_start=$("${adb_cmd[@]}" shell \
+                "awk '{sub(/.*\\) /,\"\"); s+=\$12+\$13} END{print s+0}' /proc/$app_pid/task/*/stat" \
+                2>/dev/null | tr -d '\r')
+        fi
+
         # The injection runs in the background so the display state can be
         # sampled while the stylus moves.
         "${adb_cmd[@]}" shell uinput - <"$run_dir/strokes.json" &
@@ -414,6 +438,13 @@ for slot in $(seq 1 "$total"); do
             "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
             echo "error: the stylus injection failed; see $run_dir" >&2
             exit 1
+        fi
+        if [[ -n "$app_pid" ]]; then
+            cpu_end=$("${adb_cmd[@]}" shell \
+                "awk '{sub(/.*\\) /,\"\"); s+=\$12+\$13} END{print s+0}' /proc/$app_pid/task/*/stat" \
+                2>/dev/null | tr -d '\r')
+            printf 'pid=%s\nstart_jiffies=%s\nend_jiffies=%s\n' \
+                "$app_pid" "$cpu_start" "$cpu_end" >"$run_dir/cpu.txt"
         fi
         if [[ "${traced_run:-}" == "$run_dir" ]] && (( trace_stopped == 0 )); then
             stop_trace "$run_dir"
