@@ -432,7 +432,23 @@ class WaylandCheck(Extension):
                               palette_rect[0] + palette_rect[2] <= canvas_rect[0] + canvas_rect[2] and
                               palette_rect[1] + palette_rect[3] <= canvas_rect[1] + canvas_rect[3])
             palette.hide()
+        window = bar.windowHandle()
+        alpha = window.format().alphaBufferSize() if window is not None else None
+        surface_type = window.surfaceType().value if window is not None else None
+        grab = bar.grab().toImage()
+        margin = grab.pixelColor(0, grab.height() // 2)
+        parent_window = window.parent() if window is not None else None
+        canvas_window = canvas.windowHandle()
         self.write("interactions", found=True,
+                   container_parent_is_canvas=bool(parent_window is not None and
+                                                   canvas_window is not None and
+                                                   parent_window is canvas_window),
+                   container_alpha=alpha,
+                   container_surface=surface_type,
+                   container_native=bar.testAttribute(Qt.WidgetAttribute.WA_NativeWindow),
+                   container_translucent=bar.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground),
+                   container_no_system=bar.testAttribute(Qt.WidgetAttribute.WA_NoSystemBackground),
+                   grab_margin=[margin.red(), margin.green(), margin.blue(), margin.alpha()],
                    background_before=background_before, background_after=background_after,
                    background_moved=background_before != background_after,
                    drag_before=drag_before, drag_after=drag_after,

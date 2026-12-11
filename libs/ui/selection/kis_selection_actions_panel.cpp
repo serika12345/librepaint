@@ -639,6 +639,11 @@ void KisSelectionActionsPanel::paintContainer()
     }
 
     QPainter painter(d->m_container);
+    // The container is translucent; clear the whole surface so the margin
+    // around the bar keeps the canvas visible through the native child.
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.fillRect(d->m_container->rect(), Qt::transparent);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
     painter.setRenderHint(QPainter::Antialiasing, true);
     drawActionBarBackground(painter, displayRendererInterface,
                             QPoint(CONTAINER_MARGIN, CONTAINER_MARGIN));
