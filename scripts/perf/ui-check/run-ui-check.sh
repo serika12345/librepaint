@@ -103,13 +103,35 @@ snapshot() {
     # The plugin records rectangles in the window's own coordinates on
     # Wayland. The start capture locates the client area in the workspace and
     # writes its origin next to the image for check_ui.py.
-    origin=()
-    [ "$state" = start ] && origin=(--client-origin "$out/$state.client.json")
+    # Write the client origin for every state: resizing the window can move it
+    # in the workspace, so each capture can have a different origin.
     DBUS_SESSION_BUS_ADDRESS=unix:path=$out/kwin/runtime/bus GI_TYPELIB_PATH=$kenv/lib/girepository-1.0 \
-      "$kenv/bin/python3" -I "$here/kwin_screenshot.py" "$out/$state.png" "${origin[@]}" 2>> "$out/screenshot.log" || true
+      "$kenv/bin/python3" -I "$here/kwin_screenshot.py" "$out/$state.png" \
+      --client-origin "$out/$state.client.json" 2>> "$out/screenshot.log" || true
     # A Wayland compositor opens a popup only for a recent input event.
     if [ "$state" = start ]; then
       "$kenv/bin/python3" -I "$here/kwin_click.py" "${KWIN_CLICK:-60,1070}" "$kenv/fake-input" 2>> "$out/click.log" || true
+    fi
+    # The plugin records where the check needs real input: the bar background
+    # (left click) and the button whose context menu must open (right click).
+    if [ "$state" = background ]; then
+      click=$("$kenv/bin/python3" -I - "$states" "$out/start.client.json" <<'PY' || true
+import json, sys
+try:
+    state = json.loads(open(sys.argv[1]).read().splitlines()[-1])
+    x, y = state["click"]
+    if not state.get("absolute"):
+        origin = json.load(open(sys.argv[2]))["origin"]
+        x, y = x + origin[0], y + origin[1]
+    print("%d,%d" % (round(x), round(y)))
+except (OSError, KeyError, ValueError, IndexError, TypeError):
+    pass
+PY
+)
+      if [ -n "$click" ]; then
+        echo "click $state $click" >> "$out/click.log"
+        "$kenv/bin/python3" -I "$here/kwin_click.py" "$click" "$kenv/fake-input" 2>> "$out/click.log" || true
+      fi
     fi
     return
   fi
@@ -128,10 +150,11 @@ LIBREPAINT_UI_CHECK_OUT=$states HOME=$work/home XDG_CONFIG_HOME=$work/home/confi
 app=$!
 
 seen=0
-# The plugin holds twelve states for HOLD_MS each and every KWin capture adds
-# a screenshot round trip. KWin's container startup also counts against this
-# deadline, so the added states need a longer window than the first ten did.
-deadline=$((SECONDS + 600))
+# The plugin holds every state for HOLD_MS and every KWin capture adds a
+# screenshot round trip. KWin's container startup and the follow-up states
+# (each handle move, input probes and the resize comparison) count against
+# this deadline.
+deadline=$((SECONDS + 1500))
 while [ "$SECONDS" -lt "$deadline" ]; do
   lines=$(wc -l < "$states")
   while [ "$seen" -lt "$lines" ]; do

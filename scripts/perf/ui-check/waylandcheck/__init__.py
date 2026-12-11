@@ -28,14 +28,14 @@ from krita import Extension, Krita, Selection
 
 try:
     from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Qt
-    from PyQt6.QtGui import QGuiApplication, QMouseEvent
+    from PyQt6.QtGui import QContextMenuEvent, QGuiApplication, QMouseEvent
     from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLineEdit,
-                                 QSlider, QSpinBox, QWidget)
+                                 QMenu, QSlider, QSpinBox, QWidget)
 except ImportError:  # PyQt5 builds
     from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Qt
-    from PyQt5.QtGui import QGuiApplication, QMouseEvent
+    from PyQt5.QtGui import QContextMenuEvent, QGuiApplication, QMouseEvent
     from PyQt5.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLineEdit,
-                                 QSlider, QSpinBox, QWidget)
+                                 QMenu, QSlider, QSpinBox, QWidget)
 
 START_MS = 6000
 HOLD_MS = 12000
@@ -80,6 +80,35 @@ def find_widget(root, class_name):
     return None
 
 
+def overlay_widgets(main):
+    """Every canvas overlay widget, including the ones that are own windows.
+
+    A NativeChild overlay is not a child widget of the main window, so it is
+    found among the top-level widgets instead.
+    """
+    found = {}
+    candidates = list(QApplication.topLevelWidgets())
+    if main is not None:
+        candidates += [main] + main.findChildren(QWidget)
+    for widget in candidates:
+        if widget.property("librepaintCanvasOverlay"):
+            found[id(widget)] = widget
+    return list(found.values())
+
+
+def find_overlay_part(main, name):
+    """Find an overlay or a named part below any overlay of the main window."""
+    for overlay in overlay_widgets(main):
+        if overlay.objectName() == name:
+            return overlay
+        part = overlay.findChild(QWidget, name)
+        if part is not None:
+            return part
+    if main is not None:
+        return main.findChild(QWidget, name)
+    return None
+
+
 class TabletRecorder(QObject):
     """Keeps the pressure, tilt and receiving widget of every tablet event."""
 
@@ -106,6 +135,23 @@ class TabletRecorder(QObject):
                 "receivers": self.receivers}
 
 
+def window_info(widget):
+    """The overlay window's platform state, for the resize record."""
+    window = widget.windowHandle() if widget is not None else None
+    if window is None:
+        return None
+    parent = window.parent()
+    mask = window.mask().boundingRect()
+    return {"visible": window.isVisible(),
+            "pos": [window.position().x(), window.position().y()],
+            "size": [window.width(), window.height()],
+            "surface": window.surfaceType().value,
+            "mask": [mask.x(), mask.y(), mask.width(), mask.height()],
+            "parent": None if parent is None else {
+                "pos": [parent.position().x(), parent.position().y()],
+                "size": [parent.width(), parent.height()]}}
+
+
 class WaylandCheck(Extension):
     def __init__(self, parent):
         super().__init__(parent)
@@ -113,8 +159,16 @@ class WaylandCheck(Extension):
         self.capture = os.environ.get("LIBREPAINT_UI_CHECK_CAPTURE", "")
         self.steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
                       self.palette, self.rotation, self.rotation_result, self.selection_bar,
-                      self.interactions, self.done]
+                      self.interactions,
+                      self.drag_press, self.drag_1, self.drag_2, self.drag_3, self.drag_release,
+                      self.background, self.background_result,
+                      self.resize, self.resize_hidden, self.resize_show,
+                      self.menu_ready, self.menu_result, self.done]
         self.recorder = TabletRecorder()
+        self.drag_start = None
+        self.drag_bar_before = None
+        self.background_bar_before = None
+        self.menu_point = None
         self.restore_actions = []
 
     def setup(self):
@@ -161,6 +215,13 @@ class WaylandCheck(Extension):
         QApplication.processEvents()
 
     def start(self):
+        # The document can load before the window is maximized, so fit the
+        # view again at the final size to keep the canvas layout deterministic
+        # between runs.
+        fit = Krita.instance().action("zoom_to_fit")
+        if fit is not None:
+            fit.trigger()
+            self.pump(500)
         main = self.main_window()
         screen = QGuiApplication.primaryScreen().availableGeometry()
         main_rect = rect(main)
@@ -242,9 +303,7 @@ class WaylandCheck(Extension):
     def overlay_record(self, main):
         """The overlay parts and every visible interactive widget inside them."""
         overlays = []
-        candidates = [widget for widget in main.findChildren(QWidget)
-                      if widget.property("librepaintCanvasOverlay")]
-        for overlay in candidates:
+        for overlay in overlay_widgets(main):
             if not overlay.isVisible():
                 continue
             controls = []
@@ -275,8 +334,7 @@ class WaylandCheck(Extension):
         if canvas is None or not surfaces:
             return None
         canvas_rect = QRect(canvas.mapToGlobal(QPoint(0, 0)), canvas.size())
-        overlays = [widget for widget in main.findChildren(QWidget)
-                    if widget.property("librepaintCanvasOverlay")]
+        overlays = overlay_widgets(main)
 
         def part_of_overlay(widget):
             # Compare the widgets themselves: a Python wrapper can be recreated
@@ -332,6 +390,8 @@ class WaylandCheck(Extension):
         main = self.first_window()
         self.write("palette", found=palette is not None,
                    visible=bool(palette and palette.isVisible()), rect=rect(palette),
+                   is_window=bool(palette and palette.isWindow()),
+                   has_parent=bool(palette and palette.parentWidget()),
                    rect_image=self.rect_in_image(palette),
                    overlays=self.overlay_record(main) if main is not None else [],
                    overlaps=self.stray_overlaps(main) if main is not None else None)
@@ -378,8 +438,8 @@ class WaylandCheck(Extension):
 
     def interactions(self):
         main = self.first_window()
-        bar = main.findChild(QWidget, "selection-actions-overlay") if main is not None else None
-        handle_widget = main.findChild(QWidget, "selection-actions-handle") if main is not None else None
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        handle_widget = find_overlay_part(main, "selection-actions-handle") if main is not None else None
         canvas = self.canvas_widget(main) if main is not None else None
         if bar is None or handle_widget is None or canvas is None:
             self.write("interactions", found=False)
@@ -399,23 +459,6 @@ class WaylandCheck(Extension):
         bar.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation, no_propagation)
         self.pump(200)
         background_after = rect(bar)
-
-        # A press on the handle and three moves move the bar by the total. The
-        # global positions stay fixed while the handle itself travels with the
-        # bar.
-        drag_before = rect(bar)
-        drag_start = handle_widget.mapToGlobal(handle_widget.rect().center())
-        self.mouse_global(handle_widget, QEvent.Type.MouseButtonPress, drag_start,
-                          Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
-        for step in (5, 10, 15):
-            self.mouse_global(handle_widget, QEvent.Type.MouseMove,
-                              drag_start + QPoint(step, 0), Qt.MouseButton.NoButton,
-                              Qt.MouseButton.LeftButton)
-        self.mouse_global(handle_widget, QEvent.Type.MouseButtonRelease,
-                          drag_start + QPoint(15, 0), Qt.MouseButton.LeftButton,
-                          Qt.MouseButton.NoButton)
-        self.pump(200)
-        drag_after = rect(bar)
 
         # A palette opened at the canvas edge stays inside the canvas. The top
         # edge keeps the click away from the status bar and the bottom corner.
@@ -439,10 +482,17 @@ class WaylandCheck(Extension):
         margin = grab.pixelColor(0, grab.height() // 2)
         parent_window = window.parent() if window is not None else None
         canvas_window = canvas.windowHandle()
+        handle_point = handle_widget.mapToGlobal(handle_widget.rect().center())
+        mask = window.mask() if window is not None else None
+        mask_bounds = mask.boundingRect() if mask is not None else None
+        window_pos = window.position() if window is not None else None
         self.write("interactions", found=True,
                    container_parent_is_canvas=bool(parent_window is not None and
                                                    canvas_window is not None and
                                                    parent_window is canvas_window),
+                   container_parent_parent_is_canvas=bool(parent_window is not None and
+                                                          canvas_window is not None and
+                                                          parent_window.parent() is canvas_window),
                    container_alpha=alpha,
                    container_surface=surface_type,
                    container_native=bar.testAttribute(Qt.WidgetAttribute.WA_NativeWindow),
@@ -451,13 +501,28 @@ class WaylandCheck(Extension):
                    grab_margin=[margin.red(), margin.green(), margin.blue(), margin.alpha()],
                    background_before=background_before, background_after=background_after,
                    background_moved=background_before != background_after,
-                   drag_before=drag_before, drag_after=drag_after,
-                   drag_delta=[drag_after[0] - drag_before[0], drag_after[1] - drag_before[1]],
-                   drag_expected=[15, 0],
+                   bar=rect(bar),
+                   handle=[handle_point.x(), handle_point.y()],
+                   container_pos=[window_pos.x(), window_pos.y()] if window_pos is not None else None,
+                   container_mask=([mask_bounds.x(), mask_bounds.y(),
+                                    mask_bounds.width(), mask_bounds.height()]
+                                   if mask_bounds is not None else None),
                    palette_inside=palette_inside, palette_rect=palette_rect,
                    canvas_rect=rect(canvas))
 
     def selection_bar(self):
+        # A floating docker can stay the active window. Activate the main
+        # window so every later capture locates the main window as the active
+        # one and the client origin stays the main window's. The comparison
+        # images keep the docker floating, so the canvas layout is unchanged.
+        window = Krita.instance().activeWindow()
+        if window is None and Krita.instance().windows():
+            window = Krita.instance().windows()[0]
+        if window is not None:
+            window.qwindow().activateWindow()
+            window.qwindow().raise_()
+            self.pump(300)
+
         main = self.first_window()
         palette = find_widget(main, "KisPopupPalette")
         if palette is not None:
@@ -476,13 +541,187 @@ class WaylandCheck(Extension):
             selection.select(width // 4, height // 4, width // 2, height // 2, 255)
             document.setSelection(selection)
         self.pump(1500)
-        buttons = [widget for widget in main.findChildren(QWidget)
-                   if widget.objectName() == "select-all" and widget.isVisible()]
+        buttons = []
+        for overlay in overlay_widgets(main):
+            buttons += [widget for widget in overlay.findChildren(QWidget)
+                        if widget.objectName() == "select-all" and widget.isVisible()]
         button = buttons[0] if buttons else None
         self.write("selection_bar", button=rect(button), visible=bool(button and button.isVisible()),
                    buttons=len(buttons), button_image=self.rect_in_image(button),
                    overlays=self.overlay_record(main) if main is not None else [],
                    overlaps=self.stray_overlaps(main) if main is not None else None)
+
+    def drag_press(self):
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        handle = find_overlay_part(main, "selection-actions-handle") if main is not None else None
+        if bar is None or handle is None:
+            self.write("drag_press", found=False)
+            return
+        self.drag_bar_before = rect(bar)
+        self.drag_start = handle.mapToGlobal(handle.rect().center())
+        self.mouse_global(handle, QEvent.Type.MouseButtonPress, self.drag_start,
+                          Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
+        self.pump(100)
+        self.write("drag_press", found=True, bar=rect(bar),
+                   handle=[self.drag_start.x(), self.drag_start.y()],
+                   expected=self.drag_bar_before)
+
+    def drag_step(self, state, step):
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        handle = find_overlay_part(main, "selection-actions-handle") if main is not None else None
+        if bar is None or handle is None or self.drag_start is None:
+            self.write(state, found=False)
+            return
+        self.mouse_global(handle, QEvent.Type.MouseMove,
+                          self.drag_start + QPoint(step, 0),
+                          Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton)
+        self.pump(200)
+        self.write(state, found=True, bar=rect(bar),
+                   expected=[self.drag_bar_before[0] + step, self.drag_bar_before[1]],
+                   overlays=self.overlay_record(main))
+
+    def drag_1(self):
+        self.drag_step("drag_1", 5)
+
+    def drag_2(self):
+        self.drag_step("drag_2", 10)
+
+    def drag_3(self):
+        self.drag_step("drag_3", 15)
+
+    def drag_release(self):
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        handle = find_overlay_part(main, "selection-actions-handle") if main is not None else None
+        if bar is None or handle is None or self.drag_start is None:
+            self.write("drag_release", found=False)
+            return
+        self.mouse_global(handle, QEvent.Type.MouseButtonRelease,
+                          self.drag_start + QPoint(15, 0),
+                          Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton)
+        self.pump(200)
+        after = rect(bar)
+        before = self.drag_bar_before
+        self.write("drag_release", found=True, bar=after,
+                   drag_before=before, drag_after=after,
+                   drag_delta=[after[0] - before[0], after[1] - before[1]],
+                   drag_expected=[15, 0])
+        self.drag_start = None
+
+    def background(self):
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        canvas = self.canvas_widget(main) if main is not None else None
+        if bar is None or canvas is None:
+            self.write("background", found=False)
+            return
+        point = bar.mapToGlobal(QPoint(2, bar.height() // 2))
+        self.background_bar_before = rect(bar)
+        self.background_click = [point.x(), point.y()]
+        self.write("background", found=True, click=self.background_click,
+                   bar=rect(bar), canvas=rect(canvas))
+
+    def background_result(self):
+        self.pump(600)
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        canvas = self.canvas_widget(main) if main is not None else None
+        if bar is None:
+            self.write("background_result", found=False)
+            return
+        self.write("background_result", found=True,
+                   canvas=rect(canvas) if canvas is not None else None,
+                   click=getattr(self, "background_click", None),
+                   bar=rect(bar), bar_before=self.background_bar_before,
+                   bar_info=window_info(bar),
+                   moved=rect(bar) != self.background_bar_before)
+
+    def resize(self):
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        canvas = self.canvas_widget(main) if main is not None else None
+        if main is None or bar is None or canvas is None:
+            self.write("resize", found=False)
+            return
+        canvas_before = rect(canvas)
+        bar_before = rect(bar)
+        # Hiding the dockers changes the canvas size while the main window
+        # stays where the compositor put it, so the capture keeps the start
+        # origin and the band has to follow the new canvas rectangle.
+        toggle = Krita.instance().action("view_toggledockers")
+        if toggle is not None:
+            toggle.trigger()
+        self.pump(1000)
+        self.write("resize", found=True,
+                   canvas_before=canvas_before, canvas=rect(canvas),
+                   bar_before=bar_before, bar=rect(bar),
+                   bar_info=window_info(bar),
+                   overlays=self.overlay_record(main))
+
+    def resize_hidden(self):
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        canvas = self.canvas_widget(main) if main is not None else None
+        if bar is None or canvas is None:
+            self.write("resize_hidden", found=False)
+            return
+        bar.hide()
+        self.pump(300)
+        self.write("resize_hidden", found=True, canvas=rect(canvas), bar=rect(bar))
+
+    def resize_show(self):
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        canvas = self.canvas_widget(main) if main is not None else None
+        if bar is None or canvas is None:
+            self.write("resize_show", found=False)
+            return
+        bar.show()
+        self.pump(300)
+        self.write("resize_show", found=True, canvas=rect(canvas), bar=rect(bar),
+                   bar_info=window_info(bar))
+
+    def menu_ready(self):
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        button = None
+        if bar is not None:
+            for child in bar.findChildren(QWidget):
+                if isinstance(child, QAbstractButton) and child.isVisible():
+                    button = child
+                    break
+        if button is None:
+            self.write("menu_ready", found=False)
+            return
+        point = button.mapToGlobal(button.rect().center())
+        self.menu_point = [point.x(), point.y()]
+        self.menu_rect = None
+        self.write("menu_ready", found=True, click=self.menu_point,
+                   bar=rect(bar), button=rect(button))
+
+        # A popup opened from a real right click needs the compositor to keep
+        # the surface; the check drives the same context-menu path with a
+        # QContextMenuEvent at the button centre and closes the menu after the
+        # position has been recorded.
+        def close_menu():
+            menus = [widget for widget in QApplication.topLevelWidgets()
+                     if isinstance(widget, QMenu) and widget.isVisible()]
+            if menus:
+                self.menu_rect = rect(menus[0])
+            for menu in menus:
+                menu.close()
+
+        QTimer.singleShot(600, close_menu)
+        local = button.rect().center()
+        QApplication.sendEvent(button, QContextMenuEvent(
+            QContextMenuEvent.Reason.Mouse, local, point))
+
+    def menu_result(self):
+        self.pump(300)
+        self.write("menu_result", found=True, opened=bool(self.menu_rect),
+                   click=self.menu_point, menu=self.menu_rect)
 
     def done(self):
         for action in self.restore_actions:

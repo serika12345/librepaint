@@ -144,14 +144,19 @@ def window_capture(start):
 def client_origin(root, start):
     """Return where the client area starts in a whole-workspace capture.
 
-    The KWin runner writes start.client.json when it locates the active
-    window's client image in the workspace. A window capture starts at the
-    client area, and a session without the file records global rectangles.
+    The KWin runner writes <state>.client.json for every capture, because
+    resizing the window can move it in the workspace. A window capture starts
+    at the client area, and a session without the file records global
+    rectangles.
     """
     if window_capture(start):
         return (0.0, 0.0)
+    state_name = start.get("state") or "start"
+    path = os.path.join(root, state_name + ".client.json")
+    if not os.path.exists(path):
+        path = os.path.join(root, "start.client.json")
     try:
-        with open(os.path.join(root, "start.client.json")) as stream:
+        with open(path) as stream:
             origin = json.load(stream)["origin"]
     except (OSError, KeyError, ValueError, IndexError, TypeError):
         return (0.0, 0.0)
@@ -353,14 +358,64 @@ def judge(states, platform, samples=None, pen=True):
             found and not interactions.get("background_moved"),
             "before %s, after %s" % (interactions.get("background_before"),
                                      interactions.get("background_after")))
-        delta = interactions.get("drag_delta") or []
-        expected = interactions.get("drag_expected") or []
-        add("bar drag", found and delta == expected,
+        drag = by_state.get("drag_release") or interactions
+        delta = drag.get("drag_delta") or []
+        expected = drag.get("drag_expected") or []
+        add("bar drag", bool(drag.get("found")) and delta == expected,
             "delta %s, expected %s" % (delta, expected))
         add("palette inside canvas",
             found and bool(interactions.get("palette_inside")),
             "palette %s, canvas %s" % (interactions.get("palette_rect"),
                                        interactions.get("canvas_rect")))
+
+        # Each handle move is captured on its own: the bar rectangle must sit
+        # at the moved position, and the capture must show the bar there.
+        base = interactions.get("bar") or interactions.get("background_before")
+        for index, state_name in enumerate(("drag_1", "drag_2", "drag_3")):
+            state = by_state.get(state_name) or {}
+            bar = state.get("bar")
+            expected_pos = ([base[0] + 5 * (index + 1), base[1]]
+                            if base is not None else None)
+            placed = bool(bar and expected_pos and
+                          abs(bar[0] - expected_pos[0]) <= TOLERANCE_PX and
+                          abs(bar[1] - expected_pos[1]) <= TOLERANCE_PX)
+            sampled = samples.get(state_name) or {}
+            add("%s position" % state_name, placed and overlay_shown(sampled),
+                "bar %s, expected %s, reference %s, difference %s, span %s" % (
+                    bar, expected_pos, sampled.get("reference"),
+                    sampled.get("fraction"), sampled.get("span")))
+
+        background = by_state.get("background") or {}
+        result = by_state.get("background_result") or {}
+        if background or result:
+            sample = samples.get("background_result") or {}
+            add("bar background reaches canvas",
+                bool(result.get("found")) and sample.get("different", 0) > 0 and
+                not result.get("moved"),
+                "differing pixels %s, bar %s -> %s" % (
+                    sample.get("different"), result.get("bar_before"),
+                    result.get("bar")))
+
+        resized = by_state.get("resize") or {}
+        if resized:
+            bar, canvas = resized.get("bar"), resized.get("canvas")
+            inside = bool(bar and canvas and
+                          canvas[0] <= bar[0] and canvas[1] <= bar[1] and
+                          bar[0] + bar[2] <= canvas[0] + canvas[2] and
+                          bar[1] + bar[3] <= canvas[1] + canvas[3])
+            sampled = samples.get("resize") or {}
+            add("resize keeps bar over canvas", inside and overlay_shown(sampled),
+                "bar %s, canvas %s, reference %s, difference %s" % (
+                    bar, canvas, sampled.get("reference"), sampled.get("fraction")))
+
+        menu = by_state.get("menu_result") or {}
+        if menu:
+            click, menu_rect = menu.get("click"), menu.get("menu")
+            placed = bool(menu.get("opened") and click and menu_rect and
+                          abs(menu_rect[0] - click[0]) <= TOLERANCE_PX and
+                          abs(menu_rect[1] - click[1]) <= TOLERANCE_PX)
+            add("context menu position", placed,
+                "click %s, menu %s, opened %s" % (click, menu_rect, menu.get("opened")))
     overlapping = [(entry.get("state"), entry.get("overlaps"))
                    for entry in states if entry.get("overlaps")]
     add("overlaps", not overlapping, "widgets over the canvas %s" % overlapping)
@@ -403,6 +458,41 @@ def collect_samples(root, states):
                 if difference is not None:
                     difference["reference"] = "palette"
                     samples[PALETTE_ROTATION_STATE] = difference
+
+    # The bar follows three handle moves, and it stays over the canvas after a
+    # resize. Compare every capture with the same rectangle without the bar:
+    # the docker state for the drag captures, and the hidden capture for the
+    # resize.
+    followed = [("drag_1", "docker"), ("drag_2", "docker"), ("drag_3", "docker"),
+                ("resize", "resize_hidden"),
+                ("background_result", "background")]
+    for state_name, reference_name in followed:
+        state = by_state.get(state_name)
+        if state is None:
+            continue
+        image_path = os.path.join(root, state_name + ".png")
+        reference_path = os.path.join(root, reference_name + ".png")
+        if not (os.path.exists(image_path) and os.path.exists(reference_path)):
+            continue
+        image = read_png(image_path)
+        reference = read_png(reference_path)
+        state_origin = client_origin(root, state)
+        if state_name == "background_result":
+            canvas = state.get("canvas")
+            if canvas is None:
+                continue
+            scale = screenshot_scale(image, start)
+            rect = [canvas[0] * scale + state_origin[0],
+                    canvas[1] * scale + state_origin[1],
+                    canvas[2] * scale, canvas[3] * scale]
+        else:
+            rect = component_box(state, start, image, state_origin)
+        if rect is None:
+            continue
+        difference = rect_difference(image, reference, rect)
+        if difference is not None:
+            difference["reference"] = reference_name
+            samples[state_name] = difference
     return samples
 
 
