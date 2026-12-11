@@ -89,16 +89,25 @@ std::unique_ptr<QMouseEvent> mouseEvent(QEvent::Type type,
 #endif
 }
 
+QWidget *container(QWidget &parent)
+{
+    return parent.findChild<QWidget *>(QStringLiteral("selection-actions-overlay"),
+                                       Qt::FindDirectChildrenOnly);
+}
+
 QList<QAbstractButton *> buttons(QWidget &parent)
 {
-    return parent.findChildren<QAbstractButton *>(QString(),
-                                                   Qt::FindDirectChildrenOnly);
+    QWidget *bar = container(parent);
+    return (bar ? bar : &parent)
+        ->findChildren<QAbstractButton *>(QString(), Qt::FindDirectChildrenOnly);
 }
 
 QWidget *handle(QWidget &parent)
 {
-    return parent.findChild<QWidget *>(QStringLiteral("selection-actions-handle"),
-                                       Qt::FindDirectChildrenOnly);
+    QWidget *bar = container(parent);
+    return bar ? bar->findChild<QWidget *>(QStringLiteral("selection-actions-handle"),
+                                           Qt::FindDirectChildrenOnly)
+               : nullptr;
 }
 
 class Fixture
@@ -152,6 +161,11 @@ bool hasSelection(KisViewManager *)
 QRectF selectionRect(KisViewManager *)
 {
     return state->selectionRect;
+}
+
+const KoColorDisplayRendererInterface *displayRenderer(KisViewManager *)
+{
+    return reinterpret_cast<const KoColorDisplayRendererInterface *>(quintptr(3));
 }
 
 QAbstractButton *createActionButton(const ActionButtonData &data,
@@ -279,6 +293,7 @@ private Q_SLOTS:
     void orientationHandleAndCanvasChangesRelayoutWidgets();
     void drawDispatchesOnlyForVisibleEnabledSelections();
     void pointerEventsMoveAndPersistThePanel();
+    void backgroundPressDoesNotStartADrag();
 };
 
 void KisSelectionActionsPanelContractTest::publicTypesAndConstructionRegisterStableActions()
@@ -390,26 +405,31 @@ void KisSelectionActionsPanelContractTest::drawDispatchesOnlyForVisibleEnabledSe
 {
     Fixture fixture;
     KisSelectionActionsPanel panel(viewManager());
+    QWidget *bar = container(fixture.data.canvas);
+    QVERIFY(bar);
     QImage image(600, 400, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&image);
 
+    // The decoration only draws the marker while the panel moves. The bar
+    // itself is painted by the container.
     panel.draw(painter, nullptr);
     QCOMPARE(fixture.data.backgroundDrawCount, 0);
 
     panel.setVisible(true);
-    panel.draw(painter, nullptr);
+    QEvent paint(QEvent::Paint);
+    QVERIFY(panel.eventFilter(bar, &paint));
     QCOMPARE(fixture.data.backgroundDrawCount, 1);
     QCOMPARE(fixture.data.buttonDrawCount, 8);
     QCOMPARE(fixture.data.handleDrawCount, 1);
 
     panel.setHandleEnabled(false);
-    panel.draw(painter, nullptr);
+    QVERIFY(panel.eventFilter(bar, &paint));
     QCOMPARE(fixture.data.backgroundDrawCount, 2);
     QCOMPARE(fixture.data.buttonDrawCount, 16);
     QCOMPARE(fixture.data.handleDrawCount, 1);
 
     panel.setEnabled(false);
-    panel.draw(painter, nullptr);
+    QVERIFY(bar->isHidden());
     QCOMPARE(fixture.data.backgroundDrawCount, 2);
 }
 
@@ -418,8 +438,10 @@ void KisSelectionActionsPanelContractTest::pointerEventsMoveAndPersistThePanel()
     Fixture fixture;
     KisSelectionActionsPanel panel(viewManager());
     panel.setVisible(true);
+    QWidget *bar = container(fixture.data.canvas);
     QWidget *handleWidget = handle(fixture.data.canvas);
-    const QPoint initialPosition = handleWidget->pos();
+    QVERIFY(bar);
+    const QPoint initialPosition = bar->pos();
 
     QEvent otherEvent(QEvent::User);
     QVERIFY(!panel.eventFilter(handleWidget, &otherEvent));
@@ -443,7 +465,7 @@ void KisSelectionActionsPanelContractTest::pointerEventsMoveAndPersistThePanel()
                            Qt::LeftButton);
     QVERIFY(panel.eventFilter(handleWidget, move.get()));
     QVERIFY(move->isAccepted());
-    QVERIFY(handleWidget->pos() != initialPosition);
+    QVERIFY(bar->pos() != initialPosition);
 
     auto release = mouseEvent(QEvent::MouseButtonRelease,
                               QPointF(20.0, 15.0),
@@ -454,6 +476,33 @@ void KisSelectionActionsPanelContractTest::pointerEventsMoveAndPersistThePanel()
     QCOMPARE(fixture.data.heldStates, QList<bool>({true, false}));
     QCOMPARE(fixture.data.writtenOffsets.size(), 1);
     QVERIFY(!fixture.data.writtenOffsets.front().isNull());
+}
+
+void KisSelectionActionsPanelContractTest::backgroundPressDoesNotStartADrag()
+{
+    Fixture fixture;
+    KisSelectionActionsPanel panel(viewManager());
+    panel.setVisible(true);
+    QWidget *bar = container(fixture.data.canvas);
+    QWidget *handleWidget = handle(fixture.data.canvas);
+    QVERIFY(bar);
+    QVERIFY(handleWidget);
+    const QPoint initialPosition = handleWidget->pos();
+
+    auto press = mouseEvent(QEvent::MouseButtonPress,
+                            QPointF(2.0, 2.0),
+                            Qt::LeftButton,
+                            Qt::LeftButton);
+    QVERIFY(!panel.eventFilter(bar, press.get()));
+
+    auto release = mouseEvent(QEvent::MouseButtonRelease,
+                              QPointF(2.0, 2.0),
+                              Qt::LeftButton,
+                              Qt::NoButton);
+    QVERIFY(!panel.eventFilter(bar, release.get()));
+
+    QCOMPARE(handleWidget->pos(), initialPosition);
+    QVERIFY(fixture.data.heldStates.isEmpty());
 }
 
 QTEST_MAIN(KisSelectionActionsPanelContractTest)

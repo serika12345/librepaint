@@ -112,6 +112,12 @@ QRectF selectionRect(KisViewManager *viewManager)
     return converter->imageToWidget(selection->outlineCache()).boundingRect();
 }
 
+const KoColorDisplayRendererInterface *displayRenderer(KisViewManager *viewManager)
+{
+    KisCanvas2 *canvas = viewManager ? viewManager->canvasBase() : nullptr;
+    return canvas ? canvas->displayRendererInterface() : nullptr;
+}
+
 QAbstractButton *createActionButton(const ActionButtonData &data,
                                     int size,
                                     QWidget *parent)

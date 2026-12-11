@@ -310,12 +310,20 @@ void KisSelectionActionsPanel::setEnabled(bool enabled)
 
 bool KisSelectionActionsPanel::eventFilter(QObject *obj, QEvent *event)
 {
-    if (obj == d->m_container && event->type() == QEvent::Paint) {
-        paintContainer();
-        return true;
+    if (obj == d->m_container) {
+        if (event->type() == QEvent::Paint) {
+            paintContainer();
+            return true;
+        }
+
+        // The bar background is not a drag handle. Leave these events to the
+        // container, which ignores them so the canvas below receives them.
+        return false;
     }
 
-    Q_UNUSED(obj);
+    if (obj != d->m_handleWidget) {
+        return QObject::eventFilter(obj, event);
+    }
 
     switch (event->type()) {
     case QEvent::MouseButtonPress: {
@@ -624,9 +632,8 @@ void KisSelectionActionsPanel::paintContainer()
         return;
     }
 
-    KisCanvas2 *canvas = d->m_viewManager->canvasBase();
     const KoColorDisplayRendererInterface *displayRendererInterface =
-        canvas ? canvas->displayRendererInterface() : nullptr;
+        Source::displayRenderer(d->m_viewManager);
     if (!displayRendererInterface) {
         return;
     }
