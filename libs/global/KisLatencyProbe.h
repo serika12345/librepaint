@@ -112,6 +112,11 @@ class QCoreApplication;
  * reason 5 marks the frame-pull early return that leaves the update to the
  * pacer.
  *
+ * event_loop_blocked marks the GUI thread entering the event dispatcher's
+ * wait, and event_loop_woke marks the first awake after that wait with x = the
+ * wait in milliseconds. Paired with the input marks they show whether the
+ * thread was waiting in the event loop while an injected input was pending.
+ *
  * H1 (frames queued ahead) records whether its D3D11 call took effect:
  * l1_h1_egl_context (extra = 1 when Qt exposes the EGL context),
  * l1_h1_client_extensions and l1_h1_display_extensions (extra = bit 1 for
