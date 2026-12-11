@@ -21,6 +21,11 @@ Checks, for the expected Qt platform:
 device (KWin's virtual output). Prints one line per check and exits 1 when one
 fails. The screenshots next to states.jsonl show the compositor's placement,
 which Qt's coordinates cannot show on Wayland.
+
+A capture of the application window alone, as run-ui-check-windows.ps1
+records, marks the start state with "capture": "window" and its image size.
+The palette and selection bar rectangles then come from their "_image" fields
+in image pixels, and no screen-to-image scale is applied.
 """
 
 import argparse
@@ -108,7 +113,16 @@ def screenshot_scale(image, start):
     return 1.0
 
 
-def sample(image, overlay, main, start, probe=0.5):
+def window_capture(start):
+    """True when the screenshot contains only the application window.
+
+    run-ui-check-windows.ps1 captures the main window's client area, so the
+    overlay rectangles in "_image" fields are already in image pixels.
+    """
+    return start.get("capture") == "window" and bool(start.get("image"))
+
+
+def sample(image, overlay, main, start, probe=0.5, scale=None):
     """Sample the overlay centre and the canvas background beside it.
 
     A Wayland client does not know where the compositor placed its window, so
@@ -116,8 +130,12 @@ def sample(image, overlay, main, start, probe=0.5):
     probe column around the recorded rectangle for the longest run of pixels
     that differ from the canvas background and take its centre, so the capture
     is sampled where the compositor drew the overlay.
+
+    scale overrides the image-to-screen ratio for a capture of the window
+    alone, whose rectangles are already in image pixels.
     """
-    scale = screenshot_scale(image, start)
+    if scale is None:
+        scale = screenshot_scale(image, start)
     background = None
     overlay_rect = [overlay[0] * scale, overlay[1] * scale, overlay[2] * scale, overlay[3] * scale]
     for x_fraction, y_fraction in ((0.25, 0.30), (0.75, 0.30), (0.25, 0.70), (0.75, 0.70)):
@@ -172,6 +190,7 @@ def judge(states, platform, samples=None, pen=True):
         if "error" in by_state.get(name, {}):
             add(name, False, by_state[name]["error"])
     start = by_state.get("start", {})
+    window = window_capture(start)
     add("main window", start.get("visible"), "rect %s" % start.get("main"))
     tablet = by_state.get("tablet_result", {})
     pressure, tilt = tablet.get("pressure"), tablet.get("x_tilt")
@@ -199,7 +218,7 @@ def judge(states, platform, samples=None, pen=True):
     for state_name, rect_key, label in (("palette", "rect", "palette"),
                                         ("selection_bar", "button", "selection bar")):
         state = by_state.get(state_name, {})
-        overlay = state.get(rect_key)
+        overlay = state.get(rect_key + "_image" if window else rect_key)
         sampled = samples.get(state_name) or {}
         centre, background = sampled.get("center"), sampled.get("background")
         visible = state.get("visible")
@@ -214,16 +233,18 @@ def collect_samples(root, states):
     """Read the state screenshots next to states.jsonl and sample their pixels."""
     start = next((entry for entry in states if entry["state"] == "start"), {})
     main = start.get("main")
+    window = window_capture(start)
     samples = {}
     if not main:
         return samples
     for state_name, rect_key, probe in (("palette", "rect", 0.25), ("selection_bar", "button", 0.5)):
         path = os.path.join(root, state_name + ".png")
         state = next((entry for entry in states if entry["state"] == state_name), {})
-        overlay = state.get(rect_key)
+        overlay = state.get(rect_key + "_image" if window else rect_key)
         if overlay is None or not os.path.exists(path):
             continue
-        samples[state_name] = sample(read_png(path), overlay, main, start, probe)
+        samples[state_name] = sample(read_png(path), overlay, main, start, probe,
+                                     scale=1.0 if window else None)
     return samples
 
 

@@ -13,6 +13,11 @@ received: count, pressure, tilt ranges and receiving widget classes),
 popup (brush preset chooser), docker (Layers docker floating), window (a
 second main window), palette (popup palette over the canvas), selection_bar
 (selection actions panel over a rectangular selection), done.
+
+run-ui-check-windows.ps1 captures only the main window's client area and sets
+LIBREPAINT_UI_CHECK_CAPTURE=window. The start state then records the image
+size and the palette and selection bar rectangles in image pixels ("rect_image"
+and "button_image"), which check_ui.py samples without a screen scale.
 """
 
 import json
@@ -22,11 +27,11 @@ import time
 from krita import Extension, Krita, Selection
 
 try:
-    from PyQt6.QtCore import QEvent, QObject, QPointF, QTimer, Qt
+    from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QTimer, Qt
     from PyQt6.QtGui import QGuiApplication, QMouseEvent
     from PyQt6.QtWidgets import QApplication, QWidget
 except ImportError:  # PyQt5 builds
-    from PyQt5.QtCore import QEvent, QObject, QPointF, QTimer, Qt
+    from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QTimer, Qt
     from PyQt5.QtGui import QGuiApplication, QMouseEvent
     from PyQt5.QtWidgets import QApplication, QWidget
 
@@ -91,6 +96,7 @@ class WaylandCheck(Extension):
     def __init__(self, parent):
         super().__init__(parent)
         self.out = os.environ.get("LIBREPAINT_UI_CHECK_OUT")
+        self.capture = os.environ.get("LIBREPAINT_UI_CHECK_CAPTURE", "")
         self.steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
                       self.palette, self.selection_bar, self.done]
         self.recorder = TabletRecorder()
@@ -142,9 +148,31 @@ class WaylandCheck(Extension):
     def start(self):
         main = self.main_window()
         screen = QGuiApplication.primaryScreen().availableGeometry()
-        self.write("start", main=rect(main), visible=bool(main and main.isVisible()),
+        main_rect = rect(main)
+        image = None
+        if self.capture == "window" and main is not None:
+            image = self.image_size(main)
+            main_rect = [0, 0, image[0], image[1]]
+        self.write("start", main=main_rect, image=image, capture="window" if image else "",
+                   visible=bool(main and main.isVisible()),
                    maximized=bool(main and main.isMaximized()),
                    screen=[screen.x(), screen.y(), screen.width(), screen.height()])
+
+    def image_size(self, main):
+        ratio = main.devicePixelRatio()
+        return [int(round(main.width() * ratio)), int(round(main.height() * ratio))]
+
+    def rect_in_image(self, widget):
+        """The widget's rectangle in the window capture's pixels."""
+        main = self.main_window()
+        if widget is None or main is None:
+            return None
+        ratio = main.devicePixelRatio()
+        origin = main.mapToGlobal(QPoint(0, 0))
+        top_left = widget.mapToGlobal(widget.rect().topLeft())
+        return [int(round((top_left.x() - origin.x()) * ratio)),
+                int(round((top_left.y() - origin.y()) * ratio)),
+                int(round(widget.width() * ratio)), int(round(widget.height() * ratio))]
 
     def tablet(self):
         # A filter on the application sees every tablet event; an event a
@@ -205,7 +233,8 @@ class WaylandCheck(Extension):
                     buttons, Qt.KeyboardModifier.NoModifier))
             self.pump(500)
         self.write("palette", found=palette is not None,
-                   visible=bool(palette and palette.isVisible()), rect=rect(palette))
+                   visible=bool(palette and palette.isVisible()), rect=rect(palette),
+                   rect_image=self.rect_in_image(palette))
 
     def selection_bar(self):
         main = self.first_window()
@@ -230,7 +259,7 @@ class WaylandCheck(Extension):
                    if widget.objectName() == "select-all" and widget.isVisible()]
         button = buttons[0] if buttons else None
         self.write("selection_bar", button=rect(button), visible=bool(button and button.isVisible()),
-                   buttons=len(buttons))
+                   buttons=len(buttons), button_image=self.rect_in_image(button))
 
     def done(self):
         for action in self.restore_actions:
