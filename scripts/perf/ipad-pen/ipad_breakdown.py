@@ -299,8 +299,13 @@ def chain_for(kind):
     return INK_CHAIN if kind == "ink" else HOVER_CHAIN
 
 
-def run_breakdown(directory):
-    """Per-run hover and ink metrics, interval medians and P95 values."""
+def run_breakdown(directory, exclude_frames=None):
+    """Per-run hover and ink metrics, interval medians and P95 values.
+
+    exclude_frames holds captured frame times whose samples are left out; the
+    display after a capture drop is one such frame.
+    """
+    excluded = exclude_frames or set()
     probe = os.path.join(directory, "probe.csv")
     if not os.path.exists(probe):
         raise SystemExit("%s: probe.csv is required" % directory)
@@ -323,7 +328,7 @@ def run_breakdown(directory):
     display_after_wait = []
     for sample in samples:
         kind, display_ns, input_ns = sample[0], sample[1], sample[2]
-        if kind not in collected:
+        if kind not in collected or display_ns in excluded:
             continue
         chain = chain_for(kind)
         latencies[kind].append((display_ns - input_ns) / 1e6)

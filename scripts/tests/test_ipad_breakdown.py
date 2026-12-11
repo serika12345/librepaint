@@ -91,13 +91,13 @@ def samples(count=20):
     return result
 
 
-def breakdown(offsets, frame_times=None):
+def breakdown(offsets, frame_times=None, exclude_frames=None):
     directory = tempfile.mkdtemp()
     write_clock(directory)
     write_probe(directory, offsets)
     with mock.patch.object(ipad_breakdown.capture_analyze, "frame_samples",
                            return_value=(frame_times, None, None, samples())):
-        return ipad_breakdown.run_breakdown(directory)
+        return ipad_breakdown.run_breakdown(directory, exclude_frames)
 
 
 FULL_OFFSETS = {
@@ -376,6 +376,15 @@ class SyntheticRunTest(unittest.TestCase):
             self.assertEqual(values[key]["n"], 20)
         self.assertAlmostEqual(run["clock"]["probe_shift_ms"],
                                PROBE_SHIFT_NS / 1e6, places=3)
+
+    def test_excluded_frames_leave_their_samples_out(self):
+        frame = samples()[2][1]
+        run = breakdown(FULL_OFFSETS, exclude_frames={frame})
+        self.assertEqual(run["metrics"]["ink.input_to_capture"]["n"], 19)
+        self.assertEqual(
+            run["intervals"]["ink"]["input_to_ios_pencil_sample"]["n"], 19)
+        self.assertEqual(
+            run["intervals"]["ink"]["frame_swapped_to_display"]["n"], 19)
 
     def test_run_without_stroke_paint_reports_unrecorded(self):
         offsets = dict(FULL_OFFSETS)
