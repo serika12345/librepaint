@@ -71,7 +71,7 @@ public static class PenInject
     const uint POINTER_FEEDBACK_DEFAULT = 1;
     const uint FLAG_INRANGE = 0x2, FLAG_INCONTACT = 0x4, FLAG_FIRSTBUTTON = 0x10;
     const uint FLAG_DOWN = 0x10000, FLAG_UPDATE = 0x20000, FLAG_UP = 0x40000;
-    const uint PEN_MASK_PRESSURE = 0x1;
+    const uint PEN_MASK_PRESSURE = 0x1, PEN_MASK_TILT_X = 0x4, PEN_MASK_TILT_Y = 0x8;
     const int SW_MAXIMIZE = 3;
     static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
 
@@ -126,6 +126,12 @@ public static class PenInject
 
     static void Inject(string phase, uint flags, int x, int y, uint pressure, uint pointerId)
     {
+        Inject(phase, flags, x, y, pressure, 0, 0, PEN_MASK_PRESSURE, pointerId);
+    }
+
+    static void Inject(string phase, uint flags, int x, int y, uint pressure, int tiltX, int tiltY,
+                       uint mask, uint pointerId)
+    {
         var info = new POINTER_TYPE_INFO[1];
         info[0].type = PT_PEN;
         info[0].penInfo.pointerInfo.pointerType = PT_PEN;
@@ -134,12 +140,15 @@ public static class PenInject
         info[0].penInfo.pointerInfo.pointerFlags = flags;
         info[0].penInfo.pointerInfo.ptPixelLocation.X = x;
         info[0].penInfo.pointerInfo.ptPixelLocation.Y = y;
-        info[0].penInfo.penMask = PEN_MASK_PRESSURE;
+        info[0].penInfo.penMask = mask;
         info[0].penInfo.pressure = pressure;
+        info[0].penInfo.tiltX = tiltX;
+        info[0].penInfo.tiltY = tiltY;
         long before = Stopwatch.GetTimestamp();
         bool ok = InjectSyntheticPointerInput(device, info, 1);
         int error = ok ? 0 : Marshal.GetLastWin32Error();
-        log.AppendFormat("{0},{1},{2},{3},{4},{5},{6},{7}\n", before, phase, flags, x, y, pressure, ok ? 1 : 0, error);
+        log.AppendFormat("{0},{1},{2},{3},{4},{5},{6},{7},{8},{9}\n", before, phase, flags, x, y, pressure,
+                         tiltX, tiltY, ok ? 1 : 0, error);
     }
 
     // Sleeps until the QPC deadline: coarse sleep, then spin for the last 1.5 ms.
@@ -161,7 +170,7 @@ public static class PenInject
         SetThreadExecutionState(0x80000000u | 0x2u | 0x1u); // ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
         log = new StringBuilder();
         log.AppendFormat("# frequency={0}\n", Stopwatch.Frequency);
-        log.Append("qpc,phase,flags,x,y,pressure,ok,error\n");
+        log.Append("qpc,phase,flags,x,y,pressure,tilt_x,tilt_y,ok,error\n");
 
         if (hwnd != IntPtr.Zero)
         {
@@ -233,5 +242,61 @@ public static class PenInject
             File.WriteAllText(outPath, log.ToString());
         }
         return 0;
+    }
+
+    // Draws one stroke for the UI check: pressure rises from 0.1 to 1.0 and
+    // x tilt from -30 to +30 degrees, so the check sees the ranges a real pen
+    // produces. Returns the foreground facts, or an error message.
+    public static string CheckStroke(IntPtr hwnd, string outPath)
+    {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        SetThreadExecutionState(0x80000000u | 0x2u | 0x1u);
+        log = new StringBuilder();
+        log.AppendFormat("# frequency={0}\n", Stopwatch.Frequency);
+        log.Append("qpc,phase,flags,x,y,pressure,tilt_x,tilt_y,ok,error\n");
+        ShowWindow(hwnd, SW_MAXIMIZE);
+        SetForegroundWindow(hwnd);
+        Thread.Sleep(500);
+        string foreground = EnsureForeground(hwnd);
+        RECT rect;
+        POINT origin = new POINT();
+        if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin))
+            return "cannot read the target window's client area";
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        log.AppendFormat("# client={0},{1},{2},{3}\n", origin.X, origin.Y, width, height);
+        device = CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT);
+        if (device == IntPtr.Zero)
+            return "CreateSyntheticPointerDevice failed: " + Marshal.GetLastWin32Error();
+        timeBeginPeriod(1);
+        try
+        {
+            const int samples = 180;
+            const double rateHz = 240;
+            long period = (long)(Stopwatch.Frequency / rateHz);
+            long next = Stopwatch.GetTimestamp();
+            double y = origin.Y + 0.5 * height;
+            double x0 = origin.X + 0.2 * width, x1 = origin.X + 0.8 * width;
+            uint mask = PEN_MASK_PRESSURE | PEN_MASK_TILT_X | PEN_MASK_TILT_Y;
+            Inject("hover", FLAG_INRANGE | FLAG_UPDATE, (int)Math.Round(x0), (int)Math.Round(y), 0, 0, 0, mask, 0);
+            for (int i = 0; i <= samples; i++)
+            {
+                double u = (double)i / samples;
+                int x = (int)Math.Round(x0 + (x1 - x0) * u);
+                uint pressure = (uint)Math.Round(1024 * (0.1 + 0.9 * Math.Sin(Math.PI * u)));
+                int tiltX = (int)Math.Round(-30 + 60 * u);
+                uint flags = FLAG_INRANGE | FLAG_INCONTACT | FLAG_FIRSTBUTTON | (i == 0 ? FLAG_DOWN : FLAG_UPDATE);
+                WaitUntil(next); next += period;
+                Inject("stroke", flags, x, (int)Math.Round(y), pressure, tiltX, 0, mask, 0);
+            }
+            WaitUntil(next); next += period;
+            Inject("up", FLAG_INRANGE | FLAG_UP, (int)Math.Round(x1), (int)Math.Round(y), 0, 0, 0, mask, 0);
+        }
+        finally
+        {
+            timeEndPeriod(1);
+            DestroySyntheticPointerDevice(device);
+            File.WriteAllText(outPath, log.ToString());
+        }
+        return foreground;
     }
 }

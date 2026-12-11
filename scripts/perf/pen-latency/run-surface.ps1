@@ -50,6 +50,15 @@ $status = Join-Path $here 'status.txt'
 $script:runStatus = $null
 Set-Content -Path $status -Value 'starting'
 
+# run-ui-check-windows.sh starts the UI check through this same scheduled task,
+# so the check also runs in the logged-on interactive desktop. The marker file
+# exists only for the run that the tool starts, and the tool removes it.
+$uiCheckRequest = Join-Path $here 'ui-check-request.json'
+if (Test-Path -LiteralPath $uiCheckRequest) {
+    & (Join-Path $here 'ui-check-windows.ps1')
+    exit 0
+}
+
 function Log([string]$text) {
     Add-Content -Path $status -Value $text
     # Keep each run's own progress: the next run overwrites the shared
