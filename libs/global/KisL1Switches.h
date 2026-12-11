@@ -86,6 +86,12 @@ KRITAGLOBAL_EXPORT bool androidUnbufferedInput();
 /// vertical blank. Removal condition: remove in L4 after the result shows on
 /// every OS.
 KRITAGLOBAL_EXPORT bool androidLatchGate();
+/// Android front buffer probe (LIBREPAINT_ANDROID_FRONT_BUFFER_PROBE): 1
+/// records the canvas surface's EGL config, its mutable render buffer bit and
+/// the single buffer switch in the latency probe; unset keeps the diagnostic
+/// off. Removal condition: remove after the andfront5 result shows whether
+/// the canvas can draw into a single buffered surface on Android.
+KRITAGLOBAL_EXPORT bool androidFrontBufferProbe();
 /// Canvas surface (LIBREPAINT_CANVAS_CHILD_WINDOW): 0 selects the
 /// QOpenGLWidget canvas, 1 the native child window canvas on every platform,
 /// -1 keeps the platform default. Removal condition: remove when the child
@@ -120,6 +126,7 @@ KRITAGLOBAL_EXPORT int readAndroidFrameRate();
 KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();
 KRITAGLOBAL_EXPORT bool readAndroidUnbufferedInput();
 KRITAGLOBAL_EXPORT bool readAndroidLatchGate();
+KRITAGLOBAL_EXPORT bool readAndroidFrontBufferProbe();
 KRITAGLOBAL_EXPORT int readCanvasChildWindow();
 KRITAGLOBAL_EXPORT bool readFreezeWidgetsInStroke();
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName,

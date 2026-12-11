@@ -112,6 +112,12 @@ bool readAndroidLatchGate()
     return qgetenv("LIBREPAINT_ANDROID_LATCH_GATE").trimmed().toLower() != "0";
 }
 
+bool readAndroidFrontBufferProbe()
+{
+    if (!isSet("LIBREPAINT_ANDROID_FRONT_BUFFER_PROBE")) return false;
+    return integerValue("LIBREPAINT_ANDROID_FRONT_BUFFER_PROBE", 0) == 1;
+}
+
 int readCanvasChildWindow()
 {
     if (!isSet("LIBREPAINT_CANVAS_CHILD_WINDOW")) return -1;
@@ -207,6 +213,12 @@ bool androidUnbufferedInput()
 bool androidLatchGate()
 {
     static const bool value = Detail::readAndroidLatchGate();
+    return value;
+}
+
+bool androidFrontBufferProbe()
+{
+    static const bool value = Detail::readAndroidFrontBufferProbe();
     return value;
 }
 
