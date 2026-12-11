@@ -7,21 +7,21 @@ clock-*.json calibrations that scripts/perf/ipad-pen/run-ipad.sh writes. For
 every captured ink and hover frame the script follows the probe marks that
 produced the displayed content:
 
-    input -> ios_pencil_sample -> qt_tablet_move -> stroke_paint
-          -> projection_update -> frame_swapped -> display
+    input -> ios_pencil_sample -> ios_pencil_receipt -> qt_tablet_move
+          -> stroke_paint -> projection_update -> frame_swapped -> display
 
 input is the time the injected pen reached the displayed position (the
 capture analyzer's crossing of inject.csv) and display is the captured
-frame_ns. Hover frames pass through outline_request instead of stroke_paint
+frame_ns. ios_pencil_sample is the touch timestamp in the row's extra column
+and ios_pencil_receipt is the row's first column, the time the probe recorded
+the touch. Hover frames pass through outline_request instead of stroke_paint
 and projection_update.
 
 The iPad and the Mac keep separate clocks. clock-*.json maps the iOS uptime of
-UITouch.timestamp and CADisplayLink to the Mac clock. The probe's own clock
-(std::chrono::steady_clock) is not that uptime: it also counts the time the
-device spent asleep. ios_pencil_sample rows carry the sample's iOS uptime in
-extra, so the difference between that value and the row's probe time gives the
-shift between the two clocks. The largest difference is the row with the
-smallest dispatch delay, so it is the closest estimate of the shift.
+UITouch.timestamp and CADisplayLink to the Mac clock. On iOS the probe records
+CLOCK_UPTIME_RAW, the same uptime, so a probe mark is already on the iOS clock
+and no shift is applied. ios_pencil_sample rows carry the sample's iOS uptime
+in extra as well, so the row's probe time can be matched to that value.
 
 An interval whose marks are missing from probe.csv is reported as "記録なし"
 (not recorded) instead of being inferred.
@@ -75,10 +75,10 @@ PROBE_FREQUENCY = 1_000_000_000
 PROBE_MARKERS = ("qt_tablet_move", "stroke_paint", "projection_update",
                  "outline_request", "frame_swapped",
                  "canvas_about_to_compose")
-INK_CHAIN = ("ios_pencil_sample", "qt_tablet_move", "stroke_paint",
-             "projection_update", "frame_swapped")
-HOVER_CHAIN = ("ios_pencil_sample", "qt_tablet_move", "outline_request",
-               "frame_swapped")
+INK_CHAIN = ("ios_pencil_sample", "ios_pencil_receipt", "qt_tablet_move",
+             "stroke_paint", "projection_update", "frame_swapped")
+HOVER_CHAIN = ("ios_pencil_sample", "ios_pencil_receipt", "qt_tablet_move",
+               "outline_request", "frame_swapped")
 # Marks between projection_update and frame_swapped, in the order probe.csv
 # records them. projection_update hands the update to the canvas, and the
 # upload that follows takes the canvas context (gl_make_current), creates the
@@ -142,39 +142,33 @@ def offset_at(calibration, time_s):
     return int(round(offset0 + slope * (time_s - t0)))
 
 
-def probe_shift(events):
-    """iOS time minus probe time, in nanoseconds, or None without samples.
-
-    A touch is timestamped by the system before Qt records the mark, so the
-    difference of a row is the shift minus the dispatch delay. The largest
-    value has the smallest delay.
-    """
-    rows = events.get("ios_pencil_sample", [])
-    if not rows:
-        return None
-    return max(entry[3] * 1000 - entry[0] for entry in rows)
-
-
 def ios_pencil_sample_to_mac(extra_us, calibration):
     return int(extra_us) * 1000 + offset_at(calibration, int(extra_us) / 1e6)
 
 
-def probe_time_to_mac(time_ns, shift, calibration):
-    ios_ns = time_ns + shift
-    return ios_ns + offset_at(calibration, ios_ns / 1e9)
+def probe_time_to_mac(time_ns, calibration):
+    return time_ns + offset_at(calibration, time_ns / 1e9)
 
 
-def mark_series(events, calibration, shift):
-    """Every chain mark on the Mac clock; empty when the clocks are unknown."""
-    if calibration is None or shift is None:
+def mark_series(events, calibration):
+    """Every chain mark on the Mac clock; empty without a calibration.
+
+    A sample row gives two marks: its extra column is the touch timestamp and
+    its first column is the receipt. Both lists are ordered by the touch
+    timestamp, so an index picks the receipt of the same row.
+    """
+    if calibration is None:
         return {}
     series = {}
     for name in tuple(PROBE_MARKERS) + tuple(FINE_MARKERS):
-        series[name] = sorted(probe_time_to_mac(entry[0], shift, calibration)
+        series[name] = sorted(probe_time_to_mac(entry[0], calibration)
                               for entry in events.get(name, []))
-    series["ios_pencil_sample"] = sorted(
-        ios_pencil_sample_to_mac(entry[3], calibration)
-        for entry in events.get("ios_pencil_sample", []))
+    rows = sorted(events.get("ios_pencil_sample", []),
+                  key=lambda entry: entry[3])
+    series["ios_pencil_sample"] = [
+        ios_pencil_sample_to_mac(entry[3], calibration) for entry in rows]
+    series["ios_pencil_receipt"] = [
+        probe_time_to_mac(entry[0], calibration) for entry in rows]
     return series
 
 
@@ -193,12 +187,24 @@ def frame_marks(series, chain, input_ns, display_ns):
     marks = {"input": input_ns}
     cursor = input_ns
     for name in chain:
+        if name == "ios_pencil_receipt":
+            continue
         times = series.get(name, [])
         index = bisect.bisect_left(times, cursor)
-        if (index < len(times) and times[index] - cursor <= limit
+        if not (index < len(times) and times[index] - cursor <= limit
                 and times[index] <= display_ns):
-            marks[name] = times[index]
-            cursor = times[index]
+            continue
+        marks[name] = times[index]
+        cursor = times[index]
+        if name != "ios_pencil_sample":
+            continue
+        # The receipt is the first column of the same row, at the same index
+        # because both lists are ordered by the touch timestamp.
+        receipts = series.get("ios_pencil_receipt", [])
+        if (index < len(receipts) and receipts[index] - cursor <= limit
+                and receipts[index] <= display_ns):
+            marks["ios_pencil_receipt"] = receipts[index]
+            cursor = receipts[index]
     return marks
 
 
@@ -240,11 +246,7 @@ def batching(events):
     """Dispatch statistics of the ios_pencil_sample rows of one run."""
     rows = events.get("ios_pencil_sample", [])
     moves = [entry[0] for entry in events.get("qt_tablet_move", [])]
-    shift = probe_shift(events)
-    ages = []
-    if shift is not None:
-        ages = [(entry[0] - (entry[3] * 1000 - shift)) / 1e6
-                for entry in rows]
+    ages = [(entry[0] - entry[3] * 1000) / 1e6 for entry in rows]
     groups = []
     for entry in rows:
         if groups and entry[0] - groups[-1][-1][0] <= DISPATCH_GAP_NS:
@@ -313,8 +315,7 @@ def run_breakdown(directory, exclude_frames=None):
     if frequency != PROBE_FREQUENCY:
         raise SystemExit("%s: probe.csv must use the 1 GHz clock" % directory)
     calibration = load_calibration(directory)
-    shift = probe_shift(events)
-    series = mark_series(events, calibration, shift)
+    series = mark_series(events, calibration)
     frame_times, _, _, samples = capture_analyze.frame_samples(directory)
 
     latencies = {"hover": [], "ink": []}
@@ -376,11 +377,10 @@ def run_breakdown(directory, exclude_frames=None):
         "directory": directory,
         "name": os.path.basename(os.path.normpath(directory)),
         "frequency": frequency,
-        "clock": None if calibration is None or shift is None else {
+        "clock": None if calibration is None else {
             "offset_t0_s": calibration[0],
             "offset_ns": calibration[1],
             "slope_ns_per_s": calibration[2],
-            "probe_shift_ms": shift / 1e6,
         },
         "metrics": {kind + ".input_to_capture": analyze.describe(values)
                     for kind, values in latencies.items()},
@@ -568,9 +568,8 @@ def format_report(summary):
         if clock is None:
             lines.append("  clock 記録なし")
         else:
-            lines.append("  clock offset %.3f s slope %.1f ns/s probe shift %.3f s" % (
-                clock["offset_ns"] / 1e9, clock["slope_ns_per_s"],
-                clock["probe_shift_ms"] / 1e3))
+            lines.append("  clock offset %.3f s slope %.1f ns/s" % (
+                clock["offset_ns"] / 1e9, clock["slope_ns_per_s"]))
         lines.append("  hover input_to_capture n=%d p50=%s p95=%s" % (
             hover.get("n", 0), format_value(hover.get("p50")),
             format_value(hover.get("p95"))))

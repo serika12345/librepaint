@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Contract of scripts/perf/ipad-pen/ipad_breakdown.py.
 
-The iPad breakdown maps the probe clock of the iPad through the iOS uptime
-that ios_pencil_sample rows carry and the flash calibration of the Mac clock.
-These tests replay a synthetic run with known interval times and check that the
-six ink intervals come back unchanged, that a missing mark is reported as
-unrecorded, that the clock shift uses the row with the smallest dispatch
-delay, and that a run without the OpenGL canvas exits with status 1.
+The iPad breakdown maps the probe clock of the iPad through the flash
+calibration of the Mac clock. On iOS the probe records the same uptime as
+UITouch.timestamp, so a probe mark is already on the iOS clock. These tests
+replay a synthetic run with known interval times and check that the six ink
+intervals come back unchanged, that a missing mark is reported as unrecorded,
+that a probe mark is calibrated without a shift, and that a run without the
+OpenGL canvas exits with status 1.
 """
 
 import importlib.util
@@ -31,9 +32,6 @@ def load(name, path):
 ipad_breakdown = load("ipad_breakdown", os.path.join(IPAD, "ipad_breakdown.py"))
 
 OFFSET_NS = 2_000_000_000_000
-# iOS time minus probe time. The probe clock counts the device's sleep, so it
-# is ahead of the iOS uptime.
-PROBE_SHIFT_NS = -500_000_000_000
 BASE_MAC_NS = 5_000_000_000_000
 FRAME_NS = 20_000_000
 DISPLAY_NS = 38_000_000
@@ -47,20 +45,28 @@ def write_clock(directory):
 
 
 def write_probe(directory, offsets):
-    """Write chain marks at fixed offsets from each frame's input time."""
+    """Write chain marks at fixed offsets from each frame's input time.
+
+    The probe records the iOS uptime, so a mark's probe time is the Mac time
+    minus the calibration offset. A sample row is recorded at its receipt
+    offset and carries its touch timestamp in extra, so the touch precedes the
+    receipt by the dispatch delay.
+    """
     rows = []
     count = 20
+    receipt_delta = offsets["ios_pencil_receipt"]
     for index in range(count):
         input_ns = BASE_MAC_NS + index * FRAME_NS
         for name, delta in offsets.items():
-            mac_ns = input_ns + delta
+            if name == "ios_pencil_receipt":
+                continue
             if name == "ios_pencil_sample":
-                extra_us = (mac_ns - OFFSET_NS) // 1000
-                ios_ns = extra_us * 1000
-                probe_ns = ios_ns - PROBE_SHIFT_NS
+                probe_ns = input_ns + receipt_delta - OFFSET_NS
+                extra_us = (input_ns + delta - OFFSET_NS) // 1000
             else:
-                probe_ns = mac_ns - OFFSET_NS - PROBE_SHIFT_NS
-            rows.append((probe_ns, name, extra_us if name == "ios_pencil_sample" else 0))
+                probe_ns = input_ns + delta - OFFSET_NS
+                extra_us = 0
+            rows.append((probe_ns, name, extra_us))
     rows.sort()
     with open(os.path.join(directory, "probe.csv"), "w", encoding="utf-8") as handle:
         handle.write("# frequency=1000000000\n")
@@ -102,6 +108,7 @@ def breakdown(offsets, frame_times=None, exclude_frames=None):
 
 FULL_OFFSETS = {
     "ios_pencil_sample": 2_000_000,
+    "ios_pencil_receipt": 6_000_000,
     "qt_tablet_move": 7_000_000,
     "stroke_paint": 8_000_000,
     "projection_update": 9_500_000,
@@ -127,24 +134,39 @@ class FrameIntervalsTest(unittest.TestCase):
     def setUp(self):
         self.series = {
             "ios_pencil_sample": [102_000_000],
+            "ios_pencil_receipt": [103_000_000],
             "qt_tablet_move": [107_000_000],
             "stroke_paint": [108_000_000],
             "projection_update": [109_500_000],
             "frame_swapped": [116_000_000],
         }
 
-    def test_six_intervals_are_measured(self):
+    def test_seven_intervals_are_measured(self):
         values = ipad_breakdown.frame_intervals(
             self.series, ipad_breakdown.INK_CHAIN, 100_000_000, 138_000_000)
         expected = {
             "input_to_ios_pencil_sample": 2.0,
-            "ios_pencil_sample_to_qt_tablet_move": 5.0,
+            "ios_pencil_sample_to_ios_pencil_receipt": 1.0,
+            "ios_pencil_receipt_to_qt_tablet_move": 4.0,
             "qt_tablet_move_to_stroke_paint": 1.0,
             "stroke_paint_to_projection_update": 1.5,
             "projection_update_to_frame_swapped": 6.5,
             "frame_swapped_to_display": 22.0,
         }
         self.assertEqual(values, expected)
+
+    def test_receipt_comes_from_the_same_row_as_the_touch(self):
+        # The second row is recorded before the first one's receipt. A search
+        # for the first receipt after the touch would pick 104 ms.
+        series = dict(self.series,
+                      ios_pencil_sample=[100_000_000, 102_000_000],
+                      ios_pencil_receipt=[116_000_000, 104_000_000],
+                      qt_tablet_move=[117_000_000])
+        values = ipad_breakdown.frame_intervals(
+            series, ipad_breakdown.INK_CHAIN, 100_000_000, 138_000_000)
+        self.assertEqual(values["ios_pencil_sample_to_ios_pencil_receipt"],
+                         16.0)
+        self.assertEqual(values["ios_pencil_receipt_to_qt_tablet_move"], 1.0)
 
     def test_missing_mark_leaves_its_intervals_unrecorded(self):
         del self.series["stroke_paint"]
@@ -165,11 +187,14 @@ class FrameIntervalsTest(unittest.TestCase):
         self.series["qt_tablet_move"] = [400_000_000]
         values = ipad_breakdown.frame_intervals(
             self.series, ipad_breakdown.INK_CHAIN, 100_000_000, 500_000_000)
-        self.assertIsNone(values["ios_pencil_sample_to_qt_tablet_move"])
+        self.assertIsNone(values["ios_pencil_receipt_to_qt_tablet_move"])
+        self.assertEqual(values["ios_pencil_sample_to_ios_pencil_receipt"], 1.0)
 
     def test_hover_chain_passes_through_outline_request(self):
         values = ipad_breakdown.frame_intervals(
-            {"ios_pencil_sample": [102_000_000], "qt_tablet_move": [107_000_000],
+            {"ios_pencil_sample": [102_000_000],
+             "ios_pencil_receipt": [103_000_000],
+             "qt_tablet_move": [107_000_000],
              "outline_request": [108_000_000], "frame_swapped": [116_000_000]},
             ipad_breakdown.HOVER_CHAIN, 100_000_000, 138_000_000)
         self.assertEqual(values["qt_tablet_move_to_outline_request"], 1.0)
@@ -182,17 +207,23 @@ class ClockTest(unittest.TestCase):
         self.assertEqual(ipad_breakdown.offset_at(calibration, 1050.0),
                          OFFSET_NS + 50_000)
 
-    def test_shift_takes_the_row_with_the_smallest_delay(self):
-        # The same touch timestamp is marked later in the second row, so the
-        # first row has the smaller dispatch delay.
-        events = {"ios_pencil_sample": [
-            (1_000_000_000, 0.0, 0.0, 1_500_004),
-            (1_000_040_000, 0.0, 0.0, 1_500_004),
-        ]}
-        self.assertEqual(ipad_breakdown.probe_shift(events), 500_004_000)
+    def test_probe_time_is_calibrated_as_ios_time(self):
+        calibration = (900.0, OFFSET_NS, 0.0)
+        events = {"qt_tablet_move": [(1_000_000_000, 0.0, 0.0, 0)]}
+        series = ipad_breakdown.mark_series(events, calibration)
+        self.assertEqual(series["qt_tablet_move"],
+                         [1_000_000_000 + OFFSET_NS])
 
-    def test_no_samples_means_no_shift(self):
-        self.assertIsNone(ipad_breakdown.probe_shift({}))
+    def test_sample_time_comes_from_its_extra_column(self):
+        calibration = (900.0, OFFSET_NS, 0.0)
+        events = {"ios_pencil_sample": [(1_000_000_000, 0.0, 0.0, 999_000)]}
+        series = ipad_breakdown.mark_series(events, calibration)
+        self.assertEqual(series["ios_pencil_sample"],
+                         [999_000_000 + OFFSET_NS])
+
+    def test_no_calibration_means_no_series(self):
+        events = {"qt_tablet_move": [(1_000_000_000, 0.0, 0.0, 0)]}
+        self.assertEqual(ipad_breakdown.mark_series(events, None), {})
 
     def test_calibration_reads_both_points(self):
         directory = tempfile.mkdtemp()
@@ -252,18 +283,18 @@ class FineIntervalTest(unittest.TestCase):
 
 
 class BatchingTest(unittest.TestCase):
-    def dispatch(self, probe_ns, ios_ns_list):
-        return [(probe_ns + index * 1000, 0.0, 0.0, ios_ns // 1000)
-                for index, ios_ns in enumerate(ios_ns_list)]
+    def dispatch(self, probe_ns, ages_us):
+        """Rows whose iOS timestamp is the given age before the probe time."""
+        return [(probe_ns + index * 1000, 0.0, 0.0,
+                 (probe_ns + index * 1000) // 1000 - age)
+                for index, age in enumerate(ages_us)]
 
     def test_samples_per_dispatch_and_move_interval(self):
         first = 1_000_000_000_000
         rows = []
-        rows += self.dispatch(first, [500_000_000_000, 499_995_833_000])
-        rows += self.dispatch(first + 8_400_000,
-                              [500_008_400_000, 500_004_233_000])
-        rows += self.dispatch(first + 16_800_000,
-                              [500_016_800_000, 500_012_633_000])
+        rows += self.dispatch(first, [1000, 3168])
+        rows += self.dispatch(first + 8_400_000, [1000, 3168])
+        rows += self.dispatch(first + 16_800_000, [1000, 3168])
         events = {
             "ios_pencil_sample": rows,
             "qt_tablet_move": [(first + 4_000_000, 0.0, 0.0, 0),
@@ -359,12 +390,13 @@ class AnomalyTest(unittest.TestCase):
 
 
 class SyntheticRunTest(unittest.TestCase):
-    def test_run_measures_the_six_intervals(self):
+    def test_run_measures_the_seven_intervals(self):
         run = breakdown(FULL_OFFSETS)
         values = run["intervals"]["ink"]
         expected = {
             "input_to_ios_pencil_sample": 2.0,
-            "ios_pencil_sample_to_qt_tablet_move": 5.0,
+            "ios_pencil_sample_to_ios_pencil_receipt": 4.0,
+            "ios_pencil_receipt_to_qt_tablet_move": 1.0,
             "qt_tablet_move_to_stroke_paint": 1.0,
             "stroke_paint_to_projection_update": 1.5,
             "projection_update_to_frame_swapped": 6.5,
@@ -374,8 +406,9 @@ class SyntheticRunTest(unittest.TestCase):
             self.assertAlmostEqual(values[key]["median_ms"], value, places=3,
                                    msg=key)
             self.assertEqual(values[key]["n"], 20)
-        self.assertAlmostEqual(run["clock"]["probe_shift_ms"],
-                               PROBE_SHIFT_NS / 1e6, places=3)
+        self.assertEqual(run["clock"]["offset_ns"], OFFSET_NS)
+        report = ipad_breakdown.format_report(ipad_breakdown.summarize([run]))
+        self.assertNotIn("probe shift", report)
 
     def test_excluded_frames_leave_their_samples_out(self):
         frame = samples()[2][1]
