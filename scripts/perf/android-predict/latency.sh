@@ -252,6 +252,9 @@ start_app() {
     # process environment. The display path experiments are read there.
     local item
     for item in "${slot_env[@]}"; do
+        # An empty value turns the variable off (unset), and adb shell drops an
+        # empty argument, so the switch is left out of the intent.
+        [[ "${item#*=}" == "" ]] && continue
         extras+=(--es "${item%%=*}" "${item#*=}")
     done
     "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \
