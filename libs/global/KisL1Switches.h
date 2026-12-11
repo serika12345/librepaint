@@ -69,6 +69,16 @@ KRITAGLOBAL_EXPORT int framePacingMarginUs();
 /// on its timer. The switch compares the two behaviours on one build.
 /// Removal condition: as framePacing().
 KRITAGLOBAL_EXPORT bool framePacingEagerStroke();
+/// Canvas surface (LIBREPAINT_CANVAS_CHILD_WINDOW): 0 selects the
+/// QOpenGLWidget canvas, 1 the native child window canvas on every platform,
+/// -1 keeps the platform default. Removal condition: remove when the child
+/// window canvas is the default on the platforms it is measured on and the
+/// QOpenGLWidget path is deleted.
+KRITAGLOBAL_EXPORT int canvasChildWindow();
+/// True when the child window canvas is selected on the named platform. The
+/// platform default is the child window canvas on Linux Wayland and the
+/// QOpenGLWidget canvas elsewhere; canvasChildWindow() overrides it.
+KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName);
 
 namespace Detail
 {
@@ -95,6 +105,9 @@ KRITAGLOBAL_EXPORT int readFramePacingMarginUs();
 /// The contract test uses this form to check every accepted form in one
 /// process.
 KRITAGLOBAL_EXPORT bool readFramePacingEagerStroke();
+KRITAGLOBAL_EXPORT int readCanvasChildWindow();
+KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName,
+                                             int switchValue);
 }
 }
 
