@@ -178,6 +178,9 @@ public:
 
 #include "events/KisLongPressEventFilter.h"
 #include "events/KisWidgetPaintLogFilter.h"
+#include "ui/orchestration/KisStrokeWidgetFreezer.h"
+
+#include <KisL1Switches.h>
 
 #include <dialogs/KisAsyncAnimationFramesSaveDialog.h>
 #include "document/kis_file_layer.h"
@@ -707,6 +710,11 @@ bool KisApplication::start(const KisApplicationArguments &args)
     // Widget paint logging for latency investigation builds.
     if (auto *paintLogFilter = KisWidgetPaintLogFilter::createFromEnvironment(this)) {
         installEventFilter(paintLogFilter);
+    }
+
+    // Stroke widget freeze for latency investigation builds.
+    if (KisL1Switches::freezeWidgetsInStroke()) {
+        new KisStrokeWidgetFreezer(this);
     }
 
     // Create a new image, if needed

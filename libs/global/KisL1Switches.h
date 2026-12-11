@@ -96,6 +96,12 @@ KRITAGLOBAL_EXPORT int canvasChildWindow();
 /// platform default is the child window canvas on Android and the
 /// QOpenGLWidget canvas elsewhere; canvasChildWindow() overrides it.
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName);
+/// Stops the updates of the status bar and docks of the main windows while a
+/// stroke runs (LIBREPAINT_STROKE_FREEZE_WIDGETS): 1 turns the freeze on, and
+/// unset or another value keeps the normal behaviour. Removal condition:
+/// remove after the andfreeze1 result decides whether the widget updates
+/// cause the stroke stalls.
+KRITAGLOBAL_EXPORT bool freezeWidgetsInStroke();
 
 namespace Detail
 {
@@ -115,6 +121,7 @@ KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();
 KRITAGLOBAL_EXPORT bool readAndroidUnbufferedInput();
 KRITAGLOBAL_EXPORT bool readAndroidLatchGate();
 KRITAGLOBAL_EXPORT int readCanvasChildWindow();
+KRITAGLOBAL_EXPORT bool readFreezeWidgetsInStroke();
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName,
                                              int switchValue);
 }

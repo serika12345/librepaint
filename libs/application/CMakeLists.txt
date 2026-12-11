@@ -117,6 +117,8 @@ set(kritaapplicationui_LIB_SRCS
     ui/orchestration/KisQtWidgetsTweaker.h
     ui/orchestration/KisResourceServerProvider.cpp
     ui/orchestration/KisResourceServerProvider.h
+    ui/orchestration/KisStrokeWidgetFreezer.cpp
+    ui/orchestration/KisStrokeWidgetFreezer.h
     ui/orchestration/kis_action.cpp
     ui/orchestration/kis_action.h
     ui/orchestration/kis_action_manager.cpp

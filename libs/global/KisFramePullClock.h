@@ -47,6 +47,8 @@ Q_SIGNALS:
     void pullRequested();
     /// The number of active strokes went from zero to one.
     void strokesBecameActive();
+    /// The number of active strokes went from one to zero.
+    void strokesBecameInactive();
 
 private:
     KisFramePullClock() = default;

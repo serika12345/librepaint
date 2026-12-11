@@ -119,6 +119,12 @@ int readCanvasChildWindow()
     return value == 0 || value == 1 ? value : -1;
 }
 
+bool readFreezeWidgetsInStroke()
+{
+    if (!isSet("LIBREPAINT_STROKE_FREEZE_WIDGETS")) return false;
+    return integerValue("LIBREPAINT_STROKE_FREEZE_WIDGETS", 0) == 1;
+}
+
 bool canvasChildWindowFor(const QString &platformName, int switchValue)
 {
     if (switchValue >= 0) return switchValue == 1;
@@ -207,6 +213,12 @@ bool androidLatchGate()
 int canvasChildWindow()
 {
     static const int value = Detail::readCanvasChildWindow();
+    return value;
+}
+
+bool freezeWidgetsInStroke()
+{
+    static const bool value = Detail::readFreezeWidgetsInStroke();
     return value;
 }
 

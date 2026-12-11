@@ -42,7 +42,9 @@ void KisFramePullClock::strokeStarted()
 
 void KisFramePullClock::strokeEnded()
 {
-    m_activeStrokes.fetch_sub(1, std::memory_order_acq_rel);
+    if (m_activeStrokes.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        Q_EMIT strokesBecameInactive();
+    }
 }
 
 void KisFramePullClock::requestPull()
