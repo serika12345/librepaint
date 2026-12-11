@@ -118,9 +118,9 @@ public:
         DeadlineReached = 0,
         ProjectionAfterPull = 1,
         NoDisplayTiming = 2,
-        /// andfront6: a stroke touches the canvas and the front-buffer switch
-        /// is on, so the update is issued as soon as it arrives instead of at
-        /// the display deadline.
+        /// andfront6: a brush stroke touches the canvas and the front-buffer
+        /// switch is on, so the update is issued as soon as it arrives instead
+        /// of at the display deadline.
         FrontBufferContact = 3
     };
 
@@ -183,7 +183,7 @@ public:
     void setGpuBudgetForTest(bool enabled);
     /// Turns the Android front-buffer contact mode on or off for the contract
     /// test. The production pacer reads LIBREPAINT_ANDROID_FRONT_BUFFER once
-    /// at construction.
+    /// at construction and only a brush stroke switches the buffer.
     void setFrontBufferForTest(bool enabled);
     /**
      * Called shortly before a frame is issued, so the canvas can lock its

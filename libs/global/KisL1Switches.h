@@ -92,12 +92,12 @@ KRITAGLOBAL_EXPORT bool androidLatchGate();
 /// off. Removal condition: remove after the andfront5 result shows whether
 /// the canvas can draw into a single buffered surface on Android.
 KRITAGLOBAL_EXPORT bool androidFrontBufferProbe();
-/// Android front buffer contact mode (LIBREPAINT_ANDROID_FRONT_BUFFER): 1
-/// makes the child window canvas draw into a single buffered surface while a
-/// stroke touches it and issue every update without waiting for the frame
-/// pacer's deadline; unset keeps the normal back buffered path. Removal
-/// condition: remove after the andfront6 result decides whether the
-/// single-buffer contact mode is a candidate for the default path.
+/// Android front buffer contact mode (LIBREPAINT_ANDROID_FRONT_BUFFER): unset
+/// and 1 make the child window canvas draw into a single buffered surface
+/// while a brush stroke touches it and issue every update without waiting for
+/// the frame pacer's deadline; 0 keeps the normal back buffered path. Removal
+/// condition: remove the switch when the single-buffer contact mode is the
+/// accepted path on Android.
 KRITAGLOBAL_EXPORT bool androidFrontBuffer();
 /// Canvas surface (LIBREPAINT_CANVAS_CHILD_WINDOW): 0 selects the
 /// QOpenGLWidget canvas, 1 the native child window canvas on every platform,

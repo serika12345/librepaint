@@ -120,8 +120,9 @@ bool readAndroidFrontBufferProbe()
 
 bool readAndroidFrontBuffer()
 {
-    if (!isSet("LIBREPAINT_ANDROID_FRONT_BUFFER")) return false;
-    return integerValue("LIBREPAINT_ANDROID_FRONT_BUFFER", 0) == 1;
+    // The contact front buffer is the default: unset and 1 select it, and only
+    // 0 returns to the back buffer swap path.
+    return qgetenv("LIBREPAINT_ANDROID_FRONT_BUFFER").trimmed().toLower() != "0";
 }
 
 int readCanvasChildWindow()

@@ -48,6 +48,7 @@
 #include "strokes/freehand_stroke.h"
 #include "strokes/KisFreehandStrokeInfo.h"
 #include "KisAsynchronousStrokeUpdateHelper.h"
+#include <KisFramePullClock.h>
 #include <KisOptimizedBrushOutline.h>
 
 #include <math.h>
@@ -81,6 +82,9 @@ struct KisToolFreehandHelper::Private
     KisPaintingInformationBuilder *infoBuilder;
     KisStrokesFacade *strokesFacade;
     KisAsynchronousStrokeUpdateHelper asyncUpdateHelper;
+    /// The brush line of this helper is counted in the frame pull clock while
+    /// it runs, so the Android canvas keeps its single buffer for the contact.
+    bool brushStrokeCounted = false;
 
     KUndo2MagicString transactionText;
 
@@ -188,6 +192,10 @@ KisToolFreehandHelper::KisToolFreehandHelper(KisPaintingInformationBuilder *info
 
 KisToolFreehandHelper::~KisToolFreehandHelper()
 {
+    if (m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = false;
+        KisFramePullClock::instance()->brushStrokeEnded();
+    }
     delete m_d;
 }
 
@@ -385,6 +393,11 @@ void KisToolFreehandHelper::initPaintImpl(qreal startAngle,
                                    strokeFlags);
 
     m_d->strokeId = m_d->strokesFacade->startStroke(stroke);
+
+    if (!m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = true;
+        KisFramePullClock::instance()->brushStrokeStarted();
+    }
 
     m_d->history.clear();
     m_d->distanceHistory.clear();
@@ -782,6 +795,11 @@ void KisToolFreehandHelper::endPaint()
     m_d->strokesFacade->endStroke(m_d->strokeId);
     m_d->strokeId.clear();
     m_d->infoBuilder->reset();
+
+    if (m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = false;
+        KisFramePullClock::instance()->brushStrokeEnded();
+    }
 }
 
 void KisToolFreehandHelper::cancelPaint()
@@ -812,6 +830,10 @@ void KisToolFreehandHelper::cancelPaint()
     m_d->strokesFacade->cancelStroke(m_d->strokeId);
     m_d->strokeId.clear();
 
+    if (m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = false;
+        KisFramePullClock::instance()->brushStrokeEnded();
+    }
 }
 
 int KisToolFreehandHelper::elapsedStrokeTime() const

@@ -541,6 +541,10 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     KisFramePullClock *clock = KisFramePullClock::instance();
     clock->addPacingCanvas();
     connect(clock, &KisFramePullClock::strokesBecameActive, this, &KisCanvasFramePacer::schedule);
+    // The end of a brush line must paint the canvas back into the back buffer
+    // even when the stroke left no pending update.
+    connect(clock, &KisFramePullClock::brushStrokesBecameInactive,
+            this, &KisCanvasFramePacer::requestFrame);
 #ifdef Q_OS_ANDROID
     // The compositor reports the latch time through
     // eglGetFrameTimestampsANDROID one or two refreshes after the swap. The
@@ -588,7 +592,7 @@ std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
 void KisCanvasFramePacer::requestFrame()
 {
     m_pending = true;
-    if (m_frontBuffer && KisFramePullClock::instance()->activeStrokes() > 0) {
+    if (m_frontBuffer && KisFramePullClock::instance()->brushStrokes() > 0) {
         issueFrontBufferFrame();
         return;
     }
@@ -1110,8 +1114,8 @@ void KisCanvasFramePacer::onPickupTimer()
 
 void KisCanvasFramePacer::issueFrontBufferFrame()
 {
-    // andfront6: the update arrives while a stroke touches the canvas. The
-    // front buffer shows what the GPU writes, so the wait for the display
+    // andfront7: the update arrives while a brush stroke touches the canvas.
+    // The front buffer shows what the GPU writes, so the wait for the display
     // deadline adds only delay. Take the projection that is already queued,
     // issue now, and keep the pull armed for the next refresh.
     m_issueTimer.stop();

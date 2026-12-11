@@ -120,7 +120,21 @@ private:
     QRect takeUpdateRect();
 
 #ifdef Q_OS_ANDROID
+    /// The Android single-buffer contact states. The child window draws into
+    /// the back buffer, or into the front buffer while a brush stroke touches
+    /// it. ToFront is the frame that sets the single-buffer attributes, draws
+    /// the whole canvas and swaps it once before the auto refresh takes over.
+    enum class AndroidFrontBufferState {
+        Back,
+        ToFront,
+        Front
+    };
+
     void updateAndroidFrontBufferMode(bool contact);
+    /// Restores the back buffer attributes and the normal swap path after a
+    /// surface recreation, a resize or a hide. The EGL context must be current.
+    void resetAndroidFrontBuffer();
+    void recreateAndroidSurface();
     /// Marks the input that the frame shows: the newest contact input mapped
     /// to the window's logical coordinates, with its kernel event time. The
     /// finish mark is written after glFinish, the other at the paint end.

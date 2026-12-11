@@ -238,11 +238,14 @@ public:
     bool glInitialized = false;
 
 #ifdef Q_OS_ANDROID
-    /// andfront6: draw into the window's single buffer while a stroke touches
-    /// it, so the compositor reads what the GPU writes without the back
-    /// buffer handoff. Off unless LIBREPAINT_ANDROID_FRONT_BUFFER is 1.
+    /// andfront7: draw into the window's single buffer while a brush stroke
+    /// touches it, so the compositor reads what the GPU writes without the
+    /// back buffer handoff. LIBREPAINT_ANDROID_FRONT_BUFFER=0 turns it off.
     bool frontBufferEnabled = KisL1Switches::androidFrontBuffer();
-    bool frontBufferActive = false;
+    AndroidFrontBufferState frontBufferState = AndroidFrontBufferState::Back;
+    /// The EGL surface may still carry the single-buffer attribute after a
+    /// transition that did not restore it. A reset then restores it.
+    bool frontBufferSurfaceMaybeSingle = false;
 #endif
 };
 
@@ -339,6 +342,18 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
         }
 #endif
     });
+#ifdef Q_OS_ANDROID
+    // The brush line ended: request the frame that returns the canvas to the
+    // back buffer even when the stroke left no pending update.
+    connect(KisFramePullClock::instance(),
+            &KisFramePullClock::brushStrokesBecameInactive, this, [this] {
+        if (!d->frontBufferEnabled) {
+            return;
+        }
+        d->fullRedrawWanted = true;
+        scheduleFrame();
+    });
+#endif
     connect(d->surface, &KisCanvasSurfaceWindow::frameIssued, this, [this] {
         d->composeTimer.start();
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, 1);
@@ -488,6 +503,11 @@ void KisOpenGLChildWindowCanvas::handleSurfaceResize()
         return;
     }
 
+#ifdef Q_OS_ANDROID
+    // A recreated or resized surface starts from the back buffer and the
+    // normal swap path.
+    resetAndroidFrontBuffer();
+#endif
     ensureGlResources();
 
     d->surface->doneCurrent();
@@ -503,79 +523,146 @@ bool KisOpenGLChildWindowCanvas::hasPendingFrame() const
 #ifdef Q_OS_ANDROID
 void KisOpenGLChildWindowCanvas::updateAndroidFrontBufferMode(bool contact)
 {
-    if (contact == d->frontBufferActive) {
+    if (!d->frontBufferEnabled) {
         return;
     }
 
-    EglDrawSurface binding;
-    if (!currentDrawSurface(&binding)) {
-        KisLatencyProbe::mark("android_front_buffer_mode_context",
-                              contact ? 1 : 0, 0, 0);
-        return;
-    }
+    using State = AndroidFrontBufferState;
 
     if (contact) {
-        // The single buffer becomes what the compositor reads; the extra swap
-        // hands the frame over once, then the auto refresh shows every later
-        // write without a swap.
+        if (d->frontBufferState != State::Back) {
+            return;
+        }
+
+        EglDrawSurface binding;
+        if (!currentDrawSurface(&binding)) {
+            KisLatencyProbe::mark("android_front_buffer_mode_context", 1, 0, 0);
+            return;
+        }
+
+        // The attributes come first, then the whole canvas is drawn into the
+        // single buffer, and the paint end swaps it once. The auto refresh is
+        // enabled after that swap and shows the later writes without a swap.
         const EGLBoolean single = eglSurfaceAttrib(
             binding.display, binding.surface, EGL_RENDER_BUFFER, EGL_SINGLE_BUFFER);
         const EGLint singleError = eglGetError();
-        EGLBoolean swapped = EGL_FALSE;
-        if (single == EGL_TRUE) {
-            swapped = eglSwapBuffers(binding.display, binding.surface);
-        }
-        const EGLint swapError = eglGetError();
-        EGLBoolean autoRefresh = EGL_FALSE;
-        EGLint autoRefreshError = EGL_SUCCESS;
-#ifdef EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID
-        autoRefresh = eglSurfaceAttrib(binding.display, binding.surface,
-                                       EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID, EGL_TRUE);
-        autoRefreshError = eglGetError();
-#endif
-        // x = 1 for the single buffer, y = the swap result, extra = the
-        // eglGetError of the render buffer switch.
-        KisLatencyProbe::mark("android_front_buffer_mode", 1,
-                              swapped == EGL_TRUE ? 1 : 0, singleError);
-        KisLatencyProbe::mark("android_front_buffer_swap",
-                              swapped == EGL_TRUE ? 1 : 0, 0, swapError);
-        KisLatencyProbe::mark("android_front_buffer_auto_refresh",
-                              autoRefresh == EGL_TRUE ? 1 : 0, 0, autoRefreshError);
+        // x = 1 for the single buffer, y = 0 until the first swap enables the
+        // auto refresh, extra = the eglGetError of the render buffer switch.
+        KisLatencyProbe::mark("android_front_buffer_mode", 1, 0, singleError);
         if (single != EGL_TRUE) {
             // A surface without the mutable render buffer keeps the normal
             // path; retrying every frame would repeat the failed switch.
             d->frontBufferEnabled = false;
+            d->frontBufferState = State::Back;
+            d->frontBufferSurfaceMaybeSingle = false;
             d->surface->setSkipSwap(false);
+            d->fullRedrawWanted = true;
+            KisLatencyProbe::mark("android_front_buffer_switch_failed", 0, 0,
+                                  singleError);
             return;
         }
-        d->frontBufferActive = true;
-        // The auto refresh shows every write into the single buffer, so the
-        // swap after each paint would only hand over another buffer.
-        d->surface->setSkipSwap(true);
+
+        d->frontBufferSurfaceMaybeSingle = true;
+        d->frontBufferState = State::ToFront;
+        d->surface->setSkipSwap(false);
     } else {
+        if (d->frontBufferState == State::Back) {
+            return;
+        }
+
+        EglDrawSurface binding;
+        if (!currentDrawSurface(&binding)) {
+            KisLatencyProbe::mark("android_front_buffer_mode_context", 0, 0, 0);
+            return;
+        }
+
         EGLBoolean autoRefresh = EGL_TRUE;
         EGLint autoRefreshError = EGL_SUCCESS;
 #ifdef EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID
         autoRefresh = eglSurfaceAttrib(binding.display, binding.surface,
                                        EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID, EGL_FALSE);
         autoRefreshError = eglGetError();
+#else
+        Q_UNUSED(autoRefresh);
+        Q_UNUSED(autoRefreshError);
 #endif
         const EGLBoolean back = eglSurfaceAttrib(
             binding.display, binding.surface, EGL_RENDER_BUFFER, EGL_BACK_BUFFER);
         const EGLint backError = eglGetError();
+        // x = 0 for the back buffer, y = the auto refresh result, extra = the
+        // eglGetError of the render buffer switch.
         KisLatencyProbe::mark("android_front_buffer_mode", 0,
                               autoRefresh == EGL_TRUE ? 1 : 0, backError);
         KisLatencyProbe::mark("android_front_buffer_auto_refresh", 0, 0,
                               autoRefreshError);
-        d->frontBufferActive = false;
-        // The frame that follows draws the whole canvas into the back buffer
-        // and presents it with a swap.
+
+        if (back != EGL_TRUE) {
+            // The surface cannot return to the back buffer. Recreate it so the
+            // next frames start from a defined state.
+            d->frontBufferSurfaceMaybeSingle = true;
+            recreateAndroidSurface();
+            return;
+        }
+
+        d->frontBufferSurfaceMaybeSingle = false;
+        d->frontBufferState = State::Back;
         d->surface->setSkipSwap(false);
     }
 
     // The buffer that the switch exposes has no defined content, so the frame
     // that follows draws the whole canvas.
     d->fullRedrawWanted = true;
+}
+
+void KisOpenGLChildWindowCanvas::resetAndroidFrontBuffer()
+{
+    const bool needsReset =
+        d->frontBufferState != AndroidFrontBufferState::Back
+        || d->frontBufferSurfaceMaybeSingle;
+    if (!needsReset) {
+        return;
+    }
+
+    if (d->frontBufferSurfaceMaybeSingle) {
+        EglDrawSurface binding;
+        if (currentDrawSurface(&binding)) {
+            EGLBoolean autoRefresh = EGL_TRUE;
+#ifdef EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID
+            autoRefresh = eglSurfaceAttrib(binding.display, binding.surface,
+                                           EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID,
+                                           EGL_FALSE);
+#endif
+            const EGLBoolean back = eglSurfaceAttrib(
+                binding.display, binding.surface, EGL_RENDER_BUFFER, EGL_BACK_BUFFER);
+            const EGLint backError = eglGetError();
+            KisLatencyProbe::mark("android_front_buffer_reset",
+                                  back == EGL_TRUE ? 1 : 0,
+                                  autoRefresh == EGL_TRUE ? 1 : 0, backError);
+            if (back != EGL_TRUE) {
+                // A surface that cannot return to the back buffer is recreated.
+                recreateAndroidSurface();
+                return;
+            }
+        }
+    }
+
+    d->frontBufferState = AndroidFrontBufferState::Back;
+    d->frontBufferSurfaceMaybeSingle = false;
+    d->surface->setSkipSwap(false);
+    d->fullRedrawWanted = true;
+}
+
+void KisOpenGLChildWindowCanvas::recreateAndroidSurface()
+{
+    KisLatencyProbe::mark("android_front_buffer_recreate", 0, 0, 1);
+    d->frontBufferState = AndroidFrontBufferState::Back;
+    d->frontBufferSurfaceMaybeSingle = false;
+    d->frontBufferEnabled = false;
+    d->surface->setSkipSwap(false);
+    d->fullRedrawWanted = true;
+    d->surface->destroy();
+    d->surface->create();
+    scheduleFrame();
 }
 
 void KisOpenGLChildWindowCanvas::recordAndroidContactFrame(bool finished)
@@ -606,10 +693,10 @@ void KisOpenGLChildWindowCanvas::paintFrame()
     // beginFrame), which the EGL queries of the probe require.
     probeAndroidFrontBuffer();
 
-    // andfront6: while a stroke touches the canvas, draw into the window's
+    // andfront7: while a brush line touches the canvas, draw into the window's
     // single buffer and mark each finished frame; on release switch back to
     // the back buffer and redraw the whole canvas.
-    const bool contact = KisFramePullClock::instance()->activeStrokes() > 0;
+    const bool contact = KisFramePullClock::instance()->brushStrokes() > 0;
     if (d->frontBufferEnabled) {
         updateAndroidFrontBufferMode(contact);
     }
@@ -717,7 +804,56 @@ void KisOpenGLChildWindowCanvas::paintFrame()
     }
 
 #ifdef Q_OS_ANDROID
-    if (d->frontBufferActive) {
+    if (d->frontBufferEnabled
+        && d->frontBufferState == AndroidFrontBufferState::ToFront) {
+        // The whole canvas is now drawn into the single buffer. Hand it over
+        // once, then let the auto refresh show the later writes.
+        gl->glFinish();
+        EglDrawSurface binding;
+        EGLBoolean swapped = EGL_FALSE;
+        EGLint swapError = EGL_SUCCESS;
+        if (currentDrawSurface(&binding)) {
+            swapped = eglSwapBuffers(binding.display, binding.surface);
+            swapError = eglGetError();
+        }
+        if (swapped == EGL_TRUE) {
+            EGLBoolean autoRefresh = EGL_TRUE;
+            EGLint autoRefreshError = EGL_SUCCESS;
+#ifdef EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID
+            autoRefresh = eglSurfaceAttrib(
+                binding.display, binding.surface,
+                EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID, EGL_TRUE);
+            autoRefreshError = eglGetError();
+#endif
+            d->frontBufferState = AndroidFrontBufferState::Front;
+            d->surface->setSkipSwap(true);
+            KisLatencyProbe::mark("android_front_buffer_swap", 1, 0, swapError);
+            KisLatencyProbe::mark("android_front_buffer_auto_refresh",
+                                  autoRefresh == EGL_TRUE ? 1 : 0, 0,
+                                  autoRefreshError);
+            recordAndroidContactFrame(true);
+        } else {
+            // The switch failed. Keep the normal path, record it, and redraw
+            // the whole canvas into the back buffer in the next frame.
+            KisLatencyProbe::mark("android_front_buffer_swap", 0, 0, swapError);
+            EGLint restoreError = EGL_SUCCESS;
+            if (currentDrawSurface(&binding)) {
+                const EGLBoolean back = eglSurfaceAttrib(
+                    binding.display, binding.surface, EGL_RENDER_BUFFER,
+                    EGL_BACK_BUFFER);
+                restoreError = eglGetError();
+                KisLatencyProbe::mark("android_front_buffer_restore",
+                                      back == EGL_TRUE ? 1 : 0, 0, restoreError);
+            }
+            d->frontBufferEnabled = false;
+            d->frontBufferState = AndroidFrontBufferState::Back;
+            d->frontBufferSurfaceMaybeSingle = false;
+            d->surface->setSkipSwap(false);
+            d->fullRedrawWanted = true;
+            scheduleFrame();
+        }
+    } else if (d->frontBufferEnabled
+               && d->frontBufferState == AndroidFrontBufferState::Front) {
         // The single buffer is the front buffer itself, so wait until the GPU
         // wrote the blit into it before the mark names that time.
         gl->glFinish();
@@ -1028,6 +1164,17 @@ void KisOpenGLChildWindowCanvas::focusOutEvent(QFocusEvent *event)
 void KisOpenGLChildWindowCanvas::hideEvent(QHideEvent *e)
 {
     QWidget::hideEvent(e);
+#ifdef Q_OS_ANDROID
+    // A hidden canvas starts from the back buffer when it returns, like a
+    // recreated surface.
+    if (d->frontBufferState != AndroidFrontBufferState::Back
+        || d->frontBufferSurfaceMaybeSingle) {
+        if (d->surface->makeCurrent()) {
+            resetAndroidFrontBuffer();
+            d->surface->doneCurrent();
+        }
+    }
+#endif
     notifyDecorationsWindowMinimized(true);
 }
 
