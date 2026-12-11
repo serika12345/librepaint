@@ -8,9 +8,10 @@
 //
 // The screen copy reads whatever is in front of the window, so Save refuses to
 // write an image unless the target's process owns the foreground window and no
-// visible window of another process is above the target and overlaps its
-// client area. A popup of the same process, such as the brush preset popup,
-// may overlap, because the check judges that popup.
+// visible window of another process above the target overlaps its client area.
+// The overlap is the intersection of the two window rectangles. A popup of the
+// same process, such as the brush preset popup, may overlap, because the check
+// judges that popup.
 //
 // Compiled at run time by Windows PowerShell 5.1 (C# 5), see
 // ui-check-windows.ps1.
@@ -38,12 +39,10 @@ public static class WindowCapture
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int count);
-    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
-    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
     static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
     const uint ES_CONTINUOUS = 0x80000000u, ES_DISPLAY_REQUIRED = 0x2u, ES_SYSTEM_REQUIRED = 0x1u;
-    const uint GW_HWNDPREV = 3u, GA_ROOT = 2u;
+    const uint GW_HWNDPREV = 3u;
 
     [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
 
@@ -75,26 +74,10 @@ public static class WindowCapture
                         rect.Right > client.Left && rect.Left < client.Right &&
                         rect.Bottom > client.Top && rect.Top < client.Bottom)
                     {
-                        // The window rectangle alone also covers the auto-hidden
-                        // taskbar, whose window is larger than the bar it shows.
-                        // Only a point that WindowFromPoint returns for another
-                        // process is actually covered by that process' window.
-                        POINT point = new POINT();
-                        point.X = (Math.Max(rect.Left, client.Left) + Math.Min(rect.Right, client.Right)) / 2;
-                        point.Y = (Math.Max(rect.Top, client.Top) + Math.Min(rect.Bottom, client.Bottom)) / 2;
-                        IntPtr covering = GetAncestor(WindowFromPoint(point), GA_ROOT);
-                        if (covering != IntPtr.Zero)
-                        {
-                            uint coveringProcess;
-                            GetWindowThreadProcessId(covering, out coveringProcess);
-                            if (coveringProcess != targetProcess)
-                            {
-                                StringBuilder name = new StringBuilder(256);
-                                GetClassName(covering, name, name.Capacity);
-                                return string.Format("window 0x{0:X} class {1} of process {2} covers the client area at {3},{4}",
-                                                     covering.ToInt64(), name, coveringProcess, point.X, point.Y);
-                            }
-                        }
+                        StringBuilder name = new StringBuilder(256);
+                        GetClassName(above, name, name.Capacity);
+                        return string.Format("window 0x{0:X} class {1} of process {2} overlaps the client area",
+                                             above.ToInt64(), name, process);
                     }
                 }
             }
