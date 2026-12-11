@@ -208,6 +208,14 @@ target_include_directories(KisAndroidHoverFilterContractTest PRIVATE
 )
 
 kis_add_test(
+    KisAndroidFrontBufferBlitRegionContractTest.cpp
+    LINK_LIBRARIES Qt${QT_MAJOR_VERSION}::Test
+)
+target_include_directories(KisAndroidFrontBufferBlitRegionContractTest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../opengl
+)
+
+kis_add_test(
     KisAnimationFrameCacheFwdContractTest.cpp
     LINK_LIBRARIES Qt${QT_MAJOR_VERSION}::Test
 )

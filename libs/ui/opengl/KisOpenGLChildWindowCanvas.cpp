@@ -15,6 +15,7 @@
 #ifdef Q_OS_ANDROID
 #include "opengl/KisAndroidPresentationProbe.h"
 #include "opengl/KisAndroidFrontBufferInkProbe.h"
+#include "opengl/KisAndroidFrontBufferBlitRegion.h"
 #include <KisFramePullClock.h>
 #include <KisL1Switches.h>
 #endif
@@ -44,6 +45,7 @@
 #include <kis_image.h>
 
 #include <QEvent>
+#include <QByteArray>
 #include <QElapsedTimer>
 #include <QIcon>
 #include <QOpenGLContext>
@@ -197,6 +199,67 @@ bool currentDrawSurface(EglDrawSurface *binding)
     return binding->display != EGL_NO_DISPLAY && binding->surface != EGL_NO_SURFACE;
 }
 
+// andfront8: compares the contact frame's window with the intermediate
+// framebuffer at the end of a contact. A pixel that differs means that the
+// partial copy missed changed content. The read covers the app's own surfaces
+// only, through glReadPixels, and never the rest of the screen.
+void compareAndroidFrontBufferWithWindow(QOpenGLExtraFunctions *gl,
+                                         GLuint windowFramebuffer,
+                                         GLuint fboHandle,
+                                         int width, int height)
+{
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+
+    const int byteCount = width * height * 4;
+    QByteArray windowPixels(byteCount, Qt::Uninitialized);
+    QByteArray fboPixels(byteCount, Qt::Uninitialized);
+
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, windowFramebuffer);
+    gl->glReadBuffer(GL_FRONT);
+    gl->glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    gl->glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE,
+                     windowPixels.data());
+    GLenum windowError = gl->glGetError();
+    if (windowError != GL_NO_ERROR) {
+        // Some drivers keep the read buffer on the back buffer in the single
+        // buffer mode. Read the back buffer then and record its error.
+        gl->glReadBuffer(GL_BACK);
+        gl->glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE,
+                         windowPixels.data());
+        windowError = gl->glGetError();
+    }
+
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, fboHandle);
+    gl->glReadBuffer(GL_COLOR_ATTACHMENT0);
+    gl->glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE,
+                     fboPixels.data());
+    const GLenum fboError = gl->glGetError();
+
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, windowFramebuffer);
+    gl->glReadBuffer(GL_BACK);
+
+    int different = -1;
+    if (windowError == GL_NO_ERROR && fboError == GL_NO_ERROR) {
+        different = 0;
+        const unsigned char *windowData =
+            reinterpret_cast<const unsigned char *>(windowPixels.constData());
+        const unsigned char *fboData =
+            reinterpret_cast<const unsigned char *>(fboPixels.constData());
+        const int pixels = width * height;
+        for (int i = 0; i < pixels; ++i) {
+            if (std::memcmp(windowData + i * 4, fboData + i * 4, 4) != 0) {
+                ++different;
+            }
+        }
+    }
+
+    // x = the differing pixels, -1 when a read failed; y/z = the read size.
+    KisLatencyProbe::mark("android_front_buffer_diff_pixels", different,
+                          width, height);
+}
+
 } // namespace
 #endif
 
@@ -244,6 +307,10 @@ public:
     /// touches it, so the compositor reads what the GPU writes without the
     /// back buffer handoff. LIBREPAINT_ANDROID_FRONT_BUFFER=0 turns it off.
     bool frontBufferEnabled = KisL1Switches::androidFrontBuffer();
+    /// andfront8: copy only the changed part of the intermediate framebuffer
+    /// into the single buffer. LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL=0
+    /// copies the whole framebuffer.
+    bool frontBufferPartialEnabled = KisL1Switches::androidFrontBufferPartial();
     AndroidFrontBufferState frontBufferState = AndroidFrontBufferState::Back;
     /// The EGL surface may still carry the single-buffer attribute after a
     /// transition that did not restore it. A reset then restores it.
@@ -700,6 +767,19 @@ void KisOpenGLChildWindowCanvas::paintFrame()
     // the back buffer and redraw the whole canvas.
     const bool contact = KisFramePullClock::instance()->brushStrokes() > 0;
 
+    // andfront8: the window keeps the previous frame, so compare it with the
+    // intermediate framebuffer while the release frame still draws into the
+    // single buffer, before the switch back to the back buffer.
+    if (KisL1Switches::androidFrontBufferProbe()
+        && !contact
+        && d->frontBufferState == AndroidFrontBufferState::Front
+        && d->fbo) {
+        compareAndroidFrontBufferWithWindow(
+            d->surface->context()->extraFunctions(),
+            d->surface->frameTargetFramebuffer(), d->fbo->handle(),
+            d->fbo->width(), d->fbo->height());
+    }
+
     // The diagnostic reads the canvas surface at the newest contact input and
     // at points away from the stroke. It runs only with the probe switch on.
     const qreal dpr = devicePixelRatioF();
@@ -743,6 +823,13 @@ void KisOpenGLChildWindowCanvas::paintFrame()
         }
     } probePaintEnd;
 
+#ifdef Q_OS_ANDROID
+    // andfront8: the partial copy needs the widget update before
+    // takeUpdateRect() widens it for a fractional device pixel ratio, and
+    // whether this frame redraws the whole canvas.
+    const bool fullRedraw = d->fullRedrawWanted;
+    const QRect rawUpdateRect = d->pendingUpdateRect;
+#endif
     const QRect updateRect = takeUpdateRect();
 
     if (!OPENGL_CHILD_SUCCESS) {
@@ -799,15 +886,56 @@ void KisOpenGLChildWindowCanvas::paintFrame()
     // window. The canvas framebuffer's first row is the bottom of the canvas,
     // so the blit into the interop target swaps the two rows.
     const bool flipY = d->surface->frameTargetIsFlipped();
+
+    QRect blitSource(QPoint(0, 0), fboSize);
+    QRect blitTarget(QPoint(0, 0), windowSize);
+    bool partialBlit = false;
+#ifdef Q_OS_ANDROID
+    // andfront8: while the contact front buffer is active, the window keeps
+    // its previous content, so only the part this frame changed needs the
+    // copy. Entering and leaving, a full redraw, a resize and a recreated
+    // surface keep the whole copy.
+    if (d->frontBufferEnabled && d->frontBufferPartialEnabled
+        && d->frontBufferState == AndroidFrontBufferState::Front
+        && !fullRedraw) {
+        const auto region = KisAndroidFrontBufferBlitRegion::region(
+            rawUpdateRect, canvasImageDirtyRect, rect(), fboSize,
+            devicePixelRatioF());
+        if (!region.full) {
+            const QRect source = KisAndroidFrontBufferBlitRegion::framebufferRect(
+                region.deviceRect, fboSize.height(), false);
+            const QRect target = KisAndroidFrontBufferBlitRegion::framebufferRect(
+                region.deviceRect, windowSize.height(), flipY);
+            if (!source.isEmpty() && !target.isEmpty()) {
+                blitSource = source;
+                blitTarget = target;
+                partialBlit = true;
+            }
+        }
+    }
+    // x/y = the copied size, extra bit 1 = the partial copy.
+    KisLatencyProbe::mark("android_front_buffer_blit",
+                          blitSource.width(), blitSource.height(),
+                          partialBlit ? 1 : 0);
+#endif
+
 #if defined(GL_READ_FRAMEBUFFER) && defined(GL_DRAW_FRAMEBUFFER)
     gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, d->fbo->handle());
     gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameTarget);
-    gl->glBlitFramebuffer(0, 0, fboSize.width(), fboSize.height(),
-                          0, flipY ? fboSize.height() : 0,
-                          fboSize.width(), flipY ? 0 : fboSize.height(),
+    gl->glBlitFramebuffer(blitSource.x(), blitSource.y(),
+                          blitSource.x() + blitSource.width(),
+                          blitSource.y() + blitSource.height(),
+                          blitTarget.x(), blitTarget.y(),
+                          blitTarget.x() + blitTarget.width(),
+                          blitTarget.y() + blitTarget.height(),
                           GL_COLOR_BUFFER_BIT, GL_NEAREST);
     gl->glBindFramebuffer(GL_FRAMEBUFFER, frameTarget);
 #else
+    // The path without framebuffer blit support has no mutable single
+    // buffered surface, so it keeps the whole copy.
+    Q_UNUSED(blitSource);
+    Q_UNUSED(blitTarget);
+    Q_UNUSED(partialBlit);
     QOpenGLFramebufferObject::blitFramebuffer(nullptr, QRect(QPoint(), fboSize),
                                               d->fbo.data(), QRect(QPoint(), fboSize),
                                               GL_COLOR_BUFFER_BIT, GL_NEAREST);

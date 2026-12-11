@@ -99,6 +99,13 @@ KRITAGLOBAL_EXPORT bool androidFrontBufferProbe();
 /// condition: remove the switch when the single-buffer contact mode is the
 /// accepted path on Android.
 KRITAGLOBAL_EXPORT bool androidFrontBuffer();
+/// Android front buffer partial blit
+/// (LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL): unset and 1 copy only the
+/// changed part of the intermediate framebuffer into the window while the
+/// contact front buffer is active; 0 copies the whole framebuffer. Removal
+/// condition: remove the switch when the partial copy is the accepted path
+/// and the andfront8 result shows no differing pixels on the tablet.
+KRITAGLOBAL_EXPORT bool androidFrontBufferPartial();
 /// Canvas surface (LIBREPAINT_CANVAS_CHILD_WINDOW): 0 selects the
 /// QOpenGLWidget canvas, 1 the native child window canvas on every platform,
 /// -1 keeps the platform default. Removal condition: remove when the child
@@ -135,6 +142,7 @@ KRITAGLOBAL_EXPORT bool readAndroidUnbufferedInput();
 KRITAGLOBAL_EXPORT bool readAndroidLatchGate();
 KRITAGLOBAL_EXPORT bool readAndroidFrontBufferProbe();
 KRITAGLOBAL_EXPORT bool readAndroidFrontBuffer();
+KRITAGLOBAL_EXPORT bool readAndroidFrontBufferPartial();
 KRITAGLOBAL_EXPORT int readCanvasChildWindow();
 KRITAGLOBAL_EXPORT bool readFreezeWidgetsInStroke();
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName,

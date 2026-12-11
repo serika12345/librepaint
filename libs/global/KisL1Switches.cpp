@@ -125,6 +125,13 @@ bool readAndroidFrontBuffer()
     return qgetenv("LIBREPAINT_ANDROID_FRONT_BUFFER").trimmed().toLower() != "0";
 }
 
+bool readAndroidFrontBufferPartial()
+{
+    // The partial copy is the default: unset and 1 copy the changed part of
+    // the framebuffer, and only 0 copies the whole framebuffer.
+    return qgetenv("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL").trimmed().toLower() != "0";
+}
+
 int readCanvasChildWindow()
 {
     if (!isSet("LIBREPAINT_CANVAS_CHILD_WINDOW")) return -1;
@@ -232,6 +239,12 @@ bool androidFrontBufferProbe()
 bool androidFrontBuffer()
 {
     static const bool value = Detail::readAndroidFrontBuffer();
+    return value;
+}
+
+bool androidFrontBufferPartial()
+{
+    static const bool value = Detail::readAndroidFrontBufferPartial();
     return value;
 }
 
