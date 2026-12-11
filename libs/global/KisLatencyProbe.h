@@ -56,7 +56,8 @@ class QCoreApplication;
  * canvas_busy_defer, canvas_update_issued, outline_state,
  * canvas_outline_doc,
  * canvas_outline_wdg, canvas_paint_event, canvas_initialize_gl,
- * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped. On Wayland,
+ * canvas_resize_gl, canvas_swap_interval (extra = the swap interval of the
+ * child window's context), paintgl_begin, paintgl_end and frame_swapped. On Wayland,
  * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
  * present_clock, present_request, present_feedback and present_discarded.
  * present_sequence (x = the request number, extra = the compositor's

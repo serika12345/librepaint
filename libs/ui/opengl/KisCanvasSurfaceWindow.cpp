@@ -18,10 +18,20 @@
 namespace
 {
 
-QSurfaceFormat surfaceFormatForImmediateDraw(bool immediate)
+int canvasSwapIntervalOverride()
+{
+    if (!qEnvironmentVariableIsSet("LIBREPAINT_CANVAS_SWAP_INTERVAL")) {
+        return -1;
+    }
+    bool ok = false;
+    const int value = qEnvironmentVariableIntValue("LIBREPAINT_CANVAS_SWAP_INTERVAL", &ok);
+    return ok && value == 0 ? 0 : -1;
+}
+
+QSurfaceFormat surfaceFormatForImmediateDraw(bool immediate, int swapIntervalOverride)
 {
     QSurfaceFormat surfaceFormat = QSurfaceFormat::defaultFormat();
-    if (immediate) {
+    if (immediate || swapIntervalOverride == 0) {
         surfaceFormat.setSwapInterval(0);
     }
     return surfaceFormat;
@@ -38,8 +48,9 @@ KisCanvasSurfaceWindow::KisCanvasSurfaceWindow(const QString &platformName)
     // the swap interval is above zero.
     m_immediateDraw = platformDrawsImmediately(
         platformName.isEmpty() ? QGuiApplication::platformName() : platformName);
+    m_swapIntervalOverride = canvasSwapIntervalOverride();
     setSurfaceType(QSurface::OpenGLSurface);
-    setFormat(surfaceFormatForImmediateDraw(m_immediateDraw));
+    setFormat(surfaceFormatForImmediateDraw(m_immediateDraw, m_swapIntervalOverride));
     // Without this flag QWindowContainer clears the focus of the canvas widget
     // when the child window is clicked, on macOS and possibly Windows.
     setFlag(Qt::WindowDoesNotAcceptFocus);
@@ -85,7 +96,7 @@ void KisCanvasSurfaceWindow::setImmediateDrawForTest(bool enabled)
     m_immediateDraw = enabled;
     // The contract ties immediate drawing to swap interval 0, so the seam
     // applies the same format that the constructor applies on Wayland.
-    setFormat(surfaceFormatForImmediateDraw(enabled));
+    setFormat(surfaceFormatForImmediateDraw(enabled, m_swapIntervalOverride));
 }
 
 bool KisCanvasSurfaceWindow::retryScheduledForTest() const
@@ -124,6 +135,8 @@ QOpenGLContext *KisCanvasSurfaceWindow::context()
         m_context = nullptr;
         return nullptr;
     }
+    KisLatencyProbe::mark("canvas_swap_interval", 0, 0,
+                          m_context->format().swapInterval());
     return m_context;
 }
 

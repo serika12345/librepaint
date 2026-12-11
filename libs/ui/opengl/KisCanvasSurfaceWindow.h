@@ -122,6 +122,8 @@ private:
     std::function<bool()> m_beginFrameHook;
     std::function<void()> m_endFrameHook;
     bool m_immediateDraw = false;
+    /// -1 keeps the platform default (LIBREPAINT_CANVAS_SWAP_INTERVAL).
+    int m_swapIntervalOverride = -1;
     bool m_frameScheduled = false;
     bool m_retryingFrame = false;
     bool m_drawing = false;

@@ -13,6 +13,7 @@
 #include <QPointingDevice>
 #include <QResizeEvent>
 #include <QSignalSpy>
+#include <QSurfaceFormat>
 #include <QTabletEvent>
 #include <QTest>
 #include <QTouchEvent>
@@ -140,6 +141,7 @@ private Q_SLOTS:
     void doesNotDrawWithoutPendingWork();
     void drawsImmediatelyOnWaylandOnly();
     void keepsSwapIntervalZeroForImmediateDraw();
+    void appliesCanvasSwapIntervalFromEnvironment();
     void drawsRequestDuringImmediatePaintAfterIt();
     void doesNotDeferABusyCanvasForImmediateDraw();
     void retriesAFailedFrameOnce();
@@ -353,6 +355,22 @@ void KisCanvasSurfaceWindowContractTest::keepsSwapIntervalZeroForImmediateDraw()
 
     KisCanvasSurfaceWindow xcbWindow(QStringLiteral("xcb"));
     QVERIFY(!xcbWindow.drawsImmediately());
+}
+
+void KisCanvasSurfaceWindowContractTest::appliesCanvasSwapIntervalFromEnvironment()
+{
+    // The switch is for the Windows child window, whose default interval is
+    // 1. It applies to a window that does not draw immediately, so the xcb
+    // name stands in for Windows on the offscreen platform.
+    qputenv("LIBREPAINT_CANVAS_SWAP_INTERVAL", "0");
+    KisCanvasSurfaceWindow zeroWindow(QStringLiteral("xcb"));
+    QVERIFY(!zeroWindow.drawsImmediately());
+    QCOMPARE(zeroWindow.format().swapInterval(), 0);
+    qunsetenv("LIBREPAINT_CANVAS_SWAP_INTERVAL");
+
+    KisCanvasSurfaceWindow defaultWindow(QStringLiteral("xcb"));
+    QCOMPARE(defaultWindow.format().swapInterval(),
+             QSurfaceFormat::defaultFormat().swapInterval());
 }
 
 void KisCanvasSurfaceWindowContractTest::drawsRequestDuringImmediatePaintAfterIt()
