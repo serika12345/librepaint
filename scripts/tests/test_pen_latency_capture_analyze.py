@@ -777,6 +777,51 @@ class AllInkInputTest(unittest.TestCase):
         self.assertEqual(stat["n"] + stat["unmatched"], 10)
         self.assertEqual(stat["unmatched"], 4)
 
+    def test_each_record_carries_the_frame_that_first_shows_the_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_ink_input_run(directory, per_input=True)
+            records, unmatched = capture_analyze.all_input_records(directory)
+        self.assertEqual(unmatched, 0)
+        self.assertEqual(len(records), 10)
+        for value, frame_ns in records:
+            self.assertAlmostEqual(value, INK_DELAY_NS / 1e6, places=6)
+            self.assertEqual((frame_ns - INK_DELAY_NS) % 4_000_000, 0)
+
+
+class CaptureDropTest(unittest.TestCase):
+    def test_frames_after_a_long_interval_are_marked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            capture = os.path.join(directory, "capture")
+            os.makedirs(capture)
+            start = 1_000_000_000
+            times = [start,
+                     start + 16_674_000,
+                     start + 16_674_000 + 16_674_000,
+                     start + 33_348_000 + 25_012_000,
+                     start + 33_348_000 + 25_012_000 + 16_674_000]
+            with open(os.path.join(capture, "frames.csv"), "w",
+                      encoding="utf-8") as handle:
+                handle.write("frame_ns,arrival_ns,width,height,luma\n")
+                for time in times + [times[2]]:
+                    handle.write("%d,0,1,1,255.0\n" % time)
+            marked = capture_analyze.capture_drop_frames(directory, 25_011_000)
+            self.assertEqual(marked, {times[3]})
+            self.assertEqual(capture_analyze.capture_frame_times(directory), times)
+
+    def test_an_interval_at_the_threshold_is_not_marked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            capture = os.path.join(directory, "capture")
+            os.makedirs(capture)
+            start = 1_000_000_000
+            times = [start, start + 25_011_000]
+            with open(os.path.join(capture, "frames.csv"), "w",
+                      encoding="utf-8") as handle:
+                handle.write("frame_ns,arrival_ns,width,height,luma\n")
+                for time in times:
+                    handle.write("%d,0,1,1,255.0\n" % time)
+            self.assertEqual(capture_analyze.capture_drop_frames(
+                directory, 25_011_000), set())
+
 
 if __name__ == "__main__":
     unittest.main()

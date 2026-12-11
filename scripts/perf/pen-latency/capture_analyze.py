@@ -329,13 +329,14 @@ def frame_samples(directory):
     return frame_times, offsets, offset, samples
 
 
-def all_input_samples(directory):
-    """Return (values_ms, unmatched) for every moving ink injection point.
+def all_input_records(directory):
+    """Return (records, unmatched) for every moving ink injection point.
 
-    The value is the time from one injected moving ink sample to the first
-    captured frame at or after it whose displayed line end, after the same
-    calibration offset as frame_samples, is at or beyond the injected position
-    in the pass direction. A point whose frame is not captured within
+    Each record is (value_ms, crossed_frame_ns). The value is the time from one
+    injected moving ink sample to the first captured frame at or after it whose
+    displayed line end, after the same calibration offset as frame_samples, is
+    at or beyond the injected position in the pass direction; crossed_frame_ns
+    is the time of that frame. A point whose frame is not captured within
     MAX_LATENCY_NS is not counted and is added to unmatched instead.
     """
     injected = read_inject(os.path.join(directory, "inject.csv"))
@@ -348,7 +349,7 @@ def all_input_samples(directory):
     offset = statistics.median(offsets["ink"]) if offsets["ink"] else None
     if offset is None:
         return [], sum(len(pass_.move) for pass_ in all_passes if pass_.kind == "ink")
-    values = []
+    records = []
     unmatched = 0
     for pass_ in all_passes:
         if pass_.kind != "ink":
@@ -376,8 +377,32 @@ def all_input_samples(directory):
             if crossed is None:
                 unmatched += 1
             else:
-                values.append((crossed - injected_ns) / 1e6)
-    return values, unmatched
+                records.append(((crossed - injected_ns) / 1e6, crossed))
+    return records, unmatched
+
+
+def all_input_samples(directory):
+    """Return (values_ms, unmatched) for every moving ink injection point."""
+    records, unmatched = all_input_records(directory)
+    return [value for value, _ in records], unmatched
+
+
+def capture_frame_times(directory):
+    """Sorted unique captured frame times from capture/frames.csv."""
+    path = os.path.join(directory, "capture", "frames.csv")
+    with open(path) as handle:
+        return sorted({int(row["frame_ns"]) for row in csv.DictReader(handle)})
+
+
+def capture_drop_frames(directory, threshold_ns):
+    """Captured frames whose preceding capture interval exceeds threshold_ns.
+
+    A frame that arrives more than the threshold after the frame before it is
+    the first frame that can show a change made during the missed interval.
+    """
+    times = capture_frame_times(directory)
+    return {second for first, second in zip(times, times[1:])
+            if second - first > threshold_ns}
 
 
 def all_input_stats(directory):
