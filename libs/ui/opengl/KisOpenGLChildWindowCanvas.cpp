@@ -896,11 +896,10 @@ void KisOpenGLChildWindowCanvas::paintFrame()
     // copy. Entering and leaving, a full redraw, a resize and a recreated
     // surface keep the whole copy.
     if (d->frontBufferEnabled && d->frontBufferPartialEnabled
-        && d->frontBufferState == AndroidFrontBufferState::Front
-        && !fullRedraw) {
+        && d->frontBufferState == AndroidFrontBufferState::Front) {
         const auto region = KisAndroidFrontBufferBlitRegion::region(
             rawUpdateRect, canvasImageDirtyRect, rect(), fboSize,
-            devicePixelRatioF());
+            devicePixelRatioF(), fullRedraw);
         if (!region.full) {
             const QRect source = KisAndroidFrontBufferBlitRegion::framebufferRect(
                 region.deviceRect, fboSize.height(), false);

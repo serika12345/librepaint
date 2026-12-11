@@ -40,16 +40,19 @@ struct Region
  * updateRect is the pending widget update before takeUpdateRect() widens it
  * for a fractional device pixel ratio. It is empty for a full redraw.
  * canvasImageDirtyRect is the logical canvas image area painted this frame.
- * Both are clipped to widgetRect before they are united.
+ * Both are clipped to widgetRect before they are united. fullRedraw is true
+ * for a frame that redraws the whole canvas; it copies everything.
  */
 inline Region region(const QRect &updateRect,
                      const QRect &canvasImageDirtyRect,
                      const QRect &widgetRect,
                      const QSize &deviceSize,
-                     qreal devicePixelRatio)
+                     qreal devicePixelRatio,
+                     bool fullRedraw)
 {
     Region result;
-    if (widgetRect.isEmpty() || deviceSize.isEmpty() || devicePixelRatio <= 0) {
+    if (fullRedraw || widgetRect.isEmpty() || deviceSize.isEmpty()
+        || devicePixelRatio <= 0) {
         return result;
     }
 
