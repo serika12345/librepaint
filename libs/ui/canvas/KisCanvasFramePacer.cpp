@@ -510,7 +510,14 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
+#ifdef Q_OS_ANDROID
     , m_frontBuffer(KisL1Switches::androidFrontBuffer())
+#else
+    // The front buffer issues the canvas update from the brush line itself.
+    // Android's switch defaults to on; the other builds keep the deadline
+    // path so that their drawing stays as it was before the switch.
+    , m_frontBuffer(false)
+#endif
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer, &m_prepareTimer}) {
         timer->setSingleShot(true);
@@ -541,10 +548,14 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     KisFramePullClock *clock = KisFramePullClock::instance();
     clock->addPacingCanvas();
     connect(clock, &KisFramePullClock::strokesBecameActive, this, &KisCanvasFramePacer::schedule);
-    // The end of a brush line must paint the canvas back into the back buffer
-    // even when the stroke left no pending update.
-    connect(clock, &KisFramePullClock::brushStrokesBecameInactive,
-            this, &KisCanvasFramePacer::requestFrame);
+    // With the front buffer, the end of a brush line must paint the canvas
+    // back into the back buffer even when the stroke left no pending update.
+    // The other builds take their frames from the deadline path alone.
+    connect(clock, &KisFramePullClock::brushStrokesBecameInactive, this,
+            [this] {
+                if (!m_frontBuffer) return;
+                requestFrame();
+            });
 #ifdef Q_OS_ANDROID
     // The compositor reports the latch time through
     // eglGetFrameTimestampsANDROID one or two refreshes after the swap. The

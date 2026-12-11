@@ -229,6 +229,7 @@ private Q_SLOTS:
     void notificationsBeforeTheTurnCauseOnePickup();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
     void frontBufferContactIssuesTheUpdateImmediately();
+    void frontBufferContactWaitsForTheDeadlineWithoutTheSwitch();
     void brushStrokeEndRequestsTheReturnFrame();
     void androidFramePeriodWaitsForEightDifferences();
     void androidFramePeriodIsTheMedianOfTheRecentDifferences();
@@ -1372,6 +1373,29 @@ void KisCanvasFramePacerContractTest::frontBufferContactIssuesTheUpdateImmediate
         QCOMPARE(spy.at(2).at(0).toInt(),
                  int(KisCanvasFramePacer::DeadlineReached));
     }
+}
+
+void KisCanvasFramePacerContractTest::frontBufferContactWaitsForTheDeadlineWithoutTheSwitch()
+{
+    // A Linux build does not take the Android switch, so the brush line keeps
+    // the deadline path even though the switch defaults to on.
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+    QCOMPARE(clock->brushStrokes(), 0);
+
+    QSignalSpy spy(&pacer, &KisCanvasFramePacer::issueRequested);
+    clock->brushStrokeStarted();
+    pacer.requestFrame();
+    QCOMPARE(spy.count(), 0);
+
+    clock->brushStrokeEnded();
+    runEventLoop(60);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.at(0).at(0).toInt(),
+             int(KisCanvasFramePacer::DeadlineReached));
 }
 
 void KisCanvasFramePacerContractTest::brushStrokeEndRequestsTheReturnFrame()
