@@ -3,7 +3,7 @@ add_subdirectory( data )
 # Install the application icons following the freedesktop icon theme spec
 add_subdirectory( "pics/branding/${BRANDING}" )
 
-set(krita_SRCS main.cc)
+set(krita_SRCS main.cc KisOverlayDiag.cpp)
 set(KRITA_MACOS_BUNDLE_ICON_FILE "LibrePaint")
 
 if (IOS)

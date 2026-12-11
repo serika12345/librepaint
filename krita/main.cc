@@ -57,6 +57,7 @@
 #include "theme/KisUiFont.h"
 #include "application/ui/orchestration/KisQtWidgetsTweaker.h"
 #include "application/ui/workspace/kis_splash_screen.h"
+#include "KisOverlayDiag.h"
 
 #ifdef Q_OS_WIN
 #include "KisWindowsPointerEventFilter.h"
@@ -1205,6 +1206,8 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     // and keeps the corrected position for the tablet events.
     app.installNativeEventFilter(new KisWintabPacketPeeker);
 #endif
+
+    startOverlayDiagnostics();
 
     int state = KisApplication::exec();
 
