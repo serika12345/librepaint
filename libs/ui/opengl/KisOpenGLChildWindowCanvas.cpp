@@ -14,6 +14,7 @@
 #include "KisWraparoundAxis.h"
 #ifdef Q_OS_ANDROID
 #include "opengl/KisAndroidPresentationProbe.h"
+#include "opengl/KisAndroidFrontBufferInkProbe.h"
 #include <KisFramePullClock.h>
 #include <KisL1Switches.h>
 #endif
@@ -58,6 +59,7 @@
 #include <QVBoxLayout>
 #include <QWindow>
 #include <QtGlobal>
+#include <QtMath>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -697,6 +699,20 @@ void KisOpenGLChildWindowCanvas::paintFrame()
     // single buffer and mark each finished frame; on release switch back to
     // the back buffer and redraw the whole canvas.
     const bool contact = KisFramePullClock::instance()->brushStrokes() > 0;
+
+    // The diagnostic reads the canvas surface at the newest contact input and
+    // at points away from the stroke. It runs only with the probe switch on.
+    const qreal dpr = devicePixelRatioF();
+    KisLatencyProbe::AndroidInkContactInput inkInput;
+    const bool hasInkInput =
+        contact && KisLatencyProbe::lastAndroidInkContactInput(&inkInput);
+    const QPoint inkDevice(hasInkInput ? qRound(inkInput.x * dpr) : 0,
+                           hasInkInput ? qRound(inkInput.y * dpr) : 0);
+    const QSize surfaceDevice =
+        (QSizeF(d->surface->size()) * dpr).toSize();
+    KisAndroidFrontBufferInkProbe::prepare(surfaceDevice);
+    KisAndroidFrontBufferInkProbe::beginFrame(inkDevice, hasInkInput, contact);
+
     if (d->frontBufferEnabled) {
         updateAndroidFrontBufferMode(contact);
     }
@@ -861,6 +877,11 @@ void KisOpenGLChildWindowCanvas::paintFrame()
     } else if (contact) {
         recordAndroidContactFrame(false);
     }
+
+    KisAndroidFrontBufferInkProbe::endFrame(
+        inkDevice, hasInkInput, contact,
+        d->frontBufferEnabled
+            && d->frontBufferState == AndroidFrontBufferState::Front);
 #endif
 }
 

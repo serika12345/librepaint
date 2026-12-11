@@ -2233,6 +2233,7 @@ if (ANDROID)
     set(kritaui_LIB_SRCS
         ${kritaui_LIB_SRCS}
         canvas/KisAndroidInputBridge.cpp
+        opengl/KisAndroidFrontBufferInkProbe.cpp
         opengl/KisAndroidPresentationProbe.cpp
     )
 endif()
