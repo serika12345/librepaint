@@ -35,7 +35,7 @@ class KisVisualColorSelector;
 class KoColor;
 class KoColorDisplayRendererInterface;
 class KoTriangleColorSelector;
-class QGraphicsOpacityEffect;
+class KisCanvasOverlay;
 class QMouseEvent;
 class QPaintEvent;
 class QPainterPath;
@@ -190,8 +190,8 @@ private:
 
     CachedPresetLayout m_cachedPresetLayout;
 
-    // updates the transparency and effects of the whole widget
-    QGraphicsOpacityEffect *opacityChange {0};
+    // places the widget above the canvas and controls its transparency
+    KisCanvasOverlay *m_overlay {0};
     KisMouseClickEater *m_clicksEater;
 
 Q_SIGNALS:

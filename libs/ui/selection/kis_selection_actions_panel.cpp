@@ -7,7 +7,10 @@
 
 #include "selection/kis_selection_actions_panel.h"
 #include "selection/kis_selection_actions_panel_source_p.h"
-#include "opengl/KisOpenGLChildWindowCanvas.h"
+#include "canvas/KisCanvasOverlay.h"
+#include "canvas/kis_canvas_widget_base.h"
+#include "application/ui/workspace/KisViewManager.h"
+#include "kis_canvas2.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -15,6 +18,8 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QRegion>
 #include <QTabletEvent>
 #include <QTouchEvent>
 #include <QWidget>
@@ -31,6 +36,10 @@ static constexpr int BUFFER_SPACE = 5;
 
 static constexpr int BIG_BUFFER_SPACE_X = 30;
 static constexpr int BIG_BUFFER_SPACE_Y = 30;
+
+// The bar outline is drawn just outside the buttons. The container carries
+// that margin so the mask and the paint area hold the whole bar.
+static constexpr int CONTAINER_MARGIN = 6;
 
 
 
@@ -52,9 +61,10 @@ struct KisSelectionActionsPanel::Private {
 
     DragHandle m_dragHandle;
 
+    KisCanvasOverlay *m_overlay {nullptr};
+    QWidget *m_container {nullptr};
     QWidget *m_handleWidget {nullptr};
     QList<QAbstractButton *> m_buttons;
-    bool m_raiseAboveNativeChildWindow = false;
     int m_buttonCount = 1;
 
     int m_actionBarWidth = m_buttonCount * BUTTON_SIZE;
@@ -108,6 +118,22 @@ KisSelectionActionsPanel::KisSelectionActionsPanel(KisViewManager *viewManager)
     d->configure_action = Source::configureAction(viewManager);
     connect(d->configure_action, SIGNAL(triggered()), SLOT(configureSelectionActionsPanel()));
 
+    // One container carries the whole bar, so the canvas needs one overlay
+    // instead of one native window per button and the handle.
+    d->m_container = new QWidget(canvas);
+    d->m_container->setObjectName(QStringLiteral("selection-actions-overlay"));
+    d->m_container->setAttribute(Qt::WA_TranslucentBackground);
+    d->m_container->installEventFilter(this);
+    for (QAbstractButton *button : d->m_buttons) {
+        button->setParent(d->m_container);
+    }
+    d->m_handleWidget->setParent(d->m_container);
+
+    d->m_overlay = new KisCanvasOverlay(d->m_container, this);
+    if (canvas) {
+        d->m_overlay->attach(canvas);
+    }
+
     Source::connectEnvironment(viewManager, this);
     d->m_dragHandle.dragOffset = Source::dragOffset();
 
@@ -121,25 +147,17 @@ KisSelectionActionsPanel::~KisSelectionActionsPanel()
 
 void KisSelectionActionsPanel::draw(QPainter &painter, const KoColorDisplayRendererInterface *displayRendererInterface)
 {
+    Q_UNUSED(displayRendererInterface);
+
     if (!Source::hasSelection(d->m_viewManager) || !d->m_enabled || !d->m_visible) {
         return;
     }
 
+    // The bar, its buttons and the handle are painted by the overlay. Only
+    // the marker that follows a moving panel stays in the decoration.
     if (d->m_pressed && d->behavior == Behavior::FreeFloating) {
         drawAnchorWhileMoving(painter);
     }
-
-    //drawDebugRectanglesForFreeFloatingBehaviour(painter);
-
-    drawActionBarBackground(painter, displayRendererInterface);
-    Q_FOREACH(QAbstractButton *button, d->m_buttons) {
-        Source::drawActionButton(button, painter, displayRendererInterface);
-    }
-
-    if (d->m_handleWidget->isEnabled()) {
-        Source::drawHandle(d->m_handleWidget, painter, displayRendererInterface);
-    }
-
 }
 
 void KisSelectionActionsPanel::setOrientation(Orientation mode)
@@ -258,6 +276,9 @@ void KisSelectionActionsPanel::setVisible(bool p_visible)
     if (Source::hasSelection(d->m_viewManager) && p_visible) { // Now visible!
         d->m_handleWidget->installEventFilter(this);
         updatePositioning();
+        if (d->m_overlay) {
+            d->m_overlay->setVisible(true);
+        }
     } else { // Now hidden!
         d->m_handleWidget->removeEventFilter(this);
 
@@ -265,6 +286,9 @@ void KisSelectionActionsPanel::setVisible(bool p_visible)
             button->hide();
         }
         d->m_handleWidget->hide();
+        if (d->m_overlay) {
+            d->m_overlay->setVisible(false);
+        }
 
         d->m_pressed = false;
     }
@@ -286,6 +310,11 @@ void KisSelectionActionsPanel::setEnabled(bool enabled)
 
 bool KisSelectionActionsPanel::eventFilter(QObject *obj, QEvent *event)
 {
+    if (obj == d->m_container && event->type() == QEvent::Paint) {
+        paintContainer();
+        return true;
+    }
+
     Q_UNUSED(obj);
 
     switch (event->type()) {
@@ -347,31 +376,15 @@ bool KisSelectionActionsPanel::eventFilter(QObject *obj, QEvent *event)
 void KisSelectionActionsPanel::canvasWidgetChanged(KisCanvasWidgetBase* canvas)
 {
     QWidget *canvasWidget = Source::canvasWidget(canvas);
-    d->m_raiseAboveNativeChildWindow =
-        qobject_cast<KisOpenGLChildWindowCanvas *>(canvasWidget) != nullptr;
-
-    Q_FOREACH(QWidget* btn, d->m_buttons)  {
-        btn->setParent(canvasWidget);
-        if (d->m_raiseAboveNativeChildWindow) {
-            btn->setAttribute(Qt::WA_NativeWindow);
-        }
-        if (d->m_visible) {
-            btn->show();
-            if (d->m_raiseAboveNativeChildWindow) {
-                btn->raise();
-            }
-        }
+    if (!canvasWidget || !d->m_overlay) {
+        return;
     }
 
-    d->m_handleWidget->setParent(canvasWidget);
-    if (d->m_raiseAboveNativeChildWindow) {
-        d->m_handleWidget->setAttribute(Qt::WA_NativeWindow);
-    }
+    d->m_overlay->attach(canvasWidget);
+
     if (d->m_visible) {
-        d->m_handleWidget->show();
-        if (d->m_raiseAboveNativeChildWindow) {
-            d->m_handleWidget->raise();
-        }
+        d->m_overlay->setVisible(true);
+        updatePositioning();
     }
 }
 
@@ -594,13 +607,42 @@ void KisSelectionActionsPanel::drawAnchorWhileMoving(QPainter &painter) const
     painter.restore();
 }
 
-void KisSelectionActionsPanel::drawActionBarBackground(QPainter &painter, const KoColorDisplayRendererInterface *displayRendererInterface) const
+void KisSelectionActionsPanel::drawActionBarBackground(QPainter &painter,
+                                                       const KoColorDisplayRendererInterface *displayRendererInterface,
+                                                       const QPoint &barPosition) const
 {
     Source::drawBackground(painter,
                            displayRendererInterface,
-                           d->m_dragHandle.position,
+                           barPosition,
                            QSize(d->m_actionBarWidth, d->m_actionBarHeight),
                            QSize(d->m_innerActionBarWidth, d->m_innerActionBarHeight));
+}
+
+void KisSelectionActionsPanel::paintContainer()
+{
+    if (!d->m_container || !d->m_viewManager) {
+        return;
+    }
+
+    KisCanvas2 *canvas = d->m_viewManager->canvasBase();
+    const KoColorDisplayRendererInterface *displayRendererInterface =
+        canvas ? canvas->displayRendererInterface() : nullptr;
+    if (!displayRendererInterface) {
+        return;
+    }
+
+    QPainter painter(d->m_container);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    drawActionBarBackground(painter, displayRendererInterface,
+                            QPoint(CONTAINER_MARGIN, CONTAINER_MARGIN));
+
+    for (QAbstractButton *button : d->m_buttons) {
+        Source::drawActionButton(button, painter, displayRendererInterface);
+    }
+
+    if (d->m_handleWidget->isEnabled()) {
+        Source::drawHandle(d->m_handleWidget, painter, displayRendererInterface);
+    }
 }
 
 bool KisSelectionActionsPanel::handlePress(QEvent *event, const QPoint &pos, Qt::MouseButton button)
@@ -649,68 +691,88 @@ bool KisSelectionActionsPanel::handleRelease(QEvent *event)
 void KisSelectionActionsPanel::movePanelWidgets()
 {
     //This function gets called on panel creation, when dragHandle is not initialized, so we need to handle that
-    if (!d->m_handleWidget)
+    if (!d->m_handleWidget || !d->m_container)
         return;
 
     // don't show the widgets if the panel is hidden
     if (!d->m_visible)
         return;
 
+    const QSize barSize(d->m_actionBarWidth, d->m_actionBarHeight);
+    d->m_container->setGeometry(
+        QRect(d->m_dragHandle.position - QPoint(CONTAINER_MARGIN, CONTAINER_MARGIN),
+              barSize + QSize(2 * CONTAINER_MARGIN, 2 * CONTAINER_MARGIN)));
+
+    QPainterPath barShape;
+    barShape.addRoundedRect(QRectF(d->m_container->rect()).adjusted(1, 1, -1, -1), 6, 6);
+    d->m_container->setMask(QRegion(barShape.toFillPolygon().toPolygon()));
+
+    const QPoint contentOrigin(CONTAINER_MARGIN, CONTAINER_MARGIN);
     if (d->orientation == Orientation::Vertical) {
-        d->m_handleWidget->move(d->m_dragHandle.position.x(),
-                                d->m_dragHandle.position.y() + d->m_buttons.size() * BUTTON_SIZE);
+        d->m_handleWidget->move(contentOrigin.x(),
+                                contentOrigin.y() + d->m_buttons.size() * BUTTON_SIZE);
     } else if (d->orientation == Orientation::Horizontal) {
-        d->m_handleWidget->move(d->m_dragHandle.position.x() + d->m_buttons.size() * BUTTON_SIZE,
-                                d->m_dragHandle.position.y());
+        d->m_handleWidget->move(contentOrigin.x() + d->m_buttons.size() * BUTTON_SIZE,
+                                contentOrigin.y());
     }
     d->m_handleWidget->show();
-    if (d->m_raiseAboveNativeChildWindow) {
-        d->m_handleWidget->raise();
-    }
 
     int i = 0;
     Q_FOREACH (QAbstractButton *button, d->m_buttons) {
         int buttonPosition = i * BUTTON_SIZE;
 
         if (d->orientation == Orientation::Vertical) {
-            button->move(d->m_dragHandle.position.x(), d->m_dragHandle.position.y() + buttonPosition);
+            button->move(contentOrigin.x(), contentOrigin.y() + buttonPosition);
         } else if (d->orientation == Orientation::Horizontal) {
-            button->move(d->m_dragHandle.position.x() + buttonPosition, d->m_dragHandle.position.y());
+            button->move(contentOrigin.x() + buttonPosition, contentOrigin.y());
         }
         button->show();
-        if (d->m_raiseAboveNativeChildWindow) {
-            button->raise();
-        }
 
         i++;
     }
+
+    d->m_container->show();
+    d->m_container->update();
 }
 
 QPoint KisSelectionActionsPanel::mouseEventPos(const QMouseEvent *mouseEvent)
 {
+    QWidget *canvasWidget = Source::canvasWidget(d->m_viewManager);
+    if (!canvasWidget) {
+        return QPoint();
+    }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    return transformHandleCoords(mouseEvent->position().toPoint());
+    return canvasWidget->mapFromGlobal(mouseEvent->globalPosition().toPoint());
 #else
-    return transformHandleCoords(mouseEvent->pos());
+    return canvasWidget->mapFromGlobal(mouseEvent->globalPos());
 #endif
 }
 
 QPoint KisSelectionActionsPanel::tabletEventPos(const QTabletEvent *tabletEvent)
 {
+    QWidget *canvasWidget = Source::canvasWidget(d->m_viewManager);
+    if (!canvasWidget) {
+        return QPoint();
+    }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    return transformHandleCoords(tabletEvent->position().toPoint());
+    return canvasWidget->mapFromGlobal(tabletEvent->globalPosition().toPoint());
 #else
-    return transformHandleCoords(tabletEvent->pos());
+    return canvasWidget->mapFromGlobal(tabletEvent->globalPos());
 #endif
 }
 
 bool KisSelectionActionsPanel::touchEventPos(const QTouchEvent *touchEvent, QPoint &outPos)
 {
+    QWidget *canvasWidget = Source::canvasWidget(d->m_viewManager);
+    if (!canvasWidget) {
+        return false;
+    }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     if (touchEvent->pointCount() < 1) {
         return false;
     } else {
-        outPos = transformHandleCoords(touchEvent->points().first().position().toPoint());
+        outPos = canvasWidget->mapFromGlobal(
+            touchEvent->points().first().globalPosition().toPoint());
         return true;
     }
 #else
@@ -718,14 +780,10 @@ bool KisSelectionActionsPanel::touchEventPos(const QTouchEvent *touchEvent, QPoi
     if (touchPoints.isEmpty()) {
         return false;
     } else {
-        outPos = transformHandleCoords(touchPoints.first().pos().toPoint());
+        outPos = canvasWidget->mapFromGlobal(touchPoints.first().screenPos().toPoint());
         return true;
     }
 #endif
-}
-
-QPoint KisSelectionActionsPanel::transformHandleCoords(QPoint pos) {
-    return d->m_dragHandle.position + pos;
 }
 
 void KisSelectionActionsPanel::showContextMenu(const QPoint &pos)

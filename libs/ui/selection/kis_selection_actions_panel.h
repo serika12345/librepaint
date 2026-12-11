@@ -16,6 +16,7 @@
 template<class T> class KisSharedPtr;
 
 class KisCanvas2;
+class KisCanvasOverlay;
 class KisCanvasWidgetBase;
 class KisCoordinatesConverter;
 class KisViewManager;
@@ -82,7 +83,9 @@ private:
 
 
     void drawAnchorWhileMoving(QPainter &painter) const;
-    void drawActionBarBackground(QPainter &gc, const KoColorDisplayRendererInterface *displayRendererInterface) const;
+    void drawActionBarBackground(QPainter &gc, const KoColorDisplayRendererInterface *displayRendererInterface,
+                                 const QPoint &barPosition) const;
+    void paintContainer();
 
     void drawDebugRectangle(QPainter &painter, Position position);
     void drawDebugRectanglesForFreeFloatingBehaviour(QPainter &painter);
@@ -99,8 +102,6 @@ private:
     // Touch events can have zero touch points when pressing an entire palm on
     // the screen on Android, so this returns false if this is a non-touch.
     bool touchEventPos(const QTouchEvent *touchEvent, QPoint &outPos);
-
-    QPoint transformHandleCoords(QPoint pos);
 
     struct Private;
     QScopedPointer<Private> d;

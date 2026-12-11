@@ -25,12 +25,17 @@ import check_ui
 
 
 def write_png(path, width, height, marks):
-    """Write a white RGB image with filled black rectangles at marks."""
+    """Write a white RGB image with filled rectangles at marks.
+
+    A mark is (x0, y0, x1, y1) for black or (x0, y0, x1, y1, rgb) for a color.
+    """
     rows = [bytearray(b"\xff" * (width * 3)) for _ in range(height)]
-    for x0, y0, x1, y1 in marks:
+    for mark in marks:
+        x0, y0, x1, y1 = mark[:4]
+        color = bytes(mark[4]) if len(mark) > 4 else b"\x00\x00\x00"
         for y in range(max(y0, 0), min(y1, height)):
             for x in range(max(x0, 0), min(x1, width)):
-                rows[y][x * 3:x * 3 + 3] = b"\x00\x00\x00"
+                rows[y][x * 3:x * 3 + 3] = color
     raw = b"".join(b"\x00" + bytes(row) for row in rows)
 
     def chunk(kind, data):
@@ -150,6 +155,47 @@ class CaptureLayoutTest(unittest.TestCase):
         self.assertTrue(result(results, "popup"))
         self.assertTrue(result(results, "palette"))
         self.assertTrue(result(results, "selection bar"))
+
+    def test_a_recorded_overlap_fails_the_run(self):
+        entries = states("wayland", False, [0, 0, 100, 100], [0, 0, 10, 10],
+                         [0, 0, 10, 10], [0, 0, 10, 10])
+        for entry in entries:
+            if entry["state"] == "selection_bar":
+                entry["overlaps"] = [{"class": "QWidget", "object": "", "rect": [1, 1, 5, 5]}]
+        results = check_ui.judge(entries, "wayland", {})
+        self.assertFalse(result(results, "overlaps"))
+
+    def test_a_bar_background_without_a_button_picture_fails_the_comparison(self):
+        rect = [10, 10, 30, 30]
+        entries = [{"state": "palette", "overlays": []},
+                   {"state": "selection_bar",
+                    "overlays": [{"controls": [{"class": "QAbstractButton", "object": "select-all",
+                                                "rect": rect}]}]}]
+        with tempfile.TemporaryDirectory() as root_a, tempfile.TemporaryDirectory() as root_b:
+            write_png(os.path.join(root_a, "palette.png"), 100, 100, [])
+            write_png(os.path.join(root_b, "palette.png"), 100, 100, [])
+            # Only the bar background: the button rectangle is filled.
+            write_png(os.path.join(root_a, "selection_bar.png"), 100, 100,
+                      [(10, 10, 40, 40)])
+            # The bar background and the button picture.
+            write_png(os.path.join(root_b, "selection_bar.png"), 100, 100,
+                      [(10, 10, 40, 40), (18, 18, 32, 32, (255, 255, 255))])
+            results = check_ui.compare_controls(root_a, entries, root_b, entries)
+        self.assertIn(False, [ok for _name, ok, _detail in results])
+
+    def test_identical_controls_pass_the_comparison(self):
+        rect = [10, 10, 30, 30]
+        entries = [{"state": "palette", "overlays": []},
+                   {"state": "selection_bar",
+                    "overlays": [{"controls": [{"class": "QAbstractButton", "object": "select-all",
+                                                "rect": rect}]}]}]
+        with tempfile.TemporaryDirectory() as root_a, tempfile.TemporaryDirectory() as root_b:
+            for root in (root_a, root_b):
+                write_png(os.path.join(root, "palette.png"), 100, 100, [])
+                write_png(os.path.join(root, "selection_bar.png"), 100, 100,
+                          [(10, 10, 40, 40), (18, 18, 32, 32, (255, 255, 255))])
+            results = check_ui.compare_controls(root_a, entries, root_b, entries)
+        self.assertNotIn(False, [ok for _name, ok, _detail in results])
 
     def test_screen_capture_origin_does_not_hide_an_absent_component(self):
         palette, selection, popup = [100, 100, 50, 50], [200, 150, 40, 40], [10, 10, 30, 30]

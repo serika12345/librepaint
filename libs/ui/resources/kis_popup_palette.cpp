@@ -10,7 +10,7 @@
 #include <QMouseEvent>
 #include <QPainterPath>
 #include <QTabletEvent>
-#include <QGraphicsOpacityEffect>
+
 #include <QMenu>
 #include <QPushButton>
 #include <QSlider>
@@ -28,7 +28,7 @@
 #include "application/kis_config.h"
 #include "application/ui/workspace/KisViewManager.h"
 #include "kis_popup_palette.h"
-#include "opengl/KisOpenGLChildWindowCanvas.h"
+#include "canvas/KisCanvasOverlay.h"
 #include "kis_favorite_resource_manager.h"
 #include "kis_global.h"
 #include "kis_icon_utils.h"
@@ -48,7 +48,7 @@
 #include "kis_canvas_controller.h"
 #include "kis_acyclic_signal_connector.h"
 #include "events/KisMouseClickEater.h"
-#include <application/ui/orchestration/KisPlatformPluginInterfaceFactory.h>
+
 #include <math.h>
 #include <qabstractitemmodel.h>
 #include <qapplication.h>
@@ -123,26 +123,7 @@ private:
 
 KisPopupPalette::KisPopupPalette(KisViewManager* viewManager, KisCoordinatesConverter* coordinatesConverter ,KisFavoriteResourceManager* manager,
                                  const KoColorDisplayRendererInterface *displayRenderer, QWidget *parent)
-    : QWidget(parent,
-
-        /**
-         * Note on the flags used:
-         * We use Qt::Popup on Wayland because it makes the popup receive a native
-         * surface and render separately from the main HDR-canvas surface. We cannot
-         * use this mode on all platforms, because:
-         *
-         * 1) On X11 the Qt::Popup flag works fine, but it make the popup use the
-         *    global system show-up animation, which might be disruptive for the
-         *    painter.
-         *
-         * 2) On Windows Qt::Popup + Qt::FramelessWindowHint + Qt::WA_TranslucentBackground
-         *    just don't work. It shows black background instead. It also has some weird
-         *    jumping when opened, because we call to move() **after** the popup becomes
-         *    visible.
-         */
-        KisPlatformPluginInterfaceFactory::instance()->surfaceColorManagedByOS() ?
-            Qt::Popup :
-            Qt::FramelessWindowHint)
+    : QWidget(parent)
     , m_coordinatesConverter(coordinatesConverter)
     , m_viewManager(viewManager)
     , m_actionManager(viewManager->actionManager())
@@ -280,9 +261,8 @@ KisPopupPalette::KisPopupPalette(KisViewManager* viewManager, KisCoordinatesConv
     setVisible(false);
     reconfigure();
 
-    opacityChange = new QGraphicsOpacityEffect(this);
-    opacityChange->setOpacity(1);
-    setGraphicsEffect(opacityChange);
+    m_overlay = new KisCanvasOverlay(this, this);
+    m_overlay->attach(parent);
 
     /**
      * Tablet support code generates a spurious right-click right after opening
@@ -591,10 +571,7 @@ void KisPopupPalette::showBottomBarWidget(bool visible)
 
 void KisPopupPalette::setParent(QWidget *parent) {
     QWidget::setParent(parent);
-    if (qobject_cast<KisOpenGLChildWindowCanvas *>(parent)) {
-        setAttribute(Qt::WA_NativeWindow);
-        raise();
-    }
+    m_overlay->attach(parent);
 }
 
 
@@ -796,9 +773,9 @@ void KisPopupPalette::paintEvent(QPaintEvent* e)
 
     // if we are actively rotating the canvas or zooming, make the panel slightly transparent to see the canvas better
     if(m_isRotatingCanvasIndicator || m_isZoomingCanvas) {
-        opacityChange->setOpacity(0.4);
+        m_overlay->setOpacity(0.4);
     } else {
-        opacityChange->setOpacity(1.0);
+        m_overlay->setOpacity(1.0);
     }
 
 }
@@ -810,15 +787,7 @@ void KisPopupPalette::resizeEvent(QResizeEvent* resizeEvent) {
     m_canvasRotationIndicatorRect = rotationIndicatorRect(m_coordinatesConverter->rotationAngle());
     // Ensure that the resized geometry fits within the desired rect...
 
-    /**
-     * When popup is native, its geometry report the global position; then
-     * the popup is non-native, its geometry is in its parent's coordinate
-     * system.
-     */
-    const QPoint globalTopLeft = windowHandle() ?
-        geometry().topLeft() :
-        parentWidget()->mapToGlobal(geometry().topLeft());
-    ensureWithinParent(globalTopLeft, true);
+    ensureWithinParent(pos(), true);
 }
 
 QPainterPath KisPopupPalette::drawDonutPathFull(int x, int y, int inner_radius, int outer_radius)
@@ -1123,16 +1092,15 @@ void KisPopupPalette::slotRemoveMirrorPos() {
 }
 
 void KisPopupPalette::popup(const QPoint &position) {
-    setVisible(true);
     KIS_SAFE_ASSERT_RECOVER_RETURN(parentWidget());
-    const QPoint globalPos = parentWidget()->mapToGlobal(position);
-    ensureWithinParent(globalPos, false);
-    m_mirrorPos = globalPos;
+    m_overlay->setVisible(true);
+    ensureWithinParent(position, false);
+    m_mirrorPos = parentWidget()->mapToGlobal(position);
 }
 
 void KisPopupPalette::dismiss()
 {
-    setVisible(false);
+    m_overlay->setVisible(false);
 }
 
 bool KisPopupPalette::onScreen()
@@ -1140,39 +1108,32 @@ bool KisPopupPalette::onScreen()
     return isVisible();
 }
 
-void KisPopupPalette::ensureWithinParent(const QPoint& globalPos, bool useUpperLeft) {
+void KisPopupPalette::ensureWithinParent(const QPoint& canvasPos, bool useUpperLeft) {
     if (isVisible())  {
         const QSize paletteSize = geometry().size();
         const QPoint paletteCenterOffset(paletteSize.width() / 2, paletteSize.height() / 2);
 
-        QPoint paletteGlobalPos = globalPos;
+        // The position and the result are in the canvas coordinates.
+        QPoint paletteCanvasPos = canvasPos;
         if (!useUpperLeft) {
-            paletteGlobalPos -= paletteCenterOffset;
+            paletteCanvasPos -= paletteCenterOffset;
         }
 
         if (parentWidget()) {
             const qreal widgetMargin = -20.0;
 
-            const QPoint paletteParentPos = parentWidget()->mapFromGlobal(paletteGlobalPos);
-            QRect paletteParentRect(paletteParentPos, paletteSize);
-
+            QRect paletteCanvasRect(paletteCanvasPos, paletteSize);
             const QRect fitRect = kisGrowRect(parentWidget()->rect(), widgetMargin);
-            paletteParentRect = kisEnsureInRect(paletteParentRect, fitRect);
-            paletteGlobalPos = parentWidget()->mapToGlobal(paletteParentRect.topLeft());
+            paletteCanvasRect = kisEnsureInRect(paletteCanvasRect, fitRect);
+            paletteCanvasPos = paletteCanvasRect.topLeft();
         }
 
-
-        const QPoint moveToPoint = this->windowHandle() ? paletteGlobalPos : parentWidget()->mapFromGlobal(paletteGlobalPos);
-
-        move(moveToPoint);
+        m_overlay->move(paletteCanvasPos);
     }
 }
 
 void KisPopupPalette::showEvent(QShowEvent *event)
 {
-    // Ensure that the palette is always on top of all other canvas children
-    raise();
-
     m_clicksEater->reset();
 
     // don't set the zoom slider if we are outside of the zoom slider bounds. It will change the zoom level to within

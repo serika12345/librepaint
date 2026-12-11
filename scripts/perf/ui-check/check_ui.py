@@ -56,6 +56,9 @@ TOLERANCE_PX = 4
 PIXEL_DIFFERENCE = 16
 MIN_OVERLAY_DIFFERENCE = 0.20
 MIN_OVERLAY_SPAN = 0.90
+MAX_CONTROL_DIFFERENCE = 0.02
+CONTROL_ORIGIN_TOLERANCE_PX = 2
+CONTROL_STATES = ("palette", "selection_bar")
 OVERLAY_REFERENCE = {"popup": "docker", "palette": "docker", "selection_bar": "docker"}
 CANVAS_RECEIVERS = ("KisOpenGLCanvas2", "KisOpenGLChildWindowCanvas", "KisQPainterCanvas")
 
@@ -280,6 +283,9 @@ def judge(states, platform, samples=None, pen=True):
             "rect %s, visible %s, reference %s, difference %s, span %s" % (
                 overlay, visible, sampled.get("reference"), sampled.get("fraction"),
                 sampled.get("span")))
+    overlapping = [(entry.get("state"), entry.get("overlaps"))
+                   for entry in states if entry.get("overlaps")]
+    add("overlaps", not overlapping, "widgets over the canvas %s" % overlapping)
     add("finished", "done" in by_state, "")
     return results
 
@@ -308,16 +314,86 @@ def collect_samples(root, states):
     return samples
 
 
+def component_rects(state):
+    """The interactive rectangle of every overlay part the plugin recorded.
+
+    A capture from before the plugin recorded overlays has only the select-all
+    button or the palette rectangle, so those stand for the component.
+    """
+    rects = []
+    for overlay in state.get("overlays") or []:
+        for control in overlay.get("controls") or []:
+            if control.get("rect"):
+                rects.append(control["rect"])
+    if rects:
+        return rects
+    if state.get("state") == "selection_bar" and state.get("button"):
+        return [state["button"]]
+    if state.get("state") == "palette" and state.get("rect"):
+        return [state["rect"]]
+    return []
+
+
+def compare_controls(root_a, states_a, root_b, states_b):
+    """Compare the interactive rectangles of two runs, control by control.
+
+    The check pins that a change keeps the drawn controls identical: the
+    child-window and child-widget runs, and the run after a change and the run
+    before it. A component that shows only its background where a control
+    belongs changes most of the control rectangle and fails.
+    """
+    by_a = {entry["state"]: entry for entry in states_a}
+    by_b = {entry["state"]: entry for entry in states_b}
+    results = []
+    for state_name in CONTROL_STATES:
+        first, second = by_a.get(state_name, {}), by_b.get(state_name, {})
+        rects_a, rects_b = component_rects(first), component_rects(second)
+        if not rects_a or not rects_b:
+            continue
+        try:
+            image_a = read_png(os.path.join(root_a, state_name + ".png"))
+            image_b = read_png(os.path.join(root_b, state_name + ".png"))
+        except (OSError, ValueError) as error:
+            results.append(("control %s" % state_name, False, str(error)))
+            continue
+        for index in range(max(len(rects_a), len(rects_b))):
+            name = "control %s %d" % (state_name, index)
+            if index >= len(rects_a) or index >= len(rects_b):
+                results.append((name, False, "a run recorded %d and %d controls" % (
+                    len(rects_a), len(rects_b))))
+                continue
+            rect_a, rect_b = rects_a[index], rects_b[index]
+            shifted = max(abs(rect_a[0] - rect_b[0]), abs(rect_a[1] - rect_b[1]))
+            if shifted > CONTROL_ORIGIN_TOLERANCE_PX:
+                results.append((name, False, "origins differ by %d pixels" % shifted))
+                continue
+            difference = rect_difference(image_a, image_b, rect_a)
+            if difference is None:
+                results.append((name, False, "rectangle %s cannot be compared" % rect_a))
+                continue
+            results.append((name, difference["fraction"] <= MAX_CONTROL_DIFFERENCE,
+                            "rect %s, difference %s" % (rect_a, difference["fraction"])))
+    return results
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("states")
     parser.add_argument("--platform", required=True, help="expected Qt platform name, e.g. wayland or xcb")
     parser.add_argument("--no-pen", action="store_true", help="skip the pen checks, for a session without a pen device")
+    parser.add_argument("--compare", metavar="OTHER_STATES",
+                        help="compare every interactive control with another run's states.jsonl")
     args = parser.parse_args(argv)
     with open(args.states) as stream:
         states = [json.loads(line) for line in stream if line.strip()]
-    samples = collect_samples(os.path.dirname(os.path.abspath(args.states)), states)
-    results = judge(states, args.platform, samples, pen=not args.no_pen)
+    results = judge(states, args.platform,
+                    collect_samples(os.path.dirname(os.path.abspath(args.states)), states),
+                    pen=not args.no_pen)
+    if args.compare:
+        with open(args.compare) as stream:
+            other_states = [json.loads(line) for line in stream if line.strip()]
+        results.extend(compare_controls(os.path.dirname(os.path.abspath(args.compare)), other_states,
+                                        os.path.dirname(os.path.abspath(args.states)), states))
     for name, ok, detail in results:
         print("%s %s %s" % ("ok  " if ok else "FAIL", name, detail))
     return 0 if all(ok for _, ok, _ in results) else 1

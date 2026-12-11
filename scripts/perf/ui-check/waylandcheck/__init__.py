@@ -27,13 +27,15 @@ import time
 from krita import Extension, Krita, Selection
 
 try:
-    from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QTimer, Qt
+    from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Qt
     from PyQt6.QtGui import QGuiApplication, QMouseEvent
-    from PyQt6.QtWidgets import QApplication, QWidget
+    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLineEdit,
+                                 QSlider, QSpinBox, QWidget)
 except ImportError:  # PyQt5 builds
-    from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QTimer, Qt
+    from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Qt
     from PyQt5.QtGui import QGuiApplication, QMouseEvent
-    from PyQt5.QtWidgets import QApplication, QWidget
+    from PyQt5.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLineEdit,
+                                 QSlider, QSpinBox, QWidget)
 
 START_MS = 6000
 HOLD_MS = 12000
@@ -45,6 +47,18 @@ def rect(widget):
         return None
     top_left = widget.mapToGlobal(widget.rect().topLeft())
     return [top_left.x(), top_left.y(), widget.width(), widget.height()]
+
+
+def is_interactive(widget):
+    return isinstance(widget, (QAbstractButton, QSlider, QSpinBox, QComboBox, QLineEdit))
+
+
+def global_rect(widget):
+    return rect(widget)
+
+
+def visible(widget):
+    return widget is not None and widget.isVisible()
 
 
 def visible_popups():
@@ -215,6 +229,72 @@ class WaylandCheck(Extension):
         self.write("window", count=len(windows), visible=[bool(w.isVisible()) for w in windows],
                    rects=[rect(w) for w in windows])
 
+    CANVAS_CLASSES = ("KisOpenGLChildWindowCanvas", "KisOpenGLCanvas2", "KisQPainterCanvas")
+
+    def canvas_widget(self, main):
+        for class_name in self.CANVAS_CLASSES:
+            widget = find_widget(main, class_name)
+            if widget is not None:
+                return widget
+        return None
+
+    def overlay_record(self, main):
+        """The overlay parts and every visible interactive widget inside them."""
+        overlays = []
+        candidates = [widget for widget in main.findChildren(QWidget)
+                      if widget.property("librepaintCanvasOverlay")]
+        for overlay in candidates:
+            if not overlay.isVisible():
+                continue
+            controls = []
+            for widget in overlay.findChildren(QWidget):
+                if not widget.isVisible() or widget.isWindow() or not is_interactive(widget):
+                    continue
+                controls.append({"class": type(widget).__name__,
+                                 "object": widget.objectName(),
+                                 "rect": global_rect(widget)})
+            controls.sort(key=lambda item: (item["rect"][1], item["rect"][0],
+                                            item["class"], item["object"]))
+            overlays.append({"class": type(overlay).__name__,
+                             "object": overlay.objectName(),
+                             "rect": global_rect(overlay),
+                             "controls": controls})
+        overlays.sort(key=lambda item: (item["rect"][1], item["rect"][0]))
+        return overlays
+
+    def stray_overlaps(self, main):
+        """Visible widgets over a native canvas surface that are not overlay parts.
+
+        The check runs only when the canvas has a surface container, that is,
+        when the canvas draws into a native child window.
+        """
+        canvas = self.canvas_widget(main)
+        surfaces = [widget for widget in main.findChildren(QWidget)
+                    if widget.property("librepaintCanvasSurface")]
+        if canvas is None or not surfaces:
+            return None
+        canvas_rect = QRect(canvas.mapToGlobal(QPoint(0, 0)), canvas.size())
+        excluded = {id(canvas), id(canvas.parentWidget())}
+        overlays = [widget for widget in main.findChildren(QWidget)
+                    if widget.property("librepaintCanvasOverlay")]
+        for overlay in overlays:
+            excluded.add(id(overlay))
+            for widget in overlay.findChildren(QWidget):
+                excluded.add(id(widget))
+        result = []
+        for widget in canvas.findChildren(QWidget):
+            if id(widget) in excluded or widget.property("librepaintCanvasSurface"):
+                continue
+            if widget.isWindow() or not widget.isVisible():
+                continue
+            widget_rect = QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
+            if widget_rect.intersects(canvas_rect):
+                result.append({"class": type(widget).__name__,
+                               "object": widget.objectName(),
+                               "rect": [widget_rect.x(), widget_rect.y(),
+                                        widget_rect.width(), widget_rect.height()]})
+        return result
+
     def palette(self):
         self.hide_extra_windows()
         main = self.first_window()
@@ -232,9 +312,12 @@ class WaylandCheck(Extension):
                     kind, QPointF(centre), QPointF(global_centre), Qt.MouseButton.RightButton,
                     buttons, Qt.KeyboardModifier.NoModifier))
             self.pump(500)
+        main = self.first_window()
         self.write("palette", found=palette is not None,
                    visible=bool(palette and palette.isVisible()), rect=rect(palette),
-                   rect_image=self.rect_in_image(palette))
+                   rect_image=self.rect_in_image(palette),
+                   overlays=self.overlay_record(main) if main is not None else [],
+                   overlaps=self.stray_overlaps(main) if main is not None else None)
 
     def selection_bar(self):
         main = self.first_window()
@@ -259,7 +342,9 @@ class WaylandCheck(Extension):
                    if widget.objectName() == "select-all" and widget.isVisible()]
         button = buttons[0] if buttons else None
         self.write("selection_bar", button=rect(button), visible=bool(button and button.isVisible()),
-                   buttons=len(buttons), button_image=self.rect_in_image(button))
+                   buttons=len(buttons), button_image=self.rect_in_image(button),
+                   overlays=self.overlay_record(main) if main is not None else [],
+                   overlaps=self.stray_overlaps(main) if main is not None else None)
 
     def done(self):
         for action in self.restore_actions:
