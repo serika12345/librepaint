@@ -306,6 +306,12 @@ class WaylandCheck(Extension):
             kind, QPointF(point), QPointF(global_point), button, buttons,
             Qt.KeyboardModifier.NoModifier))
 
+    def mouse_global(self, widget, kind, global_point, button, buttons):
+        local_point = widget.mapFromGlobal(global_point)
+        QApplication.sendEvent(widget, QMouseEvent(
+            kind, QPointF(local_point), QPointF(global_point), button, buttons,
+            Qt.KeyboardModifier.NoModifier))
+
     def open_palette_at(self, canvas, point):
         # The default input profile binds "Show Popup Widget" to the right
         # mouse button. Send that press and release to the canvas so the input
@@ -330,10 +336,18 @@ class WaylandCheck(Extension):
                    overlays=self.overlay_record(main) if main is not None else [],
                    overlaps=self.stray_overlaps(main) if main is not None else None)
 
+    def rotation_point(self, palette):
+        # The main area is the first layout item. drawPointOnAngle(0) puts the
+        # rotation knob at the top centre, 10 pixels inside that square.
+        layout = palette.layout()
+        side = palette.width()
+        if layout is not None and layout.count():
+            side = layout.itemAt(0).sizeHint().width()
+        return QPoint(side // 2, 10)
+
     def rotation(self):
-        # The rotation knob sits 10 pixels inside the palette's right edge at
-        # angle 0. A move first updates the over-knob flag, then the press
-        # starts the rotation and makes the palette semi-transparent.
+        # A move first updates the over-knob flag, then the press starts the
+        # rotation and makes the palette semi-transparent.
         main = self.first_window()
         palette = find_widget(main, "KisPopupPalette")
         if palette is None or not palette.isVisible():
@@ -342,7 +356,7 @@ class WaylandCheck(Extension):
                 self.open_palette_at(canvas, canvas.rect().center())
                 palette = find_widget(main, "KisPopupPalette")
         if palette is not None:
-            point = QPoint(palette.width() - 10, palette.height() // 2)
+            point = self.rotation_point(palette)
             self.mouse(palette, QEvent.Type.MouseMove, point,
                        Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
             self.mouse(palette, QEvent.Type.MouseButtonPress, point,
@@ -356,7 +370,7 @@ class WaylandCheck(Extension):
         main = self.first_window()
         palette = find_widget(main, "KisPopupPalette")
         if palette is not None:
-            point = QPoint(palette.width() - 10, palette.height() // 2)
+            point = self.rotation_point(palette)
             self.mouse(palette, QEvent.Type.MouseButtonRelease, point,
                        Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton)
         self.pump(200)
@@ -371,34 +385,41 @@ class WaylandCheck(Extension):
             self.write("interactions", found=False)
             return
 
-        # A press on the bar background must reach the canvas and leave the
-        # bar where it is.
+        # A press on the bar background leaves the bar where it is. The check
+        # keeps the press out of the canvas tool so a stroke cannot run during
+        # the capture; the production filter still lets the canvas receive it.
         background_before = rect(bar)
         background_point = QPoint(2, bar.height() // 2)
+        no_propagation = bar.testAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
+        bar.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation, True)
         self.mouse(bar, QEvent.Type.MouseButtonPress, background_point,
                    Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
         self.mouse(bar, QEvent.Type.MouseButtonRelease, background_point,
                    Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton)
+        bar.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation, no_propagation)
         self.pump(200)
         background_after = rect(bar)
 
-        # A press on the handle and three moves move the bar by the total.
+        # A press on the handle and three moves move the bar by the total. The
+        # global positions stay fixed while the handle itself travels with the
+        # bar.
         drag_before = rect(bar)
-        drag_start = handle_widget.rect().center()
-        self.mouse(handle_widget, QEvent.Type.MouseButtonPress, drag_start,
-                   Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
+        drag_start = handle_widget.mapToGlobal(handle_widget.rect().center())
+        self.mouse_global(handle_widget, QEvent.Type.MouseButtonPress, drag_start,
+                          Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
         for step in (5, 10, 15):
-            self.mouse(handle_widget, QEvent.Type.MouseMove,
-                       drag_start + QPoint(step, 0), Qt.MouseButton.NoButton,
-                       Qt.MouseButton.LeftButton)
-        self.mouse(handle_widget, QEvent.Type.MouseButtonRelease,
-                   drag_start + QPoint(15, 0), Qt.MouseButton.LeftButton,
-                   Qt.MouseButton.NoButton)
+            self.mouse_global(handle_widget, QEvent.Type.MouseMove,
+                              drag_start + QPoint(step, 0), Qt.MouseButton.NoButton,
+                              Qt.MouseButton.LeftButton)
+        self.mouse_global(handle_widget, QEvent.Type.MouseButtonRelease,
+                          drag_start + QPoint(15, 0), Qt.MouseButton.LeftButton,
+                          Qt.MouseButton.NoButton)
         self.pump(200)
         drag_after = rect(bar)
 
-        # A palette opened at the canvas corner stays inside the canvas.
-        edge = QPoint(max(5, canvas.width() - 10), max(5, canvas.height() - 10))
+        # A palette opened at the canvas edge stays inside the canvas. The top
+        # edge keeps the click away from the status bar and the bottom corner.
+        edge = QPoint(canvas.width() // 2, 10)
         self.open_palette_at(canvas, edge)
         palette = find_widget(main, "KisPopupPalette")
         palette_inside = False

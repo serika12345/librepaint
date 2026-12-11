@@ -128,7 +128,10 @@ LIBREPAINT_UI_CHECK_OUT=$states HOME=$work/home XDG_CONFIG_HOME=$work/home/confi
 app=$!
 
 seen=0
-deadline=$((SECONDS + 210))
+# The plugin holds twelve states for HOLD_MS each and every KWin capture adds
+# a screenshot round trip. KWin's container startup also counts against this
+# deadline, so the added states need a longer window than the first ten did.
+deadline=$((SECONDS + 600))
 while [ "$SECONDS" -lt "$deadline" ]; do
   lines=$(wc -l < "$states")
   while [ "$seen" -lt "$lines" ]; do
@@ -147,5 +150,5 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   kill -0 "$app" 2> /dev/null || { echo "the application exited before the check finished" >&2; exit 1; }
   sleep 0.5
 done
-echo "the check did not finish within 210 seconds" >&2
+echo "the check did not finish within 600 seconds" >&2
 exit 1

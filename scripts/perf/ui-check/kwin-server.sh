@@ -47,7 +47,11 @@ docker image inspect "$image" > /dev/null 2>&1 || tar -cf - --files-from /dev/nu
 docker rm -f "$name" > /dev/null 2>&1 || true
 
 rm -rf "$out/runtime" "$out/home"
-mkdir -p "$out/runtime" "$out/home" "$out/bin"
+mkdir -p "$out/runtime" "$out/home" "$out/bin" "$out/home/.config"
+# A UI check with many states can outlast the idle timeout. The virtual
+# session has no input device, so the locker must stay away or it covers the
+# application and blocks the captures.
+printf '[Daemon]\nAutolock=false\nLockOnStart=false\nTimeout=0\n' > "$out/home/.config/kscreenlockerrc"
 chmod 700 "$out/runtime"
 ln -sfn "$(realpath "$env/bin/busybox")" "$out/bin/sh"
 # dbus-daemon looks up the user that runs it.
