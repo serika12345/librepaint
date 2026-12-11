@@ -65,6 +65,8 @@ class ReferenceModeTest(unittest.TestCase):
         self.assertIn("wantsImmediatePresentation = mode == .metalImmediatePresent", setup)
         self.assertIn("isEnabled = true", setup)
         self.assertIn("afterLowLatencyEventDispatch", setup)
+        self.assertIn("presentLowLatency", text)
+        self.assertIn("group.wait", text)
 
     def test_the_link_records_what_the_system_granted(self):
         text = read_source()

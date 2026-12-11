@@ -179,6 +179,7 @@ final class MetalCanvas: UIView {
     var recordsPresentedTime = false
     private var presentedCount: Int64 = 0
     private let presentedLock = NSLock()
+    private let drawableQueue = DispatchQueue(label: "local.librepaint.pencilprobe.drawable")
 
     override class var layerClass: AnyClass { CAMetalLayer.self }
 
@@ -315,7 +316,35 @@ final class MetalCanvas: UIView {
     // Hands a frame to the system: the committed ink, the hover square and the
     // predicted segment. The commit time is the probe's ref_commit.
     func present(predictedTo predicted: CGPoint?) {
-        guard let ink, let drawable = (layer as! CAMetalLayer).nextDrawable() else { return }
+        guard let drawable = (layer as! CAMetalLayer).nextDrawable() else { return }
+        present(drawable, predicted: predicted)
+    }
+
+    // The low-latency modes take the drawable on a background queue and wait
+    // for it here for at most waitMilliseconds. UIUpdateActionPhase.h advises
+    // against nextDrawable on the main thread during a UI update and against
+    // blocking the update for a new drawable.
+    func presentLowLatency(predictedTo predicted: CGPoint?, waitMilliseconds: Int) {
+        guard let drawable = drawable(waiting: waitMilliseconds) else { return }
+        present(drawable, predicted: predicted)
+    }
+
+    private func drawable(waiting milliseconds: Int) -> CAMetalDrawable? {
+        let group = DispatchGroup()
+        group.enter()
+        var drawable: CAMetalDrawable?
+        drawableQueue.async { [self] in
+            drawable = (layer as! CAMetalLayer).nextDrawable()
+            group.leave()
+        }
+        guard group.wait(timeout: .now() + .milliseconds(milliseconds)) == .success else {
+            return nil
+        }
+        return drawable
+    }
+
+    private func present(_ drawable: CAMetalDrawable, predicted: CGPoint?) {
+        guard let ink else { return }
         if recordsPresentedTime {
             // presentedTime is on the mach clock that UITouch.timestamp uses.
             // The row's x is the drawable count and extra the presented time
@@ -479,7 +508,7 @@ final class RootController: UIViewController {
         }
         if pendingPresent {
             pendingPresent = false
-            canvas.present(predictedTo: nil)
+            canvas.presentLowLatency(predictedTo: nil, waitMilliseconds: 2)
         }
     }
 
