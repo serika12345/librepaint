@@ -14,7 +14,6 @@
 
 #include <QAbstractButton>
 #include <QAction>
-#include <QGuiApplication>
 #include <QList>
 #include <QMenu>
 #include <QMouseEvent>
@@ -22,10 +21,8 @@
 #include <QPointer>
 #include <QRegion>
 #include <QTabletEvent>
-#include <QTimer>
 #include <QTouchEvent>
 #include <QWidget>
-#include <QWindow>
 #include <qcontainerfwd.h>
 #include <QtGlobal>
 #include <qnamespace.h>
@@ -67,7 +64,6 @@ struct KisSelectionActionsPanel::Private {
     KisCanvasOverlay *m_overlay {nullptr};
     QPointer<QWidget> m_container;
     QPointer<QWidget> m_canvasWidget;
-    QSize m_lastCanvasSize;
     QWidget *m_handleWidget {nullptr};
     QList<QAbstractButton *> m_buttons;
     int m_buttonCount = 1;
@@ -138,7 +134,6 @@ KisSelectionActionsPanel::KisSelectionActionsPanel(KisViewManager *viewManager)
     if (canvas) {
         d->m_overlay->attach(canvas);
         d->m_canvasWidget = canvas;
-        d->m_lastCanvasSize = canvas->size();
     }
 
     Source::connectEnvironment(viewManager, this);
@@ -407,7 +402,6 @@ void KisSelectionActionsPanel::canvasWidgetChanged(KisCanvasWidgetBase* canvas)
 
     d->m_overlay->attach(canvasWidget);
     d->m_canvasWidget = canvasWidget;
-    d->m_lastCanvasSize = canvasWidget->size();
 
     if (d->m_visible) {
         d->m_overlay->setVisible(true);
@@ -765,16 +759,12 @@ void KisSelectionActionsPanel::movePanelWidgets()
 
 void KisSelectionActionsPanel::applyInputMask()
 {
-    // The bar keeps drawing its rounded outline including the rounded corners.
-    // On Wayland only the buttons and the handle take input; the margin and
-    // the rounded background let a press reach the canvas underneath. QWindow
-    // documents setMask() as an input region on Wayland, and the Qt Wayland
-    // platform plugin only updates the input region and the opaque area with
-    // it, so the drawn buffer keeps the corners. The mask needs the window's
-    // surface, so this runs after show().
-    if (!d->m_overlay || !d->m_container ||
-        d->m_overlay->mode() != KisCanvasOverlayMode::NativeChild ||
-        !QGuiApplication::platformName().startsWith(QStringLiteral("wayland"))) {
+    // The bar keeps drawing its rounded outline including the rounded
+    // corners. Only the buttons and the handle take input; the margin and the
+    // rounded background let a press reach the canvas underneath. The overlay
+    // decides whether the platform takes an input region and sets it on the
+    // window's surface, which exists after show().
+    if (!d->m_overlay) {
         return;
     }
 
@@ -785,9 +775,7 @@ void KisSelectionActionsPanel::applyInputMask()
     if (d->m_handleWidget->isEnabled()) {
         inputRegion += d->m_handleWidget->geometry();
     }
-    if (QWindow *window = d->m_container->windowHandle()) {
-        window->setMask(inputRegion);
-    }
+    d->m_overlay->setInputRegion(inputRegion);
 }
 
 QPoint KisSelectionActionsPanel::mouseEventPos(const QMouseEvent *mouseEvent)
@@ -889,22 +877,9 @@ void KisSelectionActionsPanel::configChanged(bool skipResettingOffset)
 
 void KisSelectionActionsPanel::canvasStateChanged()
 {
-    QWidget *canvasWidget = d->m_canvasWidget;
-    if (d->m_overlay && canvasWidget && d->m_lastCanvasSize != canvasWidget->size()) {
-        // Resizing the canvas can replace the platform surface below the
-        // overlay. Reattach after the canvas has settled, so the own window
-        // becomes a child of the new canvas window instead of the old one.
-        d->m_lastCanvasSize = canvasWidget->size();
-        QTimer::singleShot(100, this, [this] {
-            if (d->m_overlay && d->m_canvasWidget) {
-                d->m_overlay->attach(d->m_canvasWidget);
-                updatePositioning();
-                if (d->m_container) {
-                    d->m_container->repaint();
-                }
-            }
-        });
-    }
+    // Reattaching to a recreated drawing surface belongs to the overlay: it
+    // observes the canvas window and replaces the parent when the surface is
+    // created again. The bar only follows the canvas geometry here.
     updatePositioning();
 }
 

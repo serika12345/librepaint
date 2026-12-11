@@ -4,6 +4,8 @@
  */
 
 #include <QtTest>
+#include <QPlatformSurfaceEvent>
+#include <QRegion>
 #include <QWidget>
 #include <QWindow>
 
@@ -20,6 +22,8 @@ private Q_SLOTS:
     void childContentMovesInCanvasCoordinates();
     void nativeChildContentIsOwnWindowUnderCanvasWindow();
     void childWidgetContentHasNoMask();
+    void inputRegionFollowsModeAndPlatform();
+    void surfaceRecreationReattachesContent();
     void reattachAndDestroyFollowTheCanvas();
     void switchingToChildWidgetRestoresChildContent();
 };
@@ -145,6 +149,81 @@ void KisCanvasOverlayTest::childWidgetContentHasNoMask()
     QCOMPARE(content.parentWidget(), &canvas);
     QVERIFY(content.mask().isEmpty());
     QVERIFY(!content.testAttribute(Qt::WA_NativeWindow));
+}
+
+void KisCanvasOverlayTest::inputRegionFollowsModeAndPlatform()
+{
+    QVERIFY(canvasOverlayTakesInputRegion(KisCanvasOverlayMode::NativeChild,
+                                          QStringLiteral("wayland")));
+    QVERIFY(!canvasOverlayTakesInputRegion(KisCanvasOverlayMode::NativeChild,
+                                           QStringLiteral("xcb")));
+    QVERIFY(!canvasOverlayTakesInputRegion(KisCanvasOverlayMode::ChildWidget,
+                                           QStringLiteral("wayland")));
+    QVERIFY(!canvasOverlayTakesInputRegion(KisCanvasOverlayMode::ToolWindow,
+                                           QStringLiteral("wayland")));
+
+    QWidget canvas;
+    canvas.resize(400, 300);
+    canvas.winId();
+
+    QWidget holder;
+    QWidget content(&holder);
+    content.setAttribute(Qt::WA_TranslucentBackground);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&canvas);
+    overlay.applyMode(KisCanvasOverlayMode::NativeChild);
+    overlay.setVisible(true);
+    QVERIFY(content.windowHandle());
+
+    const QRegion region(4, 5, 30, 30);
+    overlay.setInputRegion(region, QStringLiteral("wayland"));
+    QCOMPARE(content.windowHandle()->mask(), region);
+
+    // A platform without a Wayland input region keeps the whole window.
+    overlay.setInputRegion(QRegion(0, 0, 10, 10), QStringLiteral("xcb"));
+    QCOMPARE(content.windowHandle()->mask(), region);
+
+    overlay.applyMode(KisCanvasOverlayMode::ChildWidget);
+    QVERIFY(!content.isWindow());
+    QVERIFY(content.windowHandle() == nullptr ||
+            content.windowHandle()->mask().isEmpty());
+}
+
+void KisCanvasOverlayTest::surfaceRecreationReattachesContent()
+{
+    QWidget canvas;
+    canvas.resize(400, 300);
+    canvas.winId();
+
+    QWidget holder;
+    QWidget content(&holder);
+    content.setAttribute(Qt::WA_TranslucentBackground);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&canvas);
+    overlay.applyMode(KisCanvasOverlayMode::NativeChild);
+    overlay.setVisible(true);
+
+    QWindow *canvasWindow = canvas.windowHandle();
+    QVERIFY(canvasWindow);
+    QVERIFY(content.windowHandle());
+    QCOMPARE(content.windowHandle()->parent(), canvasWindow);
+
+    // The platform drops the parent surface of the own window when it
+    // recreates the drawing surface below it.
+    content.windowHandle()->setParent(nullptr);
+    QVERIFY(!content.windowHandle()->parent());
+
+    QPlatformSurfaceEvent event(QPlatformSurfaceEvent::SurfaceCreated);
+    QCoreApplication::sendEvent(canvasWindow, &event);
+
+    // The overlay replaces the parent after the recreation instead of waiting
+    // a fixed time for the new surface to exist.
+    QVERIFY(content.isWindow());
+    QVERIFY(content.isVisible());
+    QVERIFY(content.windowHandle());
+    QCOMPARE(content.windowHandle()->parent(), canvasWindow);
 }
 
 void KisCanvasOverlayTest::reattachAndDestroyFollowTheCanvas()

@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QPointer>
+#include <QRegion>
 #include <QString>
 
 #include "kritaui_export.h"
@@ -45,6 +46,13 @@ enum class KisCanvasOverlayMode {
 KRITAUI_EXPORT KisCanvasOverlayMode canvasOverlayModeFor(bool nativeCanvas, const QString &platformName);
 
 /**
+ * True when the overlay takes its input region from setInputRegion(): an own
+ * window above a native canvas on Wayland.
+ */
+KRITAUI_EXPORT bool canvasOverlayTakesInputRegion(KisCanvasOverlayMode mode,
+                                                  const QString &platformName);
+
+/**
  * Places one canvas component above the canvas through one point.
  *
  * The caller passes canvas coordinates to move() and setVisible(), so the
@@ -69,6 +77,9 @@ public:
     void setVisible(bool visible);
     void setOpacity(qreal opacity);
 
+    /// Takes input only inside the given content coordinates on Wayland.
+    void setInputRegion(const QRegion &region);
+
     KisCanvasOverlayMode mode() const;
     QWidget *content() const;
 
@@ -79,6 +90,9 @@ private:
     friend class KisCanvasOverlayTest;
 
     void applyMode(KisCanvasOverlayMode mode);
+    void setInputRegion(const QRegion &region, const QString &platformName);
+    void watchSurfaceWindow(QWidget *canvasWidget);
+    void reattach();
     void detachCanvas();
     void makeChildWidget();
     void makeOwnWindow();
@@ -86,6 +100,7 @@ private:
 private:
     QPointer<QWidget> m_content;
     QPointer<QWidget> m_canvasWidget;
+    QPointer<QWindow> m_surfaceWindow;
     QGraphicsOpacityEffect *m_opacity = nullptr;
     KisCanvasOverlayMode m_mode = KisCanvasOverlayMode::ChildWidget;
     bool m_independentWindow = false;
