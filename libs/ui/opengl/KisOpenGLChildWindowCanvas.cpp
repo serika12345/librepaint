@@ -545,9 +545,13 @@ void KisOpenGLChildWindowCanvas::updateAndroidFrontBufferMode(bool contact)
             // A surface without the mutable render buffer keeps the normal
             // path; retrying every frame would repeat the failed switch.
             d->frontBufferEnabled = false;
+            d->surface->setSkipSwap(false);
             return;
         }
         d->frontBufferActive = true;
+        // The auto refresh shows every write into the single buffer, so the
+        // swap after each paint would only hand over another buffer.
+        d->surface->setSkipSwap(true);
     } else {
         EGLBoolean autoRefresh = EGL_TRUE;
         EGLint autoRefreshError = EGL_SUCCESS;
@@ -564,6 +568,9 @@ void KisOpenGLChildWindowCanvas::updateAndroidFrontBufferMode(bool contact)
         KisLatencyProbe::mark("android_front_buffer_auto_refresh", 0, 0,
                               autoRefreshError);
         d->frontBufferActive = false;
+        // The frame that follows draws the whole canvas into the back buffer
+        // and presents it with a swap.
+        d->surface->setSkipSwap(false);
     }
 
     // The buffer that the switch exposes has no defined content, so the frame

@@ -146,6 +146,11 @@ void KisCanvasSurfaceWindow::setFrameHooksForTest(std::function<bool()> beginFra
     m_endFrameHook = std::move(endFrame);
 }
 
+void KisCanvasSurfaceWindow::setSkipSwap(bool skip)
+{
+    m_skipSwap = skip;
+}
+
 QOpenGLContext *KisCanvasSurfaceWindow::context()
 {
     if (m_context) {
@@ -316,6 +321,11 @@ void KisCanvasSurfaceWindow::endFrame()
         return;
     }
 #endif
+    if (m_skipSwap) {
+        // andfront6: the single buffer auto refresh shows the paint without a
+        // swap, and a swap would hand the compositor another buffer.
+        return;
+    }
     {
         KisLatencyProbe::ScopedInterval interval("canvas_swap_time");
         m_context->swapBuffers(this);

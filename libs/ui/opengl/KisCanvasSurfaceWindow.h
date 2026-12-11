@@ -49,6 +49,13 @@ public:
     void setFrameHooksForTest(std::function<bool()> beginFrame,
                               std::function<void()> endFrame);
 
+    /**
+     * andfront6: when the canvas draws into the window's single front buffer,
+     * the front buffer auto refresh shows every write, so the swap after the
+     * paint is skipped until the mode ends.
+     */
+    void setSkipSwap(bool skip);
+
     QOpenGLContext *context();
     bool makeCurrent();
     void doneCurrent();
@@ -153,6 +160,7 @@ private:
     std::function<bool()> m_beginFrameHook;
     std::function<void()> m_endFrameHook;
     bool m_immediateDraw = false;
+    bool m_skipSwap = false;
     bool m_frameScheduled = false;
     bool m_retryingFrame = false;
     bool m_drawing = false;
