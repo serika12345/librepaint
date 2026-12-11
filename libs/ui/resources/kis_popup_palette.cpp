@@ -314,19 +314,6 @@ KisPopupPalette::KisPopupPalette(KisViewManager* viewManager, KisCoordinatesConv
 
     m_dockerHud->setVisible(m_dockerHudButton->isChecked());
     m_bottomBarWidget->setVisible(m_bottomBarButton->isChecked());
-
-    /**
-     * The palette is constructed with the canvas widget as its parent, so
-     * setParent() below does not run for the initial parent. The child window
-     * canvas is a native window that covers a non-native child, so without a
-     * native window of its own the palette is painted behind the canvas and
-     * never appears. winId() creates that window before the first show.
-     */
-    if (qobject_cast<KisOpenGLChildWindowCanvas *>(parent)) {
-        setAttribute(Qt::WA_NativeWindow);
-        setAttribute(Qt::WA_TranslucentBackground);
-        raise();
-    }
 }
 
 KisPopupPalette::~KisPopupPalette()
@@ -606,7 +593,6 @@ void KisPopupPalette::setParent(QWidget *parent) {
     QWidget::setParent(parent);
     if (qobject_cast<KisOpenGLChildWindowCanvas *>(parent)) {
         setAttribute(Qt::WA_NativeWindow);
-        setAttribute(Qt::WA_TranslucentBackground);
         raise();
     }
 }
