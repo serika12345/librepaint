@@ -112,7 +112,8 @@ class WaylandCheck(Extension):
         self.out = os.environ.get("LIBREPAINT_UI_CHECK_OUT")
         self.capture = os.environ.get("LIBREPAINT_UI_CHECK_CAPTURE", "")
         self.steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
-                      self.palette, self.selection_bar, self.done]
+                      self.palette, self.rotation, self.rotation_result, self.selection_bar,
+                      self.interactions, self.done]
         self.recorder = TabletRecorder()
         self.restore_actions = []
 
@@ -299,29 +300,125 @@ class WaylandCheck(Extension):
                                         widget_rect.width(), widget_rect.height()]})
         return result
 
+    def mouse(self, widget, kind, point, button, buttons):
+        global_point = widget.mapToGlobal(point)
+        QApplication.sendEvent(widget, QMouseEvent(
+            kind, QPointF(point), QPointF(global_point), button, buttons,
+            Qt.KeyboardModifier.NoModifier))
+
+    def open_palette_at(self, canvas, point):
+        # The default input profile binds "Show Popup Widget" to the right
+        # mouse button. Send that press and release to the canvas so the input
+        # manager opens the palette where a user's click does.
+        self.mouse(canvas, QEvent.Type.MouseButtonPress, point,
+                   Qt.MouseButton.RightButton, Qt.MouseButton.RightButton)
+        self.mouse(canvas, QEvent.Type.MouseButtonRelease, point,
+                   Qt.MouseButton.RightButton, Qt.MouseButton.NoButton)
+        self.pump(500)
+
     def palette(self):
         self.hide_extra_windows()
         main = self.first_window()
         palette = find_widget(main, "KisPopupPalette")
         canvas = palette.parentWidget() if palette is not None else None
         if canvas is not None:
-            # The default input profile binds "Show Popup Widget" to the right
-            # mouse button. Send that press and release to the canvas so the
-            # input manager opens the palette where a user's click does.
-            centre = canvas.rect().center()
-            global_centre = canvas.mapToGlobal(centre)
-            for kind, buttons in ((QEvent.Type.MouseButtonPress, Qt.MouseButton.RightButton),
-                                  (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton)):
-                QApplication.sendEvent(canvas, QMouseEvent(
-                    kind, QPointF(centre), QPointF(global_centre), Qt.MouseButton.RightButton,
-                    buttons, Qt.KeyboardModifier.NoModifier))
-            self.pump(500)
+            self.open_palette_at(canvas, canvas.rect().center())
         main = self.first_window()
         self.write("palette", found=palette is not None,
                    visible=bool(palette and palette.isVisible()), rect=rect(palette),
                    rect_image=self.rect_in_image(palette),
                    overlays=self.overlay_record(main) if main is not None else [],
                    overlaps=self.stray_overlaps(main) if main is not None else None)
+
+    def rotation(self):
+        # The rotation knob sits 10 pixels inside the palette's right edge at
+        # angle 0. A move first updates the over-knob flag, then the press
+        # starts the rotation and makes the palette semi-transparent.
+        main = self.first_window()
+        palette = find_widget(main, "KisPopupPalette")
+        if palette is None or not palette.isVisible():
+            canvas = self.canvas_widget(main) if main is not None else None
+            if canvas is not None:
+                self.open_palette_at(canvas, canvas.rect().center())
+                palette = find_widget(main, "KisPopupPalette")
+        if palette is not None:
+            point = QPoint(palette.width() - 10, palette.height() // 2)
+            self.mouse(palette, QEvent.Type.MouseMove, point,
+                       Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
+            self.mouse(palette, QEvent.Type.MouseButtonPress, point,
+                       Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
+            self.pump(300)
+        self.write("rotation", found=palette is not None,
+                   visible=bool(palette and palette.isVisible()), rect=rect(palette),
+                   rect_image=self.rect_in_image(palette))
+
+    def rotation_result(self):
+        main = self.first_window()
+        palette = find_widget(main, "KisPopupPalette")
+        if palette is not None:
+            point = QPoint(palette.width() - 10, palette.height() // 2)
+            self.mouse(palette, QEvent.Type.MouseButtonRelease, point,
+                       Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton)
+        self.pump(200)
+        self.write("rotation_result")
+
+    def interactions(self):
+        main = self.first_window()
+        bar = main.findChild(QWidget, "selection-actions-overlay") if main is not None else None
+        handle_widget = main.findChild(QWidget, "selection-actions-handle") if main is not None else None
+        canvas = self.canvas_widget(main) if main is not None else None
+        if bar is None or handle_widget is None or canvas is None:
+            self.write("interactions", found=False)
+            return
+
+        # A press on the bar background must reach the canvas and leave the
+        # bar where it is.
+        background_before = rect(bar)
+        background_point = QPoint(2, bar.height() // 2)
+        self.mouse(bar, QEvent.Type.MouseButtonPress, background_point,
+                   Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
+        self.mouse(bar, QEvent.Type.MouseButtonRelease, background_point,
+                   Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton)
+        self.pump(200)
+        background_after = rect(bar)
+
+        # A press on the handle and three moves move the bar by the total.
+        drag_before = rect(bar)
+        drag_start = handle_widget.rect().center()
+        self.mouse(handle_widget, QEvent.Type.MouseButtonPress, drag_start,
+                   Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton)
+        for step in (5, 10, 15):
+            self.mouse(handle_widget, QEvent.Type.MouseMove,
+                       drag_start + QPoint(step, 0), Qt.MouseButton.NoButton,
+                       Qt.MouseButton.LeftButton)
+        self.mouse(handle_widget, QEvent.Type.MouseButtonRelease,
+                   drag_start + QPoint(15, 0), Qt.MouseButton.LeftButton,
+                   Qt.MouseButton.NoButton)
+        self.pump(200)
+        drag_after = rect(bar)
+
+        # A palette opened at the canvas corner stays inside the canvas.
+        edge = QPoint(max(5, canvas.width() - 10), max(5, canvas.height() - 10))
+        self.open_palette_at(canvas, edge)
+        palette = find_widget(main, "KisPopupPalette")
+        palette_inside = False
+        palette_rect = None
+        if palette is not None and palette.isVisible():
+            palette_rect = rect(palette)
+            canvas_rect = rect(canvas)
+            palette_inside = (canvas_rect[0] <= palette_rect[0] and
+                              canvas_rect[1] <= palette_rect[1] and
+                              palette_rect[0] + palette_rect[2] <= canvas_rect[0] + canvas_rect[2] and
+                              palette_rect[1] + palette_rect[3] <= canvas_rect[1] + canvas_rect[3])
+            palette.hide()
+        self.write("interactions", found=True,
+                   background_before=background_before, background_after=background_after,
+                   background_moved=background_before != background_after,
+                   drag_before=drag_before, drag_after=drag_after,
+                   drag_delta=[drag_after[0] - drag_before[0], drag_after[1] - drag_before[1]],
+                   drag_expected=[15, 0],
+                   palette_inside=palette_inside, palette_rect=palette_rect,
+                   canvas_rect=rect(canvas))
 
     def selection_bar(self):
         main = self.first_window()

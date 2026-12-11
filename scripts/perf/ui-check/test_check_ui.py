@@ -12,6 +12,7 @@ stroke that crosses a component's rectangle must not pass as the component.
 """
 
 import json
+import math
 import os
 import struct
 import sys
@@ -22,6 +23,19 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_ui
+
+
+def write_rows_png(path, width, height, rows):
+    raw = b"".join(b"\x00" + bytes(row) for row in rows)
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data +
+                struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+
+    with open(path, "wb") as stream:
+        stream.write(b"\x89PNG\r\n\x1a\n" +
+                     chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
+                     chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
 def write_png(path, width, height, marks):
@@ -36,16 +50,33 @@ def write_png(path, width, height, marks):
         for y in range(max(y0, 0), min(y1, height)):
             for x in range(max(x0, 0), min(x1, width)):
                 rows[y][x * 3:x * 3 + 3] = color
-    raw = b"".join(b"\x00" + bytes(row) for row in rows)
+    write_rows_png(path, width, height, rows)
 
-    def chunk(kind, data):
-        return (struct.pack(">I", len(data)) + kind + data +
-                struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
 
-    with open(path, "wb") as stream:
-        stream.write(b"\x89PNG\r\n\x1a\n" +
-                     chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
-                     chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+def write_rounded_png(path, width, height, rect, radius, color=(0, 0, 0)):
+    """Write a white RGB image with a rounded, filled rectangle."""
+    x0, y0, x1, y1 = rect
+    rows = [bytearray(b"\xff" * (width * 3)) for _ in range(height)]
+    for y in range(max(y0, 0), min(y1, height)):
+        distance = min(y - y0, y1 - 1 - y)
+        inset = 0
+        if distance < radius:
+            inset = radius - int(math.sqrt(radius * radius -
+                                            (radius - distance - 1) ** 2))
+        for x in range(max(x0 + inset, 0), min(x1 - inset, width)):
+            rows[y][x * 3:x * 3 + 3] = bytes(color)
+    write_rows_png(path, width, height, rows)
+
+
+def component_states(palette, selection):
+    return [
+        {"state": "start", "platform": "wayland", "main": [0, 0, 200, 200],
+         "visible": True, "screen": [0, 0, 200, 200]},
+        {"state": "palette", "platform": "wayland",
+         "overlays": [{"rect": palette}]},
+        {"state": "selection_bar", "platform": "wayland",
+         "overlays": [{"rect": selection}]},
+    ]
 
 
 def result(results, name):
@@ -216,6 +247,37 @@ class CaptureLayoutTest(unittest.TestCase):
             results = check_ui.judge(entries, "wayland", samples)
         self.assertFalse(result(results, "palette"))
         self.assertTrue(result(results, "selection bar"))
+
+    def test_a_bar_without_rounded_corners_fails_the_component_comparison(self):
+        palette, selection = [20, 20, 30, 30], [110, 110, 80, 80]
+        entries = component_states(palette, selection)
+        with tempfile.TemporaryDirectory() as before, tempfile.TemporaryDirectory() as after:
+            for root in (before, after):
+                write_png(os.path.join(root, "palette.png"), 200, 200,
+                          [(20, 20, 50, 50)])
+            # The bar keeps its rounded corners before the change.
+            write_rounded_png(os.path.join(before, "selection_bar.png"), 200, 200,
+                              (110, 110, 190, 190), 10)
+            # The changed bar paints square corners over the whole rectangle.
+            write_png(os.path.join(after, "selection_bar.png"), 200, 200,
+                      [(110, 110, 190, 190)])
+            results = check_ui.compare_components(before, entries, after, entries)
+        self.assertFalse(result(results, "component selection_bar"))
+
+    def test_a_palette_under_the_docker_fails_the_component_comparison(self):
+        palette, selection = [20, 20, 30, 30], [110, 110, 80, 80]
+        entries = component_states(palette, selection)
+        with tempfile.TemporaryDirectory() as before, tempfile.TemporaryDirectory() as after:
+            write_png(os.path.join(before, "palette.png"), 200, 200,
+                      [(20, 20, 50, 50)])
+            # A floating docker covers the changed palette.
+            write_png(os.path.join(after, "palette.png"), 200, 200,
+                      [(20, 20, 50, 50, (100, 100, 100))])
+            for root in (before, after):
+                write_png(os.path.join(root, "selection_bar.png"), 200, 200,
+                          [(110, 110, 190, 190)])
+            results = check_ui.compare_components(before, entries, after, entries)
+        self.assertFalse(result(results, "component palette"))
 
 
 if __name__ == "__main__":

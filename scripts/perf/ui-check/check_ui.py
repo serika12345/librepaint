@@ -59,6 +59,11 @@ MIN_OVERLAY_SPAN = 0.90
 MAX_CONTROL_DIFFERENCE = 0.02
 CONTROL_ORIGIN_TOLERANCE_PX = 2
 CONTROL_STATES = ("palette", "selection_bar")
+COMPONENT_STATES = ("palette", "selection_bar")
+COMPONENT_PIXEL_DIFFERENCE = 8
+MAX_COMPONENT_DIFFERENT_PIXELS = 50
+MIN_ROTATION_DIFFERENCE = 0.20
+PALETTE_ROTATION_STATE = "rotation"
 OVERLAY_REFERENCE = {"popup": "docker", "palette": "docker", "selection_bar": "docker"}
 CANVAS_RECEIVERS = ("KisOpenGLCanvas2", "KisOpenGLChildWindowCanvas", "KisQPainterCanvas")
 
@@ -228,6 +233,57 @@ def overlay_shown(sampled):
             span[0] >= MIN_OVERLAY_SPAN and span[1] >= MIN_OVERLAY_SPAN)
 
 
+def count_different_pixels(image, reference, rect, threshold):
+    """Return the number of pixels whose largest channel difference exceeds threshold.
+
+    Returns None when the images cannot be compared at the rectangle.
+    """
+    channels = image[2]
+    if channels != reference[2]:
+        return None
+    x0 = max(0, int(round(rect[0])))
+    y0 = max(0, int(round(rect[1])))
+    x1 = min(image[0], int(round(rect[0] + rect[2])))
+    y1 = min(image[1], int(round(rect[1] + rect[3])))
+    if x1 <= x0 or y1 <= y0:
+        return None
+    different = 0
+    for y in range(y0, y1):
+        first_row, second_row = image[3][y], reference[3][y]
+        if first_row[x0 * channels:x1 * channels] == second_row[x0 * channels:x1 * channels]:
+            continue
+        for x in range(x0, x1):
+            first = first_row[x * channels:x * channels + 3]
+            second = second_row[x * channels:x * channels + 3]
+            if max(abs(a - b) for a, b in zip(first, second)) > threshold:
+                different += 1
+    return different
+
+
+def component_box(state, start, image, origin=(0.0, 0.0)):
+    """Return the whole component rectangle in image pixels, or None.
+
+    The plugin records one overlay rectangle with every visible part as its
+    child. The largest overlay is the component itself. A capture from before
+    the overlay existed has only the palette rectangle or the select-all
+    button, and those stand for the component.
+    """
+    overlay_rects = [overlay.get("rect") for overlay in state.get("overlays") or []
+                     if overlay.get("rect")]
+    if overlay_rects:
+        box = max(overlay_rects, key=lambda item: item[2] * item[3])
+        if window_capture(start):
+            return box
+        scale = screenshot_scale(image, start)
+        return [box[0] * scale + origin[0], box[1] * scale + origin[1],
+                box[2] * scale, box[3] * scale]
+    if state.get("state") in ("palette", PALETTE_ROTATION_STATE):
+        return overlay_rect(state, "palette", start, image, origin)
+    if state.get("state") == "selection_bar":
+        return overlay_rect(state, "selection_bar", start, image, origin)
+    return None
+
+
 def judge(states, platform, samples=None, pen=True):
     """Return [(check, ok, detail)]."""
     by_state = {entry["state"]: entry for entry in states}
@@ -283,6 +339,28 @@ def judge(states, platform, samples=None, pen=True):
             "rect %s, visible %s, reference %s, difference %s, span %s" % (
                 overlay, visible, sampled.get("reference"), sampled.get("fraction"),
                 sampled.get("span")))
+    rotation = by_state.get(PALETTE_ROTATION_STATE)
+    if rotation is not None:
+        sampled = samples.get(PALETTE_ROTATION_STATE) or {}
+        add("rotation transparency",
+            sampled.get("fraction", 0.0) >= MIN_ROTATION_DIFFERENCE,
+            "reference %s, difference %s" % (sampled.get("reference"),
+                                             sampled.get("fraction")))
+    interactions = by_state.get("interactions")
+    if interactions is not None:
+        found = bool(interactions.get("found"))
+        add("bar background press",
+            found and not interactions.get("background_moved"),
+            "before %s, after %s" % (interactions.get("background_before"),
+                                     interactions.get("background_after")))
+        delta = interactions.get("drag_delta") or []
+        expected = interactions.get("drag_expected") or []
+        add("bar drag", found and delta == expected,
+            "delta %s, expected %s" % (delta, expected))
+        add("palette inside canvas",
+            found and bool(interactions.get("palette_inside")),
+            "palette %s, canvas %s" % (interactions.get("palette_rect"),
+                                       interactions.get("canvas_rect")))
     overlapping = [(entry.get("state"), entry.get("overlaps"))
                    for entry in states if entry.get("overlaps")]
     add("overlaps", not overlapping, "widgets over the canvas %s" % overlapping)
@@ -311,6 +389,20 @@ def collect_samples(root, states):
             continue
         difference["reference"] = reference_name
         samples[state_name] = difference
+
+    rotation = by_state.get(PALETTE_ROTATION_STATE)
+    if rotation is not None:
+        image_path = os.path.join(root, PALETTE_ROTATION_STATE + ".png")
+        reference_path = os.path.join(root, "palette.png")
+        if os.path.exists(image_path) and os.path.exists(reference_path):
+            image = read_png(image_path)
+            reference = read_png(reference_path)
+            rect = component_box(rotation, start, image, origin)
+            if rect is not None:
+                difference = rect_difference(image, reference, rect)
+                if difference is not None:
+                    difference["reference"] = "palette"
+                    samples[PALETTE_ROTATION_STATE] = difference
     return samples
 
 
@@ -376,6 +468,41 @@ def compare_controls(root_a, states_a, root_b, states_b):
     return results
 
 
+def compare_components(root_a, states_a, root_b, states_b):
+    """Compare the whole palette and selection bar with a run before the change.
+
+    The rectangle comes from the run after the change and locates the component
+    in both captures. A shape difference such as missing rounded corners, or a
+    palette covered by a floating docker, moves more than
+    MAX_COMPONENT_DIFFERENT_PIXELS pixels by more than COMPONENT_PIXEL_DIFFERENCE.
+    """
+    by_b = {entry["state"]: entry for entry in states_b}
+    start_b = by_b.get("start", {})
+    origin_b = client_origin(root_b, start_b)
+    results = []
+    for state_name in COMPONENT_STATES:
+        name = "component %s" % state_name
+        state_b = by_b.get(state_name, {})
+        try:
+            image_a = read_png(os.path.join(root_a, state_name + ".png"))
+            image_b = read_png(os.path.join(root_b, state_name + ".png"))
+        except (OSError, ValueError) as error:
+            results.append((name, False, str(error)))
+            continue
+        rect = component_box(state_b, start_b, image_b, origin_b)
+        if rect is None:
+            results.append((name, False, "the run recorded no rectangle"))
+            continue
+        different = count_different_pixels(image_a, image_b, rect,
+                                           COMPONENT_PIXEL_DIFFERENCE)
+        if different is None:
+            results.append((name, False, "rectangle %s cannot be compared" % rect))
+            continue
+        results.append((name, different <= MAX_COMPONENT_DIFFERENT_PIXELS,
+                        "rect %s, differing pixels %s" % (rect, different)))
+    return results
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("states")
@@ -383,6 +510,8 @@ def main(argv):
     parser.add_argument("--no-pen", action="store_true", help="skip the pen checks, for a session without a pen device")
     parser.add_argument("--compare", metavar="OTHER_STATES",
                         help="compare every interactive control with another run's states.jsonl")
+    parser.add_argument("--components", metavar="BEFORE_STATES",
+                        help="compare the palette and selection bar pixels with a run before the change")
     args = parser.parse_args(argv)
     with open(args.states) as stream:
         states = [json.loads(line) for line in stream if line.strip()]
@@ -394,6 +523,12 @@ def main(argv):
             other_states = [json.loads(line) for line in stream if line.strip()]
         results.extend(compare_controls(os.path.dirname(os.path.abspath(args.compare)), other_states,
                                         os.path.dirname(os.path.abspath(args.states)), states))
+    if args.components:
+        with open(args.components) as stream:
+            before_states = [json.loads(line) for line in stream if line.strip()]
+        results.extend(compare_components(os.path.dirname(os.path.abspath(args.components)),
+                                          before_states,
+                                          os.path.dirname(os.path.abspath(args.states)), states))
     for name, ok, detail in results:
         print("%s %s %s" % ("ok  " if ok else "FAIL", name, detail))
     return 0 if all(ok for _, ok, _ in results) else 1
