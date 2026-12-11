@@ -29,13 +29,13 @@ from krita import Extension, Krita, Selection
 try:
     from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Qt
     from PyQt6.QtGui import QContextMenuEvent, QGuiApplication, QMouseEvent
-    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLineEdit,
-                                 QMenu, QSlider, QSpinBox, QWidget)
+    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel,
+                                 QLineEdit, QMenu, QSlider, QSpinBox, QWidget)
 except ImportError:  # PyQt5 builds
     from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Qt
     from PyQt5.QtGui import QContextMenuEvent, QGuiApplication, QMouseEvent
-    from PyQt5.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLineEdit,
-                                 QMenu, QSlider, QSpinBox, QWidget)
+    from PyQt5.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel,
+                                 QLineEdit, QMenu, QSlider, QSpinBox, QWidget)
 
 START_MS = 6000
 HOLD_MS = 12000
@@ -68,6 +68,32 @@ def visible_popups():
         if widget.isVisible() and (flags & Qt.WindowType.Popup) == Qt.WindowType.Popup:
             popups.append({"class": type(widget).__name__, "object": widget.objectName(), "rect": rect(widget)})
     return popups
+
+
+def zoom_widget(main):
+    """The status bar zoom input, or None before the window is built."""
+    if main is None:
+        return None
+    for widget in main.findChildren(QWidget):
+        if widget.metaObject().className() == "KoZoomWidget":
+            return widget
+    return None
+
+
+def zoom_text(main):
+    """The zoom percentage in the status bar, or None before a document loads."""
+    widget = zoom_widget(main)
+    if widget is None:
+        return None
+    for label in widget.findChildren(QLabel):
+        text = label.text().strip()
+        if text.endswith("%"):
+            return text
+    for combo in widget.findChildren(QComboBox):
+        text = combo.currentText().strip()
+        if text.endswith("%"):
+            return text
+    return None
 
 
 def find_widget(root, class_name):
@@ -215,14 +241,24 @@ class WaylandCheck(Extension):
         QApplication.processEvents()
 
     def start(self):
-        # The document can load before the window is maximized, so fit the
-        # view again at the final size to keep the canvas layout deterministic
-        # between runs.
+        # The window is maximized after the document loads, and a horizontal
+        # scrollbar changes the viewport height, so fit the view at the final
+        # size. The scrollbars are hidden by the check configuration, which
+        # keeps the viewport and the fitted zoom the same in both builds. Wait
+        # for the document first: a fit before it is ready keeps the zoom of
+        # the previous viewport size.
+        main = self.main_window()
+        deadline = time.time() + 30
+        while time.time() < deadline and (self.canvas_widget(main) is None or
+                                          Krita.instance().activeDocument() is None):
+            self.pump(200)
+        zoom_before = zoom_text(main)
         fit = Krita.instance().action("zoom_to_fit")
         if fit is not None:
             fit.trigger()
             self.pump(500)
-        main = self.main_window()
+        zoom_after = zoom_text(main)
+        canvas = self.canvas_widget(main)
         screen = QGuiApplication.primaryScreen().availableGeometry()
         main_rect = rect(main)
         image = None
@@ -232,7 +268,8 @@ class WaylandCheck(Extension):
         self.write("start", main=main_rect, image=image, capture="window" if image else "",
                    visible=bool(main and main.isVisible()),
                    maximized=bool(main and main.isMaximized()),
-                   screen=[screen.x(), screen.y(), screen.width(), screen.height()])
+                   screen=[screen.x(), screen.y(), screen.width(), screen.height()],
+                   canvas=rect(canvas), zoom_before=zoom_before, zoom_after=zoom_after)
 
     def image_size(self, main):
         ratio = main.devicePixelRatio()

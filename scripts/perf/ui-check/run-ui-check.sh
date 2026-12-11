@@ -48,7 +48,7 @@ out=$(cd "$out" && pwd)
 work=$out/work
 mkdir -p "$work/home/config" "$work/data/krita/pykrita"
 cp -r "$here/waylandcheck" "$here/kritapykrita_waylandcheck.desktop" "$work/data/krita/pykrita/"
-printf 'newCursorStyle=0\nnewOutlineStyle=2\n\n[python]\nenable_waylandcheck=true\n' > "$work/home/config/kritarc"
+printf 'newCursorStyle=0\nnewOutlineStyle=2\nhideScrollbars=true\n\n[python]\nenable_waylandcheck=true\n' > "$work/home/config/kritarc"
 python3 -I "$pen/canvas.py" "$work/canvas.png"
 states=$out/states.jsonl
 : > "$states"
