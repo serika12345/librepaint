@@ -10,13 +10,24 @@ Checks, for the expected Qt platform:
   events also reached the canvas widget, so the stroke still travels through
   the canvas input path.
 - popup: the brush preset popup is visible, its top-left corner is at the
-  bottom-left corner of its button within TOLERANCE_PX.
+  bottom-left corner of its button within TOLERANCE_PX, and the screenshot of
+  its rectangle differs from the same rectangle in the docker state, which
+  hides the popup.
 - docker: the Layers docker is found, floating and visible.
 - window: two main windows exist and both are visible.
-- palette: the popup palette is visible, and the screenshot pixel at the
-  centre of its ring differs from the canvas background sampled next to it.
+- palette: the popup palette is visible, and the screenshot of its rectangle
+  differs from the same rectangle in the docker state, where the palette has
+  not been opened.
 - selection_bar: the selection actions panel's button is visible, and the
-  screenshot pixel at the button differs from the canvas background.
+  screenshot of its rectangle differs from the same rectangle in the docker
+  state, where the panel has not been shown.
+
+The palette and selection bar checks compare whole rectangles. A single pixel
+at the ring's centre passed when a stroke crossed that pixel, so an absent
+component could be judged visible. The docker screenshot is the reference
+because the stroke and the canvas around it are already drawn there and the
+three components are absent, so only a drawn component makes the rectangle
+differ.
 --no-pen skips the pen and canvas input checks for a session that has no pen
 device (KWin's virtual output). Prints one line per check and exits 1 when one
 fails. The screenshots next to states.jsonl show the compositor's placement,
@@ -37,8 +48,9 @@ import zlib
 
 TOLERANCE_PX = 4
 PIXEL_DIFFERENCE = 16
-MIN_OVERLAY_RUN = 8
-SEARCH_MARGIN_PX = 90
+MIN_OVERLAY_DIFFERENCE = 0.20
+MIN_OVERLAY_SPAN = 0.90
+OVERLAY_REFERENCE = {"popup": "docker", "palette": "docker", "selection_bar": "docker"}
 CANVAS_RECEIVERS = ("KisOpenGLCanvas2", "KisOpenGLChildWindowCanvas", "KisQPainterCanvas")
 
 
@@ -99,13 +111,6 @@ def read_png(path):
     return width, height, channels, rows
 
 
-def pixel(image, x, y):
-    width, height, channels, rows = image
-    x = min(max(int(round(x)), 0), width - 1)
-    y = min(max(int(round(y)), 0), height - 1)
-    return tuple(rows[y][x * channels:x * channels + 3])
-
-
 def screenshot_scale(image, start):
     screen = start.get("screen")
     if screen and screen[2]:
@@ -122,56 +127,77 @@ def window_capture(start):
     return start.get("capture") == "window" and bool(start.get("image"))
 
 
-def sample(image, overlay, main, start, probe=0.5, scale=None):
-    """Sample the overlay centre and the canvas background beside it.
+def overlay_rect(state, name, start, image):
+    """Return the component's rectangle in image pixels, or None.
 
-    A Wayland client does not know where the compositor placed its window, so
-    the recorded global coordinates are relative to the client area. Search the
-    probe column around the recorded rectangle for the longest run of pixels
-    that differ from the canvas background and take its centre, so the capture
-    is sampled where the compositor drew the overlay.
-
-    scale overrides the image-to-screen ratio for a capture of the window
-    alone, whose rectangles are already in image pixels.
+    The plugin records "_image" rectangles when the capture holds only the
+    window, and global rectangles otherwise. A popup has no "_image" field in
+    records made before that field existed, so its global rectangle is scaled
+    by the image-to-screen ratio instead.
     """
-    if scale is None:
+    if name == "popup":
+        popups = state.get("popups") or []
+        if not popups or not popups[0].get("rect"):
+            return None
+        rect = popups[0]["rect"]
+        if popups[0].get("rect_image"):
+            return popups[0]["rect_image"]
         scale = screenshot_scale(image, start)
-    background = None
-    overlay_rect = [overlay[0] * scale, overlay[1] * scale, overlay[2] * scale, overlay[3] * scale]
-    for x_fraction, y_fraction in ((0.25, 0.30), (0.75, 0.30), (0.25, 0.70), (0.75, 0.70)):
-        x = (main[0] + main[2] * x_fraction) * scale
-        y = (main[1] + main[3] * y_fraction) * scale
-        inside = (overlay_rect[0] <= x <= overlay_rect[0] + overlay_rect[2] and
-                  overlay_rect[1] <= y <= overlay_rect[1] + overlay_rect[3])
-        if not inside:
-            background = pixel(image, x, y)
-            break
-    probe_x = int(round((overlay[0] + overlay[2] * probe) * scale))
-    top = int(round(overlay[1] * scale)) - SEARCH_MARGIN_PX
-    bottom = int(round((overlay[1] + overlay[3]) * scale)) + SEARCH_MARGIN_PX
-    runs, first = [], None
-    for y in range(max(top, 0), min(bottom, image[1] - 1) + 1):
-        if differs(pixel(image, probe_x, y), background):
-            if first is None:
-                first = y
-        elif first is not None:
-            runs.append((first, y - 1))
-            first = None
-    if first is not None:
-        runs.append((first, min(bottom, image[1] - 1)))
-    run = max(runs, key=lambda item: item[1] - item[0]) if runs else None
-    if run is not None and run[1] - run[0] + 1 >= MIN_OVERLAY_RUN:
-        centre = pixel(image, (overlay[0] + overlay[2] / 2.0) * scale, (run[0] + run[1]) // 2)
-    else:
-        run = None
-        centre = pixel(image, (overlay[0] + overlay[2] / 2.0) * scale,
-                       (overlay[1] + overlay[3] / 2.0) * scale)
-    return {"center": centre, "background": background, "run": run}
+        return [rect[0] * scale, rect[1] * scale, rect[2] * scale, rect[3] * scale]
+    image_key = "rect_image" if name == "palette" else "button_image"
+    if window_capture(start) and state.get(image_key) is not None:
+        return state[image_key]
+    key = "rect" if name == "palette" else "button"
+    rect = state.get(key)
+    if rect is None:
+        return None
+    scale = screenshot_scale(image, start)
+    return [rect[0] * scale, rect[1] * scale, rect[2] * scale, rect[3] * scale]
 
 
-def differs(first, second):
-    return first is not None and second is not None and max(
-        abs(a - b) for a, b in zip(first, second)) > PIXEL_DIFFERENCE
+def rect_difference(image, reference, rect):
+    """Compare the same rectangle of two captures and return the differing share.
+
+    The share is the number of pixels whose largest channel difference exceeds
+    PIXEL_DIFFERENCE divided by the pixels inside the rectangle. The span is
+    the width and height of the smallest rectangle around the differing pixels
+    divided by the compared rectangle. A stroke that crosses the rectangle
+    changes a narrow band and most of the height at most; a drawn component
+    changes most of its own rectangle in both directions.
+    """
+    channels = image[2]
+    if channels != reference[2]:
+        return None
+    x0 = max(0, int(round(rect[0])))
+    y0 = max(0, int(round(rect[1])))
+    x1 = min(image[0], int(round(rect[0] + rect[2])))
+    y1 = min(image[1], int(round(rect[1] + rect[3])))
+    if x1 <= x0 or y1 <= y0:
+        return None
+    total, different = 0, 0
+    left, top, right, bottom = x1, y1, x0 - 1, y0 - 1
+    for y in range(y0, y1):
+        first_row, second_row = image[3][y], reference[3][y]
+        total += x1 - x0
+        if first_row[x0 * channels:x1 * channels] == second_row[x0 * channels:x1 * channels]:
+            continue
+        for x in range(x0, x1):
+            first = first_row[x * channels:x * channels + 3]
+            second = second_row[x * channels:x * channels + 3]
+            if max(abs(a - b) for a, b in zip(first, second)) > PIXEL_DIFFERENCE:
+                different += 1
+                left, right = min(left, x), max(right, x)
+                top, bottom = min(top, y), max(bottom, y)
+    span = ((right - left + 1) / float(x1 - x0), (bottom - top + 1) / float(y1 - y0)) if different else (0.0, 0.0)
+    return {"rect": [x0, y0, x1 - x0, y1 - y0], "different": different,
+            "total": total, "fraction": different / float(total), "span": span}
+
+
+def overlay_shown(sampled):
+    """True when the rectangle differs enough in both directions to hold a component."""
+    span = sampled.get("span") or (0.0, 0.0)
+    return (sampled.get("fraction", 0.0) >= MIN_OVERLAY_DIFFERENCE and
+            span[0] >= MIN_OVERLAY_SPAN and span[1] >= MIN_OVERLAY_SPAN)
 
 
 def judge(states, platform, samples=None, pen=True):
@@ -190,7 +216,7 @@ def judge(states, platform, samples=None, pen=True):
         if "error" in by_state.get(name, {}):
             add(name, False, by_state[name]["error"])
     start = by_state.get("start", {})
-    window = window_capture(start)
+    window_only = window_capture(start)
     add("main window", start.get("visible"), "rect %s" % start.get("main"))
     tablet = by_state.get("tablet_result", {})
     pressure, tilt = tablet.get("pressure"), tablet.get("x_tilt")
@@ -208,7 +234,11 @@ def judge(states, platform, samples=None, pen=True):
     if button and popups:
         x, y = popups[0]["rect"][:2]
         placed = abs(x - button[0]) <= TOLERANCE_PX and abs(y - (button[1] + button[3])) <= TOLERANCE_PX
-    add("popup", placed, "button %s, popups %s" % (button, [entry["rect"] for entry in popups]))
+    popup_sample = samples.get("popup") or {}
+    add("popup", placed and overlay_shown(popup_sample),
+        "button %s, popups %s, reference %s, difference %s, span %s" % (
+            button, [entry["rect"] for entry in popups], popup_sample.get("reference"),
+            popup_sample.get("fraction"), popup_sample.get("span")))
     docker = by_state.get("docker", {})
     add("floating docker", docker.get("found") and docker.get("floating") and docker.get("visible"),
         "rect %s" % docker.get("rect"))
@@ -218,33 +248,37 @@ def judge(states, platform, samples=None, pen=True):
     for state_name, rect_key, label in (("palette", "rect", "palette"),
                                         ("selection_bar", "button", "selection bar")):
         state = by_state.get(state_name, {})
-        overlay = state.get(rect_key + "_image" if window else rect_key)
+        overlay = state.get(rect_key + "_image" if window_only else rect_key)
         sampled = samples.get(state_name) or {}
-        centre, background = sampled.get("center"), sampled.get("background")
         visible = state.get("visible")
-        add(label, overlay is not None and visible and differs(centre, background),
-            "rect %s, visible %s, centre %s, background %s, run %s" % (
-                overlay, visible, centre, background, sampled.get("run")))
+        add(label, overlay is not None and visible and overlay_shown(sampled),
+            "rect %s, visible %s, reference %s, difference %s, span %s" % (
+                overlay, visible, sampled.get("reference"), sampled.get("fraction"),
+                sampled.get("span")))
     add("finished", "done" in by_state, "")
     return results
 
 
 def collect_samples(root, states):
-    """Read the state screenshots next to states.jsonl and sample their pixels."""
-    start = next((entry for entry in states if entry["state"] == "start"), {})
-    main = start.get("main")
-    window = window_capture(start)
+    """Compare each component's rectangle with the same rectangle without it."""
+    by_state = {entry["state"]: entry for entry in states}
+    start = by_state.get("start", {})
     samples = {}
-    if not main:
-        return samples
-    for state_name, rect_key, probe in (("palette", "rect", 0.25), ("selection_bar", "button", 0.5)):
-        path = os.path.join(root, state_name + ".png")
-        state = next((entry for entry in states if entry["state"] == state_name), {})
-        overlay = state.get(rect_key + "_image" if window else rect_key)
-        if overlay is None or not os.path.exists(path):
+    for state_name, reference_name in OVERLAY_REFERENCE.items():
+        image_path = os.path.join(root, state_name + ".png")
+        reference_path = os.path.join(root, reference_name + ".png")
+        if not (os.path.exists(image_path) and os.path.exists(reference_path)):
             continue
-        samples[state_name] = sample(read_png(path), overlay, main, start, probe,
-                                     scale=1.0 if window else None)
+        image = read_png(image_path)
+        reference = read_png(reference_path)
+        rect = overlay_rect(by_state.get(state_name, {}), state_name, start, image)
+        if rect is None:
+            continue
+        difference = rect_difference(image, reference, rect)
+        if difference is None:
+            continue
+        difference["reference"] = reference_name
+        samples[state_name] = difference
     return samples
 
 

@@ -7,7 +7,8 @@ the overlay rectangles are scaled into the image. The Windows runner captures
 only the main window's client area and records "_image" rectangles in image
 pixels. These tests pin both paths: an existing screen capture must give the
 same result with the window-capture fields present, and the window capture
-must sample its own rectangles.
+must compare its own rectangles. The last test pins the difference rule: a
+stroke that crosses a component's rectangle must not pass as the component.
 """
 
 import os
@@ -45,41 +46,86 @@ def result(results, name):
     return next(ok for check, ok, _detail in results if check == name)
 
 
+def states(platform, window, screen, palette, selection, popup):
+    start = {"state": "start", "platform": platform, "main": screen, "visible": True,
+             "screen": screen}
+    if window:
+        start["image"] = screen[:2]
+        start["capture"] = "window"
+    return [
+        start,
+        {"state": "tablet_result", "platform": platform, "events": 20, "pressed": 10,
+         "pressure": [0.1, 1.0], "x_tilt": [-30, 30], "y_tilt": [0, 0],
+         "receivers": {"KisOpenGLCanvas2": 20}},
+        {"state": "popup", "platform": platform, "button": popup[:2] + [20, 20],
+         "popups": [{"rect": [popup[0], popup[1] + 20, 30, 30]}]},
+        {"state": "docker", "platform": platform, "found": True, "floating": True,
+         "visible": True, "rect": [0, 0, 10, 10]},
+        {"state": "window", "platform": platform, "count": 2, "visible": [True, True]},
+        {"state": "palette", "platform": platform, "found": True, "visible": True,
+         "rect": palette, "rect_image": palette},
+        {"state": "selection_bar", "platform": platform, "visible": True,
+         "button": selection, "button_image": selection},
+        {"state": "done", "platform": platform},
+    ]
+
+
 class CaptureLayoutTest(unittest.TestCase):
     def test_window_capture_samples_image_rectangles(self):
-        states = [
-            {"state": "start", "platform": "windows", "main": [0, 0, 400, 300],
-             "image": [400, 300], "capture": "window", "visible": True},
-            {"state": "palette", "platform": "windows", "rect": [100, 100, 50, 50],
-             "rect_image": [100, 100, 50, 50], "visible": True},
-            {"state": "selection_bar", "platform": "windows", "button": [200, 150, 40, 40],
-             "button_image": [200, 150, 40, 40], "visible": True},
-        ]
+        palette, selection, popup = [100, 100, 50, 50], [200, 150, 40, 40], [10, 10, 30, 30]
+        entries = states("windows", True, [0, 0, 400, 300], palette, selection, popup)
         with tempfile.TemporaryDirectory() as root:
-            write_png(os.path.join(root, "palette.png"), 400, 300, [(100, 100, 150, 120)])
-            write_png(os.path.join(root, "selection_bar.png"), 400, 300, [(200, 170, 240, 210)])
-            samples = check_ui.collect_samples(root, states)
-            results = check_ui.judge(states, "windows", samples)
+            write_png(os.path.join(root, "docker.png"), 400, 300, [(110, 90, 113, 160)])
+            write_png(os.path.join(root, "popup.png"), 400, 300,
+                      [(110, 90, 113, 160), (10, 30, 40, 60)])
+            write_png(os.path.join(root, "palette.png"), 400, 300,
+                      [(110, 90, 113, 160), (100, 100, 150, 150)])
+            write_png(os.path.join(root, "selection_bar.png"), 400, 300,
+                      [(110, 90, 113, 160), (200, 150, 240, 190)])
+            samples = check_ui.collect_samples(root, entries)
+            results = check_ui.judge(entries, "windows", samples)
+        self.assertTrue(result(results, "popup"))
         self.assertTrue(result(results, "palette"))
         self.assertTrue(result(results, "selection bar"))
 
     def test_screen_capture_ignores_window_rectangles(self):
         self.assertFalse(check_ui.window_capture({"state": "start", "screen": [0, 0, 800, 600]}))
-        states = [
-            {"state": "start", "platform": "wayland", "main": [100, 100, 400, 300],
-             "screen": [0, 0, 800, 600], "visible": True},
-            {"state": "palette", "platform": "wayland", "rect": [200, 200, 50, 50],
-             "rect_image": [0, 0, 1, 1], "visible": True},
-            {"state": "selection_bar", "platform": "wayland", "button": [300, 250, 40, 40],
-             "button_image": [0, 0, 1, 1], "visible": True},
-        ]
+        palette, selection, popup = [200, 200, 50, 50], [300, 250, 40, 40], [110, 110, 30, 30]
+        entries = states("wayland", False, [0, 0, 800, 600], palette, selection, popup)
+        for entry in entries:
+            if entry["state"] in ("palette", "selection_bar"):
+                entry["rect_image"] = [0, 0, 1, 1]
+                entry["button_image"] = [0, 0, 1, 1]
         with tempfile.TemporaryDirectory() as root:
-            write_png(os.path.join(root, "palette.png"), 800, 600, [(200, 200, 250, 220)])
-            write_png(os.path.join(root, "selection_bar.png"), 800, 600, [(320, 250, 340, 290)])
-            samples = check_ui.collect_samples(root, states)
-            results = check_ui.judge(states, "wayland", samples)
+            write_png(os.path.join(root, "docker.png"), 800, 600, [(210, 190, 213, 260)])
+            write_png(os.path.join(root, "popup.png"), 800, 600,
+                      [(210, 190, 213, 260), (110, 130, 140, 160)])
+            write_png(os.path.join(root, "palette.png"), 800, 600,
+                      [(210, 190, 213, 260), (200, 200, 250, 250)])
+            write_png(os.path.join(root, "selection_bar.png"), 800, 600,
+                      [(210, 190, 213, 260), (300, 250, 340, 290)])
+            samples = check_ui.collect_samples(root, entries)
+            results = check_ui.judge(entries, "wayland", samples)
+        self.assertTrue(result(results, "popup"))
         self.assertTrue(result(results, "palette"))
         self.assertTrue(result(results, "selection bar"))
+
+    def test_a_stroke_inside_the_rectangle_is_not_the_palette(self):
+        palette, selection, popup = [100, 100, 50, 50], [200, 150, 40, 40], [10, 10, 30, 30]
+        entries = states("windows", True, [0, 0, 400, 300], palette, selection, popup)
+        with tempfile.TemporaryDirectory() as root:
+            stroke = (110, 90, 113, 160)
+            write_png(os.path.join(root, "docker.png"), 400, 300, [stroke])
+            write_png(os.path.join(root, "popup.png"), 400, 300, [stroke, (10, 30, 40, 60)])
+            write_png(os.path.join(root, "palette.png"), 400, 300, [stroke])
+            write_png(os.path.join(root, "selection_bar.png"), 400, 300,
+                      [stroke, (200, 150, 240, 190)])
+            samples = check_ui.collect_samples(root, entries)
+            results = check_ui.judge(entries, "windows", samples)
+        self.assertFalse(result(results, "palette"))
+        self.assertTrue(result(results, "selection bar"))
+        self.assertLess(samples["palette"]["fraction"], check_ui.MIN_OVERLAY_DIFFERENCE)
+        self.assertLess(samples["palette"]["span"][0], check_ui.MIN_OVERLAY_SPAN)
 
 
 if __name__ == "__main__":

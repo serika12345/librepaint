@@ -3,11 +3,7 @@
 
 import importlib.util
 import os
-import shutil
-import struct
-import tempfile
 import unittest
-import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SPEC = importlib.util.spec_from_file_location("check_ui", os.path.join(ROOT, "scripts", "perf", "ui-check", "check_ui.py"))
@@ -43,44 +39,11 @@ def failed(results):
     return [name for name, ok, _ in results if not ok]
 
 
-def write_png(path, marks):
-    """Write a 100x100 white RGB PNG with the given {(x, y): (r, g, b)} marks."""
-    rows = []
-    for y in range(100):
-        row = bytearray([255, 255, 255] * 100)
-        for (x, mark_y), color in marks.items():
-            if mark_y == y:
-                row[x * 3:x * 3 + 3] = bytes(color)
-        rows.append(b"\0" + bytes(row))
-
-    def chunk(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
-
-    with open(path, "wb") as stream:
-        stream.write(b"\x89PNG\r\n\x1a\n")
-        stream.write(chunk(b"IHDR", struct.pack(">IIBBBBB", 100, 100, 8, 2, 0, 0, 0)))
-        stream.write(chunk(b"IDAT", zlib.compress(b"".join(rows), 6)))
-        stream.write(chunk(b"IEND", b""))
-
-
 class CheckUiTest(unittest.TestCase):
-    def setUp(self):
-        self.directory = tempfile.mkdtemp()
-
-    def tearDown(self):
-        shutil.rmtree(self.directory)
-
-    def samples(self, palette=(200, 30, 30), selection=(30, 30, 200), mark_selection=True):
-        path = os.path.join(self.directory, "screenshot.png")
-        marks = {(45, y): palette for y in range(45, 66)}
-        marks[(50, 55)] = palette
-        if mark_selection:
-            marks.update({(65, y): selection for y in range(50, 61)})
-        write_png(path, marks)
-        image = check_ui.read_png(path)
-        start = {"screen": SCREEN}
-        return {"palette": check_ui.sample(image, PALETTE, MAIN, start, 0.25),
-                "selection_bar": check_ui.sample(image, BUTTON, MAIN, start, 0.5)}
+    def samples(self, popup=0.8, palette=0.8, selection=0.8, span=(1.0, 1.0)):
+        return {"popup": {"fraction": popup, "span": span, "reference": "docker"},
+                "palette": {"fraction": palette, "span": span, "reference": "docker"},
+                "selection_bar": {"fraction": selection, "span": span, "reference": "docker"}}
 
     def test_a_complete_wayland_run_passes(self):
         self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples())), [])
@@ -104,6 +67,9 @@ class CheckUiTest(unittest.TestCase):
         self.assertEqual(failed(check_ui.judge(states(popups=[{"rect": [0, 0, 452, 552]}]), "wayland",
                                                self.samples())), ["popup"])
 
+    def test_a_popup_that_did_not_show_the_brush_presets_fails(self):
+        self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples(popup=0.0))), ["popup"])
+
     def test_a_run_on_another_platform_fails(self):
         self.assertIn("platform", failed(check_ui.judge(states(platform="xcb"), "wayland", self.samples())))
 
@@ -115,22 +81,24 @@ class CheckUiTest(unittest.TestCase):
                          ["canvas input"])
 
     def test_a_palette_without_a_screenshot_fails(self):
-        self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples())), [])
         samples = self.samples()
         del samples["palette"]
         self.assertEqual(failed(check_ui.judge(states(), "wayland", samples)), ["palette"])
 
     def test_a_palette_that_shows_the_canvas_fails(self):
-        self.assertEqual(failed(check_ui.judge(states(), "wayland",
-                                               self.samples(palette=(255, 255, 255)))), ["palette"])
+        self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples(palette=0.0))), ["palette"])
 
     def test_a_hidden_selection_bar_fails(self):
         self.assertEqual(failed(check_ui.judge(states(selection_visible=False), "wayland", self.samples())),
                          ["selection bar"])
 
     def test_a_selection_button_that_shows_the_canvas_fails(self):
-        self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples(mark_selection=False))),
+        self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples(selection=0.0))),
                          ["selection bar"])
+
+    def test_a_stroke_that_crosses_the_rectangle_fails(self):
+        self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples(span=(0.1, 1.0)))),
+                         ["popup", "palette", "selection bar"])
 
 
 if __name__ == "__main__":
