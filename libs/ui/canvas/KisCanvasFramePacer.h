@@ -117,7 +117,11 @@ public:
     enum IssueReason {
         DeadlineReached = 0,
         ProjectionAfterPull = 1,
-        NoDisplayTiming = 2
+        NoDisplayTiming = 2,
+        /// andfront6: a stroke touches the canvas and the front-buffer switch
+        /// is on, so the update is issued as soon as it arrives instead of at
+        /// the display deadline.
+        FrontBufferContact = 3
     };
 
     KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
@@ -177,6 +181,10 @@ public:
     /// turns it on for every pacer, and the desktop test build has no
     /// presentation probe, so the test uses this to exercise the path.
     void setGpuBudgetForTest(bool enabled);
+    /// Turns the Android front-buffer contact mode on or off for the contract
+    /// test. The production pacer reads LIBREPAINT_ANDROID_FRONT_BUFFER once
+    /// at construction.
+    void setFrontBufferForTest(bool enabled);
     /**
      * Called shortly before a frame is issued, so the canvas can lock its
      * present target and keep that wait out of the issue to present path.
@@ -248,6 +256,9 @@ private:
     /// when it took an update; extra says which place took it.
     bool pickupProjection(qint64 markExtra);
     void issue(IssueReason reason);
+    /// Issues the pending update now, without waiting for a display deadline,
+    /// and keeps the pull armed for the next refresh (andfront6).
+    void issueFrontBufferFrame();
     /// Record the planned issue and target; steps is the refresh count from
     /// the latest vertical blank, or -1 for a re-plan of an armed issue.
     void markArm(qint64 nowNs, qint64 steps);
@@ -333,6 +344,9 @@ private:
     quint64 m_skipFrameIdFloor = 0;
 
     bool m_pending = false;
+    /// andfront6: issue the canvas update as soon as it arrives while a stroke
+    /// touches the canvas, instead of at the display deadline.
+    bool m_frontBuffer = false;
     /// True while issueRequested() reaches the canvas, so a skip reported
     /// from that handler leaves the re-plan to issue() instead of arming
     /// the timers twice.

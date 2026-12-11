@@ -233,6 +233,9 @@ private:
     static void frameCallback(FrameTime frameTimeNanos, void *data)
     {
         auto *self = static_cast<AndroidDisplayTiming *>(data);
+        // x = the Choreographer frame time (a vertical blank) in nanoseconds,
+        // the clock that the display timestamps and the ink probe use.
+        KisLatencyProbe::mark("android_vsync", double(frameTimeNanos), 0, 0);
         {
             std::lock_guard<std::mutex> lock(self->m_mutex);
             self->m_tracker.addFrameTimeNs(frameTimeNanos);
@@ -279,6 +282,9 @@ private:
         // expected presentation time, both in nanoseconds.
         KisLatencyProbe::mark("android_frame_timeline", double(index),
                               double(deadlineNs), expectedNs);
+        // x = the Choreographer frame time (a vertical blank) in nanoseconds,
+        // the clock that the front-buffer scan estimate reads.
+        KisLatencyProbe::mark("android_vsync", double(frameTimeNs), 0, 0);
         bool logLead = false;
         qint64 leadNs = 0;
         {
@@ -504,6 +510,7 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
+    , m_frontBuffer(KisL1Switches::androidFrontBuffer())
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer, &m_prepareTimer}) {
         timer->setSingleShot(true);
@@ -581,6 +588,10 @@ std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
 void KisCanvasFramePacer::requestFrame()
 {
     m_pending = true;
+    if (m_frontBuffer && KisFramePullClock::instance()->activeStrokes() > 0) {
+        issueFrontBufferFrame();
+        return;
+    }
     schedule();
 }
 
@@ -625,6 +636,11 @@ void KisCanvasFramePacer::setRenderCompleteSampleHandler(
 void KisCanvasFramePacer::setGpuBudgetForTest(bool enabled)
 {
     m_gpuBudget = enabled;
+}
+
+void KisCanvasFramePacer::setFrontBufferForTest(bool enabled)
+{
+    m_frontBuffer = enabled;
 }
 
 void KisCanvasFramePacer::notifyProjectionUpdated()
@@ -1090,6 +1106,37 @@ void KisCanvasFramePacer::onPickupTimer()
 
     requestFrame();
     notifyProjectionUpdated();
+}
+
+void KisCanvasFramePacer::issueFrontBufferFrame()
+{
+    // andfront6: the update arrives while a stroke touches the canvas. The
+    // front buffer shows what the GPU writes, so the wait for the display
+    // deadline adds only delay. Take the projection that is already queued,
+    // issue now, and keep the pull armed for the next refresh.
+    m_issueTimer.stop();
+    m_prepareTimer.stop();
+    m_pickupTimer.stop();
+
+    const bool tookProjection = pickupProjection(1);
+    const qint64 now = m_timing->nowNs();
+    m_issueDeadlineNs = 0;
+    m_issueTimeNs = now;
+    m_pending = false;
+
+    if (tookProjection) {
+        notifyProjectionUpdated();
+    }
+
+    // x = microseconds from now to the vertical blank the pacer was aiming
+    // at, so the deadline the issue skipped stays in the record.
+    KisLatencyProbe::mark("pacer_front_buffer_issue",
+                          double(m_targetVBlankNs - now) / 1000.0, 0, 0);
+    m_issuing = true;
+    Q_EMIT issueRequested(FrontBufferContact);
+    m_issuing = false;
+
+    schedule();
 }
 
 void KisCanvasFramePacer::issue(IssueReason reason)

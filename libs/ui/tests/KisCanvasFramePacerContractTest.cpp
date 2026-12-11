@@ -228,6 +228,7 @@ private Q_SLOTS:
     void projectionArrivingAfterTheZeroDelayPickupIsTakenBeforeTheIssue();
     void notificationsBeforeTheTurnCauseOnePickup();
     void withoutDisplayTimingTheUpdateIsIssuedAtOnce();
+    void frontBufferContactIssuesTheUpdateImmediately();
     void androidFramePeriodWaitsForEightDifferences();
     void androidFramePeriodIsTheMedianOfTheRecentDifferences();
     void androidFramePeriodSkipsACallbackThatMissedFrames();
@@ -1316,6 +1317,37 @@ void KisCanvasFramePacerContractTest::withoutDisplayTimingTheUpdateIsIssuedAtOnc
     state->manualNowNs += 7'000'000;
     pacer.notifyFrameComposing();
     QCOMPARE(pacer.paintBudgetNs(), qint64(7'000'000));
+}
+
+void KisCanvasFramePacerContractTest::frontBufferContactIssuesTheUpdateImmediately()
+{
+    auto state = std::make_shared<TimingState>();
+    state->manualClock = true;
+    state->manualNowNs = 1'000'000'000;
+    KisCanvasFramePacer pacer(std::make_unique<FakeTiming>(state), marginNs);
+    pacer.setFrontBufferForTest(true);
+
+    QSignalSpy spy(&pacer, &KisCanvasFramePacer::issueRequested);
+    KisFramePullClock *clock = KisFramePullClock::instance();
+    clock->strokeStarted();
+
+    // Each update is issued from the requestFrame() call, without arming the
+    // deadline timer; a second update in the same refresh is issued too.
+    pacer.requestFrame();
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.at(0).at(0).toInt(),
+             int(KisCanvasFramePacer::FrontBufferContact));
+    pacer.requestFrame();
+    QCOMPARE(spy.count(), 2);
+
+    // With the stroke over, the deadline path issues again.
+    clock->strokeEnded();
+    pacer.requestFrame();
+    QCOMPARE(spy.count(), 2);
+    runEventLoop(60);
+    QCOMPARE(spy.count(), 3);
+    QCOMPARE(spy.at(2).at(0).toInt(),
+             int(KisCanvasFramePacer::DeadlineReached));
 }
 
 void KisCanvasFramePacerContractTest::androidFramePeriodWaitsForEightDifferences()
