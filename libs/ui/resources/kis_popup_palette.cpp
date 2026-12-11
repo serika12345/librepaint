@@ -325,7 +325,6 @@ KisPopupPalette::KisPopupPalette(KisViewManager* viewManager, KisCoordinatesConv
     if (qobject_cast<KisOpenGLChildWindowCanvas *>(parent)) {
         setAttribute(Qt::WA_NativeWindow);
         setAttribute(Qt::WA_TranslucentBackground);
-        winId();
         raise();
     }
 }
@@ -608,7 +607,6 @@ void KisPopupPalette::setParent(QWidget *parent) {
     if (qobject_cast<KisOpenGLChildWindowCanvas *>(parent)) {
         setAttribute(Qt::WA_NativeWindow);
         setAttribute(Qt::WA_TranslucentBackground);
-        winId();
         raise();
     }
 }
