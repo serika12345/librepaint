@@ -274,16 +274,20 @@ class WaylandCheck(Extension):
         if canvas is None or not surfaces:
             return None
         canvas_rect = QRect(canvas.mapToGlobal(QPoint(0, 0)), canvas.size())
-        excluded = {id(canvas), id(canvas.parentWidget())}
         overlays = [widget for widget in main.findChildren(QWidget)
                     if widget.property("librepaintCanvasOverlay")]
-        for overlay in overlays:
-            excluded.add(id(overlay))
-            for widget in overlay.findChildren(QWidget):
-                excluded.add(id(widget))
+
+        def part_of_overlay(widget):
+            # Compare the widgets themselves: a Python wrapper can be recreated
+            # between two findChildren() calls, so object ids are not stable.
+            return any(widget is overlay or overlay.isAncestorOf(widget)
+                       for overlay in overlays)
+
         result = []
         for widget in canvas.findChildren(QWidget):
-            if id(widget) in excluded or widget.property("librepaintCanvasSurface"):
+            if widget is canvas or widget is canvas.parentWidget():
+                continue
+            if widget.property("librepaintCanvasSurface") or part_of_overlay(widget):
                 continue
             if widget.isWindow() or not widget.isVisible():
                 continue
