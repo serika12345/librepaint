@@ -129,6 +129,15 @@ kis_add_tests(
     LINK_LIBRARIES kritaimage kritatestsdk kritaresourcestorage
     )
 
+kis_add_test(
+    kis_prediction_lock_test.cpp
+    LINK_LIBRARIES
+        kritaimage
+        kritatestsdk
+        Qt${QT_MAJOR_VERSION}::Test
+        Qt${QT_MAJOR_VERSION}::Concurrent
+    )
+
 # testMutatedJobs runs a real two-thread updater context and expects the
 # mutated jobs in the next processQueue() call. On a loaded machine the first
 # job finishes and mutates while processQueue() still fills the second slot,

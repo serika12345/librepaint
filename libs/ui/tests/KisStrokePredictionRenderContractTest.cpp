@@ -4,9 +4,13 @@
  */
 
 #include <QDir>
+#include <QFuture>
 #include <QImage>
 #include <QTemporaryDir>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QtMath>
+
+#include <cstdlib>
 
 #include <KoColor.h>
 #include <KoColorSpaceRegistry.h>
@@ -15,6 +19,7 @@
 
 #include <KisFramePullClock.h>
 #include <KisGlobalResourcesInterface.h>
+#include <KisImageResolutionProxy.h>
 #include <KisLatencyProbe.h>
 #include <KisRunnableStrokeJobData.h>
 #include <brushengine/kis_paint_information.h>
@@ -23,6 +28,8 @@
 #include <brushengine/kis_paintop_registry.h>
 #include <brushengine/kis_paintop_settings.h>
 #include <brushengine/kis_stroke_random_source.h>
+#include <commands/kis_set_global_selection_command.h>
+#include <kis_default_bounds.h>
 #include <kis_distance_information.h>
 #include <kis_group_layer.h>
 #include <kis_image.h>
@@ -30,6 +37,7 @@
 #include <kis_paint_layer.h>
 #include <kis_painter.h>
 #include <kis_paintop.h>
+#include <kis_pointer_utils.h>
 #include <kis_selection.h>
 #include <kis_undo_stores.h>
 #include <strokes/KisFreehandStrokeInfo.h>
@@ -323,7 +331,7 @@ public:
         return createResources(m_image, m_layer, m_preset, opacity);
     }
 
-    void runStroke(bool cancel, bool withPrediction)
+    KisStrokeId startStroke(bool withPrediction)
     {
         KisResourcesSnapshotSP snapshot = resources();
         auto *stroke = new FreehandStrokeStrategy(snapshot,
@@ -349,13 +357,22 @@ public:
         }
 
         m_image->addJob(strokeId, new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
+        return strokeId;
+    }
 
+    void finishStroke(KisStrokeId strokeId, bool cancel)
+    {
         if (cancel) {
             m_image->cancelStroke(strokeId);
         } else {
             m_image->endStroke(strokeId);
         }
         m_image->waitForDone();
+    }
+
+    void runStroke(bool cancel, bool withPrediction)
+    {
+        finishStroke(startStroke(withPrediction), cancel);
     }
 
     KisImageSP image() const
@@ -634,6 +651,7 @@ private Q_SLOTS:
     void confirmedLineIsContinuousUpToPrediction();
     void predictionRebuildsPendingConfirmedDabs_data();
     void predictionRebuildsPendingConfirmedDabs();
+    void strokeEndWithGroupSelectionReturnsWithinTimeout();
 };
 
 void KisStrokePredictionRenderContractTest::initTestCase()
@@ -1290,6 +1308,49 @@ void KisStrokePredictionRenderContractTest::predictionRebuildsPendingConfirmedDa
                             .arg(resultName)
                             .arg(mismatch.x())
                             .arg(mismatch.y())));
+}
+
+void KisStrokePredictionRenderContractTest::strokeEndWithGroupSelectionReturnsWithinTimeout()
+{
+    bool loaded = false;
+    KisPaintOpPresetSP preset = loadPreset(QStringLiteral("Basic_tip_default.kpp"), &loaded);
+    QVERIFY2(loaded, "Basic_tip_default.kpp did not load");
+
+    // A wash-mode preset paints into a temporary target, so ending the stroke
+    // merges that target into the layer while the write lock is held.
+    preset->settings()->setProperty("PaintOpAction", 2);
+
+    PredictionFixture fixture;
+    fixture.setPreset(preset);
+    QVERIFY(fixture.resources()->needsIndirectPainting());
+
+    KisImageSP image = fixture.image();
+
+    // The selection resolves its bounds through the root group, which holds
+    // the paint layer as its only meaningful child. The merge therefore asks
+    // that layer for its projection while the write lock is held.
+    KisSelectionSP selection =
+        new KisSelection(new KisMaskDefaultBounds(image->rootLayer()),
+                         toQShared(new KisImageResolutionProxy(image)));
+    selection->pixelSelection()->select(QRect(0, 0, imageWidth, imageHeight));
+    image->undoAdapter()->addCommand(new KisSetGlobalSelectionCommand(image, selection));
+    image->waitForDone();
+
+    QVERIFY(image->globalSelection() == selection);
+
+    const KisStrokeId strokeId = fixture.startStroke(true);
+    image->endStroke(strokeId);
+
+    QFuture<void> strokeDone = QtConcurrent::run([image]() mutable { image->waitForDone(); });
+
+    if (!QTest::qWaitFor([&] { return strokeDone.isFinished(); }, 5000)) {
+        // The merge thread is stuck on the read side of the write lock it
+        // holds, so neither the image nor the process can shut down.
+        qWarning("the stroke end did not return within 5 s; the merge thread "
+                 "is deadlocked on the temporary target lock");
+        std::fflush(nullptr);
+        std::_Exit(1);
+    }
 }
 
 int main(int argc, char *argv[])

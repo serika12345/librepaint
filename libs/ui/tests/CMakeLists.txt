@@ -164,6 +164,7 @@ kis_add_test( KisStrokePredictionRenderContractTest.cpp
     $<TARGET_PROPERTY:kritatestsdk,SOURCE_DIR>/stroke_testing_utils.cpp
     TEST_NAME KisStrokePredictionRenderContractTest
     LINK_LIBRARIES kritapainting kritaapplicationui kritalibbrush kritatestsdk
+        Qt${QT_MAJOR_VERSION}::Concurrent
     )
 
 target_include_directories(KisStrokePredictionRenderContractTest PRIVATE
