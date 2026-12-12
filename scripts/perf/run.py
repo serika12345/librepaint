@@ -783,6 +783,20 @@ def capture_dense_problems(hosts):
     return problems
 
 
+def target_selection_mode(target):
+    """Return the selection check mode passed to the Windows runner.
+
+    "window" requires the selection actions panel to appear as its own
+    window, "change" requires the images before and after the selection to
+    differ inside the application window, and "off" skips the check."""
+    value = target.get("selection")
+    if value is True:
+        return "window"
+    if isinstance(value, str) and value:
+        return value
+    return "off"
+
+
 def runner_for(host, target, scenario, run_root):
     """Return (argv, env, collect) to run one measurement of target on host."""
     trajectory = json.dumps(scenario["trajectory"])
@@ -798,7 +812,7 @@ def runner_for(host, target, scenario, run_root):
                "SURFACE_STATE_WAIT": target_surface_state_wait(target),
                "THREAD_CPU": target_thread_cpu(target),
                "POWER": target_power(target),
-               "SELECTION": "on" if target.get("selection") else "off",
+               "SELECTION": target_selection_mode(target),
                "TARGET_ENV": json.dumps(target_environment(target), sort_keys=True),
                "TARGET_KRITARC": json.dumps(target_kritarc(target), sort_keys=True)}
         return argv, env, None

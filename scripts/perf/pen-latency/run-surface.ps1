@@ -1424,10 +1424,12 @@ try {
                 # Open the selection actions panel with the rectangle selection
                 # tool: press J, drag a rectangle with the pen from a quarter to
                 # three quarters of the canvas, and press B to return to the
-                # brush. The panel must appear as its own window before the pen
-                # measurement, so the run measures the panel over the canvas.
-                # WindowCapture refuses an image when another process's window
-                # covers the application.
+                # brush. The mode names the accepted evidence: "window" needs
+                # the panel as its own window, "change" needs the images before
+                # and after the selection to differ inside the application
+                # window. WindowCapture refuses an image when another
+                # process's window covers the application, so changed pixels
+                # lie inside the application window.
                 $selectionBefore = Join-Path $dir 'selection-before.png'
                 $selectionAfter = Join-Path $dir 'selection-after.png'
                 $selectionDrag = Join-Path $dir 'selection-drag.csv'
@@ -1446,19 +1448,29 @@ try {
                 $secondError = [WindowCapture]::Save($hwnd, $selectionAfter)
                 if ($secondError) { throw "the selection check could not capture after the selection: $secondError" }
                 $change = [WindowCapture]::MeasureChange($selectionBefore, $selectionAfter, 16)
+                $selectionMode = [string]$request.selection
                 $afterCount = 0
                 if ($windowsAfter -match 'count=(\d+)') { $afterCount = [int]$Matches[1] }
+                $changeCount = 0
+                if ($change -match 'count=(\d+)') { $changeCount = [int]$Matches[1] }
                 Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("selection_mode=" + $selectionMode),
                     ("selection_key_j=" + $selectionTool),
                     ("selection_drag=" + $selectionDragFacts),
                     ("selection_key_b=" + $selectionBrush),
                     ("selection_windows_before=" + $windowsBefore),
                     ("selection_windows_after=" + $windowsAfter),
                     ("selection_windows_after_count=" + $afterCount),
-                    ("selection_change=" + $change)
+                    ("selection_change=" + $change),
+                    ("selection_change_count=" + $changeCount)
                 )
-                Log ("selection panel: windows=" + $afterCount + " " + $change)
-                if ($afterCount -lt 1) {
+                Log ("selection panel: mode=" + $selectionMode + " windows=" + $afterCount + " " + $change)
+                if ($selectionMode -eq 'change') {
+                    if ($changeCount -lt 1) {
+                        throw "the selection change did not appear: " + $change
+                    }
+                }
+                elseif ($afterCount -lt 1) {
                     throw "the selection panel did not appear: " + $windowsAfter
                 }
                 # The measurement and the capture tool start from the

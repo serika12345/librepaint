@@ -85,15 +85,17 @@ python3 -I "$here/run_request.py" "$target" "$runs" "$app" "$inject" "$capture" 
     "$target_display_check" "$surface_state" "$surface_state_wait" "$thread_cpu" "$power" \
     "$check_json" > "$work/request.json"
 selection=${SELECTION:-off}
-if [ "$selection" = on ]; then
-  # The request starts with the whole canvas selected, so the selection
-  # actions panel is over the canvas while the pen trajectory runs.
-  python3 -I - "$work/request.json" <<'PY'
+if [ "$selection" != off ]; then
+  # Open the selection actions panel before the pen trajectory runs. The
+  # mode names the evidence the runner accepts: "window" for the panel as
+  # its own window, "change" for a changed image inside the application
+  # window.
+  python3 -I - "$work/request.json" "$selection" <<'PY'
 import json, sys
 path = sys.argv[1]
 with open(path) as stream:
     request = json.load(stream)
-request["selection"] = True
+request["selection"] = sys.argv[2]
 with open(path, "w") as stream:
     json.dump(request, stream)
 PY
