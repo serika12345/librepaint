@@ -743,8 +743,21 @@ void KisCanvasFramePacer::notifyFrameSkipped()
     schedule();
 }
 
+void KisCanvasFramePacer::notifyFrameGpuDone(qint64 ns)
+{
+    m_composingSinceGpu = 0;
+    if (ns <= 0) return;
+    if (m_periodNs > 0 && ns >= m_periodNs) return;
+    addSample(m_gpuSamples, ns);
+}
+
 qint64 KisCanvasFramePacer::paintBudgetNs() const
 {
+    // A GPU completion includes the work after the composing sample, so once
+    // these samples exist they replace the composing samples as the budget.
+    if (!m_gpuSamples.isEmpty()) {
+        return upperSample(m_gpuSamples, initialPaintBudgetNs, minimumBudgetNs);
+    }
     return upperSample(m_paintSamples, initialPaintBudgetNs, minimumBudgetNs);
 }
 
