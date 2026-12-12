@@ -216,7 +216,7 @@ scripts/worktree-gc.py --apply
 
 一覧は`prunable`（ディレクトリーがない）、`unregistered`（台帳にない）、
 `inside-repo`（リポジトリーの中）、`eligible`（片付けてよい）、
-`needs-review`（変更、未push、新しいコミット、利用中のプロセスなどがある）に分かれる。
+`needs-review`（変更、未push、最近の使用、ロック、利用中のプロセスなどがある）に分かれる。
 `--apply`は`prunable`と`eligible`だけを処理し、作業ツリー、台帳の項目、
 状態ディレクトリーを削除する。`unregistered`と`inside-repo`は削除しない。
 
