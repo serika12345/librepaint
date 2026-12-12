@@ -1341,6 +1341,8 @@ function Write-StallDiagnostics($dir, $app, [IntPtr]$hwnd, [string]$presentMonCs
     # uses, without a stroke. Whether PresentMon records a new present after it
     # tells apart a presentation that resumes from one that stays stopped.
     $hoverError = ''
+    $hoverStartQpc = [long][System.Diagnostics.Stopwatch]::GetTimestamp()
+    $hoverResult = ''
     try {
         $freshHwnd = [ScreenInput]::MainWindowOf([uint32]$app.Id)
         $hoverHwnd = $hwnd
@@ -1351,26 +1353,29 @@ function Write-StallDiagnostics($dir, $app, [IntPtr]$hwnd, [string]$presentMonCs
             ("hovered=0x{0:X}" -f $hoverHwnd.ToInt64()),
             ("client=" + [ScreenInput]::ClientRect($hoverHwnd))
         )
-        $hoverOptions = New-Object PenInject+Options
-        $hoverOptions.HoverSeconds = $hoverSeconds
-        $hoverOptions.RateHz = 60
-        $hoverOptions.Strokes = 0
-        [void][PenInject]::Run($hoverHwnd, (Join-Path $dir 'stall-hover.csv'), $hoverOptions)
+        # HoverOnce does not call ShowWindow or SetForegroundWindow: a stopped
+        # application does not answer them, and the first version of this test
+        # hung the runner there.
+        $hoverResult = [PenInject]::HoverOnce($hoverHwnd, (Join-Path $dir 'stall-hover.csv'), $hoverSeconds, 60)
     } catch { $hoverError = $_.Exception.Message }
     $before = (Get-PresentTail $presentMonCsv)
     Start-Sleep -Seconds $resumeSeconds
     $after = (Get-PresentTail $presentMonCsv)
+    $hoverEndQpc = [long][System.Diagnostics.Stopwatch]::GetTimestamp()
     $resumed = 0
     if ($null -ne $after.Qpc -and ($null -eq $before.Qpc -or $after.Qpc -gt $before.Qpc)) { $resumed = 1 }
     Add-Content -Path $meta -Value @(
         ("stall_hover_error=" + $hoverError),
+        ("stall_hover_result=" + $hoverResult),
+        ("stall_hover_start_qpc=" + $hoverStartQpc),
+        ("stall_hover_end_qpc=" + $hoverEndQpc),
         ("stall_hover_last_present_before_qpc=" + $before.Qpc),
         ("stall_hover_last_present_after_qpc=" + $after.Qpc),
         ("stall_hover_seconds=" + $hoverSeconds),
         ("stall_hover_wait_seconds=" + $resumeSeconds),
         ("stall_hover_resumed_present=" + $resumed)
     )
-    Log ("stall: presenting stopped " + [math]::Round($sincePresent, 1) + " s ago; hover resumed=" + $resumed)
+    Log ("stall: presenting stopped " + [math]::Round($sincePresent, 1) + " s ago; hover=" + $hoverResult)
 }
 
 function Wait-Hold($dir, $app, [IntPtr]$hwnd, [string]$presentMonCsv, [string]$probePath,
@@ -1423,7 +1428,8 @@ function Wait-Hold($dir, $app, [IntPtr]$hwnd, [string]$presentMonCsv, [string]$p
             if ($process) { $responding = $process.Responding }
         } catch { }
         if (-not $responding) { $unresponsive++ } else { $unresponsive = 0 }
-        $stopped = ($silent -ge $stallSeconds -and $probeSilent -ge $stallSeconds) -or ($unresponsive -ge 3)
+        $stopped = ($unresponsive -ge 3) -or
+            ($probeSilent -ge $stallSeconds -and $silent -ge $stallSeconds -and $null -ne $last.Qpc)
         if (-not $stopped) { continue }
         Write-StallDiagnostics $dir $app $hwnd $presentMonCsv $probePath $last.Qpc $silent `
             ([int][math]::Floor($silent)) $unresponsive $request

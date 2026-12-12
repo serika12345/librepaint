@@ -244,6 +244,60 @@ public static class PenInject
         return 0;
     }
 
+    // Hovers once after a stop without touching the window. A stopped
+    // application does not answer the messages ShowWindow and
+    // SetForegroundWindow send, so Run's window setup hung the runner when it
+    // ran after a stop (winstall1, 2026-12-13). The synthetic input reaches the
+    // window under the pointer, so this returns without sending when another
+    // process is in front.
+    public static string HoverOnce(IntPtr hwnd, string outPath, double seconds, double rateHz)
+    {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        SetThreadExecutionState(0x80000000u | 0x2u | 0x1u);
+        log = new StringBuilder();
+        log.AppendFormat("# frequency={0}\n", Stopwatch.Frequency);
+        log.Append("qpc,phase,flags,x,y,pressure,tilt_x,tilt_y,ok,error\n");
+        uint targetPid = 0;
+        GetWindowThreadProcessId(hwnd, out targetPid);
+        bool appInFront;
+        string foreground = ForegroundText(hwnd, targetPid, out appInFront);
+        if (!appInFront) return "not in front: " + foreground;
+        RECT rect;
+        POINT origin = new POINT();
+        if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin))
+            return "cannot read the target window's client area";
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        double cx = origin.X + 0.42 * width, cy = origin.Y + 0.5 * height;
+        double ax = 0.16 * width, ay = 0.11 * height;
+        log.AppendFormat("# client={0},{1},{2},{3}\n", origin.X, origin.Y, width, height);
+        device = CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT);
+        if (device == IntPtr.Zero)
+            return "CreateSyntheticPointerDevice failed: " + Marshal.GetLastWin32Error();
+        timeBeginPeriod(1);
+        try
+        {
+            long period = (long)(Stopwatch.Frequency / rateHz);
+            long next = Stopwatch.GetTimestamp();
+            int samples = (int)(seconds * rateHz);
+            for (int i = 0; i < samples; i++)
+            {
+                double t = 2 * Math.PI * (i / rateHz) / 2.5;
+                WaitUntil(next); next += period;
+                Inject("hover", FLAG_INRANGE | FLAG_UPDATE, (int)Math.Round(cx + ax * Math.Sin(t)),
+                       (int)Math.Round(cy + ay * Math.Sin(2 * t)), 0, 0);
+            }
+            WaitUntil(next); next += period;
+            Inject("leave", FLAG_UPDATE, (int)cx, (int)cy, 0, 0);
+        }
+        finally
+        {
+            timeEndPeriod(1);
+            DestroySyntheticPointerDevice(device);
+            File.WriteAllText(outPath, log.ToString());
+        }
+        return "sent: " + foreground;
+    }
+
     // Drags the pen from a quarter to three quarters of the client area in
     // both axes. The UI check uses it with the rectangle selection tool so
     // the selection actions panel appears without a mouse press, which stops
