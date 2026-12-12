@@ -279,6 +279,11 @@ def component_box(state, start, image, origin=(0.0, 0.0)):
     overlay_rects = [overlay.get("rect") for overlay in state.get("overlays") or []
                      if overlay.get("rect")]
     if overlay_rects:
+        if window_capture(start):
+            image_rects = [overlay.get("rect_image") for overlay in state.get("overlays") or []
+                           if overlay.get("rect_image")]
+            if image_rects:
+                return max(image_rects, key=lambda item: item[2] * item[3])
         box = max(overlay_rects, key=lambda item: item[2] * item[3])
         if window_capture(start):
             return box
@@ -508,14 +513,14 @@ def component_rects(state):
     rects = []
     for overlay in state.get("overlays") or []:
         for control in overlay.get("controls") or []:
-            if control.get("rect"):
-                rects.append(control["rect"])
+            if control.get("rect_image") or control.get("rect"):
+                rects.append(control.get("rect_image") or control["rect"])
     if rects:
         return rects
     if state.get("state") == "selection_bar" and state.get("button"):
-        return [state["button"]]
+        return [state.get("button_image") or state["button"]]
     if state.get("state") == "palette" and state.get("rect"):
-        return [state["rect"]]
+        return [state.get("rect_image") or state["rect"]]
     return []
 
 

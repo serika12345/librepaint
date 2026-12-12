@@ -372,7 +372,12 @@ class WaylandCheck(Extension):
         return None
 
     def overlay_record(self, main):
-        """The overlay parts and every visible interactive widget inside them."""
+        """The overlay parts and every visible interactive widget inside them.
+
+        Every rectangle carries its place in the window capture's pixels as
+        well, because a tool-window overlay records screen coordinates while
+        the capture holds only the main window's client area.
+        """
         overlays = []
         for overlay in overlay_widgets(main):
             if not overlay.isVisible():
@@ -383,12 +388,14 @@ class WaylandCheck(Extension):
                     continue
                 controls.append({"class": type(widget).__name__,
                                  "object": widget.objectName(),
-                                 "rect": global_rect(widget)})
+                                 "rect": global_rect(widget),
+                                 "rect_image": self.rect_in_image(widget)})
             controls.sort(key=lambda item: (item["rect"][1], item["rect"][0],
                                             item["class"], item["object"]))
             overlays.append({"class": type(overlay).__name__,
                              "object": overlay.objectName(),
                              "rect": global_rect(overlay),
+                             "rect_image": self.rect_in_image(overlay),
                              "controls": controls})
         overlays.sort(key=lambda item: (item["rect"][1], item["rect"][0]))
         return overlays
