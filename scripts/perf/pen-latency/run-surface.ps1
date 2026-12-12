@@ -1838,13 +1838,20 @@ try {
                 Invoke-Capture $dir
             }
             else {
-                [PenInject]::Run($hwnd, (Join-Path $dir 'inject.csv'), $options) | Out-Null
-                # PenInject records the window in front right before the first
-                # sample (and after one retry), so the run separates "the app
-                # was in front when the capture began" from "it was still in
-                # front when the input began".
-                Add-Content -Path (Join-Path $dir 'meta.txt') `
-                    -Value "foreground_inject_start=$([PenInject]::ForegroundInjectStart)"
+                if ($request.noPen) {
+                    # A run that measures the application without the pen sends
+                    # no pointer event at all. PenInject.Run always ends with a
+                    # leave sample, so it cannot express "no input".
+                    Add-Content -Path (Join-Path $dir 'meta.txt') -Value 'pen_input=none'
+                } else {
+                    [PenInject]::Run($hwnd, (Join-Path $dir 'inject.csv'), $options) | Out-Null
+                    # PenInject records the window in front right before the first
+                    # sample (and after one retry), so the run separates "the app
+                    # was in front when the capture began" from "it was still in
+                    # front when the input began".
+                    Add-Content -Path (Join-Path $dir 'meta.txt') `
+                        -Value "foreground_inject_start=$([PenInject]::ForegroundInjectStart)"
+                }
             }
             # The probe writer flushes every 500 ms; leave time for the last batch.
             Start-Sleep -Milliseconds 1500

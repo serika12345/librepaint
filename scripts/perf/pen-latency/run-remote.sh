@@ -107,11 +107,13 @@ PY
 fi
 hold_seconds=${HOLD_SECONDS:-0}
 stall_check=${STALL_CHECK:-off}
-if [ "$hold_seconds" != 0 ] || [ "$stall_check" != off ]; then
+no_pen=${NO_PEN:-off}
+if [ "$hold_seconds" != 0 ] || [ "$stall_check" != off ] || [ "$no_pen" != off ]; then
   # Keep the application alive after its input and, on a stop, sample the
   # process, copy the probe's last lines and send one hover. winstall1 needs
-  # the stop's own state before the runner ends the run.
-  python3 -I - "$work/request.json" "$hold_seconds" "$stall_check" "${STALL_SECONDS:-6}" <<'PY'
+  # the stop's own state before the runner ends the run, and a run without the
+  # pen that sends no pointer event at all.
+  python3 -I - "$work/request.json" "$hold_seconds" "$stall_check" "${STALL_SECONDS:-6}" "$no_pen" <<'PY'
 import json, sys
 path = sys.argv[1]
 with open(path) as stream:
@@ -119,6 +121,7 @@ with open(path) as stream:
 request["holdSeconds"] = float(sys.argv[2])
 request["stallCheck"] = sys.argv[3] != "off"
 request["stallSeconds"] = float(sys.argv[4])
+request["noPen"] = sys.argv[5] != "off"
 with open(path, "w") as stream:
     json.dump(request, stream)
 PY
