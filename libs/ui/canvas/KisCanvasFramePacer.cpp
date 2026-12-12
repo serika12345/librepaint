@@ -486,6 +486,7 @@ bool KisDisplayTiming::allowsMultiplePresentsPerVBlank() const
 std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform(
     std::function<QWindow *()> window)
 {
+    Q_UNUSED(window);
     const int testPeriodUs = qEnvironmentVariableIntValue("LIBREPAINT_FRAME_PACING_TEST_PERIOD_US");
     if (testPeriodUs > 0) {
         return std::make_unique<TestDisplayTiming>(qint64(testPeriodUs) * 1000);
