@@ -61,6 +61,7 @@ public static class PenInject
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
@@ -261,7 +262,6 @@ public static class PenInject
         GetWindowThreadProcessId(hwnd, out targetPid);
         bool appInFront;
         string foreground = ForegroundText(hwnd, targetPid, out appInFront);
-        if (!appInFront) return "not in front: " + foreground;
         RECT rect;
         POINT origin = new POINT();
         if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin))
@@ -270,6 +270,19 @@ public static class PenInject
         double cx = origin.X + 0.42 * width, cy = origin.Y + 0.5 * height;
         double ax = 0.16 * width, ay = 0.11 * height;
         log.AppendFormat("# client={0},{1},{2},{3}\n", origin.X, origin.Y, width, height);
+        // A stopped application can lose the activation, and Windows then
+        // reports the desktop window (dwm) as the foreground window
+        // (winstall1). The input reaches the window at the injected point, so
+        // that window's process is the check this hover needs.
+        POINT target = new POINT();
+        target.X = (int)Math.Round(cx);
+        target.Y = (int)Math.Round(cy);
+        IntPtr under = WindowFromPoint(target);
+        uint underPid = 0;
+        if (under != IntPtr.Zero) GetWindowThreadProcessId(under, out underPid);
+        if (under == IntPtr.Zero || underPid != targetPid)
+            return string.Format("not under the pointer: point_pid={0} foreground={1}",
+                underPid, foreground);
         device = CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT);
         if (device == IntPtr.Zero)
             return "CreateSyntheticPointerDevice failed: " + Marshal.GetLastWin32Error();
