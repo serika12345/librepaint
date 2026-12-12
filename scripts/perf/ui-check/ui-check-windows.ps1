@@ -194,7 +194,10 @@ try {
 
     $env:LIBREPAINT_UI_CHECK_OUT = $states
     $env:LIBREPAINT_UI_CHECK_CAPTURE = 'window'
-    $env:LIBREPAINT_L1_MAXIMIZE_WINDOW = '1'
+    # The check does not maximize the window: the application maximizes again
+    # while it loads the document, and a maximized client area reaches under
+    # the taskbar, which makes WindowCapture refuse every image. The normal
+    # size is placed inside the work area after the main window appears.
     if ($child -eq '1') {
         $env:LIBREPAINT_CANVAS_CHILD_WINDOW = '1'
     } else {
@@ -236,6 +239,11 @@ try {
                 continue
             }
             $image = Join-Path $out ($state + '.png')
+            # The application maximizes the window while it loads the
+            # document, which happens after the main window appears. Put the
+            # client area back inside the work area whenever that changed.
+            $placement = [WindowCapture]::EnsureInsideWorkArea($handle)
+            if ($placement -ne 'inside') { Log ('placement ' + $state + '=' + $placement) }
             $captureError = [WindowCapture]::Save($handle, $image)
             if ($captureError) { Log ('image ' + $state + '=failed: ' + $captureError) }
             else { Log ('image ' + $state + '=saved') }
@@ -265,7 +273,6 @@ finally {
     try { Restore-Kritarc } catch { Log ('kritarc_restore_failed: ' + $_.Exception.Message) }
     Remove-Item Env:LIBREPAINT_UI_CHECK_OUT -ErrorAction SilentlyContinue
     Remove-Item Env:LIBREPAINT_UI_CHECK_CAPTURE -ErrorAction SilentlyContinue
-    Remove-Item Env:LIBREPAINT_L1_MAXIMIZE_WINDOW -ErrorAction SilentlyContinue
 }
 # The verdict is the last line, so a reader of status.txt sees the outcome
 # after the cleanup records.

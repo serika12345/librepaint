@@ -97,8 +97,11 @@ public static class WindowCapture
                     {
                         StringBuilder name = new StringBuilder(256);
                         GetClassName(above, name, name.Capacity);
-                        return string.Format("window 0x{0:X} class {1} of process {2} overlaps the client area",
-                                             above.ToInt64(), name, process);
+                        return string.Format(
+                            "window 0x{0:X} class {1} of process {2} rect {3},{4}-{5},{6} overlaps the client area {7},{8}-{9},{10}",
+                            above.ToInt64(), name, process,
+                            rect.Left, rect.Top, rect.Right, rect.Bottom,
+                            client.Left, client.Top, client.Right, client.Bottom);
                     }
                 }
             }
@@ -107,38 +110,94 @@ public static class WindowCapture
         return "";
     }
 
-    // Restores the main window from maximized and places its client area
-    // inside the work area. Returns a short record of the result, including
-    // whether the client area ended inside the work area.
-    public static string PlaceInsideWorkArea(IntPtr hwnd)
+    // Returns true when the client area lies inside the work area.
+    static bool ClientInsideWorkArea(IntPtr hwnd)
+    {
+        RECT work, client;
+        POINT origin = new POINT();
+        if (!SystemParametersInfo(SPI_GETWORKAREA, 0, out work, 0)) return false;
+        if (!GetClientRect(hwnd, out client)) return false;
+        if (!ClientToScreen(hwnd, ref origin)) return false;
+        return origin.X >= work.Left && origin.Y >= work.Top &&
+               origin.X + (client.Right - client.Left) <= work.Right &&
+               origin.Y + (client.Bottom - client.Top) <= work.Bottom;
+    }
+
+    // Places the window only when it is maximized or its client area is not
+    // inside the work area, so a capture never depends on the application's
+    // own window state changes.
+    public static string EnsureInsideWorkArea(IntPtr hwnd)
     {
         try
         {
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             WINDOWPLACEMENT placement = new WINDOWPLACEMENT();
             placement.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
+            bool maximized = GetWindowPlacement(hwnd, ref placement) &&
+                             placement.showCmd == SW_SHOWMAXIMIZED;
+            if (!maximized && ClientInsideWorkArea(hwnd)) return "inside";
+            return PlaceInsideWorkArea(hwnd);
+        }
+        catch (Exception error)
+        {
+            return "check failed: " + error.GetType().Name + ": " + error.Message;
+        }
+    }
+
+    // Restores the main window from maximized and places its client area
+    // inside the work area. Returns a short record of the result, including
+    // whether the client area ended inside the work area.
+    public static string PlaceInsideWorkArea(IntPtr hwnd)
+    {
+        string step = "dpi";
+        try
+        {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            step = "placement";
+            WINDOWPLACEMENT placement = new WINDOWPLACEMENT();
+            placement.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
+            step = "get placement";
             if (GetWindowPlacement(hwnd, ref placement) && placement.showCmd == SW_SHOWMAXIMIZED)
             {
+                step = "restore";
                 ShowWindow(hwnd, SW_RESTORE);
                 Thread.Sleep(300);
             }
+            step = "work area";
             RECT work;
-            if (!SystemParametersInfo(SPI_GETWORKAREA, 0, out work, 0)) return "SPI_GETWORKAREA failed";
+            if (!SystemParametersInfo(SPI_GETWORKAREA, 0, out work, 0))
+                return "SPI_GETWORKAREA failed";
+            step = "client";
             RECT client;
             if (!GetClientRect(hwnd, out client)) return "GetClientRect failed";
+            step = "style";
+            // A style word can have its highest bit set (WS_POPUP), so the
+            // 64-bit return value can be outside the int range; Windows uses
+            // only the low 32 bits.
+            long styleBits = GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
+            long exStyleBits = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+            int style = unchecked((int)styleBits);
+            int exStyle = unchecked((int)exStyleBits);
+            step = "frame";
             RECT frame = new RECT();
-            if (!AdjustWindowRectEx(ref frame, GetWindowLongPtr(hwnd, GWL_STYLE).ToInt32(),
-                                    false, GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt32()))
+            if (!AdjustWindowRectEx(ref frame, style, false, exStyle))
                 return "AdjustWindowRectEx failed";
-            int borderX = (frame.Right - frame.Left) - (client.Right - client.Left);
-            int borderY = (frame.Bottom - frame.Top) - (client.Bottom - client.Top);
-            int width = Math.Min(client.Right - client.Left, work.Right - work.Left - borderX);
-            int height = Math.Min(client.Bottom - client.Top, work.Bottom - work.Top - borderY);
-            if (width <= 0 || height <= 0) return "the work area is smaller than the window border";
+            step = "size";
+            int borderX = frame.Right - frame.Left;
+            int borderY = frame.Bottom - frame.Top;
+            int clientWidth = client.Right - client.Left, clientHeight = client.Bottom - client.Top;
+            int width = (clientWidth + borderX <= work.Right - work.Left) ?
+                clientWidth : work.Right - work.Left - borderX;
+            int height = (clientHeight + borderY <= work.Bottom - work.Top) ?
+                clientHeight : work.Bottom - work.Top - borderY;
+            step = "place";
+            if (width <= 0 || height <= 0)
+                return "the work area is smaller than the window border";
             if (!SetWindowPos(hwnd, IntPtr.Zero, work.Left, work.Top,
                               width + borderX, height + borderY, SWP_NOZORDER | SWP_NOACTIVATE))
                 return "SetWindowPos failed";
             Thread.Sleep(200);
+            step = "verify";
             RECT placed;
             if (!GetClientRect(hwnd, out placed)) return "GetClientRect after placement failed";
             POINT origin = new POINT();
@@ -147,13 +206,16 @@ public static class WindowCapture
             bool inside = origin.X >= work.Left && origin.Y >= work.Top &&
                           origin.X + placedWidth <= work.Right &&
                           origin.Y + placedHeight <= work.Bottom;
-            return string.Format("client={0},{1} {2}x{3} work={4},{5}-{6},{7} inside={8}",
-                                 origin.X, origin.Y, placedWidth, placedHeight,
-                                 work.Left, work.Top, work.Right, work.Bottom, inside);
+            return string.Format(
+                "client={0},{1} {2}x{3} work={4},{5}-{6},{7} border={8}x{9} style={10:X} inside={11}",
+                origin.X, origin.Y, placedWidth, placedHeight,
+                work.Left, work.Top, work.Right, work.Bottom,
+                borderX, borderY, style, inside);
         }
         catch (Exception error)
         {
-            return "placement failed: " + error.Message;
+            return "placement failed at " + step + ": " + error.GetType().Name + ": " +
+                   error.Message + " / " + error.StackTrace;
         }
     }
 
