@@ -1256,7 +1256,7 @@ function Write-StallDiagnostics($dir, $app, [IntPtr]$hwnd, [string]$presentMonCs
     $resumeSeconds = if ($request.stallResumeSeconds) { [double]$request.stallResumeSeconds } else { 6 }
     # Thread-level CPU is not available from Get-Process, so sample the process
     # twice and divide by the elapsed time: once against one core and once
-    # against the whole machine, which the "CPUの使用率" of the report needs.
+    # against the whole machine, which the "CPU usage" of the report needs.
     $process = $null
     try { $process = Get-Process -Id $app.Id -ErrorAction Stop } catch { }
     $responding = 'unavailable'
