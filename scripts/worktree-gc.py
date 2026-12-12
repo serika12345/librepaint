@@ -166,7 +166,7 @@ def ledger_keys_for(ledger, worktrees):
 
 def classify(root=None, days=DEFAULT_DAYS, environ=None, proc_entries=None, now=None):
     root = repository_root() if root is None else os.path.realpath(root)
-    proc_entries = ensure_links.proc_cwd_entries if proc_entries is None else proc_entries
+    proc_entries = ensure_links.process_cwd_entries if proc_entries is None else proc_entries
     now = time.time() if now is None else now
 
     try:
