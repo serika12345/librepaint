@@ -4,9 +4,14 @@
 The pen-latency runner installs this plugin next to the waylandcheck plugin and
 enables it in kritarc. It does nothing unless LIBREPAINT_PERF_SELECTION is
 "1". It then waits for the document the runner opens and, after the trigger
-file named by LIBREPAINT_PERF_SELECTION_TRIGGER appears, selects a rectangle
-from a quarter of the document to three quarters with the same call the
-waylandcheck plugin uses (document.setSelection). The brush tool stays active.
+file named by LIBREPAINT_PERF_SELECTION_TRIGGER appears, selects a rectangle at
+a corner of the canvas with the same call the waylandcheck plugin uses
+(document.setSelection). The brush tool stays active.
+
+The rectangle stays out of the area the trajectory draws in, so that the
+selection outline does not enter the capture bands and the capture tool keeps
+detecting the whole white canvas. The corners are tried from the bottom right
+in the order the trajectory leaves free.
 
 The panel check needs an image before and one after the selection, so the
 runner writes the trigger after its before image. The selection rectangle and
@@ -27,6 +32,35 @@ except ImportError:  # PyQt5 builds
 
 POLL_MS = 500
 DEADLINE_SECONDS = 300
+
+# The stroke and hover positions from scripts/perf/pen-latency/trajectory.py
+# (margin 0.1, hover row 0.15, stroke rows 0.35 to 0.85) as fractions of the
+# canvas: left, top, right, bottom. The selection avoids this rectangle.
+TRAJECTORY_BOUNDS = (0.1, 0.15, 0.9, 0.85)
+CORNER_SIZE = 0.08
+
+
+def corner_selection(width, height):
+    """Return (x, y, width, height) at the first corner outside the strokes.
+
+    The bottom right is tried first, then the bottom left, the top right and
+    the top left. None means every corner overlaps the trajectory bounds.
+    """
+    w = max(1, int(round(width * CORNER_SIZE)))
+    h = max(1, int(round(height * CORNER_SIZE)))
+    corners = (
+        (width - w, height - h),
+        (0, height - h),
+        (width - w, 0),
+        (0, 0),
+    )
+    left, top, right, bottom = TRAJECTORY_BOUNDS
+    for x, y in corners:
+        x0, y0 = x / width, y / height
+        x1, y1 = (x + w) / width, (y + h) / height
+        if x1 <= left or x0 >= right or y1 <= top or y0 >= bottom:
+            return x, y, w, h
+    return None
 
 
 class PerfSelection(Extension):
@@ -63,8 +97,15 @@ class PerfSelection(Extension):
                 self.timer.stop()
             return
         width, height = document.width(), document.height()
+        rectangle = corner_selection(width, height)
+        if rectangle is None:
+            self.write_error("no free corner for the selection")
+            self.done = True
+            self.timer.stop()
+            return
+        x, y, w, h = rectangle
         selection = Selection()
-        selection.select(width // 4, height // 4, width // 2, height // 2, 255)
+        selection.select(x, y, w, h, 255)
         document.setSelection(selection)
         # The panel is drawn only while its action is checked. The runner
         # restores kritarc after the run, so switching it on here lasts for
@@ -72,23 +113,30 @@ class PerfSelection(Extension):
         action = Krita.instance().action("enable_sap")
         if action is not None and not action.isChecked():
             action.trigger()
-        self.write(document, width, height)
+        self.write(document, width, height, rectangle)
         self.done = True
         self.timer.stop()
 
-    def write(self, document, width, height):
+    def write_error(self, message):
+        if not self.out:
+            return
+        with open(self.out, "w") as stream:
+            json.dump({"error": message}, stream)
+
+    def write(self, document, width, height, rectangle):
         if not self.out:
             return
         bounds = None
         current = document.selection()
         if current is not None:
             try:
-                rectangle = current.boundingRect()
-                bounds = [rectangle.x(), rectangle.y(), rectangle.width(), rectangle.height()]
+                rect = current.boundingRect()
+                bounds = [rect.x(), rect.y(), rect.width(), rect.height()]
             except Exception:  # a build without boundingRect still writes the selection flag
                 bounds = None
         values = {"time": time.time(), "width": width, "height": height,
-                  "selection": bounds, "has_selection": current is not None}
+                  "corner": list(rectangle), "selection": bounds,
+                  "has_selection": current is not None}
         with open(self.out, "w") as stream:
             json.dump(values, stream)
 
