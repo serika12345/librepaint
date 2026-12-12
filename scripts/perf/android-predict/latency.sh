@@ -367,11 +367,17 @@ start_app() {
     # process environment. The display path experiments are read there.
     local item
     for item in "${slot_env[@]}"; do
+        # An empty value turns the variable off (unset), and adb shell drops
+        # an empty argument, so the switch is left out of the intent.
+        [[ "${item#*=}" == "" ]] && continue
         extras+=(--es "${item%%=*}" "${item#*=}")
     done
     # A target line's KEY=VALUE extras apply to its own app, so the
-    # front-buffer default is recorded and passed with the target.
+    # front-buffer default is recorded and passed with the target. An empty
+    # value leaves the variable unset; adb shell drops an empty argument, so
+    # the switch is left out of the intent.
     for item in "${active_extras[@]}"; do
+        [[ "${item#*=}" == "" ]] && continue
         extras+=(--es "${item%%=*}" "${item#*=}")
     done
     "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \
@@ -413,9 +419,13 @@ start_reference() {
     local extras=(--es LIBREPAINT_LATENCY_LOG "$latency")
     local item
     for item in "${slot_env[@]}"; do
+        # An empty value turns the variable off (unset), and adb shell drops
+        # an empty argument, so the switch is left out of the intent.
+        [[ "${item#*=}" == "" ]] && continue
         extras+=(--es "${item%%=*}" "${item#*=}")
     done
     for item in "${active_extras[@]}"; do
+        [[ "${item#*=}" == "" ]] && continue
         extras+=(--es "${item%%=*}" "${item#*=}")
     done
     "${adb_cmd[@]}" shell am start -W -n "$package/$activity" \
