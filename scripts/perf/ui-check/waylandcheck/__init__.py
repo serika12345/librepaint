@@ -12,7 +12,9 @@ virtual_tablet.py), tablet_result (the tablet events the application
 received: count, pressure, tilt ranges and receiving widget classes),
 popup (brush preset chooser), docker (Layers docker floating), window (a
 second main window), palette (popup palette over the canvas), selection_bar
-(selection actions panel over a rectangular selection), done.
+(selection actions panel over a rectangular selection), bar_hidden (the same
+selection with the bar hidden, so the canvas under the bar is visible),
+bar_shown, done.
 
 run-ui-check-windows.ps1 captures only the main window's client area and sets
 LIBREPAINT_UI_CHECK_CAPTURE=window. The start state then records the image
@@ -185,6 +187,7 @@ class WaylandCheck(Extension):
         self.capture = os.environ.get("LIBREPAINT_UI_CHECK_CAPTURE", "")
         self.steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
                       self.palette, self.rotation, self.rotation_result, self.selection_bar,
+                      self.bar_hidden, self.bar_shown,
                       self.interactions,
                       self.drag_press, self.drag_1, self.drag_2, self.drag_3, self.drag_release,
                       self.background, self.background_result,
@@ -587,6 +590,33 @@ class WaylandCheck(Extension):
                    buttons=len(buttons), button_image=self.rect_in_image(button),
                    overlays=self.overlay_record(main) if main is not None else [],
                    overlaps=self.stray_overlaps(main) if main is not None else None)
+
+    def bar_hidden(self):
+        # The canvas under the bar at the bar's own rectangle, so a pixel of
+        # the bar's outline can be told apart from the canvas it covers.
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        canvas = self.canvas_widget(main) if main is not None else None
+        if bar is None:
+            self.write("bar_hidden", found=False)
+            return
+        self.bar_hidden_rect = rect(bar)
+        bar.hide()
+        self.pump(500)
+        self.write("bar_hidden", found=True, bar=self.bar_hidden_rect,
+                   canvas=rect(canvas) if canvas is not None else None,
+                   overlays=self.overlay_record(main) if main is not None else [])
+
+    def bar_shown(self):
+        main = self.first_window()
+        bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
+        if bar is None:
+            self.write("bar_shown", found=False)
+            return
+        bar.show()
+        self.pump(500)
+        self.write("bar_shown", found=True, bar=rect(bar),
+                   same=rect(bar) == getattr(self, "bar_hidden_rect", None))
 
     def drag_press(self):
         main = self.first_window()
