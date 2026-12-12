@@ -156,17 +156,35 @@ KisSelectionActionsPanel::~KisSelectionActionsPanel()
 
 void KisSelectionActionsPanel::draw(QPainter &painter, const KoColorDisplayRendererInterface *displayRendererInterface)
 {
-    Q_UNUSED(displayRendererInterface);
-
     if (!Source::hasSelection(d->m_viewManager) || !d->m_enabled || !d->m_visible) {
         return;
     }
 
-    // The bar, its buttons and the handle are painted by the overlay. Only
-    // the marker that follows a moving panel stays in the decoration.
     if (d->m_pressed && d->behavior == Behavior::FreeFloating) {
         drawAnchorWhileMoving(painter);
     }
+
+    if (!drawsBarInDecoration() || d->m_container->isHidden()) {
+        return;
+    }
+
+    // A child-widget overlay paints the bar into its own translucent surface.
+    // The antialiased outer edge of the bar mixes with that surface and comes
+    // out darker than the same edge painted into the canvas (185 against 207
+    // on the reference bar). Painting through the decoration keeps the edge
+    // mixed once against the canvas, as it was before the overlay.
+    painter.save();
+    painter.translate(d->m_container->pos());
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    drawActionBarBackground(painter, displayRendererInterface,
+                            QPoint(CONTAINER_MARGIN, CONTAINER_MARGIN));
+    for (QAbstractButton *button : d->m_buttons) {
+        Source::drawActionButton(button, painter, displayRendererInterface);
+    }
+    if (d->m_handleWidget->isEnabled()) {
+        Source::drawHandle(d->m_handleWidget, painter, displayRendererInterface);
+    }
+    painter.restore();
 }
 
 void KisSelectionActionsPanel::setOrientation(Orientation mode)
@@ -639,9 +657,19 @@ void KisSelectionActionsPanel::drawActionBarBackground(QPainter &painter,
                            QSize(d->m_innerActionBarWidth, d->m_innerActionBarHeight));
 }
 
+bool KisSelectionActionsPanel::drawsBarInDecoration() const
+{
+    return d->m_overlay && d->m_container &&
+        d->m_overlay->mode() == KisCanvasOverlayMode::ChildWidget;
+}
+
 void KisSelectionActionsPanel::paintContainer()
 {
     if (!d->m_container || !d->m_viewManager) {
+        return;
+    }
+
+    if (drawsBarInDecoration()) {
         return;
     }
 

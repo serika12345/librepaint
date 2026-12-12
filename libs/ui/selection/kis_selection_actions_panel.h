@@ -85,6 +85,9 @@ private:
     void drawAnchorWhileMoving(QPainter &painter) const;
     void drawActionBarBackground(QPainter &gc, const KoColorDisplayRendererInterface *displayRendererInterface,
                                  const QPoint &barPosition) const;
+    /// True when the bar is painted through the canvas decoration instead of
+    /// the overlay container's own surface.
+    bool drawsBarInDecoration() const;
     void paintContainer();
 
     void drawDebugRectangle(QPainter &painter, Position position);

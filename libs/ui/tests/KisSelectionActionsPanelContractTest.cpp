@@ -410,27 +410,40 @@ void KisSelectionActionsPanelContractTest::drawDispatchesOnlyForVisibleEnabledSe
     QImage image(600, 400, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&image);
 
-    // The decoration only draws the marker while the panel moves. The bar
-    // itself is painted by the container.
+    // A child-widget overlay keeps the container surface transparent and the
+    // decoration paints the bar, so the translucent outer edge blends once
+    // against the canvas.
     panel.draw(painter, nullptr);
     QCOMPARE(fixture.data.backgroundDrawCount, 0);
 
     panel.setVisible(true);
-    QEvent paint(QEvent::Paint);
-    QVERIFY(panel.eventFilter(bar, &paint));
+    panel.draw(painter, nullptr);
     QCOMPARE(fixture.data.backgroundDrawCount, 1);
     QCOMPARE(fixture.data.buttonDrawCount, 8);
     QCOMPARE(fixture.data.handleDrawCount, 1);
 
-    panel.setHandleEnabled(false);
+    QEvent paint(QEvent::Paint);
     QVERIFY(panel.eventFilter(bar, &paint));
+    QCOMPARE(fixture.data.backgroundDrawCount, 1);
+
+    panel.setHandleEnabled(false);
+    panel.draw(painter, nullptr);
     QCOMPARE(fixture.data.backgroundDrawCount, 2);
     QCOMPARE(fixture.data.buttonDrawCount, 16);
     QCOMPARE(fixture.data.handleDrawCount, 1);
 
+    // Hiding the overlay widget hides the bar even though the decoration
+    // paints it.
+    bar->hide();
+    panel.draw(painter, nullptr);
+    QCOMPARE(fixture.data.backgroundDrawCount, 2);
+    bar->show();
+    panel.draw(painter, nullptr);
+    QCOMPARE(fixture.data.backgroundDrawCount, 3);
+
     panel.setEnabled(false);
     QVERIFY(bar->isHidden());
-    QCOMPARE(fixture.data.backgroundDrawCount, 2);
+    QCOMPARE(fixture.data.backgroundDrawCount, 3);
 }
 
 void KisSelectionActionsPanelContractTest::pointerEventsMoveAndPersistThePanel()
