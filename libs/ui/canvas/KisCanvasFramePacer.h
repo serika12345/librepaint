@@ -399,6 +399,11 @@ private:
     qint64 m_loopWokeAtNs = 0;
 
     QVector<qint64> m_paintSamples;
+    QVector<qint64> m_gpuSamples;
+    /// Composing samples seen since the latest GPU completion. Two of them
+    /// mean the GPU completion stopped arriving, so the budget's samples no
+    /// longer describe the paint.
+    int m_composingSinceGpu = 0;
     QVector<qint64> m_strokeSamples;
     QVector<PullWakeSample> m_pullWakeSamples;
 };
