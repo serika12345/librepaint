@@ -43,6 +43,10 @@
 # flicker and synthetic-pen checks). It writes evidence files; scripts/perf/
 # check.py judges them. The capture tool is still copied for the screen
 # snapshots, but no trajectory plan is generated.
+# HOLD_SECONDS keeps the application alive after its input window, and
+# STALL_CHECK=on samples the process, copies the probe's last ten lines and
+# sends one hover when the presentation stops during that hold (STALL_SECONDS,
+# the seconds without a new present or probe line, defaults to 6).
 # While the target runs, this script prints each new line of status.txt as
 # "status: <line>" and leaves the last line in "remote status:"; check.py
 # records the step lines in the event log.
@@ -97,6 +101,24 @@ path = sys.argv[1]
 with open(path) as stream:
     request = json.load(stream)
 request["selection"] = sys.argv[2]
+with open(path, "w") as stream:
+    json.dump(request, stream)
+PY
+fi
+hold_seconds=${HOLD_SECONDS:-0}
+stall_check=${STALL_CHECK:-off}
+if [ "$hold_seconds" != 0 ] || [ "$stall_check" != off ]; then
+  # Keep the application alive after its input and, on a stop, sample the
+  # process, copy the probe's last lines and send one hover. winstall1 needs
+  # the stop's own state before the runner ends the run.
+  python3 -I - "$work/request.json" "$hold_seconds" "$stall_check" "${STALL_SECONDS:-6}" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path) as stream:
+    request = json.load(stream)
+request["holdSeconds"] = float(sys.argv[2])
+request["stallCheck"] = sys.argv[3] != "off"
+request["stallSeconds"] = float(sys.argv[4])
 with open(path, "w") as stream:
     json.dump(request, stream)
 PY

@@ -1219,6 +1219,213 @@ function Invoke-Q4Check($request, [string]$target) {
     Log 'done'
 }
 
+function Get-PresentTail([string]$path) {
+    # PresentMon appends rows while the run is live. Return the last row's
+    # TimeInQPC, the bytes on disk and the number of data rows in the tail, or
+    # a null QPC when the file has no row yet.
+    $result = [pscustomobject]@{ Qpc = $null; Bytes = 0; Rows = 0 }
+    if (-not (Test-Path $path)) { return $result }
+    try { $result.Bytes = (Get-Item -Path $path).Length } catch { }
+    try { $lines = @(Get-Content -Path $path -Tail 40 -ErrorAction Stop) } catch { return $result }
+    foreach ($line in $lines) {
+        $fields = $line.Split(',')
+        if ($fields.Count -lt 9) { continue }
+        $value = 0L
+        if ([long]::TryParse($fields[8], [ref]$value)) { $result.Qpc = $value; $result.Rows++ }
+    }
+    return $result
+}
+
+function Get-ProbeLastQpc([string]$path) {
+    if (-not (Test-Path $path)) { return $null }
+    try { $lines = @(Get-Content -Path $path -Tail 5 -ErrorAction Stop) } catch { return $null }
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        $fields = $lines[$i].Split(',')
+        if ($fields.Count -lt 2) { continue }
+        $value = 0L
+        if ([long]::TryParse($fields[0], [ref]$value)) { return $value }
+    }
+    return $null
+}
+
+function Write-StallDiagnostics($dir, $app, [IntPtr]$hwnd, [string]$presentMonCsv, [string]$probePath,
+    [long]$lastQpc, [double]$sincePresent, [int]$silentPolls, [int]$unresponsivePolls, $request) {
+    $meta = Join-Path $dir 'meta.txt'
+    $stamp = Get-Date
+    $hoverSeconds = if ($request.stallHoverSeconds) { [double]$request.stallHoverSeconds } else { 0.5 }
+    $resumeSeconds = if ($request.stallResumeSeconds) { [double]$request.stallResumeSeconds } else { 6 }
+    # Thread-level CPU is not available from Get-Process, so sample the process
+    # twice and divide by the elapsed time: once against one core and once
+    # against the whole machine, which the "CPUの使用率" of the report needs.
+    $process = $null
+    try { $process = Get-Process -Id $app.Id -ErrorAction Stop } catch { }
+    $responding = 'unavailable'
+    $cpuCore = 'unavailable'
+    $cpuMachine = 'unavailable'
+    $workingSetMb = 'unavailable'
+    $threads = 'unavailable'
+    $handles = 'unavailable'
+    if ($process) {
+        try { $responding = $process.Responding } catch { }
+        try { $workingSetMb = [math]::Round($process.WorkingSet64 / 1MB, 1) } catch { }
+        try { $threads = $process.Threads.Count } catch { }
+        try { $handles = $process.HandleCount } catch { }
+        try {
+            $cpuBefore = $process.TotalProcessorTime.TotalSeconds
+            $timeBefore = Get-Date
+            Start-Sleep -Seconds 2
+            $process.Refresh()
+            $cpuAfter = $process.TotalProcessorTime.TotalSeconds
+            $elapsed = ((Get-Date) - $timeBefore).TotalSeconds
+            if ($elapsed -gt 0) {
+                $used = ($cpuAfter - $cpuBefore) / $elapsed * 100
+                $cpuCore = [math]::Round($used, 1)
+                $cpuMachine = [math]::Round($used / [Environment]::ProcessorCount, 1)
+            }
+        } catch { }
+    }
+    $lines = @(
+        'stall_detected=1',
+        ("stall_utc_ms=" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()),
+        ("stall_qpc=" + [long][System.Diagnostics.Stopwatch]::GetTimestamp()),
+        ("stall_last_present_qpc=" + $lastQpc),
+        ("stall_seconds_since_last_present=" + [math]::Round($sincePresent, 2)),
+        ("stall_silent_polls=" + $silentPolls),
+        ("stall_unresponsive_polls=" + $unresponsivePolls),
+        ("stall_process_responding=" + $responding),
+        ("stall_process_cpu_percent_of_core=" + $cpuCore),
+        ("stall_process_cpu_percent_of_machine=" + $cpuMachine),
+        ("stall_process_working_set_mb=" + $workingSetMb),
+        ("stall_process_threads=" + $threads),
+        ("stall_process_handles=" + $handles)
+    )
+    # The probe is the application's own record. Its last ten lines and the
+    # time of the last one are copied next to the run so the report can print
+    # them without the whole file.
+    $probeTail = @()
+    if (Test-Path $probePath) {
+        try { $probeTail = @(Get-Content -Path $probePath -Tail 10 -ErrorAction Stop) } catch { }
+    }
+    $probeLastQpc = Get-ProbeLastQpc $probePath
+    Set-Content -Path (Join-Path $dir 'stall-probe-tail.txt') -Value $probeTail
+    $lines += ("stall_probe_tail_lines=" + $probeTail.Count)
+    $lines += ("stall_probe_last_qpc=" + $probeLastQpc)
+    # The pacer keeps no log of its own in this build. Look for a file that
+    # carries its name and for the literal in the application's own output so
+    # the report can say "none" from a search instead of an assumption.
+    $pacerRecords = @()
+    foreach ($candidate in @((Join-Path $dir 'app.out'), (Join-Path $dir 'app.err'))) {
+        if (Test-Path $candidate) {
+            try {
+                $pacerRecords += @(Select-String -Path $candidate -Pattern 'KisCanvasFramePacer' -SimpleMatch -ErrorAction SilentlyContinue |
+                    ForEach-Object { "source=" + (Split-Path $candidate -Leaf) + " line=" + $_.LineNumber + " text=" + $_.Line })
+            } catch { }
+        }
+    }
+    try {
+        $data = Join-Path $env:LOCALAPPDATA 'krita'
+        if (Test-Path $data) {
+            $pacerRecords += @(Get-ChildItem -Path $data -Recurse -File -Filter '*pacer*' -ErrorAction SilentlyContinue |
+                ForEach-Object { "source=" + $_.FullName })
+        }
+    } catch { }
+    $lines += ("stall_pacer_records=" + $(if ($pacerRecords.Count -eq 0) { 'none' } else { $pacerRecords.Count }))
+    if ($pacerRecords.Count -gt 0) {
+        $lines += ("stall_pacer_last=" + $pacerRecords[-1])
+    }
+    Add-Content -Path $meta -Value $lines
+    # One hover after the stop: the same synthetic pen device the measurement
+    # uses, without a stroke. Whether PresentMon records a new present after it
+    # tells apart a presentation that resumes from one that stays stopped.
+    $hoverError = ''
+    try {
+        $hoverOptions = New-Object PenInject+Options
+        $hoverOptions.HoverSeconds = $hoverSeconds
+        $hoverOptions.RateHz = 60
+        $hoverOptions.Strokes = 0
+        [void][PenInject]::Run($hwnd, (Join-Path $dir 'stall-hover.csv'), $hoverOptions)
+    } catch { $hoverError = $_.Exception.Message }
+    $before = (Get-PresentTail $presentMonCsv)
+    Start-Sleep -Seconds $resumeSeconds
+    $after = (Get-PresentTail $presentMonCsv)
+    $resumed = 0
+    if ($null -ne $after.Qpc -and ($null -eq $before.Qpc -or $after.Qpc -gt $before.Qpc)) { $resumed = 1 }
+    Add-Content -Path $meta -Value @(
+        ("stall_hover_error=" + $hoverError),
+        ("stall_hover_last_present_before_qpc=" + $before.Qpc),
+        ("stall_hover_last_present_after_qpc=" + $after.Qpc),
+        ("stall_hover_seconds=" + $hoverSeconds),
+        ("stall_hover_wait_seconds=" + $resumeSeconds),
+        ("stall_hover_resumed_present=" + $resumed)
+    )
+    Log ("stall: presenting stopped " + [math]::Round($sincePresent, 1) + " s ago; hover resumed=" + $resumed)
+}
+
+function Wait-Hold($dir, $app, [IntPtr]$hwnd, [string]$presentMonCsv, [string]$probePath,
+    [double]$holdSeconds, $request) {
+    # Keep the application alive after its input so a stopped presentation can
+    # be seen, sampled and tested with one hover. The stop is declared when
+    # either PresentMon's last present or the application's own probe has not
+    # grown for stallSeconds, or when the window stops answering.
+    $meta = Join-Path $dir 'meta.txt'
+    $holdStartQpc = [long][System.Diagnostics.Stopwatch]::GetTimestamp()
+    Add-Content -Path $meta -Value @(
+        ("hold_seconds=" + $holdSeconds),
+        ("hold_start_qpc=" + $holdStartQpc),
+        ("hold_start_utc_ms=" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    )
+    $stallCheck = [bool]$request.stallCheck
+    $stallSeconds = if ($request.stallSeconds) { [double]$request.stallSeconds } else { 6 }
+    $deadline = (Get-Date).AddSeconds($holdSeconds)
+    $last = Get-PresentTail $presentMonCsv
+    $lastPresentChange = Get-Date
+    $probeLast = Get-ProbeLastQpc $probePath
+    $probeChange = Get-Date
+    $unresponsive = 0
+    $recorded = $false
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 1000
+        $current = Get-PresentTail $presentMonCsv
+        if ($null -ne $current.Qpc -and ($null -eq $last.Qpc -or $current.Qpc -ne $last.Qpc)) {
+            $last = $current
+            $lastPresentChange = Get-Date
+        }
+        $currentProbe = Get-ProbeLastQpc $probePath
+        if ($null -ne $currentProbe -and ($null -eq $probeLast -or $currentProbe -ne $probeLast)) {
+            $probeLast = $currentProbe
+            $probeChange = Get-Date
+        }
+        $alive = $true
+        try { $alive = -not $app.HasExited } catch { }
+        if (-not $alive) {
+            if (-not $recorded) { Add-Content -Path $meta -Value 'stall_check_app_exited=1' }
+            break
+        }
+        $stallCheck = [bool]$request.stallCheck
+        if (-not $stallCheck -or $recorded) { continue }
+        $silent = ((Get-Date) - $lastPresentChange).TotalSeconds
+        $probeSilent = ((Get-Date) - $probeChange).TotalSeconds
+        $responding = $true
+        try {
+            $process = Get-Process -Id $app.Id -ErrorAction SilentlyContinue
+            if ($process) { $responding = $process.Responding }
+        } catch { }
+        if (-not $responding) { $unresponsive++ } else { $unresponsive = 0 }
+        $stopped = ($silent -ge $stallSeconds -and $probeSilent -ge $stallSeconds) -or ($unresponsive -ge 3)
+        if (-not $stopped) { continue }
+        Write-StallDiagnostics $dir $app $hwnd $presentMonCsv $probePath $last.Qpc $silent `
+            ([int][math]::Floor($silent)) $unresponsive $request
+        $recorded = $true
+    }
+    $final = Get-PresentTail $presentMonCsv
+    if (-not $recorded) { Add-Content -Path $meta -Value 'stall_detected=0' }
+    Add-Content -Path $meta -Value @(
+        ("hold_end_qpc=" + [long][System.Diagnostics.Stopwatch]::GetTimestamp()),
+        ("hold_last_present_qpc=" + $final.Qpc),
+        ("hold_probe_last_qpc=" + (Get-ProbeLastQpc $probePath))
+    )
+}
+
 try {
     $request = Get-Content (Join-Path $here 'request.json') -Raw | ConvertFrom-Json
     $target = [string]$request.target
@@ -1542,6 +1749,15 @@ try {
                 if ($firstError) { throw "the selection check could not capture before the selection: $firstError" }
                 $windowsBefore = [ScreenInput]::VisibleWindows([uint32]$app.Id, $hwnd)
                 New-Item -ItemType File -Force $selectionTrigger | Out-Null
+                # The plugin records its own epoch time when it writes
+                # selection.json. This pair maps that clock to the QPC clock of
+                # PresentMon and the probe, so the report can measure from the
+                # selection to the last present inside one run.
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("selection_trigger_utc_ms=" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()),
+                    ("selection_trigger_qpc=" + [long][System.Diagnostics.Stopwatch]::GetTimestamp()),
+                    ("qpc_frequency=" + [System.Diagnostics.Stopwatch]::Frequency)
+                )
                 $selectionDeadline = (Get-Date).AddSeconds(30)
                 while ((Get-Date) -lt $selectionDeadline -and -not (Test-Path $selectionRecord)) {
                     Start-Sleep -Milliseconds 250
@@ -1614,6 +1830,10 @@ try {
             }
             # The probe writer flushes every 500 ms; leave time for the last batch.
             Start-Sleep -Milliseconds 1500
+            $holdSeconds = if ($request.holdSeconds) { [double]$request.holdSeconds } else { 0 }
+            if ($holdSeconds -gt 0) {
+                Wait-Hold $dir $app $hwnd $presentMonCsv (Join-Path $dir 'probe.csv') $holdSeconds $request
+            }
         }
         finally {
             # An application that is gone before the runner stops it crashed
