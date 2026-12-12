@@ -55,7 +55,7 @@ ssh "$host" "schtasks /run /tn LibrePaintPenLatency | Out-Null"
 
 state=""
 seen=0
-for _ in $(seq 1 72); do
+for _ in $(seq 1 200); do
   sleep 5
   lines=$(ssh "$host" "if (Test-Path $remote/status.txt) { Get-Content $remote/status.txt }" | tr -d '\r')
   if [ -n "$lines" ]; then

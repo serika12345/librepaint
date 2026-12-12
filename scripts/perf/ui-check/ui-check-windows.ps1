@@ -212,10 +212,16 @@ try {
     }
     if ($handle -eq [IntPtr]::Zero) { throw 'the application did not show a main window' }
     Log ("handle=0x{0:X}" -f $handle.ToInt64())
+    # The application maximizes the window at start, and a maximized client
+    # area can reach below the taskbar, which makes WindowCapture refuse every
+    # image. Put the client area inside the work area before the first capture.
+    Log ('placement=' + [WindowCapture]::PlaceInsideWorkArea($handle))
 
     $seen = 0
     $finished = $false
-    $deadline = (Get-Date).AddSeconds(300)
+    # The plugin holds every state for 12 seconds; the full sequence is longer
+    # than five minutes.
+    $deadline = (Get-Date).AddSeconds(900)
     while (-not $finished -and (Get-Date) -lt $deadline) {
         $lines = @(Get-Content -LiteralPath $states -ErrorAction SilentlyContinue)
         while ($seen -lt $lines.Count) {
@@ -239,7 +245,7 @@ try {
         if ($app.HasExited) { throw 'the application exited before the check finished' }
         Start-Sleep -Milliseconds 300
     }
-    if (-not $finished) { throw 'the check did not finish within 300 seconds' }
+    if (-not $finished) { throw 'the check did not finish within 900 seconds' }
     $script:verdict = 'done'
 }
 catch {
