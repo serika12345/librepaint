@@ -868,7 +868,15 @@ void KisCanvas2::createOpenGLCanvas()
     }
 
     if (!m_d->canvasDrawsImmediately) {
-        m_d->framePacer = KisCanvasFramePacer::createForPlatform();
+        m_d->framePacer = KisCanvasFramePacer::createForPlatform(
+            [child = QPointer<KisOpenGLChildWindowCanvas>(childCanvas),
+             glCanvas = QPointer<KisOpenGLCanvas2>(openGLCanvas)]() -> QWindow * {
+                if (glCanvas) {
+                    if (QWindow *handle = glCanvas->windowHandle()) return handle;
+                    return glCanvas->window() ? glCanvas->window()->windowHandle() : nullptr;
+                }
+                return child ? child->surfaceWindow() : nullptr;
+            });
     }
     if (m_d->framePacer) {
         m_d->framePacer->setProjectionPickupHandler([this] {

@@ -483,7 +483,8 @@ bool KisDisplayTiming::allowsMultiplePresentsPerVBlank() const
     return false;
 }
 
-std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
+std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform(
+    std::function<QWindow *()> window)
 {
     const int testPeriodUs = qEnvironmentVariableIntValue("LIBREPAINT_FRAME_PACING_TEST_PERIOD_US");
     if (testPeriodUs > 0) {
@@ -496,7 +497,7 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
     if (timing->vblank(&vblank, &period)) return timing;
 #elif defined(Q_OS_IOS) || defined(Q_OS_MACOS)
     if (std::unique_ptr<KisDisplayTiming> timing =
-            KisAppleDisplayTiming::create({})) {
+            KisAppleDisplayTiming::create(std::move(window))) {
         return timing;
     }
 #endif
@@ -601,12 +602,13 @@ KisCanvasFramePacer::~KisCanvasFramePacer()
     KisFramePullClock::instance()->removePacingCanvas();
 }
 
-std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
+std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform(
+    std::function<QWindow *()> window)
 {
     if (KisL1Switches::framePacing() == 0) return nullptr;
 
     std::unique_ptr<KisDisplayTiming> timing =
-        KisDisplayTiming::createForPlatform();
+        KisDisplayTiming::createForPlatform(std::move(window));
     if (!timing) return nullptr;
 
     const int marginUs = KisL1Switches::framePacingMarginUs();

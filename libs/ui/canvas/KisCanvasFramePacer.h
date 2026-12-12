@@ -15,6 +15,8 @@
 #include <functional>
 #include <memory>
 
+class QWindow;
+
 /**
  * The refresh period and phase from the platform's frame callbacks.
  *
@@ -73,7 +75,10 @@ public:
     virtual void setPaceLeadNs(qint64) {}
 
     /// The display timing of this platform, or null where it is unknown.
-    static std::unique_ptr<KisDisplayTiming> createForPlatform();
+    /// window resolves the window whose surface the timing follows; it may be
+    /// null until the window exists.
+    static std::unique_ptr<KisDisplayTiming> createForPlatform(
+        std::function<QWindow *()> window = {});
 };
 
 /// The index of the earliest deadline that is after @p readyNs among the
@@ -151,7 +156,8 @@ public:
 
     /// A pacer when frame pacing is on for this process and the platform
     /// reports the display timing; null otherwise.
-    static std::unique_ptr<KisCanvasFramePacer> createForPlatform();
+    static std::unique_ptr<KisCanvasFramePacer> createForPlatform(
+        std::function<QWindow *()> window = {});
 
     /// The canvas has an update to show; it is issued with the next frame.
     void requestFrame();
