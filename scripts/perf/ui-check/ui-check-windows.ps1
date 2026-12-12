@@ -33,6 +33,7 @@ $request = Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
 Remove-Item -LiteralPath $requestPath -Force
 $name = [string]$request.name
 $child = [string]$request.child
+$stepList = [string]$request.states
 $out = Join-Path $here ("runs\ui-check-" + $name)
 Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -234,6 +235,12 @@ try {
     } else {
         Remove-Item Env:LIBREPAINT_CANVAS_CHILD_WINDOW -ErrorAction SilentlyContinue
     }
+    if ($stepList) {
+        $env:LIBREPAINT_UI_CHECK_STATES = $stepList
+        Log ('states=' + $stepList)
+    } else {
+        Remove-Item Env:LIBREPAINT_UI_CHECK_STATES -ErrorAction SilentlyContinue
+    }
     $app = Start-Process -FilePath $request.app -ArgumentList @('--nosplash', "`"$canvas`"") -PassThru `
         -RedirectStandardOutput (Join-Path $out 'app.log') -RedirectStandardError (Join-Path $out 'app.err')
     Log ("pid=" + $app.Id)
@@ -253,11 +260,13 @@ try {
 
     $seen = 0
     $finished = $false
+    $lastChange = Get-Date
     # The plugin holds every state for 12 seconds; the full sequence is longer
     # than five minutes.
     $deadline = (Get-Date).AddSeconds(900)
     while (-not $finished -and (Get-Date) -lt $deadline) {
         $lines = @(Get-Content -LiteralPath $states -ErrorAction SilentlyContinue)
+        if ($lines.Count -ne $seen) { $lastChange = Get-Date }
         while ($seen -lt $lines.Count) {
             $entry = $lines[$seen] | ConvertFrom-Json
             $seen++
@@ -302,6 +311,27 @@ try {
         if ($finished) { break }
         $app.Refresh()
         if ($app.HasExited) { throw 'the application exited before the check finished' }
+        if (((Get-Date) - $lastChange).TotalSeconds -gt 90) {
+            # A state the application does not write after this long shows the
+            # application stopped recording. Keep what can be measured: whether
+            # its window answers and whether the picture changes at all.
+            $quiet = [int]((Get-Date) - $lastChange).TotalSeconds
+            Log ('stall after ' + $seen + ' states, quiet=' + $quiet + 's')
+            Log ('stall responding=' + $app.Responding)
+            $beforeImage = Join-Path $out 'stall-before.png'
+            $afterImage = Join-Path $out 'stall-after.png'
+            $firstError = [WindowCapture]::Save($handle, $beforeImage)
+            Start-Sleep -Seconds 5
+            $secondError = [WindowCapture]::Save($handle, $afterImage)
+            if ($firstError -or $secondError) {
+                Log ('stall images=failed: ' + $firstError + ' ' + $secondError)
+            } else {
+                $firstHash = (Get-FileHash -LiteralPath $beforeImage -Algorithm SHA256).Hash
+                $secondHash = (Get-FileHash -LiteralPath $afterImage -Algorithm SHA256).Hash
+                Log ('stall images_identical=' + ($firstHash -eq $secondHash))
+            }
+            throw ('stalled after ' + $seen + ' states')
+        }
         Start-Sleep -Milliseconds 300
     }
     if (-not $finished) { throw 'the check did not finish within 900 seconds' }
@@ -324,6 +354,7 @@ finally {
     try { Restore-Kritarc } catch { Log ('kritarc_restore_failed: ' + $_.Exception.Message) }
     Remove-Item Env:LIBREPAINT_UI_CHECK_OUT -ErrorAction SilentlyContinue
     Remove-Item Env:LIBREPAINT_UI_CHECK_CAPTURE -ErrorAction SilentlyContinue
+    Remove-Item Env:LIBREPAINT_UI_CHECK_STATES -ErrorAction SilentlyContinue
 }
 # The verdict is the last line, so a reader of status.txt sees the outcome
 # after the cleanup records.

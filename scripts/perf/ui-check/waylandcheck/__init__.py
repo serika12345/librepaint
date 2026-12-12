@@ -43,6 +43,7 @@ START_MS = 6000
 HOLD_MS = 12000
 
 
+
 def rect(widget):
     """The widget's rectangle in Qt's global coordinates, or None."""
     if widget is None:
@@ -195,7 +196,7 @@ class WaylandCheck(Extension):
         super().__init__(parent)
         self.out = os.environ.get("LIBREPAINT_UI_CHECK_OUT")
         self.capture = os.environ.get("LIBREPAINT_UI_CHECK_CAPTURE", "")
-        self.steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
+        full_steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
                       self.palette, self.rotation, self.rotation_result, self.selection_bar,
                       self.bar_hidden, self.bar_shown,
                       self.interactions,
@@ -214,6 +215,17 @@ class WaylandCheck(Extension):
                       self.input_brush_setup, self.input_brush_result,
                       self.input_panel_setup, self.input_panel_result,
                       self.done]
+        # A named sequence runs the start state, the named states in the given
+        # order and the done state, so a check can be split into short runs
+        # that each start a fresh application.
+        names = [name.strip() for name in
+                 os.environ.get("LIBREPAINT_UI_CHECK_STATES", "").split(",")
+                 if name.strip()]
+        if names:
+            by_name = {step.__name__: step for step in full_steps}
+            self.steps = [self.start] + [by_name[name] for name in names] + [self.done]
+        else:
+            self.steps = full_steps
         self.recorder = TabletRecorder()
         self.drag_start = None
         self.drag_bar_before = None
@@ -375,7 +387,12 @@ class WaylandCheck(Extension):
         dock = dockers[0] if dockers else None
         if dock is not None:
             dock.setFloating(True)
-        QApplication.processEvents()
+        # The floating window is mapped on a later pass of the event loop, so
+        # the state is written once the docker reports itself visible.
+        for _ in range(15):
+            if dock is None or dock.isVisible():
+                break
+            self.pump(200)
         self.write("docker", found=dock is not None, floating=bool(dock and dock.isFloating()),
                    visible=bool(dock and dock.isVisible()), rect=rect(dock), main=rect(self.main_window()))
 
