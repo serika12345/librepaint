@@ -62,6 +62,7 @@ public static class PenInject
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int count);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
@@ -271,18 +272,23 @@ public static class PenInject
         double ax = 0.16 * width, ay = 0.11 * height;
         log.AppendFormat("# client={0},{1},{2},{3}\n", origin.X, origin.Y, width, height);
         // A stopped application can lose the activation, and Windows then
-        // reports the desktop window (dwm) as the foreground window
-        // (winstall1). The input reaches the window at the injected point, so
-        // that window's process is the check this hover needs.
+        // reports the desktop window (dwm) as the foreground window, or puts a
+        // ghost window owned by dwm over the hung one (winstall1). The input
+        // reaches the window at the injected point, so that window's process
+        // is the check this hover needs; a ghost window stands for the target
+        // window below it.
         POINT target = new POINT();
         target.X = (int)Math.Round(cx);
         target.Y = (int)Math.Round(cy);
         IntPtr under = WindowFromPoint(target);
         uint underPid = 0;
         if (under != IntPtr.Zero) GetWindowThreadProcessId(under, out underPid);
-        if (under == IntPtr.Zero || underPid != targetPid)
-            return string.Format("not under the pointer: point_pid={0} foreground={1}",
-                underPid, foreground);
+        StringBuilder underName = new StringBuilder(128);
+        if (under != IntPtr.Zero) GetClassNameW(under, underName, underName.Capacity);
+        string underClass = underName.ToString();
+        if (under == IntPtr.Zero || (underPid != targetPid && underClass != "Ghost"))
+            return string.Format("not under the pointer: point_pid={0} point_class={1} foreground={2}",
+                underPid, underClass, foreground);
         device = CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT);
         if (device == IntPtr.Zero)
             return "CreateSyntheticPointerDevice failed: " + Marshal.GetLastWin32Error();
@@ -308,7 +314,7 @@ public static class PenInject
             DestroySyntheticPointerDevice(device);
             File.WriteAllText(outPath, log.ToString());
         }
-        return "sent: " + foreground;
+        return string.Format("sent: point_pid={0} point_class={1} foreground={2}", underPid, underClass, foreground);
     }
 
     // Drags the pen from a quarter to three quarters of the client area in
