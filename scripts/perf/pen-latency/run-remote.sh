@@ -35,6 +35,8 @@
 # TARGET_KRITARC is a JSON object of root kritarc keys (for example the hidden
 # useMaximumFrameLatencyOne switch); run-surface.ps1 changes them for the run
 # and restores the file afterwards.
+# PREDICTION=on|off adds the hidden useStrokePrediction root kritarc key to the
+# run's other root keys; unset leaves the kritarc as it is otherwise.
 # TARGET_DISPLAY_CHECK is a JSON object such as {"image": "C:\\...\\x.png"}.
 # It opens that image and captures the whole screen at 100 % and 400 % zoom
 # instead of injecting a trajectory.
@@ -66,6 +68,25 @@ trap 'rm -rf "$work"' EXIT
 capture=false
 target_env=${TARGET_ENV:-'{}'}
 target_kritarc=${TARGET_KRITARC:-'{}'}
+prediction=${PREDICTION:-}
+if [ -n "$prediction" ]; then
+  case "$prediction" in
+    on|off) ;;
+    *) echo "PREDICTION must be on or off: $prediction" >&2; exit 2 ;;
+  esac
+  # Merge the key here so that a caller stating the prediction keeps any other
+  # root keys it passed, and a caller that states nothing writes the same
+  # kritarc as before this option existed (2026-12-13, winstall4).
+  target_kritarc=$(python3 -I - "$target_kritarc" "$prediction" <<'PY'
+import json
+import sys
+
+keys = json.loads(sys.argv[1] or "{}")
+keys["useStrokePrediction"] = "true" if sys.argv[2] == "on" else "false"
+print(json.dumps(keys))
+PY
+)
+fi
 target_display_check=${TARGET_DISPLAY_CHECK:-'{}'}
 check_json=${CHECK_JSON:-'{}'}
 surface_state=${SURFACE_STATE:-off}
