@@ -111,11 +111,11 @@ def find_widget(root, class_name):
 def overlay_widgets(main):
     """Every canvas overlay widget, including the ones that are own windows.
 
-    A NativeChild overlay is not a child widget of the main window, so it is
-    found among the top-level widgets instead.
+    A NativeChild overlay is a native child window rather than a top-level
+    widget, so the search covers every widget Qt knows about.
     """
     found = {}
-    candidates = list(QApplication.topLevelWidgets())
+    candidates = list(QApplication.allWidgets()) + list(QApplication.topLevelWidgets())
     if main is not None:
         candidates += [main] + main.findChildren(QWidget)
     for widget in candidates:
