@@ -298,14 +298,6 @@ try {
             $captureError = [WindowCapture]::Save($handle, $image)
             if ($captureError) { Log ('image ' + $state + '=failed: ' + $captureError) }
             else { Log ('image ' + $state + '=saved') }
-            # Prepare the palette for the next operation: open it with real
-            # input when the state recorded that it is closed. The plugin's
-            # synthetic right click does not reach the native child canvas.
-            if (($state -eq 'menu_result' -or $state -like '*_result') -and
-                $entry.palette -eq $false -and $entry.point) {
-                $prep = [ScreenInput]::RightClick([int]$entry.point[0], [int]$entry.point[1])
-                Log ('palette ' + $state + '=' + $prep)
-            }
         }
         if ($finished) { break }
         $app.Refresh()

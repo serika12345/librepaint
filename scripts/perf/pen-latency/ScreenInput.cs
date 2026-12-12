@@ -147,7 +147,13 @@ public static class ScreenInput
     // whether the canvas still takes input after an operation.
     public static string Drag(int x1, int y1, int x2, int y2)
     {
+        // A first click makes the window active when the operation left
+        // another window in front; a press that only activates does not draw.
         MoveTo(x1, y1);
+        Send(new INPUT[] { Mouse(MOUSEEVENTF_LEFTDOWN, 0, 0) });
+        Thread.Sleep(40);
+        Send(new INPUT[] { Mouse(MOUSEEVENTF_LEFTUP, 0, 0) });
+        Thread.Sleep(120);
         uint down = Send(new INPUT[] { Mouse(MOUSEEVENTF_LEFTDOWN, 0, 0) });
         int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
         int width = GetSystemMetrics(SM_CXVIRTUALSCREEN), height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
