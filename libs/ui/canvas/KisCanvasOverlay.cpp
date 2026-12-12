@@ -267,8 +267,12 @@ void KisCanvasOverlay::makeToolWindow()
 
     if (!m_content->isWindow()) {
         m_content->hide();
-        m_content->setParent(nullptr, Qt::Tool | Qt::FramelessWindowHint |
-                                        Qt::NoDropShadowWindowHint);
+        // Keep the canvas as the widget parent. The tool window stays a
+        // separate top-level window owned by the main window, and a component
+        // that places itself with parentWidget(), as the canvas popup palette
+        // does, still finds the canvas it belongs to.
+        m_content->setParent(m_canvasWidget.data(), Qt::Tool | Qt::FramelessWindowHint |
+                                                       Qt::NoDropShadowWindowHint);
     }
     m_content->winId();
 
