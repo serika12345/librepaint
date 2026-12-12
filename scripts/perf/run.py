@@ -253,7 +253,26 @@ def capture_offset(host, path):
     return offset
 
 
-def run_detail(run_root, host, target, started):
+def scenario_excludes(scenario):
+    """Screen rectangles the analysis leaves out of a capture, as (x0, y0, x1, y1).
+
+    A scenario names them as "capture_exclude": [[x0, y0, x1, y1], ...] in
+    screen pixels. A selection panel or a selection outline that overlaps a
+    capture band would otherwise count as ink or as part of the brush outline
+    in both the detection and the calibration.
+    """
+    rects = []
+    for entry in scenario.get("capture_exclude") or []:
+        values = list(entry)
+        if len(values) != 4 or not all(isinstance(value, int) for value in values):
+            raise SystemExit("scenario: capture_exclude entries must be [x0, y0, x1, y1]")
+        if values[0] >= values[2] or values[1] >= values[3]:
+            raise SystemExit("scenario: capture_exclude needs x0<x1 and y0<y1")
+        rects.append(tuple(values))
+    return tuple(rects)
+
+
+def run_detail(run_root, host, target, started, exclude=()):
     """Return the state and medians of the run that just finished.
 
     The state label is classified for Windows hosts only and is "-" elsewhere.
@@ -262,7 +281,7 @@ def run_detail(run_root, host, target, started):
     newest = latest_run_dir(run_root, host, target, started)
     if newest is None or not os.path.exists(os.path.join(newest, "capture.csv")):
         return "state=unknown hover=- ink=-"
-    result = capture_analyze.analyze_run(newest)
+    result = capture_analyze.analyze_run(newest, exclude)
     offset = capture_offset(host, newest)
 
     def median(metric):
@@ -281,7 +300,7 @@ def has_capture(path):
     return bool(path) and os.path.exists(os.path.join(path, "capture.csv"))
 
 
-def run_anomalies(path):
+def run_anomalies(path, exclude=()):
     """Problems of a run's capture that stop the measurement.
 
     A band whose captured stroke is far narrower than the injected one is
@@ -293,7 +312,7 @@ def run_anomalies(path):
     """
     if not has_capture(path):
         return []
-    result = capture_analyze.analyze_run(path)
+    result = capture_analyze.analyze_run(path, exclude)
     found = ["ink missing: %s" % band for band in result.get("ink_missing") or []]
     if result.get("ink_calibration_disagrees"):
         found.append("ink dwell offsets disagree: spread %.0f px over %d dwells" % (
@@ -543,7 +562,7 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                     else:
                         battery_streak = 0
                         successes[key] += 1
-                        anomalies = run_anomalies(path)
+                        anomalies = run_anomalies(path, scenario_excludes(scenario))
                         if anomalies:
                             for anomaly in anomalies:
                                 print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
@@ -584,7 +603,8 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                                 raise SystemExit(5)
                     if events:
                         events_log.write(events, "target-done", label, target["name"], number,
-                                         run_detail(run_root, host, target, started))
+                                         run_detail(run_root, host, target, started,
+                                                    scenario_excludes(scenario)))
                     if events and len(counted(key)) >= runs:
                         capped = []
                         if len(counted(key)) >= max_runs and unstable(key):
@@ -1559,7 +1579,7 @@ def run_record(path, host, scenario):
     """
     offset = capture_offset(host, path)
     if os.path.exists(os.path.join(path, "capture.csv")):
-        result = capture_analyze.analyze_run(path)
+        result = capture_analyze.analyze_run(path, scenario_excludes(scenario))
     else:
         result = {}
     battery = battery_power(path)
@@ -1572,6 +1592,7 @@ def run_record(path, host, scenario):
         "foreground": result.get("foreground", {}),
         "foreground_inject": result.get("foreground_inject", {}),
         "excluded": result.get("excluded"),
+        "capture_exclude": result.get("capture_exclude"),
         "surface_state": surface_state(path),
         "battery_during_samples": battery[0] if battery else 0,
         "battery_off_ac_samples": battery[1] if battery else 0,

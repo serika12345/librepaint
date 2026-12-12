@@ -21,7 +21,11 @@ delivery delay and the Qt tablet move interval, and a note whether
 presentmon.csv exists. The states alternate from one launch to the next, so
 hover comparisons are made within a state (L1 of Issue #108).
 
-Usage: capture_analyze.py [--json OUT] RUN_DIR [RUN_DIR ...]
+Usage: capture_analyze.py [--json OUT] [--exclude X0,Y0,X1,Y1] RUN_DIR [RUN_DIR ...]
+
+--exclude drops every band detection whose dark-pixel rectangle meets the
+screen rectangle, so a selection panel or outline that overlaps a band stays
+out of the detection and the calibration. Without it the result is unchanged.
 """
 
 import argparse
@@ -70,6 +74,47 @@ INK_MISSING_RATIO = 0.5
 CALIBRATION_SPREAD_MAX_PX = 10.0
 
 
+def capture_entry(row):
+    """One capture.csv row as the analysis reads it."""
+    return {
+        "xmin": int(row["xmin"]),
+        "xmax": int(row["xmax"]),
+        "dense_xmax": int(row["dense_xmax"]) if row["dense_xmax"] else None,
+        "dense_gap": int(row["dense_gap"]) if row.get("dense_gap") else None,
+        "arrival": int(row["arrival_ns"]),
+        "ymin": int(row["ymin"]) if row.get("ymin") else None,
+        "ymax": int(row["ymax"]) if row.get("ymax") else None,
+    }
+
+
+def detection_meets_rect(entry, rect):
+    """Whether a band detection's dark-pixel rectangle meets an excluded rectangle.
+
+    The capture tools write one row per band and frame with the screen
+    rectangle of the dark pixels they counted. An excluded rectangle
+    (x0, y0, x1, y1) cannot be taken out of that rectangle after the fact, so
+    a detection that meets it is dropped whole: its pixels stay out of both
+    the detection and the calibration. A row without a y range says nothing
+    about where its pixels are and does not meet any rectangle.
+    """
+    if entry.get("ymin") is None or entry.get("ymax") is None:
+        return False
+    x0, y0, x1, y1 = rect
+    return (entry["xmin"] < x1 and entry["xmax"] + 1 > x0
+            and entry["ymin"] < y1 and entry["ymax"] + 1 > y0)
+
+
+def parse_rect(text):
+    """Parse "x0,y0,x1,y1" screen pixels into an exclusion rectangle."""
+    try:
+        parts = tuple(int(part) for part in text.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError("rectangle must be x0,y0,x1,y1")
+    if len(parts) != 4 or parts[0] >= parts[2] or parts[1] >= parts[3]:
+        raise argparse.ArgumentTypeError("rectangle must be x0,y0,x1,y1 with x0<x1 and y0<y1")
+    return parts
+
+
 def read_inject(path):
     with open(path) as handle:
         rows = list(csv.DictReader(handle))
@@ -79,20 +124,40 @@ def read_inject(path):
     ]
 
 
-def read_capture(path):
+def read_capture(path, exclude=()):
     frames = collections.defaultdict(dict)
     with open(path) as handle:
         for r in csv.DictReader(handle):
             if r["xmin"] == "":
                 continue
-            frames[int(r["frame_ns"])][r["band"]] = {
-                "xmin": int(r["xmin"]),
-                "xmax": int(r["xmax"]),
-                "dense_xmax": int(r["dense_xmax"]) if r["dense_xmax"] else None,
-                "dense_gap": int(r["dense_gap"]) if r.get("dense_gap") else None,
-                "arrival": int(r["arrival_ns"]),
-            }
+            entry = capture_entry(r)
+            if any(detection_meets_rect(entry, rect) for rect in exclude):
+                continue
+            frames[int(r["frame_ns"])][r["band"]] = entry
     return dict(sorted(frames.items()))
+
+
+def excluded_detections(directory, exclude):
+    """Count the band detections that the excluded rectangles drop.
+
+    "ink" collects the stroke bands and "hover" the hover band. total is
+    every band detection the capture recorded and dropped is the part that
+    met an excluded rectangle. Both are 0 without an excluded rectangle.
+    """
+    result = {"ink": {"dropped": 0, "total": 0}, "hover": {"dropped": 0, "total": 0}}
+    path = os.path.join(directory, "capture.csv")
+    if not exclude or not os.path.exists(path):
+        return result
+    with open(path) as handle:
+        for r in csv.DictReader(handle):
+            if r["xmin"] == "":
+                continue
+            entry = capture_entry(r)
+            kind = "hover" if r["band"] == "hover" else "ink"
+            result[kind]["total"] += 1
+            if any(detection_meets_rect(entry, rect) for rect in exclude):
+                result[kind]["dropped"] += 1
+    return result
 
 
 def phase_kind(phase):
@@ -275,7 +340,7 @@ def dwell_offsets(pass_, frames, frame_times):
     return offsets
 
 
-def frame_samples(directory):
+def frame_samples(directory, exclude=()):
     """Return (frames, offsets, samples) for a run.
 
     samples lists (kind, frame_ns, crossed_ns, arrival_ns, speed_px_ms,
@@ -290,7 +355,7 @@ def frame_samples(directory):
     the displayed line end after the calibration offset.
     """
     injected = read_inject(os.path.join(directory, "inject.csv"))
-    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"), exclude)
     frame_times = list(frames)
     all_passes = passes(injected)
     inject_times = [sample[0] for sample in injected]
@@ -329,7 +394,7 @@ def frame_samples(directory):
     return frame_times, offsets, offset, samples
 
 
-def all_input_samples(directory):
+def all_input_samples(directory, exclude=()):
     """Return (values_ms, unmatched) for every moving ink injection point.
 
     The value is the time from one injected moving ink sample to the first
@@ -339,7 +404,7 @@ def all_input_samples(directory):
     MAX_LATENCY_NS is not counted and is added to unmatched instead.
     """
     injected = read_inject(os.path.join(directory, "inject.csv"))
-    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"), exclude)
     frame_times = list(frames)
     all_passes = passes(injected)
     offsets = collections.defaultdict(list)
@@ -380,9 +445,9 @@ def all_input_samples(directory):
     return values, unmatched
 
 
-def all_input_stats(directory):
+def all_input_stats(directory, exclude=()):
     """Median, P95, P99, sample count and unmatched count of all_input_samples."""
-    values, unmatched = all_input_samples(directory)
+    values, unmatched = all_input_samples(directory, exclude)
     stat = {"n": len(values), "unmatched": unmatched}
     if values:
         stat["p50"] = statistics.median(values)
@@ -563,7 +628,7 @@ def classify_hover_state(frame_to_arrival_p50_ms, tablet_interval_p05_ms):
     return labels.pop(), "; ".join(reason for _, reason in votes)
 
 
-def ink_coverage(directory):
+def ink_coverage(directory, exclude=()):
     """Width of the captured stroke against the injected stroke, per band.
 
     planned_px is the x range of the pressed samples of a stroke band in
@@ -582,7 +647,7 @@ def ink_coverage(directory):
         low, high = planned.get(band, (x, x))
         planned[band] = (min(low, x), max(high, x))
     seen = {}
-    for frame in read_capture(capture_path).values():
+    for frame in read_capture(capture_path, exclude).values():
         for band, entry in frame.items():
             width = entry["xmax"] - entry["xmin"] + 1
             if width > seen.get(band, 0):
@@ -598,8 +663,8 @@ def ink_coverage(directory):
     return result
 
 
-def analyze_run(directory):
-    frame_times, offsets, offset, samples = frame_samples(directory)
+def analyze_run(directory, exclude=()):
+    frame_times, offsets, offset, samples = frame_samples(directory, exclude)
     stats = collections.defaultdict(list)
     ink_samples = []
     for sample in samples:
@@ -612,10 +677,15 @@ def analyze_run(directory):
 
     intervals = [(b - a) / 1e6 for a, b in zip(frame_times, frame_times[1:]) if b - a < 100_000_000]
     result = {key: analyze.describe(values) for key, values in sorted(stats.items())}
-    result["ink.all_input_to_capture"] = all_input_stats(directory)
-    result.update(l2p_summary(l2p_tip_samples(directory)))
-    result.update(l2p_settle(directory))
-    result.update(l2p_stop_metrics(directory))
+    result["ink.all_input_to_capture"] = all_input_stats(directory, exclude)
+    result.update(l2p_summary(l2p_tip_samples(directory, exclude)))
+    result.update(l2p_settle(directory, exclude))
+    result.update(l2p_stop_metrics(directory, exclude))
+    if exclude:
+        result["capture_exclude"] = {
+            "rects": [list(rect) for rect in exclude],
+            "detections": excluded_detections(directory, exclude),
+        }
     result["frames"] = {"n": len(frame_times), "interval": analyze.describe(intervals)}
     result["calibration"] = {
         kind: {"offset_px": offset[kind], "spread_px": (max(v) - min(v)) if v else None, "n": len(v)}
@@ -643,7 +713,7 @@ def analyze_run(directory):
     result["foreground"] = foreground
     result["foreground_inject"] = inject_foreground_state(directory)
     result["presentation"] = presentation
-    result["ink_coverage"] = ink_coverage(directory)
+    result["ink_coverage"] = ink_coverage(directory, exclude)
     ink_missing = [band for band, value in result["ink_coverage"].items()
                    if value["ratio"] < INK_MISSING_RATIO]
     result["ink_missing"] = ink_missing
@@ -720,7 +790,7 @@ SETTLE_GAP_PX = -1.0
 STOP_WINDOW_NS = 200_000_000
 
 
-def l2p_settle(directory):
+def l2p_settle(directory, exclude=()):
     """Time from the last injection of each ink pass until the line end settles.
 
     A pass settles at the first frame between its last injection T_end and
@@ -730,7 +800,7 @@ def l2p_settle(directory):
     pass with no such frame is not counted.
     """
     injected = read_inject(os.path.join(directory, "inject.csv"))
-    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"), exclude)
     frame_times = list(frames)
     all_passes = passes(injected)
     if not all_passes:
@@ -775,7 +845,7 @@ def l2p_settle(directory):
     return result
 
 
-def l2p_stop_metrics(directory):
+def l2p_stop_metrics(directory, exclude=()):
     """What the displayed line end does after a stroke stops.
 
     For every ink pass the frames from the last injection T_end to
@@ -788,7 +858,7 @@ def l2p_stop_metrics(directory):
     only when probe.csv exists.
     """
     injected = read_inject(os.path.join(directory, "inject.csv"))
-    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"), exclude)
     frame_times = list(frames)
     all_passes = passes(injected)
     offsets = {"hover": [], "ink": []}
@@ -890,7 +960,7 @@ def l2p_stop_metrics(directory):
     return result
 
 
-def l2p_tip_samples(directory):
+def l2p_tip_samples(directory, exclude=()):
     """Ink frames during each pass, kept without Pass.locate.
 
     Pass.locate drops a frame whose displayed line end lies beyond the
@@ -903,7 +973,7 @@ def l2p_tip_samples(directory):
     line speed are None) so that l2p_summary() reads it unchanged.
     """
     injected = read_inject(os.path.join(directory, "inject.csv"))
-    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"), exclude)
     frame_times = list(frames)
     all_passes = passes(injected)
     inject_times = [sample[0] for sample in injected]
@@ -1069,14 +1139,14 @@ def speed_change_entries(samples):
     return result
 
 
-def display_gap_metrics(directory):
+def display_gap_metrics(directory, exclude=()):
     """Pen tip to line end metrics for a run, without the rest of the analysis.
 
     analyze.py reads the same capture.csv and inject.csv columns and adds
     these keys to its own result, so both scripts report the distance for the
     same run.
     """
-    _, _, _, samples = frame_samples(directory)
+    _, _, _, samples = frame_samples(directory, exclude)
     result = l2p_summary(samples)
     ink_samples = [sample for sample in samples if sample[0] == "ink"]
     if ink_samples:
@@ -1115,10 +1185,12 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("runs", nargs="+")
     parser.add_argument("--json")
+    parser.add_argument("--exclude", action="append", type=parse_rect, default=None, metavar="X0,Y0,X1,Y1",
+                        help="screen rectangle whose pixels are left out of the detection and the calibration; repeatable")
     args = parser.parse_args(argv)
     results = collections.OrderedDict()
     for directory in args.runs:
-        results[os.path.basename(os.path.normpath(directory))] = analyze_run(directory)
+        results[os.path.basename(os.path.normpath(directory))] = analyze_run(directory, args.exclude or ())
     for name, result in results.items():
         frames = result["frames"]
         presentmon = result["presentmon"].get("status") or (
@@ -1140,12 +1212,18 @@ def main(argv):
             "" if ratio is None else " presented=%.0f%%" % (100 * ratio)))
         if result.get("excluded"):
             print("   left out: %s" % result["excluded"])
+        if "capture_exclude" in result:
+            excluded = result["capture_exclude"]
+            print("   excluded rects: %s  ink dropped=%d of=%d  hover dropped=%d of=%d" % (
+                " ".join("%d,%d,%d,%d" % tuple(rect) for rect in excluded["rects"]),
+                excluded["detections"]["ink"]["dropped"], excluded["detections"]["ink"]["total"],
+                excluded["detections"]["hover"]["dropped"], excluded["detections"]["hover"]["total"]))
         print("   state: %s" % result["state"]["reason"])
         for kind, entry in result["calibration"].items():
             print("   calibration %-5s offset=%s px spread=%s px n=%d" % (kind, entry["offset_px"], entry["spread_px"], entry["n"]))
         for key, stat in result.items():
             if key in ("frames", "calibration", "state", "presentmon", "foreground",
-                       "foreground_inject", "presentation", "excluded",
+                       "foreground_inject", "presentation", "excluded", "capture_exclude",
                        "ink_coverage", "ink_missing", "ink_calibration_disagrees"):
                 continue
             if key == "ink.speed_groups":
