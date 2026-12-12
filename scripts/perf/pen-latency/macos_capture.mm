@@ -16,6 +16,12 @@
 //       CGEventPostToPid and leaves the cursor where it is. pid-window is pid
 //       plus the captured window's number in the mouse event fields that tell
 //       an application which window is under the pointer.
+//       --post-flags NAMES takes a comma-separated list and works with pid and
+//       pid-window. source builds the events from an HID system event source;
+//       click writes the click state and the pressure; topwindow writes the
+//       frontmost window of the process at the point; tablet marks the press,
+//       drag and release as tablet points and sends a proximity event around
+//       each stroke.
 //
 // The tool captures one application window only; it has no display capture
 // mode, so nothing else on the screen is recorded. Captured pixels, canvas
@@ -33,6 +39,7 @@
 #import <ImageIO/ImageIO.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <mach/mach_time.h>
+#include <cmath>
 #include <stdio.h>
 #include <vector>
 #include <string>
@@ -295,6 +302,7 @@ int main(int argc, const char **argv) {
         BOOL activate = NO;
         int dark = 128, dense = 6;
         NSString *postModeName = @"hid";
+        NSString *postFlagsName = nil;
         for (int i = 1; i < argc; ++i) {
             NSString *a = @(argv[i]);
             if ([a isEqualToString:@"--window-pid"] && i + 1 < argc) windowPid = atoi(argv[++i]);
@@ -303,17 +311,35 @@ int main(int argc, const char **argv) {
             else if ([a isEqualToString:@"--dark"] && i + 1 < argc) dark = atoi(argv[++i]);
             else if ([a isEqualToString:@"--dense"] && i + 1 < argc) dense = atoi(argv[++i]);
             else if ([a isEqualToString:@"--post-mode"] && i + 1 < argc) postModeName = @(argv[++i]);
+            else if ([a isEqualToString:@"--post-flags"] && i + 1 < argc) postFlagsName = @(argv[++i]);
             else if ([a isEqualToString:@"--activate"]) activate = YES;
             else if ([a isEqualToString:@"--snapshot"]) snapshot = YES;
         }
         if (windowPid <= 0 || !out || (!snapshot && !planPath)) {
-            fprintf(stderr, "usage: macos_capture --window-pid PID --out DIR (--snapshot | --plan plan.csv) [--post-mode hid|pid|pid-window] [--activate]\n");
+            fprintf(stderr, "usage: macos_capture --window-pid PID --out DIR (--snapshot | --plan plan.csv) [--post-mode hid|pid|pid-window] [--post-flags NAMES] [--activate]\n");
             return 2;
+        }
+        bool flagSource = false, flagClick = false, flagTopWindow = false, flagTablet = false;
+        if (postFlagsName) {
+            for (NSString *name in [postFlagsName componentsSeparatedByString:@","]) {
+                if ([name isEqualToString:@"source"]) flagSource = true;
+                else if ([name isEqualToString:@"click"]) flagClick = true;
+                else if ([name isEqualToString:@"topwindow"]) flagTopWindow = true;
+                else if ([name isEqualToString:@"tablet"]) flagTablet = true;
+                else {
+                    fprintf(stderr, "unknown --post-flags %s (source, click, topwindow, tablet)\n", name.UTF8String);
+                    return 2;
+                }
+            }
         }
         const bool postToPid = ![postModeName isEqualToString:@"hid"];
         const bool nameWindow = [postModeName isEqualToString:@"pid-window"];
         if (postToPid && !nameWindow && ![postModeName isEqualToString:@"pid"]) {
             fprintf(stderr, "unknown --post-mode %s (hid, pid, pid-window)\n", postModeName.UTF8String);
+            return 2;
+        }
+        if (postFlagsName && !postToPid) {
+            fprintf(stderr, "--post-flags needs --post-mode pid or pid-window\n");
             return 2;
         }
         [[NSFileManager defaultManager] createDirectoryAtPath:out withIntermediateDirectories:YES attributes:nil error:nil];
@@ -323,6 +349,19 @@ int main(int argc, const char **argv) {
             fprintf(stderr, "Accessibility is not granted to the process that runs this tool; posted mouse events would be dropped\n");
             return 1;
         }
+        // --post-flags source: one HID system event source for every event of
+        // the run, released when the run ends.
+        struct SharedEventSource {
+            CGEventSourceRef ref = NULL;
+            ~SharedEventSource() { if (ref) CFRelease(ref); }
+        } eventSource;
+        if (flagSource) {
+            eventSource.ref = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+            if (!eventSource.ref) { fprintf(stderr, "CGEventSourceCreate failed\n"); return 1; }
+        }
+        auto makeMouseEvent = [&](CGEventType type, CGPoint point) {
+            return CGEventCreateMouseEvent(eventSource.ref, type, point, kCGMouseButtonLeft);
+        };
 
         // Find the largest on-screen window of the process. The application may
         // still be starting, so look again for up to 30 seconds.
@@ -354,12 +393,54 @@ int main(int argc, const char **argv) {
         // window's process, so the system cursor stays where the user left it.
         const CGWindowID targetWindowNumber = window.windowID;
         auto postEvent = [&](CGEventRef event) {
-            if (nameWindow) {
-                CGEventSetIntegerValueField(event, kCGMouseEventWindowUnderMousePointer, (int64_t)targetWindowNumber);
-                CGEventSetIntegerValueField(event, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent, (int64_t)targetWindowNumber);
-            }
             if (postToPid) CGEventPostToPid(windowPid, event);
             else CGEventPost(kCGHIDEventTap, event);
+        };
+        auto setWindowNumber = [&](CGEventRef event, CGWindowID number) {
+            CGEventSetIntegerValueField(event, kCGMouseEventWindowUnderMousePointer, (int64_t)number);
+            CGEventSetIntegerValueField(event, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent, (int64_t)number);
+        };
+        // --post-flags topwindow: the windows of the measured process in the
+        // front-to-back order of CGWindowListCopyWindowInfo. The list is
+        // fetched when a press starts and when it ends; a drag reuses the
+        // number of the press.
+        struct WindowFrame { CGWindowID number; CGRect frame; };
+        std::vector<WindowFrame> windowFrames;
+        bool windowFramesValid = false;
+        auto refreshWindowFrames = [&]() {
+            windowFrames.clear();
+            CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+            if (list) {
+                for (NSDictionary *info in (__bridge NSArray *)list) {
+                    if ([info[(id)kCGWindowOwnerPID] intValue] != windowPid) continue;
+                    if ([info[(id)kCGWindowAlpha] doubleValue] <= 0.01) continue;
+                    CGRect frame;
+                    if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(id)kCGWindowBounds], &frame)) continue;
+                    windowFrames.push_back({(CGWindowID)[info[(id)kCGWindowNumber] unsignedIntValue], frame});
+                }
+                CFRelease(list);
+            }
+            windowFramesValid = true;
+        };
+        auto windowNumberAtPoint = [&](CGPoint point) -> CGWindowID {
+            if (!windowFramesValid) refreshWindowFrames();
+            for (const WindowFrame &frame : windowFrames)
+                if (CGRectContainsPoint(frame.frame, point)) return frame.number;
+            return targetWindowNumber;
+        };
+        // --post-flags tablet: a tablet proximity event around each stroke.
+        // CGEventTypes.h names the event type and the fields; the capability
+        // bits for position and pressure are not named there, so the mask is
+        // the sum of NX_TABLET_CAPABILITY_ABSXMASK, ABSYMASK and PRESSUREMASK.
+        auto postProximity = [&](int64_t enter) {
+            CGEventRef event = CGEventCreate(eventSource.ref);
+            if (!event) return;
+            CGEventSetType(event, kCGEventTabletProximity);
+            CGEventSetIntegerValueField(event, kCGTabletProximityEventEnterProximity, enter);
+            CGEventSetIntegerValueField(event, kCGTabletProximityEventPointerType, 1);
+            CGEventSetIntegerValueField(event, kCGTabletProximityEventCapabilityMask, 0x0406);
+            postEvent(event);
+            CFRelease(event);
         };
         auto cursorLocation = [](CGPoint *point) {
             CGEventRef probe = CGEventCreate(NULL);
@@ -431,7 +512,9 @@ int main(int argc, const char **argv) {
         // hover outline does not cover the canvas in the first frame. A display corner is
         // avoided: a hot corner there opens Mission Control and covers the window.
         CGPoint corner = CGPointMake(bounds.origin.x + bounds.size.width / 2, bounds.origin.y + 10);
-        CGEventRef park = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, corner, kCGMouseButtonLeft);
+        CGEventRef park = makeMouseEvent(kCGEventMouseMoved, corner);
+        if (flagTopWindow) setWindowNumber(park, windowNumberAtPoint(corner));
+        else if (nameWindow) setWindowNumber(park, targetWindowNumber);
         postEvent(park);
         CFRelease(park);
         if (dispatch_semaphore_wait(output.firstFrame, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0) {
@@ -476,6 +559,7 @@ int main(int argc, const char **argv) {
         @synchronized(output) { output.bands = bands; output.detecting = YES; }
         NSMutableString *injected = [NSMutableString stringWithString:@"time_ns,phase,band,x,y,pressed\n"];
         int pressed = 0;
+        CGWindowID strokeWindowNumber = targetWindowNumber;
         uint64_t start = nowNs() + 300000000ull;
         for (const Sample &s : samples) {
             uint64_t target = start + (uint64_t)(s.t * 1e9);
@@ -487,7 +571,7 @@ int main(int argc, const char **argv) {
             CGPoint point = CGPointMake(bounds.origin.x + s.x / scale, bounds.origin.y + s.y / scale);
             if (!postToPid && (&s - &samples[0]) % 100 == 0 && !frontWindowAtPointBelongsTo(windowPid, point)) {
                 if (pressed) {
-                    CGEventRef release = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp, point, kCGMouseButtonLeft);
+                    CGEventRef release = makeMouseEvent(kCGEventLeftMouseUp, point);
                     postEvent(release);
                     CFRelease(release);
                 }
@@ -499,9 +583,43 @@ int main(int argc, const char **argv) {
             else if (!s.pressed && pressed) type = kCGEventLeftMouseUp;
             else type = s.pressed ? kCGEventLeftMouseDragged : kCGEventMouseMoved;
             uint64_t t = nowNs();
-            CGEventRef event = CGEventCreateMouseEvent(NULL, type, point, kCGMouseButtonLeft);
+            CGEventRef event = makeMouseEvent(type, point);
+            const bool released = type == kCGEventLeftMouseUp;
+            if (flagClick && type != kCGEventMouseMoved) {
+                CGEventSetIntegerValueField(event, kCGMouseEventClickState, 1);
+                CGEventSetDoubleValueField(event, kCGMouseEventPressure, released ? 0.0 : 1.0);
+            }
+            if (flagTablet && type != kCGEventMouseMoved) {
+                CGEventSetIntegerValueField(event, kCGMouseEventSubtype, kCGEventMouseSubtypeTabletPoint);
+                CGEventSetIntegerValueField(event, kCGTabletEventPointX, (int64_t)llround(point.x));
+                CGEventSetIntegerValueField(event, kCGTabletEventPointY, (int64_t)llround(point.y));
+                CGEventSetIntegerValueField(event, kCGTabletEventPointButtons, released ? 0 : 1);
+                CGEventSetDoubleValueField(event, kCGTabletEventPointPressure, released ? 0.0 : 1.0);
+                CGEventSetDoubleValueField(event, kCGTabletEventTiltX, 0.0);
+                CGEventSetDoubleValueField(event, kCGTabletEventTiltY, 0.0);
+                CGEventSetDoubleValueField(event, kCGTabletEventRotation, 0.0);
+                CGEventSetDoubleValueField(event, kCGTabletEventTangentialPressure, 0.0);
+            }
+            if (flagTopWindow) {
+                if (type == kCGEventLeftMouseDown) {
+                    refreshWindowFrames();
+                    strokeWindowNumber = windowNumberAtPoint(point);
+                    setWindowNumber(event, strokeWindowNumber);
+                } else if (type == kCGEventLeftMouseDragged) {
+                    setWindowNumber(event, strokeWindowNumber);
+                } else if (type == kCGEventLeftMouseUp) {
+                    refreshWindowFrames();
+                    setWindowNumber(event, windowNumberAtPoint(point));
+                } else {
+                    setWindowNumber(event, windowNumberAtPoint(point));
+                }
+            } else if (nameWindow) {
+                setWindowNumber(event, targetWindowNumber);
+            }
+            if (flagTablet && type == kCGEventLeftMouseDown) postProximity(1);
             postEvent(event);
             CFRelease(event);
+            if (flagTablet && type == kCGEventLeftMouseUp) postProximity(0);
             pressed = s.pressed;
             [injected appendFormat:@"%llu,%s,%s,%.2f,%.2f,%d\n", t, s.phase.c_str(), s.band.c_str(), s.x, s.y, s.pressed];
         }
