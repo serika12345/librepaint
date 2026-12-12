@@ -17,6 +17,11 @@ The panel check needs an image before and one after the selection, so the
 runner writes the trigger after its before image. The selection rectangle and
 the document size are written as JSON to LIBREPAINT_PERF_SELECTION_OUT, and
 the selection actions panel is switched on if the configuration has it off.
+
+A run that leaves the trigger absent keeps the plugin polling for the document
+without ever calling document.setSelection, which separates a running plugin
+from the selection it would make. The plugin writes LIBREPAINT_PERF_SELECTION_READY
+when its setup runs, so such a run can show that the application loaded it.
 """
 
 import json
@@ -68,12 +73,16 @@ class PerfSelection(Extension):
         super().__init__(parent)
         self.out = os.environ.get("LIBREPAINT_PERF_SELECTION_OUT")
         self.trigger = os.environ.get("LIBREPAINT_PERF_SELECTION_TRIGGER")
+        self.ready = os.environ.get("LIBREPAINT_PERF_SELECTION_READY")
         self.deadline = time.time() + DEADLINE_SECONDS
         self.done = False
 
     def setup(self):
         if os.environ.get("LIBREPAINT_PERF_SELECTION") != "1":
             return
+        if self.ready:
+            with open(self.ready, "w") as stream:
+                json.dump({"time": time.time(), "trigger": self.trigger}, stream)
         self.timer = QTimer()
         self.timer.timeout.connect(self.poll)
         self.timer.start(POLL_MS)

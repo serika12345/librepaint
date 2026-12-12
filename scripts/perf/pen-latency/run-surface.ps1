@@ -1378,6 +1378,41 @@ function Write-StallDiagnostics($dir, $app, [IntPtr]$hwnd, [string]$presentMonCs
     Log ("stall: presenting stopped " + [math]::Round($sincePresent, 1) + " s ago; hover=" + $hoverResult)
 }
 
+function Get-PageRect($image) {
+    # Finds the white page that fills the middle of a client-area image and
+    # returns its rectangle as x,y,width,height in image pixels. The page is
+    # the only large white area in the window, and no pointer has touched the
+    # canvas before the selection, so the run starts from a clean image.
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = [System.Drawing.Bitmap]::FromFile($image)
+    try {
+        $width = $bitmap.Width
+        $height = $bitmap.Height
+        $cx = [int]($width / 2)
+        $cy = [int]($height / 2)
+        $isPage = {
+            param([int]$x, [int]$y)
+            $pixel = $bitmap.GetPixel($x, $y)
+            return ($pixel.R -ge 230 -and $pixel.G -ge 230 -and $pixel.B -ge 230)
+        }
+        if (-not (& $isPage $cx $cy)) {
+            throw "the client image has no white page at its centre: $image"
+        }
+        $left = $cx
+        while ($left -gt 0 -and (& $isPage ($left - 1) $cy)) { $left-- }
+        $right = $cx
+        while ($right -lt $width - 1 -and (& $isPage ($right + 1) $cy)) { $right++ }
+        $top = $cy
+        while ($top -gt 0 -and (& $isPage $cx ($top - 1))) { $top-- }
+        $bottom = $cy
+        while ($bottom -lt $height - 1 -and (& $isPage $cx ($bottom + 1))) { $bottom++ }
+        return '{0},{1},{2},{3}' -f $left, $top, ($right - $left + 1), ($bottom - $top + 1)
+    }
+    finally {
+        $bitmap.Dispose()
+    }
+}
+
 function Wait-Hold($dir, $app, [IntPtr]$hwnd, [string]$presentMonCsv, [string]$probePath,
     [double]$holdSeconds, $request) {
     # Keep the application alive after its input so a stopped presentation can
@@ -1677,25 +1712,28 @@ try {
             # records the launch adds are attributed to this run.
             $crashBefore = @(Get-CrashRecordLines $crashLogPath).Count
             Add-Content -Path (Join-Path $dir 'meta.txt') -Value "crash_log_before=$crashBefore"
-            # A selection run takes the selection from the perfselection
-            # plugin instead of keys and a pen drag. The plugin is installed
-            # and enabled for the run, and it waits for the trigger that the
-            # selection check writes after its before image. The mode "plugin"
-            # installs and enables it without creating a selection, so a run
-            # can separate loading the plugin from making the selection.
+            # A selection run names how the selection is made. "pen" makes it
+            # with the rectangular selection tool and a pen drag, without the
+            # plugin. The other modes install and enable the perfselection
+            # plugin: "window" and "change" let it create the selection through
+            # document.setSelection after the trigger appears, and "plugin"
+            # runs it with the trigger absent, so the plugin polls without
+            # calling document.setSelection. That separates the selection from
+            # a plugin that is merely running.
             $selectionMode = [string]$request.selection
-            if ($selectionMode) {
+            $selectionPen = $selectionMode -eq 'pen'
+            if ($selectionMode -and -not $selectionPen) {
                 $selectionPlugin = Install-SelectionPlugin $dir
                 Set-KritarcGroupKey 'python' 'enable_perfselection' 'true'
-            }
-            if ($selectionMode -and $selectionMode -ne 'plugin') {
                 $env:LIBREPAINT_PERF_SELECTION = '1'
                 $env:LIBREPAINT_PERF_SELECTION_OUT = Join-Path $dir 'selection.json'
                 $env:LIBREPAINT_PERF_SELECTION_TRIGGER = Join-Path $dir 'selection-go'
+                $env:LIBREPAINT_PERF_SELECTION_READY = Join-Path $dir 'selection-ready.json'
             } else {
-                Remove-Item Env:LIBREPAINT_PERF_SELECTION -ErrorAction SilentlyContinue
-                Remove-Item Env:LIBREPAINT_PERF_SELECTION_OUT -ErrorAction SilentlyContinue
-                Remove-Item Env:LIBREPAINT_PERF_SELECTION_TRIGGER -ErrorAction SilentlyContinue
+                foreach ($name in @('LIBREPAINT_PERF_SELECTION', 'LIBREPAINT_PERF_SELECTION_OUT',
+                        'LIBREPAINT_PERF_SELECTION_TRIGGER', 'LIBREPAINT_PERF_SELECTION_READY')) {
+                    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+                }
             }
             $app = Start-Process -FilePath $request.app -ArgumentList @('--nosplash', "`"$appImage`"") -PassThru `
                 -RedirectStandardOutput $appOut -RedirectStandardError $appErr
@@ -1748,7 +1786,85 @@ try {
 
             Start-Sleep -Seconds $settle
             Write-LaunchFacts $dir 'capture' $app
-            if ($selectionMode -and $selectionMode -ne 'plugin') {
+            if ($selectionPen) {
+                # The old selection procedure: the rectangular selection tool
+                # (J), a pen drag in the bottom-right corner of the page, and
+                # the brush (B). With the canvas as a child widget the drag
+                # confirms the selection, and the corner keeps the outline out
+                # of the trajectory, as the plugin's corner selection does. The
+                # mode names the evidence: "pen" needs the images before and
+                # after the selection to differ inside the application window.
+                # WindowCapture refuses an image when another process's window
+                # covers the application, so changed pixels lie inside the
+                # application window.
+                $selectionBefore = Join-Path $dir 'selection-before.png'
+                $selectionAfter = Join-Path $dir 'selection-after.png'
+                $selectionDrag = Join-Path $dir 'selection-drag.csv'
+                [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
+                $firstError = [WindowCapture]::Save($hwnd, $selectionBefore)
+                if ($firstError) { throw "the selection check could not capture before the selection: $firstError" }
+                $client = [ScreenInput]::ClientRect($hwnd)
+                $page = Get-PageRect $selectionBefore
+                $clientParts = @($client.Split(',') | ForEach-Object { [int]$_ })
+                $pageParts = @($page.Split(',') | ForEach-Object { [int]$_ })
+                $inset = 8
+                $x1 = $clientParts[0] + $pageParts[0] + $pageParts[2] - $inset
+                $y1 = $clientParts[1] + $pageParts[1] + $pageParts[3] - $inset
+                $x0 = $x1 - [int][math]::Round($pageParts[2] * 0.08)
+                $y0 = $y1 - [int][math]::Round($pageParts[3] * 0.08)
+                $selectionTool = [ScreenInput]::Key(0x4A)
+                Start-Sleep -Milliseconds 300
+                $selectionDragFacts = [PenInject]::SelectionDrag($hwnd, $selectionDrag, $x0, $y0, $x1, $y1)
+                Start-Sleep -Milliseconds 600
+                $selectionBrush = [ScreenInput]::Key(0x42)
+                Start-Sleep -Milliseconds 600
+                [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
+                $secondError = [WindowCapture]::Save($hwnd, $selectionAfter)
+                if ($secondError) { throw "the selection check could not capture after the selection: $secondError" }
+                $change = [WindowCapture]::MeasureChange($selectionBefore, $selectionAfter, 16)
+                $changeCount = 0
+                if ($change -match 'count=(\d+)') { $changeCount = [int]$Matches[1] }
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("selection_mode=" + $selectionMode),
+                    ("selection_page=" + $page),
+                    ("selection_client=" + $client),
+                    ("selection_rect=" + $x0 + "," + $y0 + "," + $x1 + "," + $y1),
+                    ("selection_drag=" + $selectionDragFacts),
+                    ("selection_key_j=" + $selectionTool),
+                    ("selection_key_b=" + $selectionBrush),
+                    ("selection_change=" + $change),
+                    ("selection_change_count=" + $changeCount)
+                )
+                Log ("selection panel: mode=pen rect=" + $x0 + "," + $y0 + "-" + $x1 + "," + $y1 + " " + $change)
+                if ($changeCount -lt 1) {
+                    throw "the selection change did not appear: " + $change
+                }
+                # The measurement and the capture tool start from the
+                # maximized window, so return to it before the input window.
+                [void][WindowCapture]::Maximize($hwnd)
+            }
+            elseif ($selectionMode -eq 'plugin') {
+                # The plugin is installed, enabled and running with the
+                # trigger absent, so it never creates a selection. The ready
+                # record from its setup shows that the application loaded it.
+                $readyRecord = Join-Path $dir 'selection-ready.json'
+                $readyDeadline = (Get-Date).AddSeconds(10)
+                while ((Get-Date) -lt $readyDeadline -and -not (Test-Path $readyRecord)) {
+                    Start-Sleep -Milliseconds 250
+                }
+                $readyFacts = 'missing'
+                if (Test-Path $readyRecord) { $readyFacts = (Get-Content $readyRecord -Raw).Trim() }
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("selection_mode=" + $selectionMode),
+                    ("selection_plugin_ready=" + $readyFacts),
+                    ("selection_plugin_trigger=absent")
+                )
+                Log ("selection panel: mode=plugin trigger=absent ready=" + $readyFacts)
+                if ($readyFacts -eq 'missing') {
+                    throw "the selection plugin did not report that it started"
+                }
+            }
+            elseif ($selectionMode) {
                 # The perfselection plugin creates the selection through
                 # document.setSelection, which works with the canvas as a child
                 # window too. The mode names the accepted evidence: "window"

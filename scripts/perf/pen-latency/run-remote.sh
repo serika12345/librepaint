@@ -91,10 +91,12 @@ python3 -I "$here/run_request.py" "$target" "$runs" "$app" "$inject" "$capture" 
     "$check_json" > "$work/request.json"
 selection=${SELECTION:-off}
 if [ "$selection" != off ]; then
-  # Open the selection actions panel before the pen trajectory runs. The
-  # mode names the evidence the runner accepts: "window" for the panel as
-  # its own window, "change" for a changed image inside the application
-  # window, and "plugin" for loading the plugin without a selection.
+  # Name how a run makes its selection. "pen" presses the rectangular
+  # selection tool, drags a pen rectangle in the page corner and returns to
+  # the brush, without the plugin. "window" and "change" accept the panel as
+  # its own window or a changed image inside the application window, and
+  # "plugin" loads and runs the plugin without a trigger, so it never calls
+  # document.setSelection.
   python3 -I - "$work/request.json" "$selection" <<'PY'
 import json, sys
 path = sys.argv[1]

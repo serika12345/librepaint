@@ -326,6 +326,22 @@ public static class PenInject
     // the measurement line does.
     public static string SelectionDrag(IntPtr hwnd, string outPath)
     {
+        RECT rect;
+        POINT origin = new POINT();
+        if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin))
+            return "cannot read the target window's client area";
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        return SelectionDrag(hwnd, outPath,
+            (int)Math.Round(origin.X + 0.25 * width), (int)Math.Round(origin.Y + 0.25 * height),
+            (int)Math.Round(origin.X + 0.75 * width), (int)Math.Round(origin.Y + 0.75 * height));
+    }
+
+    // Drags the pen between two screen points. A run that makes its selection
+    // with the pen gives the rectangle to confirm, for example the bottom
+    // right corner of the page that the capture tool finds, so the selection
+    // outline stays out of the trajectory.
+    public static string SelectionDrag(IntPtr hwnd, string outPath, int fromX, int fromY, int toX, int toY)
+    {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         SetThreadExecutionState(0x80000000u | 0x2u | 0x1u);
         log = new StringBuilder();
@@ -339,9 +355,10 @@ public static class PenInject
         if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin))
             return "cannot read the target window's client area";
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
-        double x0 = origin.X + 0.25 * width, y0 = origin.Y + 0.25 * height;
-        double x1 = origin.X + 0.75 * width, y1 = origin.Y + 0.75 * height;
+        double x0 = fromX, y0 = fromY;
+        double x1 = toX, y1 = toY;
         log.AppendFormat("# client={0},{1},{2},{3}\n", origin.X, origin.Y, width, height);
+        log.AppendFormat("# rect={0},{1},{2},{3}\n", fromX, fromY, toX, toY);
         Options o = new Options();
         double cx = origin.X + o.CenterX * width, cy = origin.Y + o.CenterY * height;
         double ax = o.SpanX * width, ay = o.SpanY * height;
