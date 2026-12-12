@@ -225,7 +225,7 @@ class ChainedPairMeasureTest(unittest.TestCase):
             with mock.patch.object(run, "runner_for", side_effect=fake_runner), \
                     mock.patch.object(run, "run_command", side_effect=fake_command), \
                     mock.patch.object(run.capture_analyze, "analyze_run",
-                                      side_effect=lambda path: fake_run(values[os.path.basename(path)])):
+                                      side_effect=lambda path, *args: fake_run(values[os.path.basename(path)])):
                 run.measure_runs([self.HOST], dict(SCENARIO, max_runs=5), root, "chain", events)
         self.assertEqual(calls.count("Mid"), calls.count("New"))
         self.assertGreater(calls.count("Mid"), 3)
