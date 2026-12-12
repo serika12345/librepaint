@@ -249,12 +249,19 @@ public static class PenInject
     // produces. Returns the foreground facts, or an error message.
     public static string CheckStroke(IntPtr hwnd, string outPath)
     {
+        return CheckStroke(hwnd, outPath, true);
+    }
+
+    // maximize=false draws in the window's current place, so a capture of the
+    // same client area shows the stroke where the check looks for it.
+    public static string CheckStroke(IntPtr hwnd, string outPath, bool maximize)
+    {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         SetThreadExecutionState(0x80000000u | 0x2u | 0x1u);
         log = new StringBuilder();
         log.AppendFormat("# frequency={0}\n", Stopwatch.Frequency);
         log.Append("qpc,phase,flags,x,y,pressure,tilt_x,tilt_y,ok,error\n");
-        ShowWindow(hwnd, SW_MAXIMIZE);
+        if (maximize) ShowWindow(hwnd, SW_MAXIMIZE);
         SetForegroundWindow(hwnd);
         Thread.Sleep(500);
         string foreground = EnsureForeground(hwnd);

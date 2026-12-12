@@ -192,12 +192,24 @@ class WaylandCheck(Extension):
                       self.drag_press, self.drag_1, self.drag_2, self.drag_3, self.drag_release,
                       self.background, self.background_result,
                       self.resize, self.resize_hidden, self.resize_show,
-                      self.menu_ready, self.menu_result, self.done]
+                      self.menu_ready, self.menu_result,
+                      self.input_canvas_setup, self.input_canvas_result,
+                      self.input_docker_setup, self.input_docker_result,
+                      self.input_titlebar_setup, self.input_titlebar_result,
+                      self.input_outside_setup, self.input_outside_result,
+                      self.input_switch_setup, self.input_switch_result,
+                      self.input_esc_setup, self.input_esc_result,
+                      self.input_brushkey_setup, self.input_brushkey_result,
+                      self.input_close_pen_setup, self.input_close_pen_result,
+                      self.input_brush_setup, self.input_brush_result,
+                      self.input_panel_setup, self.input_panel_result,
+                      self.done]
         self.recorder = TabletRecorder()
         self.drag_start = None
         self.drag_bar_before = None
         self.background_bar_before = None
         self.menu_point = None
+        self.brush_before = None
         self.restore_actions = []
 
     def setup(self):
@@ -289,6 +301,15 @@ class WaylandCheck(Extension):
         return [int(round((top_left.x() - origin.x()) * ratio)),
                 int(round((top_left.y() - origin.y()) * ratio)),
                 int(round(widget.width() * ratio)), int(round(widget.height() * ratio))]
+
+    def screen_point(self, widget, point=None):
+        """A widget point in the physical screen pixels SendInput takes."""
+        main = self.main_window()
+        ratio = main.devicePixelRatio() if main is not None else 1.0
+        if point is None:
+            point = widget.rect().center()
+        global_point = widget.mapToGlobal(point)
+        return [int(round(global_point.x() * ratio)), int(round(global_point.y() * ratio))]
 
     def tablet(self):
         # A filter on the application sees every tablet event; an event a
@@ -617,6 +638,155 @@ class WaylandCheck(Extension):
         self.pump(500)
         self.write("bar_shown", found=True, bar=rect(bar),
                    same=rect(bar) == getattr(self, "bar_hidden_rect", None))
+
+    def input_ready(self, name, main, action, point=None, open_palette=True, **values):
+        """Writes a setup state that records where the runner sends real input.
+
+        The palette is opened first, so every operation starts from the state
+        the check compares: the popup palette over the canvas.
+        """
+        palette = find_widget(main, "KisPopupPalette")
+        if open_palette:
+            palette, _ = self.ensure_palette(main)
+        elif palette is not None:
+            palette.hide()
+            self.pump(200)
+            palette = find_widget(main, "KisPopupPalette")
+        values.update({"action": action, "point": point,
+                       "palette": bool(palette and palette.isVisible())})
+        self.write(name + "_setup", **values)
+
+    def input_result(self, name, main, pen=False, **values):
+        palette = find_widget(main, "KisPopupPalette")
+        values.update({"palette": bool(palette and palette.isVisible()), "pen": pen})
+        self.write(name + "_result", **values)
+
+    def input_canvas_setup(self):
+        main = self.first_window()
+        canvas = self.canvas_widget(main)
+        point = self.screen_point(canvas, canvas.rect().center()) if canvas is not None else None
+        self.input_ready("input_canvas", main, "left_click", point)
+
+    def input_canvas_result(self):
+        self.input_result("input_canvas", self.first_window(), pen=True)
+
+    def input_docker_setup(self):
+        main = self.first_window()
+        dock = None
+        if main is not None:
+            dockers = [dock for dock in Krita.instance().activeWindow().dockers()
+                       if dock.objectName() == "KisLayerBox"]
+            dock = dockers[0] if dockers else None
+        point = self.screen_point(dock) if dock is not None else None
+        self.input_ready("input_docker", main, "left_click", point, found=dock is not None)
+
+    def input_docker_result(self):
+        self.input_result("input_docker", self.first_window(), pen=True)
+
+    def input_titlebar_setup(self):
+        main = self.first_window()
+        point = None
+        if main is not None:
+            point = self.screen_point(main, QPoint(main.width() // 2, -12))
+        self.input_ready("input_titlebar", main, "left_click", point)
+
+    def input_titlebar_result(self):
+        self.input_result("input_titlebar", self.first_window(), pen=True)
+
+    def input_outside_setup(self):
+        main = self.first_window()
+        canvas = self.canvas_widget(main)
+        point = self.screen_point(canvas, QPoint(canvas.width() // 2, 20)) if canvas is not None else None
+        self.input_ready("input_outside", main, "right_click", point)
+
+    def input_outside_result(self):
+        self.input_result("input_outside", self.first_window(), pen=True)
+
+    def input_switch_setup(self):
+        self.input_ready("input_switch", self.first_window(), "switch_app")
+
+    def input_switch_result(self):
+        self.input_result("input_switch", self.first_window(), pen=True)
+
+    def input_esc_setup(self):
+        self.input_ready("input_esc", self.first_window(), "esc_pen")
+
+    def input_esc_result(self):
+        self.input_result("input_esc", self.first_window())
+
+    def input_brushkey_setup(self):
+        self.input_ready("input_brushkey", self.first_window(), "key", key=0x42)
+
+    def input_brushkey_result(self):
+        self.input_result("input_brushkey", self.first_window(), pen=True)
+
+    def input_close_pen_setup(self):
+        main = self.first_window()
+        canvas = self.canvas_widget(main)
+        point = self.screen_point(canvas, QPoint(40, 40)) if canvas is not None else None
+        self.input_ready("input_close_pen", main, "click_pen", point)
+
+    def input_close_pen_result(self):
+        self.input_result("input_close_pen", self.first_window())
+
+    def active_preset(self):
+        window = Krita.instance().activeWindow()
+        views = window.views() if window is not None else []
+        preset = views[0].currentBrushPreset() if views else None
+        return preset.name() if preset is not None else None
+
+    def input_brush_setup(self):
+        main = self.first_window()
+        palette, _ = self.ensure_palette(main)
+        points = []
+        if palette is not None and main is not None:
+            ratio = main.devicePixelRatio()
+            top_left = palette.mapToGlobal(QPoint(0, 0))
+            side = palette.width()
+            cx = top_left.x() + side / 2.0
+            cy = top_left.y() + side / 2.0
+            # The favorite brushes sit on a ring around the colour selector.
+            # Four points on its upper half avoid the rotation knob at the top.
+            for dx, dy in ((-0.205, -0.281), (0.205, -0.281),
+                           (0.281, -0.205), (-0.281, -0.205)):
+                points.append([int(round((cx + dx * side) * ratio)),
+                               int(round((cy + dy * side) * ratio))])
+        self.brush_before = self.active_preset()
+        self.input_ready("input_brush", main, "brush_slots", None,
+                         points=points, preset_before=self.brush_before)
+
+    def input_brush_result(self):
+        after = self.active_preset()
+        self.input_result("input_brush", self.first_window(),
+                          preset_after=after,
+                          changed=bool(after is not None and after != self.brush_before))
+
+    def selection_present(self):
+        document = Krita.instance().activeDocument()
+        if document is None:
+            return None
+        return document.selection() is not None
+
+    def input_panel_setup(self):
+        main = self.first_window()
+        document = Krita.instance().activeDocument()
+        if document is None and Krita.instance().documents():
+            document = Krita.instance().documents()[0]
+        if document is not None:
+            width, height = document.width(), document.height()
+            selection = Selection()
+            selection.select(width // 4, height // 4, width // 2, height // 2, 255)
+            document.setSelection(selection)
+        self.pump(1200)
+        button = find_overlay_part(main, "select-clear") if main is not None else None
+        point = self.screen_point(button) if button is not None else None
+        self.input_ready("input_panel", main, "left_click", point,
+                         open_palette=False, found=button is not None,
+                         has_selection_before=self.selection_present())
+
+    def input_panel_result(self):
+        self.input_result("input_panel", self.first_window(),
+                          has_selection_after=self.selection_present())
 
     def drag_press(self):
         main = self.first_window()

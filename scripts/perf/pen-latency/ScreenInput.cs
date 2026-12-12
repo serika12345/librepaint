@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Sends real mouse and keyboard input at screen coordinates through SendInput,
+// for the Windows checks that need the input to travel the window manager's
+// path (the popup palette, the selection actions panel and the main window).
+// The coordinates are physical screen pixels, so the caller converts Qt's
+// device-independent coordinates with the window's devicePixelRatio.
+//
+// Compiled at run time by Windows PowerShell 5.1 (C# 5), see
+// ui-check-windows.ps1 and run-surface.ps1. Only the target application's
+// window receives the input; the check holds the Surface lock while it runs.
+
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+public static class ScreenInput
+{
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT
+    {
+        public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time;
+        public IntPtr dwExtraInfo;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT
+    {
+        public ushort wVk; public ushort wScan; public uint dwFlags; public uint time;
+        public IntPtr dwExtraInfo;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct HARDWAREINPUT
+    {
+        public uint uMsg; public ushort wParamL; public ushort wParamH;
+    }
+    [StructLayout(LayoutKind.Explicit)] struct INPUTUNION
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+        [FieldOffset(0)] public HARDWAREINPUT hi;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct INPUT
+    {
+        public uint type; public INPUTUNION u;
+    }
+
+    [DllImport("user32.dll")] static extern uint SendInput(uint count, INPUT[] inputs, int size);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern bool SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr param);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int count);
+
+    delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr param);
+
+    static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
+    const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1;
+    const uint MOUSEEVENTF_MOVE = 0x0001u, MOUSEEVENTF_LEFTDOWN = 0x0002u,
+               MOUSEEVENTF_LEFTUP = 0x0004u, MOUSEEVENTF_RIGHTDOWN = 0x0008u,
+               MOUSEEVENTF_RIGHTUP = 0x0010u, MOUSEEVENTF_ABSOLUTE = 0x8000u,
+               MOUSEEVENTF_VIRTUALDESK = 0x4000u;
+    const uint KEYEVENTF_KEYUP = 0x0002u;
+    const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77,
+              SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
+
+    static void CheckDpi()
+    {
+        try { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+        catch { }
+    }
+
+    static uint Send(INPUT[] inputs)
+    {
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    static INPUT Mouse(uint flags, int dx, int dy)
+    {
+        INPUT input = new INPUT();
+        input.type = INPUT_MOUSE;
+        input.u.mi.dx = dx;
+        input.u.mi.dy = dy;
+        input.u.mi.dwFlags = flags;
+        return input;
+    }
+
+    static INPUT KeyInput(ushort key, bool up)
+    {
+        INPUT input = new INPUT();
+        input.type = INPUT_KEYBOARD;
+        input.u.ki.wVk = key;
+        input.u.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0u;
+        return input;
+    }
+
+    // Moves the pointer to a physical screen pixel. SendInput takes the point
+    // in 0..65535 across the virtual desktop.
+    public static string MoveTo(int x, int y)
+    {
+        CheckDpi();
+        int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int width = GetSystemMetrics(SM_CXVIRTUALSCREEN), height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        if (width <= 1) width = GetSystemMetrics(0);
+        if (height <= 1) height = GetSystemMetrics(1);
+        int nx = (int)Math.Round((x - left) * 65535.0 / Math.Max(1, width - 1));
+        int ny = (int)Math.Round((y - top) * 65535.0 / Math.Max(1, height - 1));
+        uint sent = Send(new INPUT[] {
+            Mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny)
+        });
+        Thread.Sleep(60);
+        return "sent=" + sent;
+    }
+
+    static string Press(int x, int y, uint downFlag, uint upFlag)
+    {
+        string moved = MoveTo(x, y);
+        uint down = Send(new INPUT[] { Mouse(downFlag, 0, 0) });
+        Thread.Sleep(40);
+        uint up = Send(new INPUT[] { Mouse(upFlag, 0, 0) });
+        Thread.Sleep(80);
+        return moved + " down=" + down + " up=" + up;
+    }
+
+    public static string Click(int x, int y)
+    {
+        return Press(x, y, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP);
+    }
+
+    public static string RightClick(int x, int y)
+    {
+        return Press(x, y, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP);
+    }
+
+    public static string Key(ushort key)
+    {
+        CheckDpi();
+        uint sent = Send(new INPUT[] { KeyInput(key, false), KeyInput(key, true) });
+        Thread.Sleep(80);
+        return "sent=" + sent;
+    }
+
+    public static string Hotkey(ushort modifier, ushort key)
+    {
+        CheckDpi();
+        uint sent = Send(new INPUT[] {
+            KeyInput(modifier, false), KeyInput(key, false), KeyInput(key, true), KeyInput(modifier, true)
+        });
+        Thread.Sleep(80);
+        return "sent=" + sent;
+    }
+
+    // Switches to the previous application and back, so the check records
+    // whether the popup palette survives losing and regaining focus.
+    public static string SwitchApplication()
+    {
+        const ushort VK_ALT = 0x12, VK_TAB = 0x09;
+        string first = Hotkey(VK_ALT, VK_TAB);
+        Thread.Sleep(900);
+        string second = Hotkey(VK_ALT, VK_TAB);
+        Thread.Sleep(900);
+        return first + " " + second;
+    }
+
+    // Lists the visible top-level windows of the process except the main
+    // window, so a check can tell whether the selection panel is its own
+    // window (the tool-window mode) and whether such a window appeared.
+    public static string VisibleWindows(uint processId, IntPtr main)
+    {
+        CheckDpi();
+        StringBuilder list = new StringBuilder();
+        int count = 0;
+        EnumWindowsProc callback = delegate(IntPtr hwnd, IntPtr param)
+        {
+            uint owner = 0;
+            GetWindowThreadProcessId(hwnd, out owner);
+            if (owner != processId || hwnd == main || !IsWindowVisible(hwnd)) return true;
+            RECT rect;
+            if (!GetWindowRect(hwnd, out rect)) return true;
+            int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+            if (width <= 0 || height <= 0) return true;
+            StringBuilder name = new StringBuilder(256);
+            GetClassNameW(hwnd, name, name.Capacity);
+            list.AppendFormat("0x{0:X}|{1}|{2}x{3};", hwnd.ToInt64(), name.ToString(), width, height);
+            count++;
+            return true;
+        };
+        EnumWindows(callback, IntPtr.Zero);
+        return "count=" + count + " windows=" + list.ToString();
+    }
+}

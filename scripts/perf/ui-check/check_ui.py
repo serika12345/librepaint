@@ -66,6 +66,9 @@ MIN_ROTATION_DIFFERENCE = 0.20
 PALETTE_ROTATION_STATE = "rotation"
 OVERLAY_REFERENCE = {"popup": "docker", "palette": "docker", "selection_bar": "docker"}
 CANVAS_RECEIVERS = ("KisOpenGLCanvas2", "KisOpenGLChildWindowCanvas", "KisQPainterCanvas")
+OPERATIONS = ("input_canvas", "input_docker", "input_titlebar", "input_outside",
+              "input_switch", "input_esc", "input_brushkey", "input_close_pen")
+INK_PIXELS = 20
 
 
 def read_png(path):
@@ -593,6 +596,94 @@ def compare_components(root_a, states_a, root_b, states_b):
     return results
 
 
+def operation_ink(root, states, name):
+    """Differing pixels along the stroke's left end between setup and result.
+
+    The stroke crosses the left sixth of the client width, away from the popup
+    palette, so a palette that closes does not count as ink.
+    """
+    by_state = {entry["state"]: entry for entry in states}
+    setup = by_state.get(name + "_setup")
+    if setup is None or by_state.get(name + "_result") is None:
+        return None
+    try:
+        first = read_png(os.path.join(root, name + "_setup.png"))
+        second = read_png(os.path.join(root, name + "_result.png"))
+    except (OSError, ValueError):
+        return None
+    width, height = first[0], first[1]
+    rect = [0.20 * width, 0.47 * height, 0.06 * width, 0.06 * height]
+    return count_different_pixels(second, first, rect, PIXEL_DIFFERENCE)
+
+
+def judge_operations(root, states):
+    """Check that every input operation was set up, ran, and left ink."""
+    by_state = {entry["state"]: entry for entry in states}
+    results = []
+    for name in OPERATIONS:
+        setup, result = by_state.get(name + "_setup"), by_state.get(name + "_result")
+        palette = bool(setup and setup.get("palette") and
+                       result and result.get("palette") is not None)
+        ink = operation_ink(root, states, name)
+        results.append((name + " palette",
+                        palette,
+                        "before %s, after %s" % (
+                            setup and setup.get("palette"), result and result.get("palette"))))
+        results.append((name + " ink", ink is not None and ink >= INK_PIXELS,
+                        "differing pixels %s" % ink))
+    brush_setup, brush = by_state.get("input_brush_setup"), by_state.get("input_brush_result")
+    results.append(("brush selection",
+                    bool(brush_setup and brush_setup.get("preset_before") and
+                         brush and brush.get("changed")),
+                    "before %s, after %s, changed %s" % (
+                        brush_setup and brush_setup.get("preset_before"),
+                        brush and brush.get("preset_after"), brush and brush.get("changed"))))
+    panel_setup, panel = by_state.get("input_panel_setup"), by_state.get("input_panel_result")
+    results.append(("panel button",
+                    bool(panel_setup and panel_setup.get("found") and
+                         panel_setup.get("has_selection_before") and
+                         panel and panel.get("has_selection_after") is False),
+                    "found %s, selection %s -> %s" % (
+                        panel_setup and panel_setup.get("found"),
+                        panel_setup and panel_setup.get("has_selection_before"),
+                        panel and panel.get("has_selection_after"))))
+    return results
+
+
+def compare_operations(root_a, states_a, root_b, states_b):
+    """Compare the input operations of two runs, one operation at a time."""
+    by_a = {entry["state"]: entry for entry in states_a}
+    by_b = {entry["state"]: entry for entry in states_b}
+    results = []
+    for name in OPERATIONS:
+        palette_a = (by_a.get(name + "_result") or {}).get("palette")
+        palette_b = (by_b.get(name + "_result") or {}).get("palette")
+        results.append((name + " palette matches",
+                        palette_a is not None and palette_a == palette_b,
+                        "a %s, b %s" % (palette_a, palette_b)))
+        ink_a, ink_b = operation_ink(root_a, states_a, name), operation_ink(root_b, states_b, name)
+        drawn_a = ink_a is not None and ink_a >= INK_PIXELS
+        drawn_b = ink_b is not None and ink_b >= INK_PIXELS
+        results.append((name + " ink matches",
+                        ink_a is not None and ink_b is not None and drawn_a == drawn_b,
+                        "a %s, b %s" % (ink_a, ink_b)))
+    brush_a, brush_b = by_a.get("input_brush_result") or {}, by_b.get("input_brush_result") or {}
+    results.append(("brush selection matches",
+                    brush_a.get("changed") is not None and
+                    brush_a.get("changed") == brush_b.get("changed") and
+                    brush_a.get("preset_after") == brush_b.get("preset_after"),
+                    "a %s/%s, b %s/%s" % (brush_a.get("preset_after"), brush_a.get("changed"),
+                                          brush_b.get("preset_after"), brush_b.get("changed"))))
+    panel_a = by_a.get("input_panel_result") or {}
+    panel_b = by_b.get("input_panel_result") or {}
+    results.append(("panel button matches",
+                    panel_a.get("has_selection_after") is not None and
+                    panel_a.get("has_selection_after") == panel_b.get("has_selection_after"),
+                    "a %s, b %s" % (panel_a.get("has_selection_after"),
+                                    panel_b.get("has_selection_after"))))
+    return results
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("states")
@@ -602,23 +693,32 @@ def main(argv):
                         help="compare every interactive control with another run's states.jsonl")
     parser.add_argument("--components", metavar="BEFORE_STATES",
                         help="compare the palette and selection bar pixels with a run before the change")
+    parser.add_argument("--operations", metavar="OTHER_STATES",
+                        help="compare the input operations with another mode's run")
     args = parser.parse_args(argv)
     with open(args.states) as stream:
         states = [json.loads(line) for line in stream if line.strip()]
+    root = os.path.dirname(os.path.abspath(args.states))
     results = judge(states, args.platform,
-                    collect_samples(os.path.dirname(os.path.abspath(args.states)), states),
+                    collect_samples(root, states),
                     pen=not args.no_pen)
+    results.extend(judge_operations(root, states))
     if args.compare:
         with open(args.compare) as stream:
             other_states = [json.loads(line) for line in stream if line.strip()]
         results.extend(compare_controls(os.path.dirname(os.path.abspath(args.compare)), other_states,
-                                        os.path.dirname(os.path.abspath(args.states)), states))
+                                        root, states))
     if args.components:
         with open(args.components) as stream:
             before_states = [json.loads(line) for line in stream if line.strip()]
         results.extend(compare_components(os.path.dirname(os.path.abspath(args.components)),
                                           before_states,
-                                          os.path.dirname(os.path.abspath(args.states)), states))
+                                          root, states))
+    if args.operations:
+        with open(args.operations) as stream:
+            other_states = [json.loads(line) for line in stream if line.strip()]
+        results.extend(compare_operations(os.path.dirname(os.path.abspath(args.operations)),
+                                          other_states, root, states))
     for name, ok, detail in results:
         print("%s %s %s" % ("ok  " if ok else "FAIL", name, detail))
     return 0 if all(ok for _, ok, _ in results) else 1

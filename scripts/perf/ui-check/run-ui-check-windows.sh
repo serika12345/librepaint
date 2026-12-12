@@ -47,7 +47,7 @@ PY
 echo "status: cleaning $remote"
 ssh "$host" "New-Item -ItemType Directory -Force $remote | Out-Null; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $remote/waylandcheck, $remote/ui-check-request.json; Remove-Item -Force -ErrorAction SilentlyContinue $remote/status.txt; Get-Process LibrePaint -ErrorAction SilentlyContinue | Where-Object { \$_.Path -like '*\pen-latency\*' } | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0"
 scp -q "$pen/run-surface.ps1" "$here/ui-check-windows.ps1" "$here/WindowCapture.cs" "$pen/PenInject.cs" \
-  "$here/kritapykrita_waylandcheck.desktop" "$host:$remote/"
+  "$pen/ScreenInput.cs" "$here/kritapykrita_waylandcheck.desktop" "$host:$remote/"
 scp -q -r "$here/waylandcheck" "$host:$remote/"
 scp -q "$work/canvas.png" "$host:$remote/ui-check-canvas.png"
 scp -q "$work/request.json" "$host:$remote/ui-check-request.json"

@@ -184,8 +184,39 @@ try {
     Set-KritarcGroupKey 'python' 'enable_waylandcheck' 'true'
     Install-Plugin
 
+    Add-Type -Path (Join-Path $here 'ScreenInput.cs')
     Add-Type -Path (Join-Path $here 'PenInject.cs')
     Add-Type -Path (Join-Path $here 'WindowCapture.cs') -ReferencedAssemblies System.Drawing
+
+    function Invoke-InputAction($entry, [IntPtr]$handle, [string]$out) {
+        $action = [string]$entry.action
+        if (-not $action) { return }
+        $point = @($entry.point)
+        $result = ''
+        switch ($action) {
+            'left_click' { $result = [ScreenInput]::Click([int]$point[0], [int]$point[1]) }
+            'right_click' { $result = [ScreenInput]::RightClick([int]$point[0], [int]$point[1]) }
+            'key' { $result = [ScreenInput]::Key([uint16]$entry.key) }
+            'switch_app' { $result = [ScreenInput]::SwitchApplication() }
+            'brush_slots' {
+                foreach ($slot in @($entry.points)) {
+                    $result += [ScreenInput]::Click([int]$slot[0], [int]$slot[1]) + ' '
+                    Start-Sleep -Milliseconds 250
+                }
+            }
+            'esc_pen' {
+                $result = [ScreenInput]::Key(0x1B)
+                Start-Sleep -Milliseconds 150
+                $result += ' ' + [PenInject]::CheckStroke($handle, (Join-Path $out ('pen-' + $entry.state + '.csv')), $false)
+            }
+            'click_pen' {
+                $result = [ScreenInput]::Click([int]$point[0], [int]$point[1])
+                Start-Sleep -Milliseconds 150
+                $result += ' ' + [PenInject]::CheckStroke($handle, (Join-Path $out ('pen-' + $entry.state + '.csv')), $false)
+            }
+        }
+        Log ('input ' + $entry.state + '=' + $action + ' ' + $result)
+    }
 
     Get-Process LibrePaint -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -like '*\pen-latency\*' } |
@@ -238,12 +269,29 @@ try {
                 Log ('pen=' + $stroke)
                 continue
             }
-            $image = Join-Path $out ($state + '.png')
             # The application maximizes the window while it loads the
             # document, which happens after the main window appears. Put the
             # client area back inside the work area whenever that changed.
             $placement = [WindowCapture]::EnsureInsideWorkArea($handle)
             if ($placement -ne 'inside') { Log ('placement ' + $state + '=' + $placement) }
+            $image = Join-Path $out ($state + '.png')
+            if ($state -like '*_setup') {
+                # A setup state is the picture before the operation; the real
+                # input goes to the window after the picture is taken, so the
+                # result state can show what the operation did.
+                $captureError = [WindowCapture]::Save($handle, $image)
+                if ($captureError) { Log ('image ' + $state + '=failed: ' + $captureError) }
+                else { Log ('image ' + $state + '=saved') }
+                Invoke-InputAction $entry $handle $out
+                continue
+            }
+            if ($entry.pen) {
+                # A stroke after the operation shows whether the canvas still
+                # takes ink. The window stays placed: CheckStroke($false) does
+                # not maximize, so the stroke sits where the capture looks.
+                $stroke = [PenInject]::CheckStroke($handle, (Join-Path $out ('pen-' + $state + '.csv')), $false)
+                Log ('pen ' + $state + '=' + $stroke)
+            }
             $captureError = [WindowCapture]::Save($handle, $image)
             if ($captureError) { Log ('image ' + $state + '=failed: ' + $captureError) }
             else { Log ('image ' + $state + '=saved') }

@@ -219,6 +219,90 @@ public static class WindowCapture
         }
     }
 
+    // Compares two images of the same window and returns the share of pixels
+    // that changed, the size of the changed rectangle and its density. The
+    // selection panel is a wide, solid bar, so it changes a dense rectangle;
+    // the selection outline changes a thin one.
+    public static string MeasureChange(string first, string second, int threshold)
+    {
+        try
+        {
+            using (Bitmap before = new Bitmap(first))
+            using (Bitmap after = new Bitmap(second))
+            {
+                if (before.Width != after.Width || before.Height != after.Height)
+                    return "size differs: " + before.Width + "x" + before.Height + " and " +
+                           after.Width + "x" + after.Height;
+                int width = before.Width, height = before.Height;
+                int different = 0, left = width, top = height, right = -1, bottom = -1;
+                int step = 2;
+                for (int y = 0; y < height; y += step)
+                {
+                    for (int x = 0; x < width; x += step)
+                    {
+                        Color a = before.GetPixel(x, y), b = after.GetPixel(x, y);
+                        int delta = Math.Max(Math.Abs(a.R - b.R),
+                                             Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B)));
+                        if (delta <= threshold) continue;
+                        different++;
+                        if (x < left) left = x;
+                        if (x > right) right = x;
+                        if (y < top) top = y;
+                        if (y > bottom) bottom = y;
+                    }
+                }
+                if (different == 0) return "count=0 width=0 height=0 density=0 image=" + width + "x" + height;
+                int boxWidth = right - left + 1, boxHeight = bottom - top + 1;
+                double density = different / (double)(boxWidth * boxHeight);
+                return string.Format(
+                    "count={0} width={1} height={2} density={3:F3} image={4}x{5}",
+                    different, boxWidth, boxHeight, density, width, height);
+            }
+        }
+        catch (Exception error)
+        {
+            return "failed: " + error.GetType().Name + ": " + error.Message;
+        }
+    }
+
+    // True when a measured change is a dense, wide bar on the window, which is
+    // what the selection actions panel paints. A selection outline alone is
+    // thin, so its density stays near zero.
+    public static bool ChangeIsPanel(string measure)
+    {
+        if (string.IsNullOrEmpty(measure) || measure.StartsWith("failed") || measure.StartsWith("size differs"))
+            return false;
+        int count = Field(measure, "count"), width = Field(measure, "width"),
+            height = Field(measure, "height"), imageWidth = 0, imageHeight = 0;
+        double density = 0.0;
+        foreach (string field in measure.Split(' '))
+        {
+            int equals = field.IndexOf('=');
+            if (equals < 0) continue;
+            string name = field.Substring(0, equals), value = field.Substring(equals + 1);
+            if (name == "density") double.TryParse(value, out density);
+            if (name == "image")
+            {
+                string[] parts = value.Split('x');
+                if (parts.Length == 2) { int.TryParse(parts[0], out imageWidth); int.TryParse(parts[1], out imageHeight); }
+            }
+        }
+        return count > 0 && imageWidth > 0 && imageHeight > 0 &&
+               density >= 0.20 && width >= 0.10 * imageWidth && height >= 0.02 * imageHeight;
+    }
+
+    static int Field(string measure, string name)
+    {
+        foreach (string field in measure.Split(' '))
+        {
+            int equals = field.IndexOf('=');
+            if (equals < 0 || field.Substring(0, equals) != name) continue;
+            int value;
+            return int.TryParse(field.Substring(equals + 1), out value) ? value : 0;
+        }
+        return 0;
+    }
+
     // Saves the client area to path and returns "" on success or the reason
     // the image could not be written.
     public static string Save(IntPtr hwnd, string path)

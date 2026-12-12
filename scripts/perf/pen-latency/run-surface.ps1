@@ -1164,6 +1164,8 @@ try {
         if ($process.ExitCode -ne 0) { throw "windows_capture failed: $(Get-Content (Join-Path $dir 'capture.err') -Raw)" }
     }
     Add-Type -Path (Join-Path $here 'PenInject.cs')
+    Add-Type -Path (Join-Path $here 'ScreenInput.cs')
+    Add-Type -Path (Join-Path $here 'WindowCapture.cs') -ReferencedAssemblies System.Drawing
     if ($target -eq 'PenProbe') {
         Add-Type -Path (Join-Path $here 'PenProbe.cs') -ReferencedAssemblies System.Windows.Forms, System.Drawing
     }
@@ -1418,6 +1420,36 @@ try {
 
             Start-Sleep -Seconds $settle
             Write-LaunchFacts $dir 'capture' $app
+            if ($request.selection) {
+                # Create a selection with Ctrl+A and require the selection
+                # actions panel to appear before the pen measurement, so the
+                # run measures the panel over the canvas. The capture holds
+                # only the application window; WindowCapture refuses an image
+                # when another process's window covers it.
+                $selectionBefore = Join-Path $dir 'selection-before.png'
+                $selectionAfter = Join-Path $dir 'selection-after.png'
+                [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
+                $firstError = [WindowCapture]::Save($hwnd, $selectionBefore)
+                if ($firstError) { throw "the selection check could not capture before the selection: $firstError" }
+                $windowsBefore = [ScreenInput]::VisibleWindows([uint32]$app.Id, $hwnd)
+                $selectionSent = [ScreenInput]::Hotkey(0x11, 0x41)
+                Start-Sleep -Milliseconds 1200
+                $windowsAfter = [ScreenInput]::VisibleWindows([uint32]$app.Id, $hwnd)
+                [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
+                $secondError = [WindowCapture]::Save($hwnd, $selectionAfter)
+                if ($secondError) { throw "the selection check could not capture after the selection: $secondError" }
+                $change = [WindowCapture]::MeasureChange($selectionBefore, $selectionAfter, 16)
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("selection_sent=" + $selectionSent),
+                    ("selection_windows_before=" + $windowsBefore),
+                    ("selection_windows_after=" + $windowsAfter),
+                    ("selection_change=" + $change)
+                )
+                Log ("selection panel: " + $change)
+                if (-not [WindowCapture]::ChangeIsPanel($change)) {
+                    throw "the selection panel did not appear: " + $change
+                }
+            }
             if ($displayCheck) { Invoke-DisplayCheck $dir $app ([string]$displayCheck.image) }
             elseif ($capture) {
                 # The capture tool injects the pointer itself (it replays the
