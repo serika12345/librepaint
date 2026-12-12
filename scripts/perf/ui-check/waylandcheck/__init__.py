@@ -99,13 +99,23 @@ def zoom_text(main):
 
 
 def find_widget(root, class_name):
-    """Return the first widget of the given C++ class below root, or None."""
-    if root is None:
-        return None
-    for widget in [root] + root.findChildren(QWidget):
-        if widget.metaObject().className() == class_name:
+    """Return the first widget of the given C++ class below root, or None.
+
+    An overlay in the tool-window mode owns its parts, and the popup palette
+    is a window of its own, so a widget that is not below root is searched for
+    among all widgets of the application. A visible widget comes first: a
+    hidden copy can belong to a second main window that the check hides.
+    """
+    if root is not None:
+        for widget in [root] + root.findChildren(QWidget):
+            if widget.metaObject().className() == class_name:
+                return widget
+    candidates = [widget for widget in QApplication.allWidgets()
+                  if widget.metaObject().className() == class_name]
+    for widget in candidates:
+        if widget.isVisible():
             return widget
-    return None
+    return candidates[0] if candidates else None
 
 
 def overlay_widgets(main):
@@ -444,10 +454,7 @@ class WaylandCheck(Extension):
     def palette(self):
         self.hide_extra_windows()
         main = self.first_window()
-        palette = find_widget(main, "KisPopupPalette")
-        canvas = palette.parentWidget() if palette is not None else None
-        if canvas is not None:
-            self.open_palette_at(canvas, canvas.rect().center())
+        palette, canvas = self.ensure_palette(main)
         main = self.first_window()
         self.write("palette", found=palette is not None,
                    visible=bool(palette and palette.isVisible()), rect=rect(palette),
