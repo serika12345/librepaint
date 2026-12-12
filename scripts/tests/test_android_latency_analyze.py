@@ -577,6 +577,81 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertAlmostEqual(sample["row_fraction"], 0.5)
         self.assertAlmostEqual(sample["input_to_scan"], 29.166666, places=4)
 
+    def test_librepaint_front_buffer_finish_builds_the_scan_sample(self):
+        directory = os.path.join(self.temp.name, "run-18")
+        rows = [
+            (90 * MS, "stroke_begin", 0, 0, 7),
+            (101 * MS, "android_ink_input", 100, 100, 100 * MS),
+            (102 * MS, "paintgl_begin", 1752, 2800, 0),
+            (110 * MS, "android_front_buffer_finish", 100, 1400, 0),
+            (120 * MS, "android_vsync", 125 * MS, 0, 0),
+            (121 * MS, "android_vsync", 133.333 * MS, 0, 0),
+            (200 * MS, "qt_event", 4, 0, 0),
+        ]
+        # LibrePaint records the round with its target name, so the finish
+        # mark alone identifies the front-buffer path.
+        write_run(directory, rows, meta(condition="librepaint"))
+        run = analyze_latency.load_run(directory)
+        self.assertEqual(run["front_finishes"], [110 * MS])
+        run["composition_method"] = "overlay"
+        run["vsync_period_ms"] = 1000.0 / 120.0
+        run["display_frames"] = [
+            {"present_ns": 126 * MS, "duration_ns": int(1000.0 / 120.0 * MS),
+             "gpu_composition": 0},
+            {"present_ns": 134 * MS, "duration_ns": int(1000.0 / 120.0 * MS),
+             "gpu_composition": 0},
+        ]
+        samples = analyze_latency.front_buffer_samples(run)
+        self.assertEqual(len(samples), 1)
+        self.assertAlmostEqual(samples[0]["input_to_gpu_finish"], 10.0)
+        self.assertAlmostEqual(samples[0]["input_to_scan"], 29.166666, places=4)
+
+    def test_guard_accepts_a_librepaint_front_buffer_round_without_present_times(self):
+        directory = os.path.join(self.temp.name, "run-19")
+        rows = [(90 * MS, "stroke_begin", 0, 0, 7)]
+        for index in range(3):
+            kernel = 100 + index * 20
+            delivery = kernel + 10
+            rows += [
+                (delivery * MS, "android_ink_input", 100, 100, kernel * MS),
+                ((delivery + 1) * MS, "stroke_paint", 0, 0, 0),
+                ((delivery + 2) * MS, "projection_update", 0, 0, 0),
+                ((delivery + 3) * MS, "paintgl_begin", 1752, 2800, 0),
+                ((delivery + 4) * MS, "android_front_buffer_finish", 100, 1400, 0),
+                ((delivery + 5) * MS, "android_vsync", (delivery + 7) * MS, 0, 0),
+                ((delivery + 6) * MS, "stroke_dab", 0, 0, 0),
+            ]
+        rows.append((400 * MS, "qt_event", 4, 0, 0))
+        write_run(directory, rows, meta(condition="librepaint"))
+        result = analyze_latency.guard_directory(directory)
+        self.assertTrue(result["ok"], result["reasons"])
+
+    def test_front_buffer_section_groups_the_librepaint_records(self):
+        directory = os.path.join(self.temp.name, "run-20")
+        rows = [
+            (90 * MS, "stroke_begin", 0, 0, 7),
+            (101 * MS, "android_ink_input", 100, 100, 100 * MS),
+            (102 * MS, "paintgl_begin", 1752, 2800, 0),
+            (110 * MS, "android_front_buffer_finish", 100, 1400, 0),
+            (120 * MS, "android_vsync", 125 * MS, 0, 0),
+            (121 * MS, "android_vsync", 133.333 * MS, 0, 0),
+            (200 * MS, "qt_event", 4, 0, 0),
+        ]
+        write_run(directory, rows, meta(condition="librepaint"))
+        run = analyze_latency.load_run(directory)
+        run["composition_method"] = "overlay"
+        run["vsync_period_ms"] = 1000.0 / 120.0
+        run["display_frames"] = [
+            {"present_ns": 126 * MS, "duration_ns": int(1000.0 / 120.0 * MS),
+             "gpu_composition": 0},
+        ]
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            analyze_latency.print_front_buffer([run])
+        text = buffer.getvalue()
+        self.assertIn("condition=librepaint", text)
+        self.assertIn("input_to_scan", text)
+
     def _front_buffer_scan_run(self, name, finishes, vsyncs):
         directory = os.path.join(self.temp.name, name)
         rows = [

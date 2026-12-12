@@ -319,6 +319,37 @@ def front_buffer_auto_refresh(directory):
     return "unavailable"
 
 
+FRONT_BUFFER_FINISH_MARKS = ("front_gpu_finish", "android_front_buffer_finish")
+
+
+def front_buffer_finish_events(events):
+    """Return the GPU finish marks of front-buffer frames, oldest first.
+
+    The reference app writes front_gpu_finish after the glFinish of a frame
+    drawn into the front buffer. LibrePaint writes android_front_buffer_finish
+    after the glFinish of the single front-buffer frame, so both marks name
+    the GPU completion of a frame drawn into the front buffer.
+    """
+    entries = []
+    for name in FRONT_BUFFER_FINISH_MARKS:
+        entries.extend(events.get(name, []))
+    entries.sort(key=lambda entry: entry[0])
+    return entries
+
+
+def is_front_buffer_run(run):
+    """Return whether the records show a front-buffer round.
+
+    A round belongs to the front-buffer path by what it recorded, not by the
+    target name: LibrePaint marks each contact frame with
+    android_front_buffer_finish, and the reference app's front-buffer target
+    keeps its declared condition.
+    """
+    if run["meta"].get("condition") == "front-buffer":
+        return True
+    return bool(front_buffer_finish_events(run["events"]))
+
+
 def find_trace_processor():
     """Return the trace_processor_shell path, or None when it is unavailable."""
     candidate = os.environ.get("TRACE_PROCESSOR", "")
@@ -525,7 +556,7 @@ def load_run(directory):
         "vsyncs": sorted(int(entry[1]) for entry in events.get("android_vsync", [])
                          if float(entry[1]) > 0),
         # The time after glFinish of each front-buffer frame.
-        "front_finishes": [entry[0] for entry in events.get("front_gpu_finish", [])],
+        "front_finishes": [entry[0] for entry in front_buffer_finish_events(events)],
     }
     run["swaps_by_frame"] = swaps_by_frame(run)
     run["sent_strokes"] = count_sent_strokes(os.path.join(directory, "strokes.json"))
@@ -1002,7 +1033,7 @@ def front_buffer_samples(run):
     spans = contact_spans(events)
     times = run["times"]
     paints = times.get("paintgl_begin", [])
-    finishes = events.get("front_gpu_finish", [])
+    finishes = front_buffer_finish_events(events)
     finish_times = [entry[0] for entry in finishes]
     inputs = events.get("android_ink_input", [])
     input_times = times.get("android_ink_input", [])
@@ -1088,9 +1119,9 @@ def print_front_buffer(runs, group_env=""):
     grouped = collections.OrderedDict()
     coverage = collections.OrderedDict()
     for run in runs:
-        group = run_group(run, group_env)
-        if group != "front-buffer":
+        if not is_front_buffer_run(run):
             continue
+        group = run_group(run, group_env)
         grouped.setdefault(group, []).extend(front_buffer_samples(run))
         frames = summarize_frames(run)
         entry = coverage.setdefault(
@@ -1118,15 +1149,20 @@ def print_front_buffer(runs, group_env=""):
                            for item in sorted(entry["auto_refresh"].items()))
         methods = collections.Counter(run.get("composition_method") or "unknown"
                                       for run in runs
-                                      if run_group(run, group_env) == group)
+                                      if is_front_buffer_run(run)
+                                      and run_group(run, group_env) == group)
         frames = sum(len(run.get("display_frames", [])) for run in runs
-                     if run_group(run, group_env) == group)
+                     if is_front_buffer_run(run)
+                     and run_group(run, group_env) == group)
         periods = [run.get("vsync_period_ms") for run in runs
-                   if run_group(run, group_env) == group
+                   if is_front_buffer_run(run)
+                   and run_group(run, group_env) == group
                    and run.get("vsync_period_ms")]
         method = ",".join("%s=%d" % item for item in sorted(methods.items()))
         period = statistics.median(periods) if periods else DISPLAY_PERIOD_MS
-        group_runs = [run for run in runs if run_group(run, group_env) == group]
+        group_runs = [run for run in runs
+                      if is_front_buffer_run(run)
+                      and run_group(run, group_env) == group]
         panels = [run.get("panel") for run in group_runs if run.get("panel")]
         panel = panels[0] if panels else None
         if panel:
@@ -1623,7 +1659,7 @@ def guard_run(run, logcat_text, package=""):
     """Judge one run. Return (metrics, reasons); an empty list of reasons passes."""
     reasons = []
     condition = run["meta"].get("condition", "")
-    front_buffer = condition == "front-buffer"
+    front_buffer = is_front_buffer_run(run)
     deadline_mode = condition == "swap-deadline"
     for pattern in ABORT_PATTERNS:
         for line in logcat_text.splitlines():
@@ -1683,7 +1719,10 @@ def guard_run(run, logcat_text, package=""):
     if frames["presented"] and not events.get("android_requested_present"):
         reasons.append("no requested present timestamps")
     if frames["presented"] == 0:
-        reasons.append("no display present times")
+        # The single-buffer contact path shows the canvas without a swap
+        # handoff, so a missing display present time is not a failure there.
+        if not front_buffer:
+            reasons.append("no display present times")
     elif not front_buffer and frames["frame_ids"] \
             and frames["presented"] < frames["frame_ids"] // 2:
         # Isolated swaps without a present time are frames the compositor
@@ -1708,7 +1747,7 @@ def guard_run(run, logcat_text, package=""):
         run_length = run_length + 1 if previous is not None and frame_id == previous + 1 else 1
         previous = frame_id
         longest_missing = max(longest_missing, run_length)
-    if longest_missing > 30:
+    if longest_missing > 30 and not front_buffer:
         reasons.append("present times missing for %d consecutive frames" % longest_missing)
 
     hover, hover_unmatched = match_hover(run)
