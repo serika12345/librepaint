@@ -369,6 +369,11 @@ start_app() {
     for item in "${slot_env[@]}"; do
         extras+=(--es "${item%%=*}" "${item#*=}")
     done
+    # A target line's KEY=VALUE extras apply to its own app, so the
+    # front-buffer default is recorded and passed with the target.
+    for item in "${active_extras[@]}"; do
+        extras+=(--es "${item%%=*}" "${item#*=}")
+    done
     "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" \
         "${extras[@]}" >/dev/null
     local loaded=0
