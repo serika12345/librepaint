@@ -197,6 +197,16 @@ kis_add_test(
 target_compile_definitions(KisCanvasSurfaceWindowContractTest PRIVATE
     LIBREPAINT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
+if(APPLE AND NOT IOS)
+    # The display timing of iOS and macOS reads a real CADisplayLink, so the
+    # host test needs the macOS window server underneath it.
+    kis_add_test(
+        KisAppleDisplayTimingContractTest.cpp
+        TEST_NAME KisAppleDisplayTimingContractTest
+        LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
+        )
+endif()
+
 kis_add_test(
     KisCanvasUpdatesCompressorContractTest.cpp
     ../canvas/kis_canvas_updates_compressor.cpp

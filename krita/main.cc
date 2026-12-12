@@ -895,6 +895,10 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     // first create the application so we can create a pixmap
     KisApplication app(key, argc, argv);
 
+    if (!QImageReader::supportedImageFormats().contains("svg")) {
+        qWarning() << "Icon SVG support missing";
+    }
+
 #ifdef Q_OS_WIN
     // Identify the GUI thread in the latency log so thread_cpu.csv can name
     // the thread that spends the application's CPU. The value is the Win32

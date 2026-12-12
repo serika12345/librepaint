@@ -45,6 +45,7 @@
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFramebufferObjectFormat>
 #include <QOpenGLPaintDevice>
+#include <QMoveEvent>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QSizeF>
@@ -752,6 +753,22 @@ void KisOpenGLChildWindowCanvas::hideEvent(QHideEvent *e)
 {
     QWidget::hideEvent(e);
     notifyDecorationsWindowMinimized(true);
+}
+
+void KisOpenGLChildWindowCanvas::moveEvent(QMoveEvent *e)
+{
+    QWidget::moveEvent(e);
+#ifdef Q_OS_MACOS
+    // The canvas viewport places this widget at its own origin. The window
+    // container makes the widget native, and macOS then positions that native
+    // window against the frame of the MDI subwindow instead of its content
+    // view, so Qt reports the widget at the subwindow frame margins (4x24
+    // logical pixels) below and right of the slot and the canvas lands below
+    // the QOpenGLWidget path. Restore the slot position; Qt does not move the
+    // native window back after the platform reports the shifted position.
+    if (parentWidget() && pos() != QPoint(0, 0))
+        move(0, 0);
+#endif
 }
 
 void KisOpenGLChildWindowCanvas::showEvent(QShowEvent *e)

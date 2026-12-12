@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+
+# SPDX-FileCopyrightText: 2026 LibrePaint contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Install an incremental macOS build and stage the Qt plugins it needs.
+
+The incremental build links the Qt frameworks from the Nix store, where the
+plugin trees live in separate store paths. ``cmake --install`` copies neither
+the plugins nor a ``qt.conf`` that points at them, so the installed
+application cannot load the SVG image format and icon engine plugins unless
+``QT_PLUGIN_PATH`` is set. This command installs the build tree, copies the Qt
+plugin trees referenced by the installed Mach-O files into
+``Contents/PlugIns``, and writes ``Contents/Resources/qt.conf`` for them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+MACH_O_MAGICS = frozenset(
+    {
+        b"\xca\xfe\xba\xbe",
+        b"\xbe\xba\xfe\xca",
+        b"\xca\xfe\xba\xbf",
+        b"\xbf\xba\xfe\xca",
+        b"\xce\xfa\xed\xfe",
+        b"\xcf\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xce",
+        b"\xfe\xed\xfa\xcf",
+    }
+)
+QT_PLUGIN_SUBDIR = Path("lib") / "qt-6" / "plugins"
+
+REQUIRED_PLUGINS = (
+    Path("imageformats") / "libqsvg.dylib",
+    Path("iconengines") / "libqsvgicon.dylib",
+)
+
+
+def fail(message: str) -> None:
+    print(f"install-macos-incremental: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def is_mach_o(path: Path) -> bool:
+    try:
+        with path.open("rb") as stream:
+            return stream.read(4) in MACH_O_MAGICS
+    except OSError:
+        return False
+
+
+def store_roots_of(binary: Path) -> set[str]:
+    result = subprocess.run(
+        ["otool", "-L", str(binary)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return set()
+    roots: set[str] = set()
+    for line in result.stdout.splitlines()[1:]:
+        token = line.strip().split(" ", 1)[0]
+        if token.startswith("/nix/store/"):
+            # Keep /nix/store/<hash>-<name>, the own root of the reference.
+            roots.add("/".join(token.split("/")[:4]))
+    return roots
+
+
+def referenced_store_roots(prefix: Path) -> set[str]:
+    roots: set[str] = set()
+    for directory in (prefix / "bin", prefix / "lib"):
+        if not directory.is_dir():
+            continue
+        for path in directory.rglob("*"):
+            if path.is_symlink() or not path.is_file():
+                continue
+            if is_mach_o(path):
+                roots.update(store_roots_of(path))
+    return roots
+
+
+def find_qt_plugin_roots(store_roots: set[str]) -> list[Path]:
+    if not store_roots:
+        fail("no Nix store references found in the installed application")
+    result = subprocess.run(
+        ["nix-store", "-qR", *sorted(store_roots)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        fail(f"nix-store -qR failed: {result.stderr.strip()}")
+    candidates: set[Path] = set()
+    for store_path in result.stdout.splitlines():
+        plugins = Path(store_path) / QT_PLUGIN_SUBDIR
+        if plugins.joinpath("platforms", "libqcocoa.dylib").is_file():
+            candidates.add(plugins)
+        if plugins.joinpath("imageformats", "libqsvg.dylib").is_file():
+            candidates.add(plugins)
+    if not candidates:
+        fail("no Qt plugin tree found in the runtime closure")
+    return sorted(candidates)
+
+
+def make_writable(root: Path) -> None:
+    for path in [root, *root.rglob("*")]:
+        if path.is_symlink():
+            continue
+        mode = path.stat().st_mode
+        if path.is_dir():
+            os.chmod(path, mode | 0o700)
+        else:
+            os.chmod(path, mode | 0o600)
+
+
+def copy_plugins(source: Path, destination: Path) -> None:
+    for entry in source.iterdir():
+        target = destination / entry.name
+        if entry.is_dir() and not entry.is_symlink():
+            if target.exists():
+                make_writable(target)
+            shutil.copytree(entry, target, dirs_exist_ok=True, symlinks=True)
+        else:
+            shutil.copy2(entry, target, follow_symlinks=False)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Install an incremental macOS build with its Qt plugins.",
+    )
+    parser.add_argument(
+        "--build-dir",
+        type=Path,
+        default=Path("build") / "tdd-macos",
+        help="Ninja build tree (default: build/tdd-macos)",
+    )
+    parser.add_argument(
+        "--prefix",
+        type=Path,
+        required=True,
+        help="installation prefix that contains bin/LibrePaint.app",
+    )
+    args = parser.parse_args()
+
+    if not (args.build_dir / "CMakeCache.txt").is_file():
+        fail(f"no CMake build tree at {args.build_dir}")
+    app_contents = args.prefix / "bin" / "LibrePaint.app" / "Contents"
+    if not (app_contents / "MacOS" / "LibrePaint").is_file():
+        fail(f"no LibrePaint.app at {args.prefix / 'bin'}")
+
+    subprocess.run(
+        ["cmake", "--install", str(args.build_dir), "--prefix", str(args.prefix)],
+        check=True,
+    )
+
+    plugin_roots = find_qt_plugin_roots(referenced_store_roots(args.prefix))
+    plugins = app_contents / "PlugIns"
+    if plugins.exists():
+        make_writable(plugins)
+        shutil.rmtree(plugins)
+    plugins.mkdir()
+    for root in plugin_roots:
+        copy_plugins(root, plugins)
+    make_writable(plugins)
+
+    resources = app_contents / "Resources"
+    resources.mkdir(exist_ok=True)
+    (resources / "qt.conf").write_text("[Paths]\nPlugins = PlugIns\n")
+
+    missing = [str(path) for path in REQUIRED_PLUGINS if not (plugins / path).is_file()]
+    if missing:
+        fail(f"missing Qt plugins after staging: {', '.join(missing)}")
+
+    print(f"Staged Qt plugins from {len(plugin_roots)} store trees into {plugins}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

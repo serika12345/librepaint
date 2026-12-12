@@ -15,6 +15,9 @@
 #include <chrono>
 #include <utility>
 
+#if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
+#include "KisAppleDisplayTiming.h"
+#endif
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
@@ -32,7 +35,12 @@ constexpr int sampleWindow = 32;
 // samples, so one slow frame in ten may miss its refresh.
 constexpr double budgetQuantile = 0.9;
 // Default distance between the expected end of the paint and the vertical
-// blank. LIBREPAINT_FRAME_PACING_MARGIN_US overrides it for measurements.
+// blank. The margin stays fixed at 1 ms: learning it from late frames raised
+// the hover median by 2.4 ms and the ink median by 4.2 ms on the Surface
+// (DECISIONS.md, 2026-12-04). Removing the fixed margin belongs to phase L4,
+// "fixed value cleanup", of Issue #108, after the delay work is verified in
+// every environment; this change keeps the value and the method.
+// LIBREPAINT_FRAME_PACING_MARGIN_US overrides it for measurements.
 // TODO(perf): The 1 ms margin is a fixed value measured on one Surface Pro 7;
 // it leaves 8-15 % of the frames one refresh late.
 // Replace the fixed margin with the upper quantile of the measured
@@ -149,6 +157,11 @@ private:
 
 KisDisplayTiming::~KisDisplayTiming() = default;
 
+bool KisDisplayTiming::allowsMultiplePresentsPerVBlank() const
+{
+    return false;
+}
+
 std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
 {
     const int testPeriodUs = qEnvironmentVariableIntValue("LIBREPAINT_FRAME_PACING_TEST_PERIOD_US");
@@ -160,23 +173,26 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
     qint64 vblank = 0;
     qint64 period = 0;
     if (timing->vblank(&vblank, &period)) return timing;
+#elif defined(Q_OS_IOS) || defined(Q_OS_MACOS)
+    if (std::unique_ptr<KisDisplayTiming> timing =
+            KisAppleDisplayTiming::create({})) {
+        return timing;
+    }
 #endif
-    // Other platforms keep the unpaced canvas until their display timing is
-    // read (Core Video display link). Linux Wayland keeps it unpaced: waiting
-    // for the compositor's frame callback or pacer target added about one
-    // refresh (Issue #108, 2026-12-07), and drawing as soon as input arrives
-    // is the fastest path there.
+    // Other platforms keep the unpaced canvas.
     return nullptr;
 }
 
 KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                                          qint64 marginNs,
                                          bool eagerStroke,
+                                         bool strokeKeepAlive,
                                          QObject *parent)
     : QObject(parent)
     , m_timing(std::move(timing))
     , m_marginNs(marginNs)
     , m_eagerStroke(eagerStroke)
+    , m_strokeKeepAlive(strokeKeepAlive)
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer}) {
         timer->setSingleShot(true);
@@ -226,7 +242,8 @@ std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
     const int marginUs = KisL1Switches::framePacingMarginUs();
     const qint64 marginNs = marginUs >= 0 ? qint64(marginUs) * 1000 : defaultMarginNs;
     return std::make_unique<KisCanvasFramePacer>(std::move(timing), marginNs,
-                                                 KisL1Switches::framePacingEagerStroke());
+                                                 KisL1Switches::framePacingEagerStroke(),
+                                                 KisL1Switches::strokeKeepAlive());
 }
 
 void KisCanvasFramePacer::requestFrame()
@@ -415,6 +432,31 @@ void KisCanvasFramePacer::schedule()
 
     const qint64 now = m_timing->nowNs();
     const qint64 pullLead = pullLeadNs();
+
+    // On a platform that takes several presents within one refresh, a hover
+    // frame does not wait for the vertical blank or for the blank's review of
+    // an earlier issue: it goes out at once and is still recorded for the
+    // blank ahead, so a stroke starting in the same refresh does not issue
+    // twice for it. Windows keeps the one-issue-per-refresh plan below.
+    if (!strokesActive && m_pending &&
+        m_timing->allowsMultiplePresentsPerVBlank()) {
+        qint64 lastVBlank = 0;
+        qint64 period = 0;
+        if (!m_timing->vblank(&lastVBlank, &period)) {
+            issue(NoDisplayTiming);
+            return;
+        }
+        m_periodNs = period;
+        const qint64 distance = now - lastVBlank;
+        qint64 steps = distance / period;
+        if (steps * period <= distance) steps++;
+        m_targetVBlankNs = lastVBlank + steps * period;
+        m_issueAtNs = now;
+        m_issueFireNs = now;
+        markArm(now, steps);
+        issue(NoActiveStroke);
+        return;
+    }
 
     // The issue may already be armed for a blank chosen while no stroke was
     // active, or while the stroke budget was smaller. Keep that target only
@@ -611,6 +653,15 @@ void KisCanvasFramePacer::onIssueTimer()
 {
     if (m_pending && m_issuedForNs != m_targetVBlankNs) {
         issue(DeadlineReached);
+        return;
+    }
+    // With the keep-alive switch on, a stroke that waits for the next input
+    // still issues its current projection for the armed blank, so the display
+    // path presents a frame every refresh and the next input meets a path that
+    // never went idle. One refresh still gets at most one issue.
+    if (m_strokeKeepAlive && m_issuedForNs != m_targetVBlankNs &&
+        KisFramePullClock::instance()->activeStrokes() > 0) {
+        issue(StrokeKeepAlive);
         return;
     }
     schedule();

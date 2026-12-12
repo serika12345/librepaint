@@ -5,29 +5,57 @@
 // actually shown (MTLDrawable presentedTime).
 //
 // Like reference_app.py, it draws a black 21 px square at the hover position
-// and a 20 px line while the button is held, on white, and presents a new
-// frame on every mouse event. With REFERENCE_LOG set it writes the format of
-// wayland_reference_app.c, which presentation_check.py reads:
+// and a 20 px line while the button is held, on white. The presentation mode
+// is chosen with --present=<mode>:
+//   per-input (the default) presents a new frame on every mouse event;
+//   display-link draws input into the ink texture and presents one frame per
+//   display tick, from a CADisplayLink (macOS 14 and later) or CVDisplayLink
+//   relayed to the main thread, with two drawables in the layer and display
+//   synchronization off so a committed frame is presented at once;
+//   display-link-late is display-link but waits until 2 ms before the target
+//   presentation time and records the wait.
+// With REFERENCE_LOG set it writes the format of wayland_reference_app.c,
+// which presentation_check.py reads:
+//   config,<drawables>,<sync>,<with_transaction>,<framebuffer_only>,<fullscreen>,<refresh_hz>,<width_px>,<height_px>,<link>
 //   input,<time_ns>,<x>,<y>,<pressed>
+//   tick,<frame>,<time_ns>,<target_ns>
+//   drawable,<frame>,<begin_ns>,<end_ns>
+//   scheduled,<frame>,<time_ns>
+//   completed,<frame>,<time_ns>
 //   commit,<time_ns>,<frame>,<input_ns>
 //   presented,<frame>,<time_ns>,0,0
 //   discarded,<frame>
+// display-link-late adds:
+//   wait,<tick_ns>,<target_ns>,<wanted_ns>,<slept_ns>
 // Times are mach_absolute_time in nanoseconds (presentedTime uses the same
 // clock as CACurrentMediaTime), the clock of macos_capture.mm.
 //
 // Build: clang -fobjc-arc -O2 macos_metal_reference_app.m -framework AppKit
-//        -framework Metal -framework QuartzCore -o macos_metal_reference_app
+//        -framework Metal -framework QuartzCore -framework CoreVideo
+//        -o macos_metal_reference_app
 
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
+#import <CoreVideo/CoreVideo.h>
 #include <simd/simd.h>
 #include <mach/mach_time.h>
 #include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <errno.h>
+
+typedef NS_ENUM(NSInteger, PresentationMode) {
+    PresentationModePerInput,
+    PresentationModeDisplayLink,
+    PresentationModeDisplayLinkLate,
+};
 
 static mach_timebase_info_data_t timebase;
 static uint64_t nowNs(void) { return mach_absolute_time() * timebase.numer / timebase.denom; }
 static FILE *logFile;
+static PresentationMode presentationMode;
+static int linkKind;
 
 static NSString *const shaderSource =
     @"#include <metal_stdlib>\n"
@@ -51,7 +79,28 @@ static NSString *const shaderSource =
 @property(nonatomic) BOOL hovering;
 @property(nonatomic) uint64_t inputNs;
 @property(nonatomic) uint32_t frameCounter;
+@property(nonatomic) PresentationMode mode;
+@property(nonatomic) id caLink;
+@property(nonatomic) CVDisplayLinkRef cvLink;
+@property(nonatomic) BOOL linkStarted;
+- (void)presentWithDrawable:(id<CAMetalDrawable>)drawable;
+- (void)tickWithDrawable:(id<CAMetalDrawable>)drawable targetNs:(uint64_t)targetNs;
+- (void)presentIfPerInput;
 @end
+
+// CVDisplayLink notifies on its own thread; the tick runs on the main thread
+// so that drawing and presentation stay where the per-input mode runs them.
+static CVReturn tickFromDisplayLink(CVDisplayLinkRef link, const CVTimeStamp *now,
+                                    const CVTimeStamp *outputTime, CVOptionFlags flagsIn,
+                                    CVOptionFlags *flagsOut, void *context) {
+    MetalView *view = (__bridge MetalView *)context;
+    uint64_t targetNs = (uint64_t)(outputTime->hostTime * (double)timebase.numer
+                                   / (double)timebase.denom);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [view tickWithDrawable:nil targetNs:targetNs];
+    });
+    return kCVReturnSuccess;
+}
 
 @implementation MetalView
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -59,10 +108,19 @@ static NSString *const shaderSource =
     self.device = MTLCreateSystemDefaultDevice();
     self.queue = [self.device newCommandQueue];
     self.wantsLayer = YES;
+    self.mode = presentationMode;
     self.metalLayer = [CAMetalLayer layer];
     self.metalLayer.device = self.device;
     self.metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     self.metalLayer.framebufferOnly = NO;
+    if (self.mode != PresentationModePerInput) {
+        // Two drawables keep the wait in nextDrawable short. The frame no
+        // longer waits for a reserved vertical blank: a CADisplayLink update
+        // leads the blank by one refresh, and a synchronized layer held each
+        // committed frame until a later reserved blank.
+        self.metalLayer.maximumDrawableCount = 2;
+        self.metalLayer.displaySyncEnabled = NO;
+    }
     self.layer = self.metalLayer;
     NSError *error = nil;
     id<MTLLibrary> library = [self.device newLibraryWithSource:shaderSource options:nil error:&error];
@@ -138,7 +196,15 @@ static NSString *const shaderSource =
     self.last = p;
 }
 - (void)present {
+    uint32_t frame = self.frameCounter + 1;
+    uint64_t begin = nowNs();
     id<CAMetalDrawable> drawable = [self.metalLayer nextDrawable];
+    uint64_t end = nowNs();
+    if (logFile) fprintf(logFile, "drawable,%u,%llu,%llu\n", frame,
+                         (unsigned long long)begin, (unsigned long long)end);
+    [self presentWithDrawable:drawable];
+}
+- (void)presentWithDrawable:(id<CAMetalDrawable>)drawable {
     if (!drawable || !self.ink) return;
     id<MTLCommandBuffer> cmd = [self.queue commandBuffer];
     id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
@@ -147,6 +213,12 @@ static NSString *const shaderSource =
     simd_float4 square = [self rectAt:self.hover half:10.5];
     [self encodeTo:drawable.texture clear:NO rects:&square count:(self.hovering && !self.pressed) ? 1 : 0 in:cmd];
     uint32_t frame = ++self.frameCounter;
+    [cmd addScheduledHandler:^(id<MTLCommandBuffer> c) {
+        if (logFile) fprintf(logFile, "scheduled,%u,%llu\n", frame, (unsigned long long)nowNs());
+    }];
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer> c) {
+        if (logFile) fprintf(logFile, "completed,%u,%llu\n", frame, (unsigned long long)nowNs());
+    }];
     [drawable addPresentedHandler:^(id<MTLDrawable> d) {
         if (!logFile) return;
         if (d.presentedTime > 0)
@@ -158,25 +230,93 @@ static NSString *const shaderSource =
     [cmd commit];
     if (logFile) fprintf(logFile, "commit,%llu,%u,%llu\n", (unsigned long long)nowNs(), frame, (unsigned long long)self.inputNs);
 }
+// One tick of the display: in the late mode wait until 2 ms before the target
+// presentation time and record the wait, then present once. CADisplayLink and
+// CVDisplayLink only notify, so the drawable is taken here.
+- (void)tickWithDrawable:(id<CAMetalDrawable>)drawable targetNs:(uint64_t)targetNs {
+    uint64_t tick = nowNs();
+    uint32_t frame = self.frameCounter + 1;
+    if (logFile) fprintf(logFile, "tick,%u,%llu,%llu\n", frame,
+                         (unsigned long long)tick, (unsigned long long)targetNs);
+    if (self.mode == PresentationModeDisplayLinkLate) {
+        int64_t wanted = (int64_t)targetNs - 2000000 - (int64_t)tick;
+        uint64_t slept = 0;
+        if (wanted > 0) {
+            uint64_t start = nowNs();
+            struct timespec ts = {(time_t)(wanted / 1000000000), (long)(wanted % 1000000000)};
+            while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {}
+            slept = nowNs() - start;
+        }
+        if (logFile)
+            fprintf(logFile, "wait,%llu,%llu,%lld,%llu\n", (unsigned long long)tick,
+                    (unsigned long long)targetNs, (long long)wanted, (unsigned long long)slept);
+    }
+    if (!drawable) {
+        uint64_t begin = nowNs();
+        drawable = [self.metalLayer nextDrawable];
+        uint64_t end = nowNs();
+        if (logFile) fprintf(logFile, "drawable,%u,%llu,%llu\n", frame,
+                             (unsigned long long)begin, (unsigned long long)end);
+    }
+    [self presentWithDrawable:drawable];
+}
+- (void)displayLinkTick:(CADisplayLink *)link {
+    [self tickWithDrawable:nil targetNs:(uint64_t)(link.targetTimestamp * 1e9)];
+}
+- (void)startPresentation {
+    if (self.mode == PresentationModePerInput || self.linkStarted) return;
+    self.linkStarted = YES;
+    if (@available(macOS 14.0, *)) {
+        CADisplayLink *link = [self displayLinkWithTarget:self selector:@selector(displayLinkTick:)];
+        [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+        self.caLink = link;
+        linkKind = 1;
+    } else {
+        CVDisplayLinkRef link = NULL;
+        CVDisplayLinkCreateWithActiveCGDisplays(&link);
+        CVDisplayLinkSetOutputCallback(link, tickFromDisplayLink, (__bridge void *)self);
+        CVDisplayLinkStart(link);
+        self.cvLink = link;
+    }
+}
+- (void)dealloc {
+    if (self.caLink) [(CADisplayLink *)self.caLink invalidate];
+    if (self.cvLink) {
+        CVDisplayLinkStop(self.cvLink);
+        CVDisplayLinkRelease(self.cvLink);
+    }
+}
+- (void)presentIfPerInput {
+    if (self.mode == PresentationModePerInput) [self present];
+}
 - (void)record:(NSPoint)p {
     self.inputNs = nowNs();
     if (logFile) fprintf(logFile, "input,%llu,%.2f,%.2f,%d\n", (unsigned long long)self.inputNs, p.x, p.y, self.pressed);
 }
 - (NSPoint)at:(NSEvent *)event { return [self convertPoint:event.locationInWindow fromView:nil]; }
 - (void)mouseMoved:(NSEvent *)event {
-    self.hover = [self at:event]; self.hovering = YES; [self record:self.hover]; [self present];
+    self.hover = [self at:event]; self.hovering = YES; [self record:self.hover]; [self presentIfPerInput];
 }
 - (void)mouseDown:(NSEvent *)event {
-    self.pressed = YES; self.last = [self at:event]; [self record:self.last]; [self strokeTo:self.last]; [self present];
+    self.pressed = YES; self.last = [self at:event]; [self record:self.last]; [self strokeTo:self.last]; [self presentIfPerInput];
 }
 - (void)mouseDragged:(NSEvent *)event {
-    NSPoint p = [self at:event]; [self record:p]; [self strokeTo:p]; [self present];
+    NSPoint p = [self at:event]; [self record:p]; [self strokeTo:p]; [self presentIfPerInput];
 }
 - (void)mouseUp:(NSEvent *)event { self.pressed = NO; [self mouseMoved:event]; }
 @end
 
-int main(void) {
+int main(int argc, char **argv) {
     @autoreleasepool {
+        presentationMode = PresentationModePerInput;
+        for (int i = 1; i < argc; ++i) {
+            if (strncmp(argv[i], "--present=", 10) != 0) continue;
+            const char *value = argv[i] + 10;
+            if (strcmp(value, "per-input") == 0) presentationMode = PresentationModePerInput;
+            else if (strcmp(value, "display-link") == 0) presentationMode = PresentationModeDisplayLink;
+            else if (strcmp(value, "display-link-late") == 0) presentationMode = PresentationModeDisplayLinkLate;
+            else { fprintf(stderr, "unknown --present mode: %s\n", value); return 2; }
+        }
         mach_timebase_info(&timebase);
         const char *path = getenv("REFERENCE_LOG");
         if (path) { logFile = fopen(path, "w"); setvbuf(logFile, NULL, _IOLBF, 0); }
@@ -192,6 +332,19 @@ int main(void) {
         window.acceptsMouseMovedEvents = YES;
         [window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
+        [view startPresentation];
+        if (logFile) {
+            CAMetalLayer *layer = view.metalLayer;
+            fprintf(logFile, "config,%lu,%d,%d,%d,%d,%ld,%d,%d,%d\n",
+                    (unsigned long)layer.maximumDrawableCount,
+                    layer.displaySyncEnabled ? 1 : 0,
+                    layer.presentsWithTransaction ? 1 : 0,
+                    layer.framebufferOnly ? 1 : 0,
+                    (window.styleMask & NSWindowStyleMaskFullScreen) ? 1 : 0,
+                    (long)window.screen.maximumFramesPerSecond,
+                    (int)layer.drawableSize.width, (int)layer.drawableSize.height,
+                    linkKind);
+        }
         [NSApp run];
     }
     return 0;

@@ -119,6 +119,11 @@ bool canvasChildWindowFor(const QString &platformName, int switchValue)
     return platformName.startsWith(QLatin1String("wayland"));
 }
 
+bool readStrokeKeepAlive()
+{
+    return flagValue("LIBREPAINT_PACER_STROKE_KEEPALIVE");
+}
+
 }
 
 // The pen and frame paths call these accessors for every event and every
@@ -189,5 +194,11 @@ int canvasChildWindow()
 bool canvasChildWindowFor(const QString &platformName)
 {
     return Detail::canvasChildWindowFor(platformName, canvasChildWindow());
+}
+
+bool strokeKeepAlive()
+{
+    static const bool value = Detail::readStrokeKeepAlive();
+    return value;
 }
 }

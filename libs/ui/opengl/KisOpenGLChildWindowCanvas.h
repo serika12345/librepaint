@@ -17,6 +17,7 @@ class KisCanvas2;
 class KisCanvasSurfaceWindow;
 class KisOpenGLImageTextures;
 typedef KisSharedPtr<KisOpenGLImageTextures> KisOpenGLImageTexturesSP;
+class QMoveEvent;
 class QPainterPath;
 class QResizeEvent;
 class QWindow;
@@ -50,6 +51,7 @@ public:
     bool event(QEvent *e) override;
     void paintEvent(QPaintEvent *e) override;
     void resizeEvent(QResizeEvent *e) override;
+    void moveEvent(QMoveEvent *e) override;
 
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
     void inputMethodEvent(QInputMethodEvent *event) override;

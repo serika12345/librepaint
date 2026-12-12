@@ -79,6 +79,12 @@ KRITAGLOBAL_EXPORT int canvasChildWindow();
 /// platform default is the child window canvas on Linux Wayland and the
 /// QOpenGLWidget canvas elsewhere; canvasChildWindow() overrides it.
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName);
+/// Ink in-app delay: issue a canvas frame every refresh while a stroke is
+/// active even when no update arrived (LIBREPAINT_PACER_STROKE_KEEPALIVE);
+/// off by default, so a resting pen issues no frame. Removal condition: when
+/// the measurement settles whether a resting pen needs frames to keep the
+/// display path busy.
+KRITAGLOBAL_EXPORT bool strokeKeepAlive();
 
 namespace Detail
 {
@@ -108,6 +114,7 @@ KRITAGLOBAL_EXPORT bool readFramePacingEagerStroke();
 KRITAGLOBAL_EXPORT int readCanvasChildWindow();
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName,
                                              int switchValue);
+KRITAGLOBAL_EXPORT bool readStrokeKeepAlive();
 }
 }
 
