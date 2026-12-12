@@ -504,16 +504,11 @@ class WaylandCheck(Extension):
     def ensure_palette(self, main):
         """The popup palette and the canvas it belongs to, opening it if hidden.
 
-        A tool-window overlay gives the palette no parent widget, so the canvas
-        comes from the window's canvas widget instead of the palette's parent.
+        The canvas comes from the window's canvas widget, so the check does not
+        depend on the palette's parent to find it.
         """
         canvas = self.canvas_widget(main) if main is not None else None
         palette = find_widget(main, "KisPopupPalette")
-        if palette is not None and palette.parentWidget() is None and canvas is not None:
-            # The popup palette refuses to open without a parent, and the
-            # native child canvas drops the parent it was given. Put it back
-            # so the palette can be exercised in the tool-window mode.
-            palette.setParent(canvas)
         if palette is not None and not palette.isVisible() and canvas is not None:
             # Showing the widget directly avoids the input path that does not
             # reach the native child canvas. The corner leaves the opposite
