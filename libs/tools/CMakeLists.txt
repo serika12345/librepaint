@@ -27,6 +27,7 @@ add_library(kritatoolsstrokepredictionobjects OBJECT
     KisKalmanStrokePredictor.cpp
     KisLinearStrokePredictor.cpp
     KisPlatformPredictionBuffer.cpp
+    KisPlatformPredictorSelection.cpp
     KisPlatformStrokePredictor.cpp
     KisStrokePrediction.cpp
     KisStrokePredictionCap.cpp

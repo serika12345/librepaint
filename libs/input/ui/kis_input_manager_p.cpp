@@ -455,8 +455,24 @@ bool KisInputManager::Private::ProximityNotifier::eventFilter(QObject* object, Q
         }
         d->setTabletInProximity(false);
         d->allowMouseEvents();
-        if (KisInputManagerDetail::confirmLeaveAfterProximity(d->pointerInsideCanvas())) {
-            d->confirmCanvasLeave();
+        if (d->toolProxy) {
+            // No pointer move follows the proximity out, so the hover
+            // outline would otherwise stay on the canvas.
+            d->toolProxy->setHoverOutlineVisible(false);
+        }
+        {
+#ifdef Q_OS_ANDROID
+            // QCursor::pos() keeps the last synthetic stylus hover, so it
+            // still reports the canvas after the pen leaves proximity. The
+            // proximity out sent by KisAndroidInputBridge is the leave signal.
+            const bool cursorFollowsStylusHover = false;
+#else
+            const bool cursorFollowsStylusHover = true;
+#endif
+            if (KisInputManagerDetail::confirmLeaveAfterProximity(
+                    d->pointerInsideCanvas(), cursorFollowsStylusHover)) {
+                d->confirmCanvasLeave();
+            }
         }
         break;
 #ifdef Q_OS_WIN

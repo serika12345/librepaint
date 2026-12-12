@@ -339,6 +339,14 @@ void KisToolPaint::showBrushSize()
     KisToolUtils::showBrushSizeFloatingMessage(canvas(), currentPaintOpPreset()->settings()->paintOpSize());
 }
 
+void KisToolPaint::setHoverOutlineVisible(bool visible)
+{
+    if (visible == isOutlineVisible()) {
+        return;
+    }
+    setOutlineVisible(visible);
+}
+
 void KisToolPaint::requestUpdateOutline(const QPointF &outlineDocPoint, const KoPointerEvent *event)
 {
     KisLatencyProbe::mark("outline_request", outlineDocPoint.x(), outlineDocPoint.y());

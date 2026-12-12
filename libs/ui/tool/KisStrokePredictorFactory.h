@@ -23,9 +23,10 @@ class KoPointerEvent;
  *
  * On iOS an installed prediction supplier and a press of the Apple Pencil,
  * that is a tablet event, select the predictor that follows the prediction
- * points of the system. Every other press, and every press on the other
- * platforms, keeps the predictor that predictorName names: "kalman" selects
- * the Kalman predictor, every other value the linear one.
+ * points of the system. On Android the stylus needs an installed supplier and
+ * a press that the OS reports as predictable. Every other press, and every
+ * press on the other platforms, keeps the predictor that predictorName names:
+ * "kalman" selects the Kalman predictor, every other value the linear one.
  */
 class KRITAUI_EXPORT KisStrokePredictorFactory
 {

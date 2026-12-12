@@ -76,8 +76,8 @@ KRITAGLOBAL_EXPORT bool framePacingEagerStroke();
 /// QOpenGLWidget path is deleted.
 KRITAGLOBAL_EXPORT int canvasChildWindow();
 /// True when the child window canvas is selected on the named platform. The
-/// platform default is the child window canvas on Linux Wayland and the
-/// QOpenGLWidget canvas elsewhere; canvasChildWindow() overrides it.
+/// platform default is the child window canvas on Android and Linux Wayland
+/// and the QOpenGLWidget canvas elsewhere; canvasChildWindow() overrides it.
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName);
 /// Ink in-app delay: issue a canvas frame every refresh while a stroke is
 /// active even when no update arrived (LIBREPAINT_PACER_STROKE_KEEPALIVE);
@@ -85,6 +85,71 @@ KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName);
 /// the measurement settles whether a resting pen needs frames to keep the
 /// display path busy.
 KRITAGLOBAL_EXPORT bool strokeKeepAlive();
+/// Forces the display-only stroke prediction on for the Android integration
+/// check (LIBREPAINT_STROKE_PREDICTION). The check starts a release build
+/// whose settings cannot be edited, so it needs an environment switch.
+/// Removal condition: remove when the check can enable the prediction through
+/// the app setting, or when the prediction is always on and the check no
+/// longer needs the switch.
+KRITAGLOBAL_EXPORT bool strokePrediction();
+/// Android swap experiment (LIBREPAINT_ANDROID_SWAP_INTERVAL): 0 or 1 asks the
+/// context that swaps the window surface for that interval; -1 keeps the
+/// normal setting. Removal condition: remove after the frame wait between
+/// swap and composition latch is explained and the chosen interval is the
+/// default.
+KRITAGLOBAL_EXPORT int androidSwapInterval();
+/// Android frame rate experiment (LIBREPAINT_ANDROID_FRAME_RATE): a frame
+/// rate in Hz that is requested for the top-level SurfaceView with
+/// FRAME_RATE_COMPATIBILITY_FIXED_SOURCE; 0 keeps the normal vote.
+/// Removal condition: remove after the frame rate vote is known to matter or
+/// not, and the decision is in the default path.
+KRITAGLOBAL_EXPORT int androidFrameRate();
+/// Android frame timeline experiment
+/// (LIBREPAINT_ANDROID_FRAME_TIMELINE): "preferred" targets the timeline that
+/// the Choreographer prefers, "earliest" targets the earliest timeline whose
+/// deadline still leaves the paint budget and the margin; empty keeps the
+/// normal behaviour. Removal condition: remove after the andtl1 result decides
+/// how the default frame timeline is chosen.
+KRITAGLOBAL_EXPORT QString androidFrameTimeline();
+/// Android unbuffered input experiment
+/// (LIBREPAINT_ANDROID_UNBUFFERED_INPUT): 0 stops MainActivity from asking for
+/// unbuffered dispatch of stylus events; unset and 1 ask for it. Removal
+/// condition: remove in L4 after the unbuffered delivery shows a gain on
+/// every OS.
+KRITAGLOBAL_EXPORT bool androidUnbufferedInput();
+/// Android latch gate experiment (LIBREPAINT_ANDROID_LATCH_GATE): 0 issues a
+/// frame even while the compositor has not latched the buffer that the
+/// previous frame swapped; unset and 1 hold the frame for the following
+/// vertical blank. Removal condition: remove in L4 after the result shows on
+/// every OS.
+KRITAGLOBAL_EXPORT bool androidLatchGate();
+/// Android front buffer probe (LIBREPAINT_ANDROID_FRONT_BUFFER_PROBE): 1
+/// records the canvas surface's EGL config, its mutable render buffer bit and
+/// the single buffer switch in the latency probe; unset keeps the diagnostic
+/// off. Removal condition: remove after the andfront5 result shows whether
+/// the canvas can draw into a single buffered surface on Android.
+KRITAGLOBAL_EXPORT bool androidFrontBufferProbe();
+/// Android front buffer contact mode (LIBREPAINT_ANDROID_FRONT_BUFFER): unset
+/// and 1 make the child window canvas draw into a single buffered surface
+/// while a brush stroke touches it and issue every update without waiting for
+/// the frame pacer's deadline; 0 keeps the normal back buffered path. Removal
+/// condition: remove the switch when the single-buffer contact mode is the
+/// accepted path on Android.
+KRITAGLOBAL_EXPORT bool androidFrontBuffer();
+/// Android front buffer partial blit
+/// (LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL): 1 copies only the changed part
+/// of the intermediate framebuffer into the window while the contact front
+/// buffer is active; unset and 0 copy the whole framebuffer. The andfront8
+/// measurement did not meet the ink criterion, so the whole copy is the
+/// default. Removal condition: remove the switch when the partial copy meets
+/// the ink criterion on the tablet and shows no differing pixels.
+KRITAGLOBAL_EXPORT bool androidFrontBufferPartial();
+/// Stops the updates of the status bar and docks of the main windows while a
+/// stroke runs (LIBREPAINT_STROKE_FREEZE_WIDGETS): 1 turns the freeze on, and
+/// unset or another value keeps the normal behaviour. Removal condition:
+/// remove after the andfreeze1 result decides whether the widget updates
+/// cause the stroke stalls.
+KRITAGLOBAL_EXPORT bool freezeWidgetsInStroke();
 
 namespace Detail
 {
@@ -115,6 +180,16 @@ KRITAGLOBAL_EXPORT int readCanvasChildWindow();
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName,
                                              int switchValue);
 KRITAGLOBAL_EXPORT bool readStrokeKeepAlive();
+KRITAGLOBAL_EXPORT bool readStrokePrediction();
+KRITAGLOBAL_EXPORT int readAndroidSwapInterval();
+KRITAGLOBAL_EXPORT int readAndroidFrameRate();
+KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();
+KRITAGLOBAL_EXPORT bool readAndroidUnbufferedInput();
+KRITAGLOBAL_EXPORT bool readAndroidLatchGate();
+KRITAGLOBAL_EXPORT bool readAndroidFrontBufferProbe();
+KRITAGLOBAL_EXPORT bool readAndroidFrontBuffer();
+KRITAGLOBAL_EXPORT bool readAndroidFrontBufferPartial();
+KRITAGLOBAL_EXPORT bool readFreezeWidgetsInStroke();
 }
 }
 

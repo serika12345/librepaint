@@ -18,10 +18,10 @@
 namespace
 {
 
-QSurfaceFormat surfaceFormatForImmediateDraw(bool immediate)
+QSurfaceFormat surfaceFormatForZeroSwapInterval(bool zeroSwapInterval)
 {
     QSurfaceFormat surfaceFormat = QSurfaceFormat::defaultFormat();
-    if (immediate) {
+    if (zeroSwapInterval) {
         surfaceFormat.setSwapInterval(0);
     }
     return surfaceFormat;
@@ -33,13 +33,15 @@ KisCanvasSurfaceWindow::KisCanvasSurfaceWindow(const QString &platformName)
 {
     // On Wayland the canvas draws as soon as an update is pending and keeps
     // swap interval 0: a commit made when input arrives is the fastest path,
-    // because mutter latches the newest committed buffer before its deadline
-    // (Issue #108, 2026-12-07). Qt 6.12 also waits in swapBuffers only when
-    // the swap interval is above zero.
+    // because the compositor latches the newest committed buffer before its
+    // deadline (Issue #108, 2026-12-07). Android keeps swap interval 0 and
+    // lets the frame pacer decide when to draw. Qt 6.12 also waits in
+    // swapBuffers only when the swap interval is above zero.
     m_immediateDraw = platformDrawsImmediately(
         platformName.isEmpty() ? QGuiApplication::platformName() : platformName);
     setSurfaceType(QSurface::OpenGLSurface);
-    setFormat(surfaceFormatForImmediateDraw(m_immediateDraw));
+    setFormat(surfaceFormatForZeroSwapInterval(
+        platformKeepsSwapIntervalZero(platformName)));
     // Without this flag QWindowContainer clears the focus of the canvas widget
     // when the child window is clicked, on macOS and possibly Windows.
     setFlag(Qt::WindowDoesNotAcceptFocus);
@@ -85,7 +87,7 @@ void KisCanvasSurfaceWindow::setImmediateDrawForTest(bool enabled)
     m_immediateDraw = enabled;
     // The contract ties immediate drawing to swap interval 0, so the seam
     // applies the same format that the constructor applies on Wayland.
-    setFormat(surfaceFormatForImmediateDraw(enabled));
+    setFormat(surfaceFormatForZeroSwapInterval(enabled));
 }
 
 bool KisCanvasSurfaceWindow::retryScheduledForTest() const
@@ -95,7 +97,20 @@ bool KisCanvasSurfaceWindow::retryScheduledForTest() const
 
 bool KisCanvasSurfaceWindow::platformDrawsImmediately(const QString &platformName)
 {
+    // Wayland: a commit made when input arrives is the fastest path, because
+    // mutter latches the newest committed buffer before its deadline. Android
+    // draws through the frame pacer, so it does not take this path.
     return platformName.startsWith(QLatin1String("wayland"));
+}
+
+bool KisCanvasSurfaceWindow::platformKeepsSwapIntervalZero(const QString &platformName)
+{
+    // Android keeps the swap interval 0 while the pacer chooses the issue
+    // time, so the surface never waits for a vblank inside swapBuffers on the
+    // GUI thread. The other pacer platforms (Windows, xcb) leave the interval
+    // at the default because their swap path does not pace this way.
+    return platformDrawsImmediately(platformName)
+        || platformName.startsWith(QLatin1String("android"));
 }
 
 bool KisCanvasSurfaceWindow::drawsImmediately() const
@@ -108,6 +123,11 @@ void KisCanvasSurfaceWindow::setFrameHooksForTest(std::function<bool()> beginFra
 {
     m_beginFrameHook = std::move(beginFrame);
     m_endFrameHook = std::move(endFrame);
+}
+
+void KisCanvasSurfaceWindow::setSkipSwap(bool skip)
+{
+    m_skipSwap = skip;
 }
 
 QOpenGLContext *KisCanvasSurfaceWindow::context()
@@ -129,12 +149,14 @@ QOpenGLContext *KisCanvasSurfaceWindow::context()
 
 bool KisCanvasSurfaceWindow::makeCurrent()
 {
+    KisLatencyProbe::ScopedInterval interval("surface_make_current_time");
     QOpenGLContext *ctx = context();
     return ctx && ctx->makeCurrent(this);
 }
 
 void KisCanvasSurfaceWindow::doneCurrent()
 {
+    KisLatencyProbe::ScopedInterval interval("surface_done_current_time");
     if (m_context && QOpenGLContext::currentContext() == m_context) {
         m_context->doneCurrent();
     }
@@ -192,7 +214,15 @@ void KisCanvasSurfaceWindow::endFrame()
     if (!m_context || QOpenGLContext::currentContext() != m_context) {
         return;
     }
-    m_context->swapBuffers(this);
+    if (m_skipSwap) {
+        // andfront6: the single buffer auto refresh shows the paint without a
+        // swap, and a swap would hand the compositor another buffer.
+        return;
+    }
+    {
+        KisLatencyProbe::ScopedInterval interval("canvas_swap_time");
+        m_context->swapBuffers(this);
+    }
 }
 
 void KisCanvasSurfaceWindow::drawFrame()

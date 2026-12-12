@@ -803,6 +803,11 @@ void KisInputManagerTest::testCanvasLeaveGuard()
     // When the tablet leaves proximity, confirm only if the cursor is outside.
     QVERIFY(!confirmLeaveAfterProximity(true));
     QVERIFY(confirmLeaveAfterProximity(false));
+
+    // Android has no cursor that follows the stylus independently: QCursor
+    // keeps the last hover, so the proximity out must always confirm.
+    QVERIFY(confirmLeaveAfterProximity(true, false));
+    QVERIFY(confirmLeaveAfterProximity(false, false));
 }
 
 void KisInputManagerTest::testIncrementalAverage()

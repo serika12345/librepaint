@@ -150,9 +150,10 @@ def classify(root=None, days=DEFAULT_DAYS, environ=None, proc_entries=None, now=
 
     worktrees = git_worktrees(root)
     registered = {os.path.realpath(key) for key in ledger}
+    main_root = worktrees[0]["path"] if worktrees else root
     report = {
         "repository": root,
-        "main": worktrees[0]["path"] if worktrees else None,
+        "main": main_root,
         "entries": [],
         "ledger": ledger_keys_for(ledger, worktrees),
     }

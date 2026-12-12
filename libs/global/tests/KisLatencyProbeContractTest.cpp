@@ -24,6 +24,20 @@ private:
     QTemporaryDir m_dir;
     QString m_path;
 
+    QStringList probeRows()
+    {
+        QFile file(m_path);
+        if (!file.open(QIODevice::ReadOnly)) return {};
+        QStringList rows;
+        const QStringList lines = QString::fromUtf8(file.readAll())
+                                      .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString &line : lines) {
+            if (line.startsWith(QLatin1Char('#')) || line.startsWith(QLatin1String("time,"))) continue;
+            rows.append(line);
+        }
+        return rows;
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -105,6 +119,80 @@ private Q_SLOTS:
         QVERIFY(qAbs(recorded - toNanoseconds(after)) < 1000000);
     }
 #endif
+    void matchesAndroidTouchEventTimeByMillisecond()
+    {
+        // MainActivity records getEventTimeNanos() under the millisecond
+        // getEventTime() that Qt puts in QTabletEvent::timestamp(), so the ink
+        // mark takes the record of the same millisecond and drops the backlog.
+        KisLatencyProbe::recordAndroidTouchEventTime(1000, 111);
+        KisLatencyProbe::recordAndroidTouchEventTime(1000, 222);
+        KisLatencyProbe::recordAndroidTouchEventTime(1001, 333);
+
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(999), qint64(0));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1000), qint64(111));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1001), qint64(333));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1001), qint64(0));
+
+        // A record older than the looked-up millisecond is stale backlog and
+        // must not satisfy a later lookup.
+        KisLatencyProbe::recordAndroidTouchEventTime(1002, 444);
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1005), qint64(0));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1002), qint64(0));
+
+        // A zero event time is not a record.
+        KisLatencyProbe::recordAndroidTouchEventTime(1006, 0);
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(1006), qint64(0));
+    }
+
+    void peeksAndroidTouchEventTimeWithoutRemovingIt()
+    {
+        // The Qt GUI thread marks the dequeue with the same kernel event time
+        // that the input manager later takes, so the peek must return the
+        // value the take returns and leave the record in place.
+        KisLatencyProbe::recordAndroidTouchEventTime(2000, 555);
+        QCOMPARE(KisLatencyProbe::peekAndroidTouchEventTimeNanos(1999), qint64(0));
+        QCOMPARE(KisLatencyProbe::peekAndroidTouchEventTimeNanos(2000), qint64(555));
+        QCOMPARE(KisLatencyProbe::peekAndroidTouchEventTimeNanos(2000), qint64(555));
+        QCOMPARE(KisLatencyProbe::takeAndroidTouchEventTimeNanos(2000), qint64(555));
+        QCOMPARE(KisLatencyProbe::peekAndroidTouchEventTimeNanos(2000), qint64(0));
+    }
+
+    void recordsOneStallPairOnlyForLongGaps()
+    {
+        QVERIFY(KisLatencyProbe::enabled());
+        const QStringList before = probeRows();
+        KisLatencyProbe::recordAndroidStall(true, 1000);
+        KisLatencyProbe::recordAndroidStall(false, 3999999);
+        QCOMPARE(probeRows().size(), before.size());
+
+        KisLatencyProbe::recordAndroidStall(true, 5000000);
+        QStringList rows;
+        QTRY_COMPARE_WITH_TIMEOUT((rows = probeRows()).size(), before.size() + 2, 5000);
+        const QStringList begin = rows.at(rows.size() - 2).split(QLatin1Char(','));
+        const QStringList end = rows.at(rows.size() - 1).split(QLatin1Char(','));
+        QCOMPARE(begin.value(1), QStringLiteral("android_ui_stall_begin"));
+        QCOMPARE(begin.value(2), QStringLiteral("5000.00"));
+        QCOMPARE(end.value(1), QStringLiteral("android_ui_stall_end"));
+        QCOMPARE(end.value(2), QStringLiteral("5000.00"));
+        QVERIFY(end.value(0).toLongLong() - begin.value(0).toLongLong() >= 4900000);
+    }
+
+    void recordsScopedIntervalDuration()
+    {
+        QVERIFY(KisLatencyProbe::enabled());
+        const QStringList before = probeRows();
+        {
+            KisLatencyProbe::ScopedInterval interval("test_interval_time");
+            QTest::qSleep(20);
+        }
+        QStringList rows;
+        QTRY_COMPARE_WITH_TIMEOUT((rows = probeRows()).size(), before.size() + 1, 5000);
+        const QStringList row = rows.constLast().split(QLatin1Char(','));
+        QCOMPARE(row.value(1), QStringLiteral("test_interval_time"));
+        // x is the elapsed microseconds, recorded at the end of the interval.
+        QVERIFY(row.value(2).toDouble() >= 15000.0);
+        QVERIFY(row.value(2).toDouble() < 500000.0);
+    }
 };
 
 QTEST_GUILESS_MAIN(KisLatencyProbeContractTest)

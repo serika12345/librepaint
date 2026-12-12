@@ -9,6 +9,11 @@
 
 #include <KisLatencyProbe.h>
 #include <KisL1Switches.h>
+#include <KisScreenMigrationTracker.h>
+#include "canvas/KisAndroidPrediction.h"
+#ifdef Q_OS_ANDROID
+#include "canvas/KisAndroidInputBridge.h"
+#endif
 #include "kis_canvas2.h"
 #include <klocalizedstring.h>
 
@@ -274,6 +279,10 @@ public:
     std::unique_ptr<KisCanvasFramePacer> framePacer;
     bool issuingPacedUpdate = false;
 
+    // Follows the screen of the canvas on Android, where the prediction
+    // supplier needs its device pixel ratio.
+    QScopedPointer<KisScreenMigrationTracker> screenMigrationTracker;
+
     // The Wayland child window canvas draws as soon as an update is pending.
     // No pacer and no rate-limiting compressor delays its frames.
     bool canvasDrawsImmediately = false;
@@ -490,6 +499,23 @@ void KisCanvas2::setCanvasWidget(KisAbstractCanvasWidget *widget)
     if (controller && controller->canvas() == this) {
         controller->changeCanvasWidget(widget->widget());
     }
+
+#ifdef Q_OS_ANDROID
+    // The Android prediction supplier divides the physical predicted pixels
+    // by the ratio of the screen that holds the canvas. Read the ratio before
+    // a stroke can push a point, and follow the canvas when it moves to
+    // another screen or the screen density changes.
+    m_d->screenMigrationTracker.reset(new KisScreenMigrationTracker(widget->widget()));
+    connect(m_d->screenMigrationTracker.data(),
+            &KisScreenMigrationTracker::sigScreenOrResolutionChanged,
+            this,
+            [](QScreen *screen) { KisAndroidPrediction::setCanvasScreen(screen); });
+    KisAndroidPrediction::setCanvasScreen(m_d->screenMigrationTracker->currentScreenSafe());
+    // Qt 6.12's Android view turns a real-pen hover into a 5 px mouseMove and
+    // a synthetic stylus hover into no Qt event at all. The bridge forwards
+    // the hover as a tablet event to the canvas under the pointer.
+    KisAndroidInputBridge::install(widget->widget());
+#endif
 
 
 #if KRITA_USE_SURFACE_COLOR_MANAGEMENT_API
@@ -788,8 +814,8 @@ void KisCanvas2::createOpenGLCanvas()
     KisOpenGLCanvas2 *openGLCanvas = nullptr;
     KisOpenGLChildWindowCanvas *childCanvas = nullptr;
     // TODO(perf): Remove this switch and the QOpenGLWidget path when the
-    // child window canvas is measured on Windows, macOS, iPadOS and Linux Wayland and
-    // becomes the default there as it is on Linux Wayland.
+    // child window canvas is measured on Windows, macOS, iPadOS, Android and
+    // Linux Wayland; it is the default on Android and Linux Wayland.
     if (KisL1Switches::canvasChildWindowFor(QGuiApplication::platformName())) {
         childCanvas = new KisOpenGLChildWindowCanvas(this,
                                                      m_d->coordinatesConverter,
@@ -1314,6 +1340,13 @@ bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
         uploadData(infoObjects);
     } else if (shouldExplicitlyIssueUpdates) {
         tryIssueCanvasUpdates(m_d->coordinatesConverter->imageRectInImagePixels());
+    }
+
+    if (dispatch && tookUpdates) {
+        // The immediate canvas (Wayland, Android child window) uploads and
+        // dispatches in the same turn instead of going through
+        // updateCanvasProjection() or pickupPendingProjectionUpdates().
+        KisLatencyProbe::mark("projection_update", 0, 0, 3);
     }
 
     return tookUpdates;

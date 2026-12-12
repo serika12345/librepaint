@@ -1875,6 +1875,7 @@ set(kritaui_LIB_SRCS
     $<TARGET_OBJECTS:kritauinodemodelsetdataobjects>
 
     canvas/kis_canvas_widget_base.cpp
+    canvas/KisAndroidPrediction.cpp
     canvas/kis_canvas2.cpp
     canvas/KisCanvasOverlay.cpp
     canvas/KisCanvasFramePacer.cpp
@@ -1995,6 +1996,7 @@ set(kritaui_LIB_SRCS
     canvas/KisImageThumbnailStrokeStrategy.cpp
     document/KisTextPropertiesManager.cpp
     events/KisLongPressEventFilter.cpp
+    events/KisWidgetPaintLogFilter.cpp
 
     opengl/kis_opengl.cpp
     opengl/kis_opengl_canvas2.cpp
@@ -2224,6 +2226,15 @@ if(WIN32)
         ${kritaui_LIB_SRCS}
         dialogs/KisDlgCustomTabletResolution.cpp
         )
+endif()
+
+if (ANDROID)
+    set(kritaui_LIB_SRCS
+        ${kritaui_LIB_SRCS}
+        canvas/KisAndroidInputBridge.cpp
+        opengl/KisAndroidFrontBufferInkProbe.cpp
+        opengl/KisAndroidPresentationProbe.cpp
+    )
 endif()
 
     set(kritaui_LIB_SRCS
@@ -2499,6 +2510,24 @@ if(WIN32)
         )
 endif()
 
+if (ANDROID)
+    # The Android input bridge forwards a stylus hover as a QTabletEvent and
+    # registers a QtAndroidPrivate generic motion listener, so it needs the
+    # QtCore private header qjnihelpers_p.h and the QtGui private headers.
+    set(android_bridge_private_include_dirs
+        "${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS}")
+    if (Qt${QT_MAJOR_VERSION}Core_PRIVATE_INCLUDE_DIRS)
+        list(APPEND android_bridge_private_include_dirs
+            "${Qt${QT_MAJOR_VERSION}Core_PRIVATE_INCLUDE_DIRS}")
+    endif()
+    set_source_files_properties(
+        canvas/KisAndroidInputBridge.cpp
+        TARGET_DIRECTORY kritaapplicationui
+        PROPERTIES
+        INCLUDE_DIRECTORIES "${android_bridge_private_include_dirs}"
+        )
+endif()
+
 if (HAVE_X11)
     set_source_files_properties(
         opengl/KisOpenGLModeProber.cpp
@@ -2522,7 +2551,9 @@ if (Mlt7_FOUND)
 endif()
 
 if (ANDROID)
-    target_link_libraries(kritaapplicationui PRIVATE GLESv3)
+    # android carries ALooper and AChoreographer, which the frame pacer reads
+    # the display refresh from.
+    target_link_libraries(kritaapplicationui PRIVATE GLESv3 android)
     target_link_libraries(kritaapplicationui PUBLIC Qt${QT_MAJOR_VERSION}::Gui)
     if(TARGET LibAV)
         target_link_libraries(kritaapplicationui PRIVATE LibAV)

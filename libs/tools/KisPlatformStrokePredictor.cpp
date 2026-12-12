@@ -116,7 +116,7 @@ KisStrokePredictionResult KisPlatformStrokePredictor::predict(qreal horizonMs) c
     QVector<QPointF> predicted;
     qreal lastDtMs = 0.0;
     for (const KisPlatformPredictedPoint &point : d.predictedPoints) {
-        if (point.dtMs > horizonMs) continue;
+        if (point.dtMs > horizonMs || point.dtMs < 0.0) continue;
         predicted.append(d.latestPosition + d.widgetToDocument.map(point.widgetDelta));
         lastDtMs = point.dtMs;
     }

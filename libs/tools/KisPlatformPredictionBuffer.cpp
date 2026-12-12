@@ -84,3 +84,15 @@ bool KisPlatformPredictionBuffer::supplierInstalled() const
     QMutexLocker locker(&m_mutex);
     return m_supplierInstalled.load();
 }
+
+void KisPlatformPredictionBuffer::setStrokeAvailable(bool available)
+{
+    QMutexLocker locker(&m_mutex);
+    m_strokeAvailable.store(available);
+}
+
+bool KisPlatformPredictionBuffer::strokeAvailable() const
+{
+    QMutexLocker locker(&m_mutex);
+    return m_strokeAvailable.load();
+}

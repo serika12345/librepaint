@@ -19,6 +19,7 @@
 #include <KisMpl.h>
 #include <QApplication>
 #include <QCursor>
+#include <QPointingDevice>
 #include <QQueue>
 #include <QTouchEvent>
 #include <QWidget>
@@ -288,6 +289,41 @@ bool KisInputManager::eventFilter(QObject* object, QEvent* event)
 
         KisLatencyProbe::mark("pointer_time", retimed ? 1 : 0, 0,
                               retimed ? retimedDeltaMs : 0);
+
+#ifdef Q_OS_ANDROID
+        // Qt's Android plugin passes MotionEvent.getEventTime() (milliseconds,
+        // CLOCK_MONOTONIC) to handleTabletEvent; QTabletEvent::timestamp()
+        // carries that kernel event time. MainActivity recorded the same
+        // event's getEventTimeNanos() before Qt received it, so use that
+        // nanosecond time when it is available. The mark's own time is the
+        // delivery time, so the analyzer can split input delivery from the
+        // app path.
+        {
+            const QTabletEvent *tabletEvent = static_cast<QTabletEvent *>(event);
+            if (tabletEvent->buttons() != Qt::NoButton) {
+                const qint64 timestampMs = qint64(tabletEvent->timestamp());
+                qint64 eventTimeNanos = KisLatencyProbe::takeAndroidTouchEventTimeNanos(timestampMs);
+                if (eventTimeNanos <= 0) {
+                    eventTimeNanos = timestampMs * 1000000;
+                }
+                KisLatencyProbe::mark("android_ink_input",
+                                      tabletEvent->position().x(),
+                                      tabletEvent->position().y(),
+                                      eventTimeNanos);
+                KisLatencyProbe::AndroidInkContactInput contactInput;
+                contactInput.x = tabletEvent->position().x();
+                contactInput.y = tabletEvent->position().y();
+                contactInput.kernelTimeNanos = eventTimeNanos;
+                KisLatencyProbe::recordAndroidInkContactInput(contactInput);
+                if (event->type() == QEvent::TabletPress) {
+                    const QPointingDevice *device = tabletEvent->pointingDevice();
+                    KisLatencyProbe::mark("android_ink_device", tabletEvent->uniqueId(),
+                                          device ? device->uniqueId().numericId() : -1,
+                                          device ? int(device->pointerType()) : -1);
+                }
+            }
+        }
+#endif
     }
 
     if (!d->matcher.hasRunningShortcut()) {
@@ -842,6 +878,9 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         // Qt dropped the Enter event. Synthesize the Enter for the hover the
         // same way as for the press (41adadd8db with public Qt events).
         d->synthesizeCanvasEnter();
+        if (d->toolProxy) {
+            d->toolProxy->setHoverOutlineVisible(true);
+        }
 
         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
         KisLatencyProbe::mark("qt_tablet_move", tabletEvent->position().x(), tabletEvent->position().y(), int(tabletEvent->buttons()));

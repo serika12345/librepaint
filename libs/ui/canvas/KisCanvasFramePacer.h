@@ -16,6 +16,40 @@
 #include <memory>
 
 /**
+ * The refresh period and phase from the platform's frame callbacks.
+ *
+ * Platform frame callbacks report one vertical blank per refresh. The period
+ * is the median of the recent frame-time differences, so an occasional late
+ * callback does not move it. A difference well over the median means the
+ * callback missed frames; its time is still a vertical blank, so the phase
+ * follows the newest one while the difference stays out of the median.
+ */
+class KRITAUI_EXPORT KisFramePeriodTracker
+{
+public:
+    /// The number of recent frame-time differences the median reads.
+    static constexpr int SampleWindow = 16;
+    /// The differences needed before nextVBlankNs() names a grid.
+    static constexpr int MinimumSamples = 8;
+
+    /// Add one frame time, a vertical blank on the monotonic clock. A
+    /// difference over 1.5 times the current median is a skipped frame and
+    /// does not enter the window.
+    void addFrameTimeNs(qint64 frameTimeNs);
+    /// The first vertical blank on the grid at or after @p nowNs and the
+    /// refresh period; false until MinimumSamples differences exist.
+    bool nextVBlankNs(qint64 nowNs, qint64 *vBlankNs, qint64 *periodNs) const;
+    int sampleCount() const;
+
+private:
+    qint64 medianPeriodNs() const;
+
+    QVector<qint64> m_periods;
+    qint64 m_lastFrameNs = 0;
+    bool m_hasFrame = false;
+};
+
+/**
  * The display refresh as the platform reports it. Times are nanoseconds on
  * one monotonic clock.
  */
@@ -32,10 +66,38 @@ public:
     /// refresh blocked it for about 11 ms, so the pacer keeps one issue per
     /// refresh there; on macOS and iOS it presents each update at once.
     virtual bool allowsMultiplePresentsPerVBlank() const;
+    /// The time before the display target that the pacer reserves for the
+    /// paint and the margin. A timing class that reads several compositor
+    /// deadlines uses it to skip the deadlines that are already too close.
+    /// The default keeps the platform's own target.
+    virtual void setPaceLeadNs(qint64) {}
 
     /// The display timing of this platform, or null where it is unknown.
     static std::unique_ptr<KisDisplayTiming> createForPlatform();
 };
+
+/// The index of the earliest deadline that is after @p readyNs among the
+/// @p count deadlines on the timing clock, or @p fallback when none is after
+/// it. Android reports several compositor timelines per callback; a frame can
+/// still meet a deadline that leaves it the paint budget and the margin.
+KRITAUI_EXPORT int earliestDeadlineIndex(const qint64 *deadlineNs, int count,
+                                         qint64 readyNs, int fallback);
+
+/// The delay of a frame's reported latch time from the FrameTimeline deadline
+/// it aimed at, and whether that delay exceeds half a refresh period. A
+/// positive delay means the compositor latched the frame after its deadline.
+struct LatchBacklogDecision {
+    qint64 delayNs = 0;
+    bool backlog = false;
+};
+
+/// Compares the latch time of one frame with the deadline it aimed at. The
+/// frame missed its vertical blank when the delay is more than half of
+/// @p periodNs, so the compositor still had that frame queued when the next
+/// one was issued.
+KRITAUI_EXPORT LatchBacklogDecision judgeLatchBacklog(qint64 latchNs,
+                                                      qint64 deadlineNs,
+                                                      qint64 periodNs);
 
 /**
  * Paces the canvas frames to the display refresh (Issue #108, 2026-12-03).
@@ -71,7 +133,11 @@ public:
         /// No update arrived for this refresh, but a stroke is active and the
         /// keep-alive switch is on, so the canvas issues the current
         /// projection to keep the display path presenting frames.
-        StrokeKeepAlive = 4
+        StrokeKeepAlive = 4,
+        /// andfront6: a brush stroke touches the canvas and the front-buffer
+        /// switch is on, so the update is issued as soon as it arrives instead
+        /// of at the display deadline.
+        FrontBufferContact = 5
     };
 
     /// An input that arrives after the armed pull's deadline pulls at once
@@ -108,6 +174,55 @@ public:
      * and is planned for a later blank.
      */
     void notifyFrameSkipped();
+    /**
+     * The GPU finished the frame that the latest issue started; ns is the
+     * time from the issue to the completion. Once these samples exist they
+     * replace the composing samples as the paint budget.
+     */
+    void notifyFrameGpuDone(qint64 ns);
+    /**
+     * One frame whose rendering complete (GPU finish) time the presentation
+     * probe has reported. The Android GPU budget reads this instead of the
+     * composing time.
+     */
+    struct RenderCompleteSample {
+        quint64 frameId = 0;
+        qint64 renderCompleteNs = 0;
+    };
+    /**
+     * Where the pacer reads the newest frame whose rendering complete time has
+     * arrived. The Android canvas points it at the presentation probe; the
+     * contract test installs its own. No handler means no sample.
+     */
+    void setRenderCompleteSampleHandler(
+        std::function<bool(RenderCompleteSample *)> handler);
+    /// Turns the Android GPU budget on or off for the contract test. Android
+    /// turns it on for every pacer, and the desktop test build has no
+    /// presentation probe, so the test uses this to exercise the path.
+    void setGpuBudgetForTest(bool enabled);
+    /// Turns the Android front-buffer contact mode on or off for the contract
+    /// test. The production pacer reads LIBREPAINT_ANDROID_FRONT_BUFFER once
+    /// at construction and only a brush stroke switches the buffer.
+    void setFrontBufferForTest(bool enabled);
+    /// One swapped frame whose composition latch time has arrived.
+    struct LatchSample {
+        quint64 frameId = 0;
+        qint64 latchNs = 0;
+    };
+    /**
+     * Where the pacer reads the newest frame whose composition latch time has
+     * arrived. The Android canvas points it at the presentation probe; the
+     * contract test installs its own. No handler means the pacer never holds
+     * a frame for the latch.
+     */
+    void setLatchSampleHandler(std::function<bool(LatchSample *)> handler);
+    /**
+     * The frame id that the presentation layer reserved for the frame being
+     * composed, or 0 when it is unknown. The pacer records the deadline that
+     * frame aims at under this id, so a latch time that arrives later can be
+     * compared with it.
+     */
+    void setComposingFrameIdHandler(std::function<quint64()> handler);
 
     qint64 paintBudgetNs() const;
     qint64 strokeBudgetNs() const;
@@ -156,6 +271,9 @@ private:
     /// when it took an update; extra says which place took it.
     bool pickupProjection(qint64 markExtra);
     void issue(IssueReason reason);
+    /// Issues the pending update now, without waiting for a display deadline,
+    /// and keeps the pull armed for the next refresh (andfront6).
+    void issueFrontBufferFrame();
     /// Record the planned issue and target; steps is the refresh count from
     /// the latest vertical blank, or -1 for a re-plan of an armed issue.
     void markArm(qint64 nowNs, qint64 steps);
@@ -170,6 +288,22 @@ private:
     bool eventLoopIdleAt(qint64 deadlineNs) const;
     void addPullWakeSample(qint64 latenessNs, bool timerOnly);
     int timerOnlySampleCount() const;
+    /// Records the deadline and the issue time of the frame @p frameId, so its
+    /// latch and rendering complete times can be matched when
+    /// eglGetFrameTimestampsANDROID reports them.
+    void recordFrameTiming(quint64 frameId, qint64 deadlineNs, qint64 issueNs);
+    /// The deadline that the frame @p frameId aimed at, or 0 when the pacer
+    /// did not issue that frame.
+    qint64 frameDeadlineNs(quint64 frameId) const;
+    /// When the frame @p frameId was issued, or 0 when the pacer did not
+    /// issue that frame.
+    qint64 frameIssueNs(quint64 frameId) const;
+    /// Adds the newest rendering complete sample as a paint budget sample
+    /// when the Android GPU budget is on and the frame's issue time is known.
+    void sampleRenderComplete();
+    /// Judges the newest frame whose latch time has arrived. Returns false
+    /// when no newer latch time exists or its deadline is unknown.
+    bool judgeNewestLatch(quint64 *frameId, qint64 *delayNs, bool *backlog);
     /// The pull's whole-millisecond timer delay: as many milliseconds before
     /// the issue's real fire time as the stroke budget and the pull lead need,
     /// rounded down. A negative delay means the issue has too few whole
@@ -198,8 +332,38 @@ private:
     QTimer m_issueTimer;
     QTimer m_pickupTimer;
     std::function<bool()> m_projectionPickupHandler;
+    std::function<bool(LatchSample *)> m_latchSampleHandler;
+    std::function<quint64()> m_composingFrameIdHandler;
+    std::function<bool(RenderCompleteSample *)> m_renderCompleteSampleHandler;
+    /// Whether the paint budget takes the rendering complete time as its end.
+    bool m_gpuBudget = false;
+    /// The newest frame whose rendering complete sample the budget took.
+    quint64 m_lastRenderCompleteFrameId = 0;
+
+    /// The deadline that the frame issued last aimed at, 0 when it aimed at
+    /// none. notifyFrameComposing() stores it for that frame's id.
+    qint64 m_issueDeadlineNs = 0;
+    /// One frame id, the deadline it aimed at and when it was issued.
+    struct FrameDeadline {
+        quint64 frameId;
+        qint64 deadlineNs;
+        qint64 issueNs;
+    };
+    /// The recent issued frames whose latch times may still arrive.
+    QVector<FrameDeadline> m_frameDeadlines;
+    /// The frame composed last; frames with a greater id were swapped after
+    /// it.
+    quint64 m_lastComposedFrameId = 0;
+    /// The newest frame whose latch time the pacer has judged.
+    quint64 m_lastJudgedFrameId = 0;
+    /// The frame composed last when an issue was held; the next hold waits
+    /// until a frame swapped after it reports its latch time.
+    quint64 m_skipFrameIdFloor = 0;
 
     bool m_pending = false;
+    /// andfront6: issue the canvas update as soon as it arrives while a stroke
+    /// touches the canvas, instead of at the display deadline.
+    bool m_frontBuffer = false;
     /// True while issueRequested() reaches the canvas, so a skip reported
     /// from that handler leaves the re-plan to issue() instead of arming
     /// the timers twice.
@@ -221,6 +385,12 @@ private:
     /// timer's whole-millisecond grid.
     qint64 m_issueFireNs = 0;
     qint64 m_issueTimeNs = 0;
+    /// Consecutive issues held because the previous buffer was unlatched; the
+    /// pacer issues the third attempt regardless.
+    int m_unlatchedSkips = 0;
+    /// The blank whose issue was held for an unlatched buffer, so the next
+    /// schedule targets the blank after it; 0 when no issue was held.
+    qint64 m_skippedBlankNs = 0;
     /// When the event dispatcher started waiting for events, 0 when the
     /// dispatcher reports no wait yet.
     qint64 m_loopBlockedAtNs = 0;

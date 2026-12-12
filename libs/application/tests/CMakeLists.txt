@@ -52,3 +52,20 @@ target_compile_definitions(KisPreferenceSetRegistryContractTest PRIVATE
     kritaapplicationui_EXPORTS
     kritaglobal_EXPORTS
 )
+
+kis_add_test(
+    KisStrokeWidgetFreezerContractTest.cpp
+    ../ui/orchestration/KisStrokeWidgetFreezer.cpp
+    TEST_NAME KisStrokeWidgetFreezerContractTest
+    LINK_LIBRARIES
+        kritaglobalframepullclockobjects
+        Qt${QT_MAJOR_VERSION}::Core
+        Qt${QT_MAJOR_VERSION}::Test
+        Qt${QT_MAJOR_VERSION}::Widgets
+)
+target_include_directories(KisStrokeWidgetFreezerContractTest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+)
+target_compile_definitions(KisStrokeWidgetFreezerContractTest PRIVATE
+    kritaglobal_EXPORTS
+)

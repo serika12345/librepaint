@@ -265,6 +265,18 @@ class WorktreeGcTests(RepositoryCase):
         self.assertEqual(entries[inside]["category"], "inside-repo")
         self.assertEqual(entries[prunable]["category"], "prunable")
 
+    def test_a_linked_worktree_is_not_inside_itself(self):
+        # worktree-gc.py runs from a linked worktree during a build. Compared
+        # with the worktree root instead of the main worktree, every other
+        # worktree looks inside the repository and the hygiene check fails.
+        linked = self.ready_worktree("linked")
+        report = worktree_gc.classify(linked, environ=self.env)
+        entry = next(
+            entry for entry in report["entries"]
+            if entry["path"] == os.path.realpath(linked)
+        )
+        self.assertNotEqual(entry["category"], "inside-repo")
+
     def test_apply_removes_only_eligible_and_prunable(self):
         eligible = self.ready_worktree("eligible")
         modified = self.ready_worktree("modified", dirty=True)

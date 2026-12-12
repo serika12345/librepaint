@@ -16,6 +16,9 @@
 #include "kis_global.h"
 #include "kis_update_info.h"
 #include "opengl/kis_opengl.h"
+#if defined(QT_OPENGL_ES_3)
+#include <GLES3/gl3.h>
+#endif
 #include "opengl/kis_opengl_image_textures.h"
 #include "opengl/kis_opengl_update_info.h"
 #include "opengl/kis_texture_tile.h"

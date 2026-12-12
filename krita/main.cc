@@ -32,6 +32,7 @@
 #include <QString>
 #include <QThread>
 #include <QTranslator>
+#include <QUrl>
 #include <QImageReader>
 
 #include <kaboutdata.h>
@@ -56,6 +57,7 @@
 #include "theme/KisUiFont.h"
 #include "application/ui/orchestration/KisQtWidgetsTweaker.h"
 #include "application/ui/workspace/kis_splash_screen.h"
+#include "KisOverlayDiag.h"
 
 #ifdef Q_OS_WIN
 #include "KisWindowsPointerEventFilter.h"
@@ -440,6 +442,12 @@ Java_org_krita_android_JNIWrappers_openFileFromIntent(JNIEnv* /*env*/,
     QJniObject jUri(str);
     if (jUri.isValid()) {
         QString uri = jUri.toString();
+        // Intents can carry a file URL, which QFile would read as a literal
+        // path. The manifest declares the file scheme, so open its local path.
+        const QUrl url(uri);
+        if (url.isLocalFile()) {
+            uri = url.toLocalFile();
+        }
         QMetaObject::invokeMethod(KisApplication::instance(), "fileOpenRequested",
                                   Qt::QueuedConnection, Q_ARG(QString, uri));
     }
@@ -1204,6 +1212,8 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     // and keeps the corrected position for the tablet events.
     app.installNativeEventFilter(new KisWintabPacketPeeker);
 #endif
+
+    startOverlayDiagnostics();
 
     int state = KisApplication::exec();
 

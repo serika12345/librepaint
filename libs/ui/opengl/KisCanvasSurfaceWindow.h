@@ -51,6 +51,13 @@ public:
     void setFrameHooksForTest(std::function<bool()> beginFrame,
                               std::function<void()> endFrame);
 
+    /**
+     * andfront6: when the canvas draws into the window's single front buffer,
+     * the front buffer auto refresh shows every write, so the swap after the
+     * paint is skipped until the mode ends.
+     */
+    void setSkipSwap(bool skip);
+
     QOpenGLContext *context();
     bool makeCurrent();
     void doneCurrent();
@@ -93,6 +100,15 @@ public:
      */
     static bool platformDrawsImmediately(const QString &platformName);
 
+    /**
+     * True when the frame swap on the given platform name leaves the timing
+     * to the frame pacer instead of waiting for a display callback inside
+     * swapBuffers. Android draws through the pacer and keeps swap interval 0,
+     * so the wait stays out of the GUI thread; Wayland draws immediately and
+     * keeps it for the compositor commit.
+     */
+    static bool platformKeepsSwapIntervalZero(const QString &platformName);
+
 Q_SIGNALS:
     void frameIssued();
     void frameSwapped();
@@ -122,6 +138,7 @@ private:
     std::function<bool()> m_beginFrameHook;
     std::function<void()> m_endFrameHook;
     bool m_immediateDraw = false;
+    bool m_skipSwap = false;
     bool m_frameScheduled = false;
     bool m_retryingFrame = false;
     bool m_drawing = false;

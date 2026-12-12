@@ -5,6 +5,7 @@
 #define KIS_LATENCY_PROBE_H
 
 #include "kritaglobal_export.h"
+#include <QElapsedTimer>
 #include <QtGlobal>
 
 class QCoreApplication;
@@ -65,6 +66,72 @@ class QCoreApplication;
  * presentation sequence number) and present_refresh (x = the request number,
  * extra = the refresh interval in nanoseconds) carry the values of the
  * same reply that present_feedback reports.
+ * On Android, KisAndroidInputBridge (libs/ui/canvas) adds
+ * android_bridge_installed, android_hover_input (the kernel event time is in
+ * extra) and android_hover_device (x = the Android device id, y = the
+ * QPointingDevice unique id, extra = its pointer type); android_ink_input
+ * carries the kernel event time in extra (MotionEvent.getEventTimeNanos),
+ * taken from the record that recordAndroidTouchEventTime stores for the
+ * platform touch event, and android_ink_device records the same device
+ * identity at a press. android_java_receive is written when the Activity
+ * receives a stylus touch event; its own time is that app delivery time, x is
+ * the event's history point count and extra is the kernel event time, so the
+ * input to input manager interval separates into the platform delivery and the
+ * Qt delivery. android_ui_dispatched is written after the Activity returns
+ * from dispatchTouchEvent (extra = the same kernel event time), so it bounds
+ * the append to Qt's window system event queue from above.
+ * android_qt_dequeue is written when the Qt GUI thread hands the queued
+ * QTabletEvent to the application (extra = the same kernel event time). The
+ * stall intervals of the Android UI thread and the Qt GUI thread are the
+ * android_ui_stall_begin/end and android_qt_stall_begin/end pairs; x is the
+ * interval in microseconds and only an interval of 4 ms or more is recorded.
+ * KisAndroidPresentationProbe (libs/ui/opengl) adds
+ * android_present_available, android_present_clock, android_timestamp_support,
+ * android_compositor_timing (x = composite interval, y = composite-to-present
+ * latency, extra = composite deadline, all in nanoseconds),
+ * android_swap_interval (x = requested interval, y = EGL_SWAP_BEHAVIOR,
+ * extra = the eglSwapInterval result), android_swap_interval_context,
+ * android_frame_rate_request (x = requested Hz, y = 1 when the SurfaceView was
+ * found, extra = 1 when setFrameRate was called), android_frame_timeline
+ * (x = the chosen timeline index, y = its deadline in nanoseconds, extra =
+ * its expected presentation time in nanoseconds), android_egl_surface,
+ * android_timestamps_enabled, android_frame_id (x = frame id), android_present
+ * (x = frame id, y = EGL display present time in nanoseconds, extra =
+ * composition latch time), android_compose_start, android_requested_present,
+ * android_render_complete (GPU finish), android_dequeue_ready,
+ * android_compose_gpu_finished and android_present_missing (all frame marks
+ * carry the frame id in x and the timestamp in y, in nanoseconds).
+ * pacer_issue (x = microseconds until the vertical blank it aims at, y = the
+ * frame id used for the latch judgement, 0 when none, extra = that frame's
+ * latch delay in nanoseconds, 0 when none) marks every paced issue.
+ * pacer_skip_unlatched (x = the consecutive hold, y = the issue reason,
+ * extra = the latch delay of the frame that showed the backlog) is written
+ * when the frame pacer holds a frame because the newest reported latch time
+ * came more than half a refresh period after the deadline that frame aimed
+ * at. android_vsync (x = the Choreographer frame time, a vertical blank, in
+ * nanoseconds) marks every vsync the Android display timing receives.
+ * pacer_front_buffer_issue (x = microseconds from the issue to the vertical
+ * blank the pacer was aiming at) marks an update issued during the front
+ * buffer contact mode without a deadline. android_front_buffer_mode (x = 1
+ * for the single buffer and 0 for the back buffer, y = the swap result,
+ * extra = the render buffer switch's EGL error), android_front_buffer_swap
+ * (x = the swap result, extra = its EGL error) and
+ * android_front_buffer_auto_refresh (x = the eglSurfaceAttrib result, extra =
+ * its EGL error) record the switches. android_contact_frame (x/y = the newest
+ * contact input in the top-level window's device pixels, extra = its kernel
+ * event time) marks each contact frame, and android_front_buffer_finish
+ * carries the same values with glFinish's return as the mark time.
+ *
+ * The call-duration marks in andinput3 carry microseconds in x and are written
+ * at the end of the call: gl_make_current_time and gl_context_restore_time,
+ * gl_done_current_time, surface_make_current_time, surface_done_current_time,
+ * canvas_swap_time, canvas_paint_time, canvas_busy_time,
+ * projection_upload_time, stroke_job_time, gpu_sync_create_time,
+ * gpu_sync_status_time, gpu_sync_wait_time and frame_compose_time. The last
+ * one covers QOpenGLWidget's composition through the swap
+ * (aboutToCompose to frameSwapped) and the child window's swap only
+ * (frameIssued to frameSwapped). paintgl_end carries the paintGL duration in
+ * x.
  *
  * The canvas update path records where an update stopped before a paint.
  * outline_state (one per outline request) uses extra bit 1 = the tool supports
@@ -177,8 +244,61 @@ namespace KisLatencyProbe
 KRITAGLOBAL_EXPORT bool enabled();
 /// Records @p event, which must be a string literal or otherwise outlive the process.
 KRITAGLOBAL_EXPORT void mark(const char *event, double x = 0.0, double y = 0.0, qint64 extra = 0);
+/// Records @p event at the current time shifted by @p offsetNanos, which places
+/// the start of an interval that has already ended. The negative offset moves
+/// the row before rows that were recorded earlier.
+KRITAGLOBAL_EXPORT void markAt(const char *event, qint64 offsetNanos, double x = 0.0, double y = 0.0,
+                               qint64 extra = 0);
+/// Records @p event with the elapsed microseconds in x when it goes out of
+/// scope. The row is written at the end of the interval, so a reader takes the
+/// start as the row time minus x. Nothing is recorded when the probe is off.
+class KRITAGLOBAL_EXPORT ScopedInterval
+{
+public:
+    explicit ScopedInterval(const char *event);
+    ~ScopedInterval();
+    ScopedInterval(const ScopedInterval &) = delete;
+    ScopedInterval &operator=(const ScopedInterval &) = delete;
+
+private:
+    const char *m_event;
+    QElapsedTimer m_timer;
+};
+
 /// Records Windows pointer, Wintab and mouse messages when the probe is enabled.
 KRITAGLOBAL_EXPORT void installNativeFilter(QCoreApplication *app);
+/// Stores the nanosecond event time of an Android platform touch event for the
+/// ink mark. The input manager looks it up with takeAndroidTouchEventTimeNanos
+/// using QTabletEvent::timestamp() (milliseconds). The queue is plain code so
+/// its millisecond matching runs in the host contract test.
+KRITAGLOBAL_EXPORT void recordAndroidTouchEventTime(qint64 timestampMs, qint64 eventTimeNanos);
+/// Returns the stored event time for @p timestampMs and removes the record.
+/// Returns 0 when the probe is off or no record matches.
+KRITAGLOBAL_EXPORT qint64 takeAndroidTouchEventTimeNanos(qint64 timestampMs);
+/// Returns the stored event time for @p timestampMs without removing it, so a
+/// mark that only observes the event keeps the record for the ink mark.
+KRITAGLOBAL_EXPORT qint64 peekAndroidTouchEventTimeNanos(qint64 timestampMs);
+/// The newest contact ink input that the input manager marked: the position in
+/// the canvas widget's coordinates and the kernel event time.
+struct AndroidInkContactInput {
+    double x = 0.0;
+    double y = 0.0;
+    qint64 kernelTimeNanos = 0;
+};
+/// Stores the newest contact ink input for the Android frame probes. It runs
+/// on the GUI thread, before the frame that shows the input is painted.
+KRITAGLOBAL_EXPORT void recordAndroidInkContactInput(const AndroidInkContactInput &input);
+/// Returns the newest contact ink input. Returns false when no contact input
+/// has arrived.
+KRITAGLOBAL_EXPORT bool lastAndroidInkContactInput(AndroidInkContactInput *input);
+/// On Android, installs the probe's Qt GUI thread event filter, which marks the
+/// dequeue of a tablet event, and the 1 ms tick that records a stall of that
+/// thread. Does nothing when the probe is off or on another platform.
+KRITAGLOBAL_EXPORT void installAndroidInputProbe();
+/// Records @p gapNanos since the last tick of the Android UI thread (@p
+/// uiThread true) or of the Qt GUI thread as a stall pair. Does nothing when
+/// the gap is shorter than 4 ms or the probe is off.
+KRITAGLOBAL_EXPORT void recordAndroidStall(bool uiThread, qint64 gapNanos);
 }
 
 #endif

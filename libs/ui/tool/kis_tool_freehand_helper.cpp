@@ -48,6 +48,7 @@
 #include "strokes/freehand_stroke.h"
 #include "strokes/KisFreehandStrokeInfo.h"
 #include "KisAsynchronousStrokeUpdateHelper.h"
+#include <KisFramePullClock.h>
 #include <KisOptimizedBrushOutline.h>
 
 #include <math.h>
@@ -81,6 +82,9 @@ struct KisToolFreehandHelper::Private
     KisPaintingInformationBuilder *infoBuilder;
     KisStrokesFacade *strokesFacade;
     KisAsynchronousStrokeUpdateHelper asyncUpdateHelper;
+    /// The brush line of this helper is counted in the frame pull clock while
+    /// it runs, so the Android canvas keeps its single buffer for the contact.
+    bool brushStrokeCounted = false;
 
     KUndo2MagicString transactionText;
 
@@ -188,6 +192,10 @@ KisToolFreehandHelper::KisToolFreehandHelper(KisPaintingInformationBuilder *info
 
 KisToolFreehandHelper::~KisToolFreehandHelper()
 {
+    if (m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = false;
+        KisFramePullClock::instance()->brushStrokeEnded();
+    }
     delete m_d;
 }
 
@@ -327,6 +335,7 @@ void KisToolFreehandHelper::paintPrediction(const QVector<QPointF> &points,
 {
     if (!m_d->strokePredictionEnabled || !isRunning()) return;
 
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(0, points, dtMs));
 }
@@ -384,6 +393,11 @@ void KisToolFreehandHelper::initPaintImpl(qreal startAngle,
                                    strokeFlags);
 
     m_d->strokeId = m_d->strokesFacade->startStroke(stroke);
+
+    if (!m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = true;
+        KisFramePullClock::instance()->brushStrokeStarted();
+    }
 
     m_d->history.clear();
     m_d->distanceHistory.clear();
@@ -772,12 +786,20 @@ void KisToolFreehandHelper::endPaint()
     m_d->strokeInfos.clear();
 
     // last update to complete rendering if there is still something pending
-    m_d->strokesFacade->addJob(m_d->strokeId,
-       new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
+    {
+        KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
+        m_d->strokesFacade->addJob(m_d->strokeId,
+           new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
+    }
 
     m_d->strokesFacade->endStroke(m_d->strokeId);
     m_d->strokeId.clear();
     m_d->infoBuilder->reset();
+
+    if (m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = false;
+        KisFramePullClock::instance()->brushStrokeEnded();
+    }
 }
 
 void KisToolFreehandHelper::cancelPaint()
@@ -808,6 +830,10 @@ void KisToolFreehandHelper::cancelPaint()
     m_d->strokesFacade->cancelStroke(m_d->strokeId);
     m_d->strokeId.clear();
 
+    if (m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = false;
+        KisFramePullClock::instance()->brushStrokeEnded();
+    }
 }
 
 int KisToolFreehandHelper::elapsedStrokeTime() const
@@ -1051,6 +1077,7 @@ void KisToolFreehandHelper::paintAt(int strokeInfoId,
 {
     KisLatencyProbe::mark("stroke_paint", pi.pos().x(), pi.pos().y());
     m_d->hasPaintAtLeastOnce = true;
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId, pi));
 
@@ -1062,6 +1089,7 @@ void KisToolFreehandHelper::paintLine(int strokeInfoId,
 {
     KisLatencyProbe::mark("stroke_paint", pi2.pos().x(), pi2.pos().y());
     m_d->hasPaintAtLeastOnce = true;
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId, pi1, pi2));
 
@@ -1103,6 +1131,7 @@ void KisToolFreehandHelper::paintBezierCurve(int strokeInfoId,
     paintLine(tpi1, tpi2);
 #endif
 
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId,
                                                                 pi1, control1, control2, pi2));

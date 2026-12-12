@@ -10,9 +10,14 @@
 #include <KisLatencyProbe.h>
 
 #include <QAbstractEventDispatcher>
+#include <QDebug>
+#include <QVarLengthArray>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <mutex>
+#include <thread>
 #include <utility>
 
 #if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
@@ -24,6 +29,15 @@
 #include <dwmapi.h>
 #endif
 
+#ifdef Q_OS_ANDROID
+#include <android/choreographer.h>
+#include <android/looper.h>
+#include <dlfcn.h>
+#include <time.h>
+
+#include "opengl/KisAndroidPresentationProbe.h"
+#endif
+
 namespace
 {
 // Before the first measurements: a light frame on the base machine paints
@@ -32,6 +46,9 @@ constexpr qint64 initialPaintBudgetNs = 3'000'000;
 constexpr qint64 initialStrokeBudgetNs = 2'000'000;
 constexpr qint64 minimumBudgetNs = 500'000;
 constexpr int sampleWindow = 32;
+// The startup line reports the median distance from the frame time to the
+// compositor deadline once this many frames have reported both.
+constexpr int deadlineLeadSamples = 16;
 // The pull and the issue budgets take the 90th percentile of the recent
 // samples, so one slow frame in ten may miss its refresh.
 constexpr double budgetQuantile = 0.9;
@@ -55,6 +72,9 @@ constexpr qint64 latePullThresholdNs = 500'000;
 // lateness so the timer's own delay does not eat the stroke budget. A wake
 // later than this is not timer lateness but GUI work before the pull.
 constexpr qint64 maximumPullLeadNs = 2'000'000;
+// The number of recent issued frames whose deadlines the pacer keeps for the
+// latch times that arrive one or two refreshes later.
+constexpr int frameDeadlineWindow = 32;
 
 // armTimer() counts whole milliseconds and drops the remainder of the wait.
 // The pull and the issue must be planned on that same grid.
@@ -124,6 +144,236 @@ private:
 };
 #endif
 
+#ifdef Q_OS_ANDROID
+// Android reports every vertical blank to a choreographer callback on the
+// thread that posted it. A dedicated thread prepares a looper, posts a
+// callback that re-posts itself, and waits on the looper; the GUI thread only
+// reads the frame times. Both the callback time and nowNs() are
+// CLOCK_MONOTONIC, the clock that the EGL frame timestamps use as well.
+//
+// API 33 and later report the compositor's deadline for the frame along with
+// its frame time. The compositor takes a frame only when it is handed over
+// before that deadline, which is earlier than the vertical blank; pacing to
+// the blank made a late frame wait a whole refresh. The timeline functions are
+// looked up at run time because the minimum SDK is 28; a device without them
+// keeps the frame-time path.
+class AndroidDisplayTiming : public KisDisplayTiming
+{
+public:
+    AndroidDisplayTiming()
+        : m_thread([this] { run(); })
+    {
+    }
+
+    ~AndroidDisplayTiming() override
+    {
+        m_stop.store(true);
+        if (ALooper *looper = m_looper.load()) {
+            ALooper_wake(looper);
+        }
+        if (m_thread.joinable()) {
+            m_thread.join();
+        }
+    }
+
+    qint64 nowNs() const override
+    {
+        timespec time;
+        clock_gettime(CLOCK_MONOTONIC, &time);
+        return qint64(time.tv_sec) * 1'000'000'000LL + time.tv_nsec;
+    }
+
+    bool vblank(qint64 *lastVBlankNs, qint64 *periodNs) const override
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        qint64 gridNs = 0;
+        qint64 period = 0;
+        if (!m_tracker.nextVBlankNs(nowNs(), &gridNs, &period)) {
+            *lastVBlankNs = 0;
+            *periodNs = 0;
+            return false;
+        }
+        // The compositor's deadline replaces the vertical blank as the target
+        // while the period still comes from the frame times. The pacer rounds
+        // the target up its own grid, so the latest deadline anchors it.
+        *lastVBlankNs = m_deadlineNs != 0 ? m_deadlineNs : gridNs;
+        *periodNs = period;
+        return true;
+    }
+
+    void setPaceLeadNs(qint64 leadNs) override
+    {
+        m_paceLeadNs.store(leadNs);
+    }
+
+private:
+    using PostVsyncCallback =
+        void (*)(AChoreographer *, AChoreographer_vsyncCallback, void *);
+    using FrameTimeNanos = int64_t (*)(const AChoreographerFrameCallbackData *);
+    using PreferredTimelineIndex = size_t (*)(const AChoreographerFrameCallbackData *);
+    using TimelineDeadlineNanos =
+        int64_t (*)(const AChoreographerFrameCallbackData *, size_t);
+    using TimelineCount = size_t (*)(const AChoreographerFrameCallbackData *);
+    using TimelineExpectedPresentationNanos =
+        int64_t (*)(const AChoreographerFrameCallbackData *, size_t);
+
+    // The frame time is nanoseconds on CLOCK_MONOTONIC. The 64-bit callback
+    // entry point needs API 29, while the application still runs on API 28.
+    // The older entry point takes a long, which is 64 bits on the arm64-v8a
+    // and x86_64 ABIs that this build ships, so the time keeps its width there.
+#if __ANDROID_API__ >= 29
+    using FrameTime = int64_t;
+    static constexpr auto postFrameCallback = AChoreographer_postFrameCallback64;
+#else
+    using FrameTime = long;
+    static constexpr auto postFrameCallback = AChoreographer_postFrameCallback;
+#endif
+
+    static void frameCallback(FrameTime frameTimeNanos, void *data)
+    {
+        auto *self = static_cast<AndroidDisplayTiming *>(data);
+        // x = the Choreographer frame time (a vertical blank) in nanoseconds,
+        // the clock that the display timestamps and the ink probe use.
+        KisLatencyProbe::mark("android_vsync", double(frameTimeNanos), 0, 0);
+        {
+            std::lock_guard<std::mutex> lock(self->m_mutex);
+            self->m_tracker.addFrameTimeNs(frameTimeNanos);
+        }
+        if (!self->m_stop.load()) {
+            postFrameCallback(self->m_choreographer, frameCallback, self);
+        }
+    }
+
+    static qint64 medianNs(QVector<qint64> samples)
+    {
+        const int index = samples.size() / 2;
+        std::nth_element(samples.begin(), samples.begin() + index, samples.end());
+        return samples.at(index);
+    }
+
+    static void vsyncCallback(const AChoreographerFrameCallbackData *callbackData,
+                              void *data)
+    {
+        auto *self = static_cast<AndroidDisplayTiming *>(data);
+        const int64_t frameTimeNs = self->m_frameTimeNanos(callbackData);
+        size_t index = self->m_preferredTimelineIndex(callbackData);
+        if (self->m_earliestTimeline && self->m_timelineCount) {
+            // A frame can still meet a deadline that is at least the paint
+            // budget and the margin after now. Choreographer reports several
+            // timelines; taking the earliest of those deadlines targets the
+            // refresh one period before the preferred one when the preferred
+            // deadline is still out of reach.
+            const size_t count = self->m_timelineCount(callbackData);
+            QVarLengthArray<qint64, 8> deadlines(static_cast<int>(count));
+            for (size_t timeline = 0; timeline < count; ++timeline) {
+                deadlines[int(timeline)] =
+                    self->m_timelineDeadlineNanos(callbackData, timeline);
+            }
+            const qint64 readyNs = self->nowNs() + self->m_paceLeadNs.load();
+            index = size_t(earliestDeadlineIndex(deadlines.constData(), int(count),
+                                                 readyNs, int(index)));
+        }
+        const int64_t deadlineNs = self->m_timelineDeadlineNanos(callbackData, index);
+        const int64_t expectedNs = self->m_timelineExpectedNanos
+            ? self->m_timelineExpectedNanos(callbackData, index)
+            : 0;
+        // x = the chosen timeline index, y = its deadline and extra = its
+        // expected presentation time, both in nanoseconds.
+        KisLatencyProbe::mark("android_frame_timeline", double(index),
+                              double(deadlineNs), expectedNs);
+        // x = the Choreographer frame time (a vertical blank) in nanoseconds,
+        // the clock that the front-buffer scan estimate reads.
+        KisLatencyProbe::mark("android_vsync", double(frameTimeNs), 0, 0);
+        bool logLead = false;
+        qint64 leadNs = 0;
+        {
+            std::lock_guard<std::mutex> lock(self->m_mutex);
+            self->m_tracker.addFrameTimeNs(frameTimeNs);
+            if (deadlineNs > frameTimeNs) {
+                self->m_deadlineNs = deadlineNs;
+                if (!self->m_deadlineLeadLogged) {
+                    self->m_deadlineLeads.append(deadlineNs - frameTimeNs);
+                    if (self->m_deadlineLeads.size() >= deadlineLeadSamples) {
+                        leadNs = medianNs(self->m_deadlineLeads);
+                        self->m_deadlineLeadLogged = true;
+                        logLead = true;
+                    }
+                }
+            }
+        }
+        if (logLead) {
+            qInfo().noquote()
+                << QStringLiteral("Canvas pacer deadline lead: %1 ms")
+                       .arg(double(leadNs) / 1'000'000.0, 0, 'f', 2);
+        }
+        if (!self->m_stop.load()) {
+            self->m_postVsyncCallback(self->m_choreographer, vsyncCallback, self);
+        }
+    }
+
+    void run()
+    {
+        ALooper *looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+        m_looper.store(looper);
+        if (!looper || m_stop.load()) return;
+
+        m_choreographer = AChoreographer_getInstance();
+        if (!m_choreographer || m_stop.load()) return;
+
+        m_postVsyncCallback = reinterpret_cast<PostVsyncCallback>(
+            dlsym(RTLD_DEFAULT, "AChoreographer_postVsyncCallback"));
+        m_frameTimeNanos = reinterpret_cast<FrameTimeNanos>(
+            dlsym(RTLD_DEFAULT, "AChoreographerFrameCallbackData_getFrameTimeNanos"));
+        m_preferredTimelineIndex = reinterpret_cast<PreferredTimelineIndex>(
+            dlsym(RTLD_DEFAULT,
+                  "AChoreographerFrameCallbackData_getPreferredFrameTimelineIndex"));
+        m_timelineDeadlineNanos = reinterpret_cast<TimelineDeadlineNanos>(
+            dlsym(RTLD_DEFAULT,
+                  "AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos"));
+        m_timelineCount = reinterpret_cast<TimelineCount>(
+            dlsym(RTLD_DEFAULT,
+                  "AChoreographerFrameCallbackData_getFrameTimelinesLength"));
+        m_timelineExpectedNanos = reinterpret_cast<TimelineExpectedPresentationNanos>(
+            dlsym(RTLD_DEFAULT,
+                  "AChoreographerFrameCallbackData_getFrameTimelineExpectedPresentationTimeNanos"));
+        m_earliestTimeline =
+            KisL1Switches::androidFrameTimeline() == QLatin1String("earliest");
+
+        if (m_postVsyncCallback && m_frameTimeNanos && m_preferredTimelineIndex &&
+            m_timelineDeadlineNanos) {
+            m_postVsyncCallback(m_choreographer, vsyncCallback, this);
+        } else {
+            postFrameCallback(m_choreographer, frameCallback, this);
+        }
+        while (!m_stop.load()) {
+            ALooper_pollOnce(-1, nullptr, nullptr, nullptr);
+        }
+    }
+
+    // Declared before m_thread: the thread reads them from its first turn.
+    std::atomic<bool> m_stop{false};
+    std::atomic<ALooper *> m_looper{nullptr};
+    // The paint budget and margin that the pacer must leave before a target.
+    // The GUI thread updates it; the callback thread reads it.
+    std::atomic<qint64> m_paceLeadNs{0};
+    AChoreographer *m_choreographer = nullptr;
+    // Set by run() on the callback thread before the first callback.
+    PostVsyncCallback m_postVsyncCallback = nullptr;
+    FrameTimeNanos m_frameTimeNanos = nullptr;
+    PreferredTimelineIndex m_preferredTimelineIndex = nullptr;
+    TimelineDeadlineNanos m_timelineDeadlineNanos = nullptr;
+    TimelineCount m_timelineCount = nullptr;
+    TimelineExpectedPresentationNanos m_timelineExpectedNanos = nullptr;
+    bool m_earliestTimeline = false;
+    mutable std::mutex m_mutex;
+    KisFramePeriodTracker m_tracker;
+    qint64 m_deadlineNs = 0;
+    QVector<qint64> m_deadlineLeads;
+    bool m_deadlineLeadLogged = false;
+    std::thread m_thread;
+};
+#endif
+
 // A refresh grid with the period from LIBREPAINT_FRAME_PACING_TEST_PERIOD_US
 // on the steady clock. Memory checkers on the development host use it to cover
 // the paced canvas on platforms whose display timing is not read yet. Remove
@@ -156,6 +406,76 @@ private:
 };
 }
 
+int earliestDeadlineIndex(const qint64 *deadlineNs, int count, qint64 readyNs,
+                          int fallback)
+{
+    int chosen = -1;
+    for (int index = 0; index < count; ++index) {
+        if (deadlineNs[index] <= readyNs) continue;
+        if (chosen < 0 || deadlineNs[index] < deadlineNs[chosen]) chosen = index;
+    }
+    return chosen >= 0 ? chosen : fallback;
+}
+
+LatchBacklogDecision judgeLatchBacklog(qint64 latchNs, qint64 deadlineNs,
+                                       qint64 periodNs)
+{
+    LatchBacklogDecision decision;
+    decision.delayNs = latchNs - deadlineNs;
+    decision.backlog = periodNs > 0 && decision.delayNs * 2 > periodNs;
+    return decision;
+}
+
+void KisFramePeriodTracker::addFrameTimeNs(qint64 frameTimeNs)
+{
+    if (m_hasFrame) {
+        const qint64 difference = frameTimeNs - m_lastFrameNs;
+        if (difference > 0) {
+            const qint64 median = medianPeriodNs();
+            if (m_periods.isEmpty() || difference * 2 <= median * 3) {
+                if (m_periods.size() >= SampleWindow) m_periods.removeFirst();
+                m_periods.append(difference);
+            }
+        }
+    }
+    // A skipped frame's time is still a vertical blank, so the phase follows
+    // the newest callback even when its difference stays out of the median.
+    m_lastFrameNs = frameTimeNs;
+    m_hasFrame = true;
+}
+
+bool KisFramePeriodTracker::nextVBlankNs(qint64 nowNs, qint64 *vBlankNs,
+                                         qint64 *periodNs) const
+{
+    if (m_periods.size() < MinimumSamples) return false;
+    const qint64 period = medianPeriodNs();
+    if (period <= 0) return false;
+
+    qint64 steps = 0;
+    if (nowNs > m_lastFrameNs) {
+        const qint64 distance = nowNs - m_lastFrameNs;
+        steps = distance / period;
+        if (steps * period < distance) steps++;
+    }
+    *vBlankNs = m_lastFrameNs + steps * period;
+    *periodNs = period;
+    return true;
+}
+
+int KisFramePeriodTracker::sampleCount() const
+{
+    return m_periods.size();
+}
+
+qint64 KisFramePeriodTracker::medianPeriodNs() const
+{
+    if (m_periods.isEmpty()) return 0;
+    QVector<qint64> sorted = m_periods;
+    const int index = sorted.size() / 2;
+    std::nth_element(sorted.begin(), sorted.begin() + index, sorted.end());
+    return sorted.at(index);
+}
+
 KisDisplayTiming::~KisDisplayTiming() = default;
 
 bool KisDisplayTiming::allowsMultiplePresentsPerVBlank() const
@@ -179,13 +499,17 @@ std::unique_ptr<KisDisplayTiming> KisDisplayTiming::createForPlatform()
             KisAppleDisplayTiming::create({})) {
         return timing;
     }
-#elif defined(Q_OS_IOS) || defined(Q_OS_MACOS)
-    if (std::unique_ptr<KisDisplayTiming> timing =
-            KisAppleDisplayTiming::create(std::move(window))) {
-        return timing;
-    }
 #endif
-    // Other platforms keep the unpaced canvas.
+#ifdef Q_OS_ANDROID
+    // AChoreographer callbacks arrive after the first frames, so the pacer
+    // draws unpaced until the tracker names a grid.
+    return std::make_unique<AndroidDisplayTiming>();
+#endif
+    // The remaining platforms keep the unpaced canvas until their display
+    // timing is read (Core Video display link). Linux Wayland keeps it
+    // unpaced: waiting for the compositor's frame callback or pacer target
+    // added about one refresh (Issue #108, 2026-12-07), and drawing as soon
+    // as input arrives is the fastest path there.
     return nullptr;
 }
 
@@ -199,6 +523,14 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     , m_marginNs(marginNs)
     , m_eagerStroke(eagerStroke)
     , m_strokeKeepAlive(strokeKeepAlive)
+#ifdef Q_OS_ANDROID
+    , m_frontBuffer(KisL1Switches::androidFrontBuffer())
+#else
+    // The front buffer issues the canvas update from the brush line itself.
+    // Android's switch defaults to on; the other builds keep the deadline
+    // path so that their drawing stays as it was before the switch.
+    , m_frontBuffer(false)
+#endif
 {
     for (QTimer *timer : {&m_pullTimer, &m_issueTimer}) {
         timer->setSingleShot(true);
@@ -230,6 +562,38 @@ KisCanvasFramePacer::KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timin
     connect(clock, &KisFramePullClock::strokesBecameActive, this, &KisCanvasFramePacer::schedule);
     connect(clock, &KisFramePullClock::eagerPullRequested, this,
             &KisCanvasFramePacer::onEagerPullRequested);
+    // With the front buffer, the end of a brush line must paint the canvas
+    // back into the back buffer even when the stroke left no pending update.
+    // The other builds take their frames from the deadline path alone.
+    connect(clock, &KisFramePullClock::brushStrokesBecameInactive, this,
+            [this] {
+                if (!m_frontBuffer) return;
+                requestFrame();
+            });
+#ifdef Q_OS_ANDROID
+    // The compositor reports the latch time through
+    // eglGetFrameTimestampsANDROID one or two refreshes after the swap. The
+    // pacer learns the frame id when the canvas composes and judges the latch
+    // afterwards from that reported time.
+    m_composingFrameIdHandler = &KisAndroidPresentationProbe::reservedFrameId;
+    m_latchSampleHandler = [](LatchSample *sample) {
+        KisAndroidPresentationProbe::LatchTime latch;
+        if (!KisAndroidPresentationProbe::latestLatchTime(&latch)) return false;
+        sample->frameId = latch.frameId;
+        sample->latchNs = latch.latchNs;
+        return true;
+    };
+    m_gpuBudget = true;
+    m_renderCompleteSampleHandler = [](RenderCompleteSample *sample) {
+        KisAndroidPresentationProbe::RenderComplete complete;
+        if (!KisAndroidPresentationProbe::latestRenderComplete(&complete)) {
+            return false;
+        }
+        sample->frameId = complete.frameId;
+        sample->renderCompleteNs = complete.renderCompleteNs;
+        return true;
+    };
+#endif
 }
 
 KisCanvasFramePacer::~KisCanvasFramePacer()
@@ -255,6 +619,10 @@ std::unique_ptr<KisCanvasFramePacer> KisCanvasFramePacer::createForPlatform()
 void KisCanvasFramePacer::requestFrame()
 {
     m_pending = true;
+    if (m_frontBuffer && KisFramePullClock::instance()->brushStrokes() > 0) {
+        issueFrontBufferFrame();
+        return;
+    }
     schedule();
 }
 
@@ -268,6 +636,34 @@ void KisCanvasFramePacer::requestProjectionPickup()
 void KisCanvasFramePacer::setProjectionPickupHandler(std::function<bool()> handler)
 {
     m_projectionPickupHandler = std::move(handler);
+}
+
+void KisCanvasFramePacer::setLatchSampleHandler(
+    std::function<bool(LatchSample *)> handler)
+{
+    m_latchSampleHandler = std::move(handler);
+}
+
+void KisCanvasFramePacer::setComposingFrameIdHandler(
+    std::function<quint64()> handler)
+{
+    m_composingFrameIdHandler = std::move(handler);
+}
+
+void KisCanvasFramePacer::setRenderCompleteSampleHandler(
+    std::function<bool(RenderCompleteSample *)> handler)
+{
+    m_renderCompleteSampleHandler = std::move(handler);
+}
+
+void KisCanvasFramePacer::setGpuBudgetForTest(bool enabled)
+{
+    m_gpuBudget = enabled;
+}
+
+void KisCanvasFramePacer::setFrontBufferForTest(bool enabled)
+{
+    m_frontBuffer = enabled;
 }
 
 void KisCanvasFramePacer::notifyProjectionUpdated()
@@ -306,10 +702,31 @@ void KisCanvasFramePacer::notifyFrameComposing()
 {
     if (!m_issueTimeNs) return;
 
-    const qint64 elapsed = m_timing->nowNs() - m_issueTimeNs;
+    const qint64 now = m_timing->nowNs();
+    const qint64 elapsed = now - m_issueTimeNs;
+    const qint64 issueNs = m_issueTimeNs;
     m_issueTimeNs = 0;
+    // The compositor latches this frame at the FrameTimeline deadline it aimed
+    // at, or later when the swap came after it. Keep the deadline under the
+    // frame id; the probe reports the latch time one or two refreshes later.
+    if (m_composingFrameIdHandler) {
+        const quint64 frameId = m_composingFrameIdHandler();
+        if (frameId != 0) {
+            m_lastComposedFrameId = frameId;
+            recordFrameTiming(frameId, m_issueDeadlineNs, issueNs);
+        }
+    }
     if (m_periodNs <= 0 || elapsed < m_periodNs) {
         addSample(m_paintSamples, elapsed);
+    }
+
+    // The flip path reports the GPU completion after this call. When that
+    // stops arriving, two composing frames mean the session fell back to WGL
+    // and the composing samples describe the paint again. The Android GPU
+    // budget takes its samples from the presentation probe, so the composing
+    // frames do not mean that the samples stopped.
+    if (!m_gpuBudget && ++m_composingSinceGpu >= 2) {
+        m_gpuSamples.clear();
     }
 }
 
@@ -405,6 +822,73 @@ qint64 KisCanvasFramePacer::lastIssuedVBlankNs() const
     return m_issuedForNs;
 }
 
+qint64 KisCanvasFramePacer::frameDeadlineNs(quint64 frameId) const
+{
+    for (auto it = m_frameDeadlines.crbegin(); it != m_frameDeadlines.crend(); ++it) {
+        if (it->frameId == frameId) return it->deadlineNs;
+        if (it->frameId < frameId) break;
+    }
+    return 0;
+}
+
+void KisCanvasFramePacer::recordFrameTiming(quint64 frameId, qint64 deadlineNs,
+                                           qint64 issueNs)
+{
+    if (m_frameDeadlines.size() >= frameDeadlineWindow) {
+        m_frameDeadlines.removeFirst();
+    }
+    m_frameDeadlines.append(FrameDeadline{frameId, deadlineNs, issueNs});
+}
+
+qint64 KisCanvasFramePacer::frameIssueNs(quint64 frameId) const
+{
+    for (auto it = m_frameDeadlines.crbegin(); it != m_frameDeadlines.crend(); ++it) {
+        if (it->frameId == frameId) return it->issueNs;
+        if (it->frameId < frameId) break;
+    }
+    return 0;
+}
+
+void KisCanvasFramePacer::sampleRenderComplete()
+{
+    if (!m_gpuBudget || !m_renderCompleteSampleHandler) return;
+
+    RenderCompleteSample sample;
+    if (!m_renderCompleteSampleHandler(&sample)) return;
+    if (sample.frameId == 0 || sample.frameId <= m_lastRenderCompleteFrameId) return;
+
+    const qint64 issueNs = frameIssueNs(sample.frameId);
+    if (issueNs <= 0) return;
+    const qint64 elapsed = sample.renderCompleteNs - issueNs;
+    if (elapsed < 0) return;
+    m_lastRenderCompleteFrameId = sample.frameId;
+    if (m_periodNs > 0 && elapsed >= m_periodNs) return;
+    addSample(m_gpuSamples, elapsed);
+    m_composingSinceGpu = 0;
+}
+
+bool KisCanvasFramePacer::judgeNewestLatch(quint64 *frameId, qint64 *delayNs,
+                                           bool *backlog)
+{
+    if (!m_latchSampleHandler || m_periodNs <= 0) return false;
+
+    LatchSample sample;
+    if (!m_latchSampleHandler(&sample)) return false;
+    if (sample.frameId == 0 || sample.frameId <= m_lastJudgedFrameId) {
+        return false;
+    }
+    const qint64 deadlineNs = frameDeadlineNs(sample.frameId);
+    if (deadlineNs <= 0) return false;
+
+    const LatchBacklogDecision decision =
+        judgeLatchBacklog(sample.latchNs, deadlineNs, m_periodNs);
+    m_lastJudgedFrameId = sample.frameId;
+    *frameId = sample.frameId;
+    *delayNs = decision.delayNs;
+    *backlog = decision.backlog;
+    return true;
+}
+
 qint64 KisCanvasFramePacer::lastPullPlannedNs() const
 {
     return m_pullTimer.isActive() ? m_pullDeadlineNs : 0;
@@ -435,6 +919,8 @@ void KisCanvasFramePacer::schedule()
 {
     const bool strokesActive = KisFramePullClock::instance()->activeStrokes() > 0;
     if (!m_pending && !strokesActive) return;
+
+    sampleRenderComplete();
 
     const qint64 now = m_timing->nowNs();
     const qint64 pullLead = pullLeadNs();
@@ -506,6 +992,15 @@ void KisCanvasFramePacer::schedule()
         }
     }
 
+    // The pacer reserves the paint budget and the margin before its target.
+    // Android reads several compositor deadlines per callback and targets the
+    // earliest one that still leaves this time. The period from the previous
+    // schedule bounds the paint budget as below.
+    const qint64 paintFitNs = m_periodNs > 0
+        ? std::min(paintBudgetNs(), m_periodNs * 3 / 4)
+        : paintBudgetNs();
+    m_timing->setPaceLeadNs(paintFitNs + m_marginNs);
+
     qint64 lastVBlank = 0;
     qint64 period = 0;
     if (!m_timing->vblank(&lastVBlank, &period)) {
@@ -528,6 +1023,13 @@ void KisCanvasFramePacer::schedule()
     // waits, so the blank must leave the budget and the lead rounded up to
     // whole milliseconds.
     qint64 earliest = now + paintBudget + m_marginNs;
+    if (m_skippedBlankNs) {
+        // The held update stays pending; its previous buffer is consumed at
+        // the blank whose issue was held, so the update aims at the following
+        // blank.
+        earliest = std::max(earliest, m_skippedBlankNs + period);
+        m_skippedBlankNs = 0;
+    }
     if (strokesActive) {
         earliest += ceilMs(strokeBudget + pullLead) * 1'000'000;
     }
@@ -692,8 +1194,67 @@ void KisCanvasFramePacer::onPickupTimer()
     notifyProjectionUpdated();
 }
 
+void KisCanvasFramePacer::issueFrontBufferFrame()
+{
+    // andfront7: the update arrives while a brush stroke touches the canvas.
+    // The front buffer shows what the GPU writes, so the wait for the display
+    // deadline adds only delay. Take the projection that is already queued,
+    // issue now, and keep the pull armed for the next refresh.
+    m_issueTimer.stop();
+    m_pickupTimer.stop();
+
+    const bool tookProjection = pickupProjection(1);
+    const qint64 now = m_timing->nowNs();
+    m_issueDeadlineNs = 0;
+    m_issueTimeNs = now;
+    m_pending = false;
+
+    if (tookProjection) {
+        notifyProjectionUpdated();
+    }
+
+    // x = microseconds from now to the vertical blank the pacer was aiming
+    // at, so the deadline the issue skipped stays in the record.
+    KisLatencyProbe::mark("pacer_front_buffer_issue",
+                          double(m_targetVBlankNs - now) / 1000.0, 0, 0);
+    m_issuing = true;
+    Q_EMIT issueRequested(FrontBufferContact);
+    m_issuing = false;
+
+    schedule();
+}
+
 void KisCanvasFramePacer::issue(IssueReason reason)
 {
+    // The presentation probe reports the composition latch time one or two
+    // refreshes after the swap. Compare the newest reported latch time with
+    // the FrameTimeline deadline that frame aimed at. A delay over half a
+    // refresh period means the compositor still had that frame queued, so one
+    // more frame leaves two buffers waiting and the next swap waits a whole
+    // refresh. Hold this update for one blank, then wait for the latch time
+    // of a frame swapped after the hold before holding again.
+    quint64 judgedFrameId = 0;
+    qint64 latchDelayNs = 0;
+    bool backlog = false;
+    bool judged = false;
+    if (reason != NoDisplayTiming && KisL1Switches::androidLatchGate()) {
+        judged = judgeNewestLatch(&judgedFrameId, &latchDelayNs, &backlog);
+    }
+    const bool swappedAfterHold = judgedFrameId > m_skipFrameIdFloor;
+    if (judged && backlog && swappedAfterHold) {
+        ++m_unlatchedSkips;
+        // x = the consecutive hold this issue is, y = the issue reason,
+        // extra = the latch delay of the frame that showed the backlog.
+        KisLatencyProbe::mark("pacer_skip_unlatched", double(m_unlatchedSkips),
+                              double(reason), latchDelayNs);
+        m_skipFrameIdFloor = m_lastComposedFrameId;
+        m_issueTimer.stop();
+        m_pending = true;
+        m_skippedBlankNs = m_targetVBlankNs;
+        schedule();
+        return;
+    }
+    m_unlatchedSkips = 0;
     m_issueTimer.stop();
 
     // A projection update may have reached the canvas queue after the pull
@@ -703,6 +1264,7 @@ void KisCanvasFramePacer::issue(IssueReason reason)
     const bool tookProjection = pickupProjection(1);
 
     const qint64 now = m_timing->nowNs();
+    m_issueDeadlineNs = reason != NoDisplayTiming ? m_targetVBlankNs : 0;
     if (reason != NoDisplayTiming) {
         m_issuedForNs = m_targetVBlankNs;
     }
@@ -715,9 +1277,13 @@ void KisCanvasFramePacer::issue(IssueReason reason)
         notifyProjectionUpdated();
     }
 
-    // x = microseconds until the vertical blank the update is meant for.
+    // x = microseconds until the vertical blank the update is meant for,
+    // y = the frame id used for the latch judgement (0 when none), extra =
+    // that frame's latch delay in nanoseconds (0 when none).
     KisLatencyProbe::mark("pacer_issue",
-                          double(m_targetVBlankNs - now) / 1000.0, 0, reason);
+                          double(m_targetVBlankNs - now) / 1000.0,
+                          judged ? double(judgedFrameId) : 0.0,
+                          judged ? latchDelayNs : 0);
     m_issuing = true;
     Q_EMIT issueRequested(reason);
     m_issuing = false;
