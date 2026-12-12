@@ -16,7 +16,8 @@ import subprocess
 import sys
 import time
 
-DEFAULT_DAYS = 7
+DEFAULT_DAYS = 3
+STATE_SCAN_DEPTH = 3
 CATEGORIES = ("prunable", "unregistered", "inside-repo", "eligible", "needs-review")
 ACTIONABLE = ("prunable", "unregistered", "eligible")
 DAY_SECONDS = 24 * 60 * 60
@@ -117,6 +118,31 @@ def last_commit_time(path):
         return None
 
 
+def newest_mtime(directory, depth):
+    newest = 0.0
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                try:
+                    newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
+                    if depth > 1 and entry.is_dir(follow_symlinks=False):
+                        newest = max(newest, newest_mtime(entry.path, depth - 1))
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return newest
+
+
+def last_use_time(path, committed, environ=None):
+    """The newer of the last commit and the newest entry near the top of the
+    worktree's state directory. A build or a measurement updates files there
+    long before the next commit."""
+    state = ensure_links.worktree_state_dir(path, environ)
+    used = newest_mtime(state, STATE_SCAN_DEPTH) if os.path.isdir(state) else 0.0
+    return max(committed, used)
+
+
 def stash_related(path, branch):
     result = run_git(path, ["stash", "list"])
     if result.returncode != 0:
@@ -188,8 +214,10 @@ def classify(root=None, days=DEFAULT_DAYS, environ=None, proc_entries=None, now=
             committed = last_commit_time(path)
             if committed is None:
                 reasons.append("最終コミットが不明")
-            elif now - committed <= days * DAY_SECONDS:
-                reasons.append("最終コミットが %d 日以内" % days)
+            elif now - last_use_time(path, committed, environ) <= days * DAY_SECONDS:
+                reasons.append("最後の使用が %d 日以内" % days)
+            if entry.get("locked"):
+                reasons.append("ロックあり")
             blockers = processes_below(path, proc_entries)
             if blockers:
                 reasons.append("プロセスあり")
@@ -314,7 +342,7 @@ def apply_report(report, environ=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="prune missing worktrees and remove eligible ones")
-    parser.add_argument("--days", type=int, default=DEFAULT_DAYS, help="minimum age of the last commit, in days")
+    parser.add_argument("--days", type=int, default=DEFAULT_DAYS, help="minimum age of the last use, in days")
     args = parser.parse_args(argv)
 
     try:
