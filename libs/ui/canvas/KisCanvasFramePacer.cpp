@@ -810,6 +810,7 @@ void KisCanvasFramePacer::noteEventLoopBlocked()
 {
     m_loopBlockedAtNs = m_timing->nowNs();
     m_loopWokeAtNs = 0;
+    KisLatencyProbe::mark("event_loop_blocked", 0, 0, 0);
 }
 
 void KisCanvasFramePacer::noteEventLoopWoke()
@@ -818,6 +819,9 @@ void KisCanvasFramePacer::noteEventLoopWoke()
     // call; keep the first awake after a block as the wait's end.
     if (m_loopBlockedAtNs != 0 && m_loopWokeAtNs == 0) {
         m_loopWokeAtNs = m_timing->nowNs();
+        KisLatencyProbe::mark("event_loop_woke",
+                              double(m_loopWokeAtNs - m_loopBlockedAtNs) / 1'000'000.0,
+                              0, 0);
     }
 }
 

@@ -183,15 +183,15 @@ bool canvasChildWindowFor(const QString &platformName, int switchValue)
         || platformName.startsWith(QLatin1String("android"));
 }
 
-bool readStrokeKeepAlive()
-{
-    return flagValue("LIBREPAINT_PACER_STROKE_KEEPALIVE");
-}
-
 bool readFreezeWidgetsInStroke()
 {
     if (!isSet("LIBREPAINT_STROKE_FREEZE_WIDGETS")) return false;
     return integerValue("LIBREPAINT_STROKE_FREEZE_WIDGETS", 0) == 1;
+}
+
+bool readStrokeKeepAlive()
+{
+    return flagValue("LIBREPAINT_PACER_STROKE_KEEPALIVE");
 }
 
 }

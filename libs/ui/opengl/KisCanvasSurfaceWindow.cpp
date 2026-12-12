@@ -18,10 +18,21 @@
 namespace
 {
 
-QSurfaceFormat surfaceFormatForZeroSwapInterval(bool zeroSwapInterval)
+int canvasSwapIntervalOverride()
+{
+    if (!qEnvironmentVariableIsSet("LIBREPAINT_CANVAS_SWAP_INTERVAL")) {
+        return -1;
+    }
+    bool ok = false;
+    const int value = qEnvironmentVariableIntValue("LIBREPAINT_CANVAS_SWAP_INTERVAL", &ok);
+    return ok && value == 0 ? 0 : -1;
+}
+
+QSurfaceFormat surfaceFormatForZeroSwapInterval(bool zeroSwapInterval,
+                                                int swapIntervalOverride = -1)
 {
     QSurfaceFormat surfaceFormat = QSurfaceFormat::defaultFormat();
-    if (zeroSwapInterval) {
+    if (zeroSwapInterval || swapIntervalOverride == 0) {
         surfaceFormat.setSwapInterval(0);
     }
     return surfaceFormat;
@@ -39,9 +50,10 @@ KisCanvasSurfaceWindow::KisCanvasSurfaceWindow(const QString &platformName)
     // swapBuffers only when the swap interval is above zero.
     m_immediateDraw = platformDrawsImmediately(
         platformName.isEmpty() ? QGuiApplication::platformName() : platformName);
+    m_swapIntervalOverride = canvasSwapIntervalOverride();
     setSurfaceType(QSurface::OpenGLSurface);
     setFormat(surfaceFormatForZeroSwapInterval(
-        platformKeepsSwapIntervalZero(platformName)));
+        platformKeepsSwapIntervalZero(platformName), m_swapIntervalOverride));
     // Without this flag QWindowContainer clears the focus of the canvas widget
     // when the child window is clicked, on macOS and possibly Windows.
     setFlag(Qt::WindowDoesNotAcceptFocus);
@@ -87,7 +99,7 @@ void KisCanvasSurfaceWindow::setImmediateDrawForTest(bool enabled)
     m_immediateDraw = enabled;
     // The contract ties immediate drawing to swap interval 0, so the seam
     // applies the same format that the constructor applies on Wayland.
-    setFormat(surfaceFormatForZeroSwapInterval(enabled));
+    setFormat(surfaceFormatForZeroSwapInterval(enabled, m_swapIntervalOverride));
 }
 
 bool KisCanvasSurfaceWindow::retryScheduledForTest() const
@@ -144,6 +156,21 @@ QOpenGLContext *KisCanvasSurfaceWindow::context()
         m_context = nullptr;
         return nullptr;
     }
+    // Record the interval the driver reports for this context, not only the
+    // requested one: the Windows driver decides whether it applies interval 0.
+    int swapInterval = m_context->format().swapInterval();
+#ifdef Q_OS_WIN
+    if (m_context->makeCurrent(this)) {
+        using GetSwapInterval = int (*)();
+        const auto getSwapInterval = reinterpret_cast<GetSwapInterval>(
+            m_context->getProcAddress("wglGetSwapIntervalEXT"));
+        swapInterval = getSwapInterval ? getSwapInterval() : -1;
+        m_context->doneCurrent();
+    } else {
+        swapInterval = -1;
+    }
+#endif
+    KisLatencyProbe::mark("canvas_swap_interval", 0, 0, swapInterval);
     return m_context;
 }
 
