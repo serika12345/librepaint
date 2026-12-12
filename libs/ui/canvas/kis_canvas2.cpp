@@ -753,6 +753,7 @@ KoToolProxy * KisCanvas2::toolProxy() const
 
 void KisCanvas2::createQPainterCanvas()
 {
+    KisLatencyProbe::mark("canvas_backend", 3);
     m_d->currentCanvasIsOpenGL = false;
     m_d->framePacer.reset();
     m_d->multiSurfaceState =
@@ -786,10 +787,9 @@ void KisCanvas2::createOpenGLCanvas()
     KisAbstractCanvasWidget *canvasWidget = nullptr;
     KisOpenGLCanvas2 *openGLCanvas = nullptr;
     KisOpenGLChildWindowCanvas *childCanvas = nullptr;
-#ifndef Q_OS_IOS
     // TODO(perf): Remove this switch and the QOpenGLWidget path when the
-    // child window canvas is measured on Windows and macOS and becomes the
-    // default there as it is on Linux Wayland.
+    // child window canvas is measured on Windows, macOS, iPadOS and Linux Wayland and
+    // becomes the default there as it is on Linux Wayland.
     if (KisL1Switches::canvasChildWindowFor(QGuiApplication::platformName())) {
         childCanvas = new KisOpenGLChildWindowCanvas(this,
                                                      m_d->coordinatesConverter,
@@ -799,7 +799,6 @@ void KisCanvas2::createOpenGLCanvas()
                                                      m_d->displayColorConverter.displayFilter(),
                                                      bitDepthMode);
     }
-#endif
 
     KisOpenGLImageTexturesSP imageTextures;
     if (childCanvas) {
@@ -818,6 +817,12 @@ void KisCanvas2::createOpenGLCanvas()
     }
 
     if (childCanvas) {
+        KisLatencyProbe::mark("canvas_backend", 2);
+    } else {
+        KisLatencyProbe::mark("canvas_backend", 1);
+    }
+
+    if (childCanvas) {
         qInfo() << "Canvas widget: child window";
     } else {
         qInfo() << "Canvas widget: QOpenGLWidget";
@@ -827,7 +832,6 @@ void KisCanvas2::createOpenGLCanvas()
 
     setCanvasWidget(canvasWidget);
 
-#ifndef Q_OS_IOS
     if (childCanvas) {
         if (QWindow *window = childCanvas->surfaceWindow()) {
             if (KisCanvasSurfaceWindow *surface =
@@ -836,7 +840,6 @@ void KisCanvas2::createOpenGLCanvas()
             }
         }
     }
-#endif
 
     if (!m_d->canvasDrawsImmediately) {
         m_d->framePacer = KisCanvasFramePacer::createForPlatform();
@@ -862,7 +865,6 @@ void KisCanvas2::createOpenGLCanvas()
             connect(openGLCanvas, &QOpenGLWidget::aboutToCompose,
                     m_d->framePacer.get(), &KisCanvasFramePacer::notifyFrameComposing);
         }
-#ifndef Q_OS_IOS
         else if (childCanvas) {
             KisCanvasSurfaceWindow *surface =
                 qobject_cast<KisCanvasSurfaceWindow *>(childCanvas->surfaceWindow());
@@ -879,7 +881,6 @@ void KisCanvas2::createOpenGLCanvas()
                 });
             }
         }
-#endif
     }
 }
 
@@ -895,6 +896,7 @@ void KisCanvas2::createCanvas(bool useOpenGL)
 
     if (useOpenGL && !KisOpenGL::hasOpenGL()) {
         warnKrita << "Tried to create OpenGL widget when system doesn't have OpenGL\n";
+        KisLatencyProbe::mark("canvas_backend_fallback", 1);
         useOpenGL = false;
     }
 
@@ -903,6 +905,7 @@ void KisCanvas2::createCanvas(bool useOpenGL)
         if (cfg.canvasState() == "OPENGL_FAILED") {
             // Creating the opengl canvas failed, fall back
             warnKrita << "OpenGL Canvas initialization returned OPENGL_FAILED. Falling back to QPainter.";
+            KisLatencyProbe::mark("canvas_backend_fallback", 2);
             createQPainterCanvas();
         }
     } else {

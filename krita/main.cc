@@ -75,6 +75,7 @@
 #include <kactioncollection.h>
 #include <kis_config_notifier.h>
 
+#include "KisIOSCaptureHeartbeat.h"
 #include "KisIOSLifecycleHandler.h"
 #include "KisIOSMemoryWarningHandler.h"
 #include "KisIOSPencilInteraction.h"
@@ -1176,6 +1177,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     void *nativeView = window ? reinterpret_cast<void *>(window->winId()) : nullptr;
     installKisIOSPencilInteraction(nativeView, handleKisIOSPencilTap);
     installKisIOSPredictedTouches(nativeView);
+    installKisIOSCaptureHeartbeat(nativeView);
 #endif
 
     KisLatencyProbe::installNativeFilter(&app);

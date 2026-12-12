@@ -7,6 +7,7 @@
 
 #include "KisQStringListFwd.h"
 #include "KisWraparoundAxis.h"
+#include "KisLatencyProbe.h"
 #include "KoCanvasResourcesIds.h"
 #include "KoColorDisplayRendererInterface.h"
 #include "KoCompositeOpIds.h"
@@ -350,6 +351,8 @@ void KisOpenGLCanvasRenderer::initializeDisplayShader()
 void KisOpenGLCanvasRenderer::reportFailedShaderCompilation(const QString &context)
 {
     KisConfig cfg(false);
+
+    KisLatencyProbe::mark("opengl_shader_failure", 1);
 
     qDebug() << "Shader Compilation Failure: " << context;
     // TODO: Should do something else when using QtQuick2
