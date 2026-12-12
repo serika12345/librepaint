@@ -205,7 +205,8 @@ scripts/new-worktree.py --adopt PATH --purpose "作業の目的"
 片付けの一覧は`scripts/worktree-gc.py`で出す。既定は一覧だけで、最後の使用から
 3日以内の作業ツリーと、`git worktree lock`をかけた作業ツリーは対象にしない。
 最後の使用は、最終コミットの時刻と、状態の置き場の上から3階層の更新時刻のうち
-新しいほうである。nixosとMacでは、毎日04:30に`--apply`が動く。
+新しいほうである。nixosでは毎日04:30に`--apply`が動く。Macではlaunchdが`~/Documents`を
+読めないため、その日の最初の作業者の起動の前に`--apply`が動く。
 
 ```sh
 scripts/worktree-gc.py
