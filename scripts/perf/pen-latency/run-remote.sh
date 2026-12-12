@@ -35,6 +35,8 @@
 # TARGET_KRITARC is a JSON object of root kritarc keys (for example the hidden
 # useMaximumFrameLatencyOne switch); run-surface.ps1 changes them for the run
 # and restores the file afterwards.
+# PREDICTION=on|off adds the hidden useStrokePrediction root kritarc key to the
+# run's other root keys; unset leaves the kritarc as it is otherwise.
 # TARGET_DISPLAY_CHECK is a JSON object such as {"image": "C:\\...\\x.png"}.
 # It opens that image and captures the whole screen at 100 % and 400 % zoom
 # instead of injecting a trajectory.
@@ -43,6 +45,10 @@
 # flicker and synthetic-pen checks). It writes evidence files; scripts/perf/
 # check.py judges them. The capture tool is still copied for the screen
 # snapshots, but no trajectory plan is generated.
+# HOLD_SECONDS keeps the application alive after its input window, and
+# STALL_CHECK=on samples the process, copies the probe's last ten lines and
+# sends one hover when the presentation stops during that hold (STALL_SECONDS,
+# the seconds without a new present or probe line, defaults to 6).
 # While the target runs, this script prints each new line of status.txt as
 # "status: <line>" and leaves the last line in "remote status:"; check.py
 # records the step lines in the event log.
@@ -54,6 +60,7 @@ if [ "$#" -lt 5 ]; then
 fi
 host=$1 target=$2 runs=$3 app=$4 out=$5 inject=${6:-'{}'}
 here=$(cd "$(dirname "$0")" && pwd)
+ui=$(cd "$here/../ui-check" && pwd)
 remote=pen-latency/l0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -61,6 +68,25 @@ trap 'rm -rf "$work"' EXIT
 capture=false
 target_env=${TARGET_ENV:-'{}'}
 target_kritarc=${TARGET_KRITARC:-'{}'}
+prediction=${PREDICTION:-}
+if [ -n "$prediction" ]; then
+  case "$prediction" in
+    on|off) ;;
+    *) echo "PREDICTION must be on or off: $prediction" >&2; exit 2 ;;
+  esac
+  # Merge the key here so that a caller stating the prediction keeps any other
+  # root keys it passed, and a caller that states nothing writes the same
+  # kritarc as before this option existed (2026-12-13, winstall4).
+  target_kritarc=$(python3 -I - "$target_kritarc" "$prediction" <<'PY'
+import json
+import sys
+
+keys = json.loads(sys.argv[1] or "{}")
+keys["useStrokePrediction"] = "true" if sys.argv[2] == "on" else "false"
+print(json.dumps(keys))
+PY
+)
+fi
 target_display_check=${TARGET_DISPLAY_CHECK:-'{}'}
 check_json=${CHECK_JSON:-'{}'}
 surface_state=${SURFACE_STATE:-off}
@@ -84,9 +110,49 @@ python3 -I "$here/run_request.py" "$target" "$runs" "$app" "$inject" "$capture" 
     "$(python3 -I "$here/presentmon_command.py")" "$target_env" "$target_kritarc" \
     "$target_display_check" "$surface_state" "$surface_state_wait" "$thread_cpu" "$power" \
     "$check_json" > "$work/request.json"
+selection=${SELECTION:-off}
+if [ "$selection" != off ]; then
+  # Name how a run makes its selection. "pen" presses the rectangular
+  # selection tool, drags a pen rectangle in the page corner and returns to
+  # the brush, without the plugin. "window" and "change" accept the panel as
+  # its own window or a changed image inside the application window, and
+  # "plugin" loads and runs the plugin without a trigger, so it never calls
+  # document.setSelection.
+  python3 -I - "$work/request.json" "$selection" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path) as stream:
+    request = json.load(stream)
+request["selection"] = sys.argv[2]
+with open(path, "w") as stream:
+    json.dump(request, stream)
+PY
+fi
+hold_seconds=${HOLD_SECONDS:-0}
+stall_check=${STALL_CHECK:-off}
+no_pen=${NO_PEN:-off}
+if [ "$hold_seconds" != 0 ] || [ "$stall_check" != off ] || [ "$no_pen" != off ]; then
+  # Keep the application alive after its input and, on a stop, sample the
+  # process, copy the probe's last lines and send one hover. winstall1 needs
+  # the stop's own state before the runner ends the run, and a run without the
+  # pen that sends no pointer event at all.
+  python3 -I - "$work/request.json" "$hold_seconds" "$stall_check" "${STALL_SECONDS:-6}" "$no_pen" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path) as stream:
+    request = json.load(stream)
+request["holdSeconds"] = float(sys.argv[2])
+request["stallCheck"] = sys.argv[3] != "off"
+request["stallSeconds"] = float(sys.argv[4])
+request["noPen"] = sys.argv[5] != "off"
+with open(path, "w") as stream:
+    json.dump(request, stream)
+PY
+fi
 
-ssh "$host" "New-Item -ItemType Directory -Force $remote | Out-Null; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $remote/runs, $remote/status.txt; Get-Process LibrePaint -ErrorAction SilentlyContinue | Where-Object { \$_.Path -like '*\pen-latency\*' } | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0"
-scp -q "$here/run-surface.ps1" "$here/setup-surface.ps1" "$here/surface_state.ps1" "$here/thread_cpu.ps1" "$here/power.ps1" "$here/PenInject.cs" "$here/PenProbe.cs" "$here/Q4Check.cs" "$work/request.json" ${extra[@]+"${extra[@]}"} "$host:$remote/"
+ssh "$host" "New-Item -ItemType Directory -Force $remote | Out-Null; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $remote/runs, $remote/status.txt, $remote/perfselection, $remote/kritapykrita_perfselection.desktop; Get-Process LibrePaint -ErrorAction SilentlyContinue | Where-Object { \$_.Path -like '*\pen-latency\*' } | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0"
+scp -q "$here/run-surface.ps1" "$here/setup-surface.ps1" "$here/surface_state.ps1" "$here/thread_cpu.ps1" "$here/power.ps1" "$here/PenInject.cs" "$here/ScreenInput.cs" "$here/PenProbe.cs" "$here/Q4Check.cs" "$work/request.json" ${extra[@]+"${extra[@]}"} "$host:$remote/"
+scp -q -r "$ui/perfselection" "$ui/kritapykrita_perfselection.desktop" "$host:$remote/"
 ssh "$host" "schtasks /run /tn LibrePaintPenLatency | Out-Null"
 
 state=""

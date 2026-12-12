@@ -43,6 +43,7 @@ START_MS = 6000
 HOLD_MS = 12000
 
 
+
 def rect(widget):
     """The widget's rectangle in Qt's global coordinates, or None."""
     if widget is None:
@@ -99,13 +100,23 @@ def zoom_text(main):
 
 
 def find_widget(root, class_name):
-    """Return the first widget of the given C++ class below root, or None."""
-    if root is None:
-        return None
-    for widget in [root] + root.findChildren(QWidget):
-        if widget.metaObject().className() == class_name:
+    """Return the first widget of the given C++ class below root, or None.
+
+    An overlay in the tool-window mode owns its parts, and the popup palette
+    is a window of its own, so a widget that is not below root is searched for
+    among all widgets of the application. A visible widget comes first: a
+    hidden copy can belong to a second main window that the check hides.
+    """
+    if root is not None:
+        for widget in [root] + root.findChildren(QWidget):
+            if widget.metaObject().className() == class_name:
+                return widget
+    candidates = [widget for widget in QApplication.allWidgets()
+                  if widget.metaObject().className() == class_name]
+    for widget in candidates:
+        if widget.isVisible():
             return widget
-    return None
+    return candidates[0] if candidates else None
 
 
 def overlay_widgets(main):
@@ -185,19 +196,42 @@ class WaylandCheck(Extension):
         super().__init__(parent)
         self.out = os.environ.get("LIBREPAINT_UI_CHECK_OUT")
         self.capture = os.environ.get("LIBREPAINT_UI_CHECK_CAPTURE", "")
-        self.steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
+        full_steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
                       self.palette, self.rotation, self.rotation_result, self.selection_bar,
                       self.bar_hidden, self.bar_shown,
                       self.interactions,
                       self.drag_press, self.drag_1, self.drag_2, self.drag_3, self.drag_release,
                       self.background, self.background_result,
                       self.resize, self.resize_hidden, self.resize_show,
-                      self.menu_ready, self.menu_result, self.done]
+                      self.menu_ready, self.menu_result,
+                      self.input_canvas_setup, self.input_canvas_result,
+                      self.input_docker_setup, self.input_docker_result,
+                      self.input_titlebar_setup, self.input_titlebar_result,
+                      self.input_outside_setup, self.input_outside_result,
+                      self.input_switch_setup, self.input_switch_result,
+                      self.input_esc_setup, self.input_esc_result,
+                      self.input_brushkey_setup, self.input_brushkey_result,
+                      self.input_close_pen_setup, self.input_close_pen_result,
+                      self.input_brush_setup, self.input_brush_result,
+                      self.input_panel_setup, self.input_panel_result,
+                      self.done]
+        # A named sequence runs the start state, the named states in the given
+        # order and the done state, so a check can be split into short runs
+        # that each start a fresh application.
+        names = [name.strip() for name in
+                 os.environ.get("LIBREPAINT_UI_CHECK_STATES", "").split(",")
+                 if name.strip()]
+        if names:
+            by_name = {step.__name__: step for step in full_steps}
+            self.steps = [self.start] + [by_name[name] for name in names] + [self.done]
+        else:
+            self.steps = full_steps
         self.recorder = TabletRecorder()
         self.drag_start = None
         self.drag_bar_before = None
         self.background_bar_before = None
         self.menu_point = None
+        self.brush_before = None
         self.restore_actions = []
 
     def setup(self):
@@ -290,6 +324,37 @@ class WaylandCheck(Extension):
                 int(round((top_left.y() - origin.y()) * ratio)),
                 int(round(widget.width() * ratio)), int(round(widget.height() * ratio))]
 
+    def rect_in_image_window(self, rectangle):
+        """A global rectangle in the window capture's pixels."""
+        main = self.main_window()
+        if rectangle is None or main is None:
+            return None
+        ratio = main.devicePixelRatio()
+        origin = main.mapToGlobal(QPoint(0, 0))
+        return [int(round((rectangle[0] - origin.x()) * ratio)),
+                int(round((rectangle[1] - origin.y()) * ratio)),
+                int(round(rectangle[2] * ratio)), int(round(rectangle[3] * ratio))]
+
+    def screen_point(self, widget, point=None):
+        """A widget point in the physical screen pixels SendInput takes."""
+        main = self.main_window()
+        ratio = main.devicePixelRatio() if main is not None else 1.0
+        if point is None:
+            point = widget.rect().center()
+        global_point = widget.mapToGlobal(point)
+        return [int(round(global_point.x() * ratio)), int(round(global_point.y() * ratio))]
+
+    def image_point(self, widget, point):
+        """A widget point in the window capture's pixels."""
+        main = self.main_window()
+        if widget is None or main is None:
+            return None
+        ratio = main.devicePixelRatio()
+        origin = main.mapToGlobal(QPoint(0, 0))
+        global_point = widget.mapToGlobal(point)
+        return [int(round((global_point.x() - origin.x()) * ratio)),
+                int(round((global_point.y() - origin.y()) * ratio))]
+
     def tablet(self):
         # A filter on the application sees every tablet event; an event a
         # widget ignores reaches its parent and is counted again, so the count
@@ -309,7 +374,10 @@ class WaylandCheck(Extension):
         if button is not None:
             button.click()
         QApplication.processEvents()
-        self.write("popup", button=rect(button), popups=visible_popups())
+        popups = visible_popups()
+        for popup in popups:
+            popup["rect_image"] = self.rect_in_image_window(popup["rect"])
+        self.write("popup", button=rect(button), popups=popups)
 
     def docker(self):
         for popup in QApplication.topLevelWidgets():
@@ -319,7 +387,12 @@ class WaylandCheck(Extension):
         dock = dockers[0] if dockers else None
         if dock is not None:
             dock.setFloating(True)
-        QApplication.processEvents()
+        # The floating window is mapped on a later pass of the event loop, so
+        # the state is written once the docker reports itself visible.
+        for _ in range(15):
+            if dock is None or dock.isVisible():
+                break
+            self.pump(200)
         self.write("docker", found=dock is not None, floating=bool(dock and dock.isFloating()),
                    visible=bool(dock and dock.isVisible()), rect=rect(dock), main=rect(self.main_window()))
 
@@ -341,7 +414,12 @@ class WaylandCheck(Extension):
         return None
 
     def overlay_record(self, main):
-        """The overlay parts and every visible interactive widget inside them."""
+        """The overlay parts and every visible interactive widget inside them.
+
+        Every rectangle carries its place in the window capture's pixels as
+        well, because a tool-window overlay records screen coordinates while
+        the capture holds only the main window's client area.
+        """
         overlays = []
         for overlay in overlay_widgets(main):
             if not overlay.isVisible():
@@ -352,12 +430,14 @@ class WaylandCheck(Extension):
                     continue
                 controls.append({"class": type(widget).__name__,
                                  "object": widget.objectName(),
-                                 "rect": global_rect(widget)})
+                                 "rect": global_rect(widget),
+                                 "rect_image": self.rect_in_image(widget)})
             controls.sort(key=lambda item: (item["rect"][1], item["rect"][0],
                                             item["class"], item["object"]))
             overlays.append({"class": type(overlay).__name__,
                              "object": overlay.objectName(),
                              "rect": global_rect(overlay),
+                             "rect_image": self.rect_in_image(overlay),
                              "controls": controls})
         overlays.sort(key=lambda item: (item["rect"][1], item["rect"][0]))
         return overlays
@@ -420,13 +500,15 @@ class WaylandCheck(Extension):
                    Qt.MouseButton.RightButton, Qt.MouseButton.NoButton)
         self.pump(500)
 
+    def palette_point(self, main):
+        """Where the palette is opened: the canvas corner away from the bar."""
+        canvas = self.canvas_widget(main) if main is not None else None
+        return self.screen_point(canvas, QPoint(24, 24)) if canvas is not None else None
+
     def palette(self):
         self.hide_extra_windows()
         main = self.first_window()
-        palette = find_widget(main, "KisPopupPalette")
-        canvas = palette.parentWidget() if palette is not None else None
-        if canvas is not None:
-            self.open_palette_at(canvas, canvas.rect().center())
+        palette, canvas = self.ensure_palette(main)
         main = self.first_window()
         self.write("palette", found=palette is not None,
                    visible=bool(palette and palette.isVisible()), rect=rect(palette),
@@ -435,6 +517,25 @@ class WaylandCheck(Extension):
                    rect_image=self.rect_in_image(palette),
                    overlays=self.overlay_record(main) if main is not None else [],
                    overlaps=self.stray_overlaps(main) if main is not None else None)
+
+    def ensure_palette(self, main):
+        """The popup palette and the canvas it belongs to, opening it if hidden.
+
+        The canvas comes from the window's canvas widget, so the check does not
+        depend on the palette's parent to find it.
+        """
+        canvas = self.canvas_widget(main) if main is not None else None
+        palette = find_widget(main, "KisPopupPalette")
+        if palette is not None and not palette.isVisible() and canvas is not None:
+            # Showing the widget directly avoids the input path that does not
+            # reach the native child canvas. The corner leaves the opposite
+            # corner free for the operation clicks.
+            palette.adjustSize()
+            palette.move(24, 130)
+            palette.show()
+            palette.raise_()
+            self.pump(300)
+        return palette, canvas
 
     def rotation_point(self, palette):
         # The main area is the first layout item. drawPointOnAngle(0) puts the
@@ -618,6 +719,200 @@ class WaylandCheck(Extension):
         self.write("bar_shown", found=True, bar=rect(bar),
                    same=rect(bar) == getattr(self, "bar_hidden_rect", None))
 
+    def input_ready(self, name, main, action, point=None, open_palette=True, **values):
+        """Writes a setup state that records where the runner sends real input.
+
+        The palette is opened first, so every operation starts from the state
+        the check compares: the popup palette over the canvas.
+        """
+        palette = find_widget(main, "KisPopupPalette")
+        if open_palette:
+            palette, _ = self.ensure_palette(main)
+        elif palette is not None:
+            palette.hide()
+            self.pump(200)
+            palette = find_widget(main, "KisPopupPalette")
+        values.update({"action": action, "point": point,
+                       "palette": bool(palette and palette.isVisible())})
+        self.write(name + "_setup", **values)
+
+
+    def free_canvas_points(self, main, canvas):
+        """Two points on the canvas that no popup, bar or docker covers."""
+        cr = rect(canvas)
+        obstacles = []
+        for widget in (find_widget(main, "KisPopupPalette"),
+                       find_overlay_part(main, "selection-actions-overlay")):
+            if widget is not None and widget.isVisible():
+                r = rect(widget)
+                if r:
+                    obstacles.append((r[0], r[1], r[0] + r[2], r[1] + r[3]))
+        window = Krita.instance().activeWindow()
+        if window is not None:
+            for dock in window.dockers():
+                if dock.objectName() == "KisLayerBox" and dock.isVisible():
+                    r = rect(dock)
+                    if r:
+                        obstacles.append((r[0], r[1], r[0] + r[2], r[1] + r[3]))
+        y = cr[1] + 30
+        candidates = (cr[0] + cr[2] - 120, cr[0] + 20, cr[0] + cr[2] * 0.5)
+        for x in candidates:
+            if not any(x0 - 10 <= x <= x1 + 10 and y0 - 10 <= y <= y1 + 10
+                       for x0, y0, x1, y1 in obstacles):
+                return (QPoint(int(x - cr[0]), int(y - cr[1])),
+                        QPoint(int(x + 80 - cr[0]), int(y - cr[1])))
+        return QPoint(20, 20), QPoint(100, 20)
+
+    def input_result(self, name, main, drag=False, **values):
+        palette = find_widget(main, "KisPopupPalette")
+        canvas = self.canvas_widget(main)
+        points = None
+        image_rect = None
+        if drag and canvas is not None:
+            # A mouse drag in the free lower-middle area draws the line that
+            # shows the canvas still takes input. It stays away from the
+            # palette in the corner and from the bar in the bottom centre.
+            first, second = self.free_canvas_points(main, canvas)
+            points = [self.screen_point(canvas, first), self.screen_point(canvas, second)]
+            a, b = self.image_point(canvas, first), self.image_point(canvas, second)
+            if a is not None and b is not None:
+                image_rect = [min(a[0], b[0]) - 6, min(a[1], b[1]) - 6,
+                              abs(b[0] - a[0]) + 12, abs(b[1] - a[1]) + 12]
+        values.update({"palette": bool(palette and palette.isVisible()),
+                       "point": self.palette_point(main),
+                       "drag": points, "drag_image": image_rect})
+        self.write(name + "_result", **values)
+
+    def input_canvas_setup(self):
+        main = self.first_window()
+        canvas = self.canvas_widget(main)
+        point = None
+        if canvas is not None:
+            point = self.screen_point(canvas, self.free_canvas_points(main, canvas)[0])
+        self.input_ready("input_canvas", main, "left_click", point)
+
+    def input_canvas_result(self):
+        self.input_result("input_canvas", self.first_window(), drag=True)
+
+    def input_docker_setup(self):
+        main = self.first_window()
+        dock = None
+        if main is not None:
+            dockers = [dock for dock in Krita.instance().activeWindow().dockers()
+                       if dock.objectName() == "KisLayerBox"]
+            dock = dockers[0] if dockers else None
+        point = self.screen_point(dock) if dock is not None else None
+        self.input_ready("input_docker", main, "left_click", point, found=dock is not None)
+
+    def input_docker_result(self):
+        self.input_result("input_docker", self.first_window(), drag=True)
+
+    def input_titlebar_setup(self):
+        main = self.first_window()
+        point = None
+        if main is not None:
+            point = self.screen_point(main, QPoint(main.width() // 2, -12))
+        self.input_ready("input_titlebar", main, "left_click", point)
+
+    def input_titlebar_result(self):
+        self.input_result("input_titlebar", self.first_window(), drag=True)
+
+    def input_outside_setup(self):
+        main = self.first_window()
+        canvas = self.canvas_widget(main)
+        point = None
+        if canvas is not None:
+            point = self.screen_point(canvas, self.free_canvas_points(main, canvas)[0])
+        self.input_ready("input_outside", main, "right_click", point)
+
+    def input_outside_result(self):
+        self.input_result("input_outside", self.first_window(), drag=True)
+
+    def input_switch_setup(self):
+        self.input_ready("input_switch", self.first_window(), "switch_app")
+
+    def input_switch_result(self):
+        self.input_result("input_switch", self.first_window(), drag=True)
+
+    def input_esc_setup(self):
+        self.input_ready("input_esc", self.first_window(), "esc_pen")
+
+    def input_esc_result(self):
+        self.input_result("input_esc", self.first_window())
+
+    def input_brushkey_setup(self):
+        self.input_ready("input_brushkey", self.first_window(), "key", key=0x42)
+
+    def input_brushkey_result(self):
+        self.input_result("input_brushkey", self.first_window(), drag=True)
+
+    def input_close_pen_setup(self):
+        # Escape closes the palette and the pen goes right after the close,
+        # so this is the pen input the check needs after a closed palette.
+        self.input_ready("input_close_pen", self.first_window(), "esc_pen")
+
+    def input_close_pen_result(self):
+        self.input_result("input_close_pen", self.first_window())
+
+    def active_preset(self):
+        window = Krita.instance().activeWindow()
+        views = window.views() if window is not None else []
+        preset = views[0].currentBrushPreset() if views else None
+        return preset.name() if preset is not None else None
+
+    def input_brush_setup(self):
+        main = self.first_window()
+        palette, _ = self.ensure_palette(main)
+        points = []
+        if palette is not None and main is not None:
+            ratio = main.devicePixelRatio()
+            top_left = palette.mapToGlobal(QPoint(0, 0))
+            side = palette.width()
+            cx = top_left.x() + side / 2.0
+            cy = top_left.y() + side / 2.0
+            # The favorite brushes sit on a ring around the colour selector.
+            # Four points on its upper half avoid the rotation knob at the top.
+            for dx, dy in ((-0.205, -0.281), (0.205, -0.281),
+                           (0.281, -0.205), (-0.281, -0.205)):
+                points.append([int(round((cx + dx * side) * ratio)),
+                               int(round((cy + dy * side) * ratio))])
+        self.brush_before = self.active_preset()
+        self.input_ready("input_brush", main, "brush_slots", None,
+                         points=points, preset_before=self.brush_before)
+
+    def input_brush_result(self):
+        after = self.active_preset()
+        self.input_result("input_brush", self.first_window(),
+                          preset_after=after,
+                          changed=bool(after is not None and after != self.brush_before))
+
+    def selection_present(self):
+        document = Krita.instance().activeDocument()
+        if document is None:
+            return None
+        return document.selection() is not None
+
+    def input_panel_setup(self):
+        main = self.first_window()
+        document = Krita.instance().activeDocument()
+        if document is None and Krita.instance().documents():
+            document = Krita.instance().documents()[0]
+        if document is not None:
+            width, height = document.width(), document.height()
+            selection = Selection()
+            selection.select(width // 4, height // 4, width // 2, height // 2, 255)
+            document.setSelection(selection)
+        self.pump(1200)
+        button = find_overlay_part(main, "select-clear") if main is not None else None
+        point = self.screen_point(button) if button is not None else None
+        self.input_ready("input_panel", main, "left_click", point,
+                         open_palette=False, found=button is not None,
+                         has_selection_before=self.selection_present())
+
+    def input_panel_result(self):
+        self.input_result("input_panel", self.first_window(),
+                          has_selection_after=self.selection_present())
+
     def drag_press(self):
         main = self.first_window()
         bar = find_overlay_part(main, "selection-actions-overlay") if main is not None else None
@@ -787,8 +1082,12 @@ class WaylandCheck(Extension):
 
     def menu_result(self):
         self.pump(300)
+        main = self.first_window()
+        palette = find_widget(main, "KisPopupPalette")
         self.write("menu_result", found=True, opened=bool(self.menu_rect),
-                   click=self.menu_point, menu=self.menu_rect)
+                   click=self.menu_point, menu=self.menu_rect,
+                   palette=bool(palette and palette.isVisible()),
+                   point=self.palette_point(main))
 
     def done(self):
         for action in self.restore_actions:

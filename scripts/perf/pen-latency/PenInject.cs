@@ -61,6 +61,8 @@ public static class PenInject
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int count);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
@@ -244,17 +246,194 @@ public static class PenInject
         return 0;
     }
 
-    // Draws one stroke for the UI check: pressure rises from 0.1 to 1.0 and
-    // x tilt from -30 to +30 degrees, so the check sees the ranges a real pen
-    // produces. Returns the foreground facts, or an error message.
-    public static string CheckStroke(IntPtr hwnd, string outPath)
+    // Hovers once after a stop without touching the window. A stopped
+    // application does not answer the messages ShowWindow and
+    // SetForegroundWindow send, so Run's window setup hung the runner when it
+    // ran after a stop (winstall1, 2026-12-13). The synthetic input reaches the
+    // window under the pointer, so this returns without sending when another
+    // process is in front.
+    public static string HoverOnce(IntPtr hwnd, string outPath, double seconds, double rateHz)
     {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         SetThreadExecutionState(0x80000000u | 0x2u | 0x1u);
         log = new StringBuilder();
         log.AppendFormat("# frequency={0}\n", Stopwatch.Frequency);
         log.Append("qpc,phase,flags,x,y,pressure,tilt_x,tilt_y,ok,error\n");
-        ShowWindow(hwnd, SW_MAXIMIZE);
+        uint targetPid = 0;
+        GetWindowThreadProcessId(hwnd, out targetPid);
+        bool appInFront;
+        string foreground = ForegroundText(hwnd, targetPid, out appInFront);
+        RECT rect;
+        POINT origin = new POINT();
+        if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin))
+            return "cannot read the target window's client area";
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        double cx = origin.X + 0.42 * width, cy = origin.Y + 0.5 * height;
+        double ax = 0.16 * width, ay = 0.11 * height;
+        log.AppendFormat("# client={0},{1},{2},{3}\n", origin.X, origin.Y, width, height);
+        // A stopped application can lose the activation, and Windows then
+        // reports the desktop window (dwm) as the foreground window, or puts a
+        // ghost window owned by dwm over the hung one (winstall1). The input
+        // reaches the window at the injected point, so that window's process
+        // is the check this hover needs; a ghost window stands for the target
+        // window below it.
+        POINT target = new POINT();
+        target.X = (int)Math.Round(cx);
+        target.Y = (int)Math.Round(cy);
+        IntPtr under = WindowFromPoint(target);
+        uint underPid = 0;
+        if (under != IntPtr.Zero) GetWindowThreadProcessId(under, out underPid);
+        StringBuilder underName = new StringBuilder(128);
+        if (under != IntPtr.Zero) GetClassNameW(under, underName, underName.Capacity);
+        string underClass = underName.ToString();
+        if (under == IntPtr.Zero || (underPid != targetPid && underClass != "Ghost"))
+            return string.Format("not under the pointer: point_pid={0} point_class={1} foreground={2}",
+                underPid, underClass, foreground);
+        device = CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT);
+        if (device == IntPtr.Zero)
+            return "CreateSyntheticPointerDevice failed: " + Marshal.GetLastWin32Error();
+        timeBeginPeriod(1);
+        try
+        {
+            long period = (long)(Stopwatch.Frequency / rateHz);
+            long next = Stopwatch.GetTimestamp();
+            int samples = (int)(seconds * rateHz);
+            for (int i = 0; i < samples; i++)
+            {
+                double t = 2 * Math.PI * (i / rateHz) / 2.5;
+                WaitUntil(next); next += period;
+                Inject("hover", FLAG_INRANGE | FLAG_UPDATE, (int)Math.Round(cx + ax * Math.Sin(t)),
+                       (int)Math.Round(cy + ay * Math.Sin(2 * t)), 0, 0);
+            }
+            WaitUntil(next); next += period;
+            Inject("leave", FLAG_UPDATE, (int)cx, (int)cy, 0, 0);
+        }
+        finally
+        {
+            timeEndPeriod(1);
+            DestroySyntheticPointerDevice(device);
+            File.WriteAllText(outPath, log.ToString());
+        }
+        return string.Format("sent: point_pid={0} point_class={1} foreground={2}", underPid, underClass, foreground);
+    }
+
+    // Drags the pen from a quarter to three quarters of the client area in
+    // both axes. The UI check uses it with the rectangle selection tool so
+    // the selection actions panel appears without a mouse press, which stops
+    // the screen check when it follows pen input on the same canvas. It
+    // repeats the figure-eight hover and the gap hover that Run sends before
+    // the first stroke, so the selection drag reaches the canvas the same way
+    // the measurement line does.
+    public static string SelectionDrag(IntPtr hwnd, string outPath)
+    {
+        RECT rect;
+        POINT origin = new POINT();
+        if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin))
+            return "cannot read the target window's client area";
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        return SelectionDrag(hwnd, outPath,
+            (int)Math.Round(origin.X + 0.25 * width), (int)Math.Round(origin.Y + 0.25 * height),
+            (int)Math.Round(origin.X + 0.75 * width), (int)Math.Round(origin.Y + 0.75 * height));
+    }
+
+    // Drags the pen between two screen points. A run that makes its selection
+    // with the pen gives the rectangle to confirm, for example the bottom
+    // right corner of the page that the capture tool finds, so the selection
+    // outline stays out of the trajectory.
+    public static string SelectionDrag(IntPtr hwnd, string outPath, int fromX, int fromY, int toX, int toY)
+    {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        SetThreadExecutionState(0x80000000u | 0x2u | 0x1u);
+        log = new StringBuilder();
+        log.AppendFormat("# frequency={0}\n", Stopwatch.Frequency);
+        log.Append("qpc,phase,flags,x,y,pressure,tilt_x,tilt_y,ok,error\n");
+        SetForegroundWindow(hwnd);
+        Thread.Sleep(500);
+        string foreground = EnsureForeground(hwnd);
+        RECT rect;
+        POINT origin = new POINT();
+        if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin))
+            return "cannot read the target window's client area";
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        double x0 = fromX, y0 = fromY;
+        double x1 = toX, y1 = toY;
+        log.AppendFormat("# client={0},{1},{2},{3}\n", origin.X, origin.Y, width, height);
+        log.AppendFormat("# rect={0},{1},{2},{3}\n", fromX, fromY, toX, toY);
+        Options o = new Options();
+        double cx = origin.X + o.CenterX * width, cy = origin.Y + o.CenterY * height;
+        double ax = o.SpanX * width, ay = o.SpanY * height;
+        device = CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT);
+        if (device == IntPtr.Zero)
+            return "CreateSyntheticPointerDevice failed: " + Marshal.GetLastWin32Error();
+        timeBeginPeriod(1);
+        try
+        {
+            long period = (long)(Stopwatch.Frequency / o.RateHz);
+            long next = Stopwatch.GetTimestamp();
+            uint hover = FLAG_INRANGE | FLAG_UPDATE;
+
+            // Hover: the measurement line's figure-eight at the same period.
+            int hoverSamples = (int)(o.HoverSeconds * o.RateHz);
+            for (int i = 0; i < hoverSamples; i++)
+            {
+                double t = 2 * Math.PI * (i / o.RateHz) / o.HoverPeriodSeconds;
+                WaitUntil(next); next += period;
+                Inject("hover", hover, (int)Math.Round(cx + ax * Math.Sin(t)),
+                       (int)Math.Round(cy + ay * 0.5 * Math.Sin(2 * t)), 0, o.PointerId);
+            }
+
+            // The same gap hover at the press point before the first contact.
+            int gapSamples = (int)(o.GapSeconds * o.RateHz);
+            for (int i = 0; i < gapSamples; i++)
+            {
+                WaitUntil(next); next += period;
+                Inject("hover", hover, (int)Math.Round(x0), (int)Math.Round(y0), 0, o.PointerId);
+            }
+
+            const int samples = 48;
+            for (int i = 0; i <= samples; i++)
+            {
+                double u = (double)i / samples;
+                int x = (int)Math.Round(x0 + (x1 - x0) * u);
+                int y = (int)Math.Round(y0 + (y1 - y0) * u);
+                uint pressure = (uint)Math.Round(1024 * (0.4 + 0.2 * Math.Sin(Math.PI * u)));
+                uint flags = FLAG_INRANGE | FLAG_INCONTACT | FLAG_FIRSTBUTTON |
+                             (i == 0 ? FLAG_DOWN : FLAG_UPDATE);
+                WaitUntil(next); next += period;
+                Inject("select", flags, x, y, pressure, o.PointerId);
+            }
+            WaitUntil(next); next += period;
+            Inject("up", FLAG_INRANGE | FLAG_UP,
+                   (int)Math.Round(x1), (int)Math.Round(y1), 0, o.PointerId);
+        }
+        finally
+        {
+            timeEndPeriod(1);
+            DestroySyntheticPointerDevice(device);
+            File.WriteAllText(outPath, log.ToString());
+        }
+        return "foreground=" + foreground + " drag=" + (int)Math.Round(x0) + "," + (int)Math.Round(y0) +
+               "-" + (int)Math.Round(x1) + "," + (int)Math.Round(y1);
+    }
+
+    // Draws one stroke for the UI check: pressure rises from 0.1 to 1.0 and
+    // x tilt from -30 to +30 degrees, so the check sees the ranges a real pen
+    // produces. Returns the foreground facts, or an error message.
+    public static string CheckStroke(IntPtr hwnd, string outPath)
+    {
+        return CheckStroke(hwnd, outPath, true);
+    }
+
+    // maximize=false draws in the window's current place, so a capture of the
+    // same client area shows the stroke where the check looks for it.
+    public static string CheckStroke(IntPtr hwnd, string outPath, bool maximize)
+    {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        SetThreadExecutionState(0x80000000u | 0x2u | 0x1u);
+        log = new StringBuilder();
+        log.AppendFormat("# frequency={0}\n", Stopwatch.Frequency);
+        log.Append("qpc,phase,flags,x,y,pressure,tilt_x,tilt_y,ok,error\n");
+        if (maximize) ShowWindow(hwnd, SW_MAXIMIZE);
         SetForegroundWindow(hwnd);
         Thread.Sleep(500);
         string foreground = EnsureForeground(hwnd);

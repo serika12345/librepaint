@@ -12,6 +12,7 @@ import csv
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import sys
 import tempfile
@@ -53,6 +54,7 @@ def simulate(directory, delay_ns, arrival_delay_ns=1_000_000, options=None):
         writer.writerows((t, p, b, "%.2f" % x, "%.2f" % y, int(d)) for t, p, b, x, y, d in injected)
 
     ink = {name: None for name, _, _ in bands}  # rightmost inked x per band
+    spans = {name: (int(round(y - half)), int(round(y + half))) for name, y, half in bands}
     rows = []
     index = 0
     frame = start
@@ -78,7 +80,7 @@ def simulate(directory, delay_ns, arrival_delay_ns=1_000_000, options=None):
                 xmin = 0 if xmin == "" else xmin
                 xmax = dense if xmax == "" else max(xmax, dense)
             rows.append((frame, frame + arrival_delay_ns, name, xmin, xmax,
-                         "" if dense == "" else dense - 200, dense, "", ""))
+                         "" if dense == "" else dense - 200, dense, spans[name][0], spans[name][1]))
         frame += FRAME_NS
     with open(os.path.join(directory, "capture.csv"), "w", newline="") as handle:
         writer = csv.writer(handle)
@@ -467,6 +469,63 @@ class DenseGapColumnTest(unittest.TestCase):
             self.assertIsNotNone(entry[11])
         self.assertAlmostEqual(result["l2p.signed_gap_px"]["p50"], 25.0, delta=0.5)
         self.assertAlmostEqual(result["l2p.signed_gap_ms"]["p50"], 50.0, delta=0.5)
+
+
+class CaptureExcludeTest(unittest.TestCase):
+    """Screen rectangles whose pixels stay out of the detection and the calibration.
+
+    simulate() writes the band's y span with every detection, so a rectangle
+    can name the pixels of one band. The trajectory in RECT=(100, 100, 1000,
+    600) (x, y, width, height) has its hover band at y 136..244, stroke0 at
+    256..364 and stroke1 at 556..664.
+    """
+
+    def test_without_a_rectangle_every_value_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            simulate(directory, 50_000_000)
+            plain = capture_analyze.analyze_run(directory)
+            empty = capture_analyze.analyze_run(directory, ())
+        self.assertEqual(plain, empty)
+        self.assertNotIn("capture_exclude", plain)
+
+    def test_a_rectangle_that_meets_no_detection_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            simulate(directory, 50_000_000)
+            plain = capture_analyze.analyze_run(directory)
+            far = capture_analyze.analyze_run(directory, [(5000, 5000, 5100, 5100)])
+            result = capture_analyze.excluded_detections(directory, [(5000, 5000, 5100, 5100)])
+        self.assertEqual(far.pop("capture_exclude")["detections"], result)
+        self.assertEqual(plain, far)
+        self.assertEqual(result["ink"]["dropped"], 0)
+        self.assertGreater(result["ink"]["total"], 0)
+
+    def test_a_rectangle_over_a_band_drops_that_bands_detections(self):
+        with tempfile.TemporaryDirectory() as directory:
+            simulate(directory, 50_000_000)
+            plain = capture_analyze.analyze_run(directory)
+            rect = (100, 256, 1000, 364)  # the stroke0 band, all x
+            result = capture_analyze.analyze_run(directory, [rect])
+            counts = capture_analyze.excluded_detections(directory, [rect])
+        self.assertGreater(counts["ink"]["dropped"], 0)
+        self.assertEqual(counts["hover"]["dropped"], 0)
+        self.assertGreater(counts["ink"]["total"], counts["ink"]["dropped"])
+        # stroke0 no longer sets the ink calibration; stroke1 still does.
+        self.assertLess(result["calibration"]["ink"]["n"], plain["calibration"]["ink"]["n"])
+        self.assertGreater(result["calibration"]["ink"]["n"], 0)
+        self.assertEqual(result["capture_exclude"]["rects"], [list(rect)])
+
+    def test_the_cli_takes_repeated_rectangles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            simulate(directory, 50_000_000)
+            path = os.path.join(directory, "result.json")
+            with contextlib.redirect_stdout(io.StringIO()):
+                capture_analyze.main(["--json", path, "--exclude", "100,256,1000,364",
+                                      "--exclude", "100,136,1000,244", directory])
+            with open(path) as handle:
+                result = json.load(handle)["runs"][os.path.basename(directory)]
+        self.assertEqual(result["capture_exclude"]["rects"],
+                         [[100, 256, 1000, 364], [100, 136, 1000, 244]])
+        self.assertGreater(result["capture_exclude"]["detections"]["hover"]["dropped"], 0)
 
 
 class PredictionMetricTest(unittest.TestCase):

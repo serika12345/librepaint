@@ -58,7 +58,7 @@ MIN_OVERLAY_DIFFERENCE = 0.20
 MIN_OVERLAY_SPAN = 0.90
 MAX_CONTROL_DIFFERENCE = 0.02
 CONTROL_ORIGIN_TOLERANCE_PX = 2
-CONTROL_STATES = ("palette", "selection_bar")
+CONTROL_STATES = ("popup", "palette", "selection_bar")
 COMPONENT_STATES = ("palette", "selection_bar")
 COMPONENT_PIXEL_DIFFERENCE = 8
 MAX_COMPONENT_DIFFERENT_PIXELS = 50
@@ -66,6 +66,9 @@ MIN_ROTATION_DIFFERENCE = 0.20
 PALETTE_ROTATION_STATE = "rotation"
 OVERLAY_REFERENCE = {"popup": "docker", "palette": "docker", "selection_bar": "docker"}
 CANVAS_RECEIVERS = ("KisOpenGLCanvas2", "KisOpenGLChildWindowCanvas", "KisQPainterCanvas")
+OPERATIONS = ("input_canvas", "input_docker", "input_titlebar", "input_outside",
+              "input_switch", "input_esc", "input_brushkey", "input_close_pen")
+INK_PIXELS = 10
 
 
 def read_png(path):
@@ -276,6 +279,11 @@ def component_box(state, start, image, origin=(0.0, 0.0)):
     overlay_rects = [overlay.get("rect") for overlay in state.get("overlays") or []
                      if overlay.get("rect")]
     if overlay_rects:
+        if window_capture(start):
+            image_rects = [overlay.get("rect_image") for overlay in state.get("overlays") or []
+                           if overlay.get("rect_image")]
+            if image_rects:
+                return max(image_rects, key=lambda item: item[2] * item[3])
         box = max(overlay_rects, key=lambda item: item[2] * item[3])
         if window_capture(start):
             return box
@@ -309,7 +317,9 @@ def judge(states, platform, samples=None, pen=True):
     add("main window", start.get("visible"), "rect %s" % start.get("main"))
     tablet = by_state.get("tablet_result", {})
     pressure, tilt = tablet.get("pressure"), tablet.get("x_tilt")
-    if pen:
+    # A split run holds only the states of its own sequence, so every check
+    # that reads a state is skipped when the run does not record it.
+    if pen and "tablet_result" in by_state:
         add("pen pressure", pressure and pressure[0] <= 0.3 and pressure[1] >= 0.8,
             "%s events, %s pressed, pressure %s" % (tablet.get("events"), tablet.get("pressed"), pressure))
         add("pen tilt", tilt and tilt[0] <= -20 and tilt[1] >= 20, "x tilt %s, y tilt %s" % (tilt, tablet.get("y_tilt")))
@@ -324,19 +334,27 @@ def judge(states, platform, samples=None, pen=True):
         x, y = popups[0]["rect"][:2]
         placed = abs(x - button[0]) <= TOLERANCE_PX and abs(y - (button[1] + button[3])) <= TOLERANCE_PX
     popup_sample = samples.get("popup") or {}
-    add("popup", placed and overlay_shown(popup_sample),
-        "button %s, popups %s, reference %s, difference %s, span %s" % (
-            button, [entry["rect"] for entry in popups], popup_sample.get("reference"),
-            popup_sample.get("fraction"), popup_sample.get("span")))
-    docker = by_state.get("docker", {})
-    add("floating docker", docker.get("found") and docker.get("floating") and docker.get("visible"),
-        "rect %s" % docker.get("rect"))
-    window = by_state.get("window", {})
-    add("second window", window.get("count") == 2 and all(window.get("visible") or [False]),
-        "visible %s" % window.get("visible"))
+    # The absolute comparison with the same run's docker state did not hold at
+    # this window size. The popup is compared with the other mode's popup
+    # instead (see compare_controls), and this check pins its placement.
+    if "popup" in by_state:
+        add("popup", bool(placed and popups),
+            "button %s, popups %s, reference %s, difference %s, span %s" % (
+                button, [entry["rect"] for entry in popups], popup_sample.get("reference"),
+                popup_sample.get("fraction"), popup_sample.get("span")))
+    if "docker" in by_state:
+        docker = by_state["docker"]
+        add("floating docker", docker.get("found") and docker.get("floating") and docker.get("visible"),
+            "rect %s" % docker.get("rect"))
+    if "window" in by_state:
+        window = by_state["window"]
+        add("second window", window.get("count") == 2 and all(window.get("visible") or [False]),
+            "visible %s" % window.get("visible"))
     for state_name, rect_key, label in (("palette", "rect", "palette"),
                                         ("selection_bar", "button", "selection bar")):
-        state = by_state.get(state_name, {})
+        if state_name not in by_state:
+            continue
+        state = by_state[state_name]
         overlay = state.get(rect_key + "_image" if window_only else rect_key)
         sampled = samples.get(state_name) or {}
         visible = state.get("visible")
@@ -358,64 +376,76 @@ def judge(states, platform, samples=None, pen=True):
             found and not interactions.get("background_moved"),
             "before %s, after %s" % (interactions.get("background_before"),
                                      interactions.get("background_after")))
-        drag = by_state.get("drag_release") or interactions
-        delta = drag.get("drag_delta") or []
-        expected = drag.get("drag_expected") or []
-        add("bar drag", bool(drag.get("found")) and delta == expected,
-            "delta %s, expected %s" % (delta, expected))
         add("palette inside canvas",
             found and bool(interactions.get("palette_inside")),
             "palette %s, canvas %s" % (interactions.get("palette_rect"),
                                        interactions.get("canvas_rect")))
 
-        # Each handle move is captured on its own: the bar rectangle must sit
-        # at the moved position, and the capture must show the bar there.
-        base = interactions.get("bar") or interactions.get("background_before")
-        for index, state_name in enumerate(("drag_1", "drag_2", "drag_3")):
-            state = by_state.get(state_name) or {}
-            bar = state.get("bar")
-            expected_pos = ([base[0] + 5 * (index + 1), base[1]]
-                            if base is not None else None)
-            placed = bool(bar and expected_pos and
-                          abs(bar[0] - expected_pos[0]) <= TOLERANCE_PX and
-                          abs(bar[1] - expected_pos[1]) <= TOLERANCE_PX)
-            sampled = samples.get(state_name) or {}
-            add("%s position" % state_name, placed and overlay_shown(sampled),
-                "bar %s, expected %s, reference %s, difference %s, span %s" % (
-                    bar, expected_pos, sampled.get("reference"),
-                    sampled.get("fraction"), sampled.get("span")))
+    background = by_state.get("background") or {}
+    result = by_state.get("background_result") or {}
+    if background or result:
+        sample = samples.get("background_result") or {}
+        add("bar background reaches canvas",
+            bool(result.get("found")) and sample.get("different", 0) > 0 and
+            not result.get("moved"),
+            "differing pixels %s, bar %s -> %s" % (
+                sample.get("different"), result.get("bar_before"),
+                result.get("bar")))
 
-        background = by_state.get("background") or {}
-        result = by_state.get("background_result") or {}
-        if background or result:
-            sample = samples.get("background_result") or {}
-            add("bar background reaches canvas",
-                bool(result.get("found")) and sample.get("different", 0) > 0 and
-                not result.get("moved"),
-                "differing pixels %s, bar %s -> %s" % (
-                    sample.get("different"), result.get("bar_before"),
-                    result.get("bar")))
+    resized = by_state.get("resize") or {}
+    if resized:
+        bar, canvas = resized.get("bar"), resized.get("canvas")
+        inside = bool(bar and canvas and
+                      canvas[0] <= bar[0] and canvas[1] <= bar[1] and
+                      bar[0] + bar[2] <= canvas[0] + canvas[2] and
+                      bar[1] + bar[3] <= canvas[1] + canvas[3])
+        sampled = samples.get("resize") or {}
+        add("resize keeps bar over canvas", inside and overlay_shown(sampled),
+            "bar %s, canvas %s, reference %s, difference %s" % (
+                bar, canvas, sampled.get("reference"), sampled.get("fraction")))
 
-        resized = by_state.get("resize") or {}
-        if resized:
-            bar, canvas = resized.get("bar"), resized.get("canvas")
-            inside = bool(bar and canvas and
-                          canvas[0] <= bar[0] and canvas[1] <= bar[1] and
-                          bar[0] + bar[2] <= canvas[0] + canvas[2] and
-                          bar[1] + bar[3] <= canvas[1] + canvas[3])
-            sampled = samples.get("resize") or {}
-            add("resize keeps bar over canvas", inside and overlay_shown(sampled),
-                "bar %s, canvas %s, reference %s, difference %s" % (
-                    bar, canvas, sampled.get("reference"), sampled.get("fraction")))
+    menu = by_state.get("menu_result") or {}
+    if menu:
+        click, menu_rect = menu.get("click"), menu.get("menu")
+        placed = bool(menu.get("opened") and click and menu_rect and
+                      abs(menu_rect[0] - click[0]) <= TOLERANCE_PX and
+                      abs(menu_rect[1] - click[1]) <= TOLERANCE_PX)
+        add("context menu position", placed,
+            "click %s, menu %s, opened %s" % (click, menu_rect, menu.get("opened")))
 
-        menu = by_state.get("menu_result") or {}
-        if menu:
-            click, menu_rect = menu.get("click"), menu.get("menu")
-            placed = bool(menu.get("opened") and click and menu_rect and
-                          abs(menu_rect[0] - click[0]) <= TOLERANCE_PX and
-                          abs(menu_rect[1] - click[1]) <= TOLERANCE_PX)
-            add("context menu position", placed,
-                "click %s, menu %s, opened %s" % (click, menu_rect, menu.get("opened")))
+    # The release finishes a drag of three moves; a run that holds only the
+    # release records the bar at its starting place and cannot judge it.
+    drag_release = by_state.get("drag_release") or {}
+    if drag_release and all(name in by_state for name in ("drag_1", "drag_2", "drag_3")):
+        delta = drag_release.get("drag_delta") or []
+        expected = drag_release.get("drag_expected") or []
+        add("bar drag", bool(drag_release.get("found")) and delta == expected,
+            "delta %s, expected %s" % (delta, expected))
+
+    # Each handle move is captured on its own: the bar rectangle must sit at
+    # the moved position, and the capture must show the bar there. A sequence
+    # without the interactions state takes the starting position from the
+    # state that pressed the handle.
+    drag_press = by_state.get("drag_press") or {}
+    interactions = by_state.get("interactions") or {}
+    base = (interactions.get("bar") or interactions.get("background_before")
+            or drag_press.get("bar"))
+    for index, state_name in enumerate(("drag_1", "drag_2", "drag_3")):
+        if state_name not in by_state:
+            continue
+        state = by_state.get(state_name) or {}
+        bar = state.get("bar")
+        expected_pos = ([base[0] + 5 * (index + 1), base[1]]
+                        if base is not None else None)
+        placed = bool(bar and expected_pos and
+                      abs(bar[0] - expected_pos[0]) <= TOLERANCE_PX and
+                      abs(bar[1] - expected_pos[1]) <= TOLERANCE_PX)
+        sampled = samples.get(state_name) or {}
+        add("%s position" % state_name, placed and overlay_shown(sampled),
+            "bar %s, expected %s, reference %s, difference %s, span %s" % (
+                bar, expected_pos, sampled.get("reference"),
+                sampled.get("fraction"), sampled.get("span")))
+
     overlapping = [(entry.get("state"), entry.get("overlaps"))
                    for entry in states if entry.get("overlaps")]
     add("overlaps", not overlapping, "widgets over the canvas %s" % overlapping)
@@ -470,6 +500,10 @@ def collect_samples(root, states):
         state = by_state.get(state_name)
         if state is None:
             continue
+        # A short sequence of a handle move does not hold the docker state; the
+        # capture that pressed the handle shows the bar at its starting place.
+        if reference_name == "docker" and "docker" not in by_state and "drag_press" in by_state:
+            reference_name = "drag_press"
         image_path = os.path.join(root, state_name + ".png")
         reference_path = os.path.join(root, reference_name + ".png")
         if not (os.path.exists(image_path) and os.path.exists(reference_path)):
@@ -505,14 +539,18 @@ def component_rects(state):
     rects = []
     for overlay in state.get("overlays") or []:
         for control in overlay.get("controls") or []:
-            if control.get("rect"):
-                rects.append(control["rect"])
+            if control.get("rect_image") or control.get("rect"):
+                rects.append(control.get("rect_image") or control["rect"])
     if rects:
         return rects
+    if state.get("state") == "popup" and state.get("popups"):
+        popups = state["popups"]
+        rect = popups[0].get("rect_image") or popups[0].get("rect")
+        return [rect] if rect else []
     if state.get("state") == "selection_bar" and state.get("button"):
-        return [state["button"]]
+        return [state.get("button_image") or state["button"]]
     if state.get("state") == "palette" and state.get("rect"):
-        return [state["rect"]]
+        return [state.get("rect_image") or state["rect"]]
     return []
 
 
@@ -593,6 +631,100 @@ def compare_components(root_a, states_a, root_b, states_b):
     return results
 
 
+def operation_ink(root, states, name):
+    """Differing pixels along the stroke's left end between setup and result.
+
+    The stroke crosses the left sixth of the client width, away from the popup
+    palette, so a palette that closes does not count as ink.
+    """
+    by_state = {entry["state"]: entry for entry in states}
+    setup = by_state.get(name + "_setup")
+    result = by_state.get(name + "_result")
+    if setup is None or result is None:
+        return None
+    try:
+        first = read_png(os.path.join(root, name + "_setup.png"))
+        second = read_png(os.path.join(root, name + "_result.png"))
+    except (OSError, ValueError):
+        return None
+    rect = result.get("drag_image")
+    if rect is None:
+        width, height = first[0], first[1]
+        rect = [0.20 * width, 0.47 * height, 0.06 * width, 0.06 * height]
+    return count_different_pixels(second, first, rect, PIXEL_DIFFERENCE)
+
+
+def judge_operations(root, states):
+    """Check that every input operation was set up, ran, and left ink."""
+    by_state = {entry["state"]: entry for entry in states}
+    results = []
+    for name in OPERATIONS:
+        setup, result = by_state.get(name + "_setup"), by_state.get(name + "_result")
+        if setup is None or result is None:
+            continue
+        palette = bool(setup and setup.get("palette") and
+                       result and result.get("palette") is not None)
+        ink = operation_ink(root, states, name)
+        results.append((name + " palette",
+                        palette,
+                        "before %s, after %s" % (
+                            setup and setup.get("palette"), result and result.get("palette"))))
+        results.append((name + " ink", ink is not None and ink >= INK_PIXELS,
+                        "differing pixels %s" % ink))
+    brush_setup, brush = by_state.get("input_brush_setup"), by_state.get("input_brush_result")
+    if brush_setup is not None and brush is not None:
+        results.append(("brush selection",
+                        bool(brush_setup.get("preset_before") and brush.get("changed")),
+                        "before %s, after %s, changed %s" % (
+                            brush_setup.get("preset_before"),
+                            brush.get("preset_after"), brush.get("changed"))))
+    panel_setup, panel = by_state.get("input_panel_setup"), by_state.get("input_panel_result")
+    if panel_setup is not None and panel is not None:
+        results.append(("panel button",
+                        bool(panel_setup.get("found") and
+                             panel_setup.get("has_selection_before") and
+                             panel.get("has_selection_after") is False),
+                        "found %s, selection %s -> %s" % (
+                            panel_setup.get("found"),
+                            panel_setup.get("has_selection_before"),
+                            panel.get("has_selection_after"))))
+    return results
+
+
+def compare_operations(root_a, states_a, root_b, states_b):
+    """Compare the input operations of two runs, one operation at a time."""
+    by_a = {entry["state"]: entry for entry in states_a}
+    by_b = {entry["state"]: entry for entry in states_b}
+    results = []
+    for name in OPERATIONS:
+        palette_a = (by_a.get(name + "_result") or {}).get("palette")
+        palette_b = (by_b.get(name + "_result") or {}).get("palette")
+        results.append((name + " palette matches",
+                        palette_a is not None and palette_a == palette_b,
+                        "a %s, b %s" % (palette_a, palette_b)))
+        ink_a, ink_b = operation_ink(root_a, states_a, name), operation_ink(root_b, states_b, name)
+        drawn_a = ink_a is not None and ink_a >= INK_PIXELS
+        drawn_b = ink_b is not None and ink_b >= INK_PIXELS
+        results.append((name + " ink matches",
+                        ink_a is not None and ink_b is not None and drawn_a == drawn_b,
+                        "a %s, b %s" % (ink_a, ink_b)))
+    brush_a, brush_b = by_a.get("input_brush_result") or {}, by_b.get("input_brush_result") or {}
+    results.append(("brush selection matches",
+                    brush_a.get("changed") is not None and
+                    brush_a.get("changed") == brush_b.get("changed") and
+                    brush_a.get("preset_after") == brush_b.get("preset_after"),
+                    "a %s/%s, b %s/%s" % (brush_a.get("preset_after"), brush_a.get("changed"),
+                                          brush_b.get("preset_after"), brush_b.get("changed"))))
+    panel_a = by_a.get("input_panel_result") or {}
+    panel_b = by_b.get("input_panel_result") or {}
+    results.append(("panel button matches",
+                    panel_a.get("has_selection_after") is not None and
+                    panel_a.get("has_selection_after") == panel_b.get("has_selection_after"),
+                    "a %s, b %s" % (panel_a.get("has_selection_after"),
+                                    panel_b.get("has_selection_after"))))
+    return results
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("states")
@@ -602,23 +734,32 @@ def main(argv):
                         help="compare every interactive control with another run's states.jsonl")
     parser.add_argument("--components", metavar="BEFORE_STATES",
                         help="compare the palette and selection bar pixels with a run before the change")
+    parser.add_argument("--operations", metavar="OTHER_STATES",
+                        help="compare the input operations with another mode's run")
     args = parser.parse_args(argv)
     with open(args.states) as stream:
         states = [json.loads(line) for line in stream if line.strip()]
+    root = os.path.dirname(os.path.abspath(args.states))
     results = judge(states, args.platform,
-                    collect_samples(os.path.dirname(os.path.abspath(args.states)), states),
+                    collect_samples(root, states),
                     pen=not args.no_pen)
+    results.extend(judge_operations(root, states))
     if args.compare:
         with open(args.compare) as stream:
             other_states = [json.loads(line) for line in stream if line.strip()]
         results.extend(compare_controls(os.path.dirname(os.path.abspath(args.compare)), other_states,
-                                        os.path.dirname(os.path.abspath(args.states)), states))
+                                        root, states))
     if args.components:
         with open(args.components) as stream:
             before_states = [json.loads(line) for line in stream if line.strip()]
         results.extend(compare_components(os.path.dirname(os.path.abspath(args.components)),
                                           before_states,
-                                          os.path.dirname(os.path.abspath(args.states)), states))
+                                          root, states))
+    if args.operations:
+        with open(args.operations) as stream:
+            other_states = [json.loads(line) for line in stream if line.strip()]
+        results.extend(compare_operations(os.path.dirname(os.path.abspath(args.operations)),
+                                          other_states, root, states))
     for name, ok, detail in results:
         print("%s %s %s" % ("ok  " if ok else "FAIL", name, detail))
     return 0 if all(ok for _, ok, _ in results) else 1

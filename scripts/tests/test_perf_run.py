@@ -395,6 +395,29 @@ class BatteryPowerTest(unittest.TestCase):
             "run-surface.ps1 assigns $status again after the status file path")
 
 
+class CaptureExcludePlumbingTest(unittest.TestCase):
+    def test_the_scenario_rectangles_reach_the_analysis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            open(os.path.join(directory, "capture.csv"), "w").close()
+            host = {"name": "w", "kind": "windows", "capture_offset_ms": 0}
+            scenario = {"metrics": {}, "capture_exclude": [[1184, 1052, 1780, 1168]]}
+            with mock.patch.object(run.capture_analyze, "analyze_run", return_value={}) as analyze:
+                run.run_record(directory, host, scenario)
+        analyze.assert_called_once_with(directory, ((1184, 1052, 1780, 1168),))
+
+    def test_a_reversed_rectangle_stops_the_measurement(self):
+        with self.assertRaises(SystemExit):
+            run.scenario_excludes({"capture_exclude": [[10, 10, 5, 20]]})
+
+    def test_a_scenario_without_rectangles_passes_none(self):
+        with tempfile.TemporaryDirectory() as directory:
+            open(os.path.join(directory, "capture.csv"), "w").close()
+            host = {"name": "w", "kind": "windows", "capture_offset_ms": 0}
+            with mock.patch.object(run.capture_analyze, "analyze_run", return_value={}) as analyze:
+                run.run_record(directory, host, {"metrics": {}})
+        analyze.assert_called_once_with(directory, ())
+
+
 class PowerPlanColumnTest(unittest.TestCase):
     """A localized plan name is UTF-8 text and its GUID is a separate column."""
 
@@ -1233,7 +1256,7 @@ class EarlyStopTest(unittest.TestCase):
         with mock.patch.object(run, "runner_for", side_effect=fake_runner), \
                 mock.patch.object(run, "run_command", side_effect=fake_command), \
                 mock.patch.object(run.capture_analyze, "analyze_run",
-                                  side_effect=lambda path: results[path]), \
+                                  side_effect=lambda path, *args: results[path]), \
                 mock.patch.object(run.time, "sleep") as sleep:
             failures = run.measure_runs([self.HOST], scenario, self._root, "l1", self.events)
         with open(self.events, encoding="utf-8") as handle:
@@ -1331,7 +1354,7 @@ class EarlyStopTest(unittest.TestCase):
         with mock.patch.object(run, "runner_for", side_effect=fake_runner), \
                 mock.patch.object(run, "run_command", side_effect=fake_command), \
                 mock.patch.object(run.capture_analyze, "analyze_run",
-                                  side_effect=lambda path: results[path]):
+                                  side_effect=lambda path, *args: results[path]):
             failures = run.measure_runs([host], scenario, self._root, "l1", self.events)
         return calls, failures
 
@@ -1595,7 +1618,7 @@ class SettleMeasureTest(unittest.TestCase):
             hovers[number] = values[min(len(hovers), len(values) - 1)]
             return 0
 
-        def analyze(path):
+        def analyze(path, *args):
             return fake_run("low", hovers[int(path.rsplit("-", 1)[1])], 40.0)
 
         scenario = {"name": "test", "runs": runs, "warmup_runs": warmup_runs, "max_runs": max_runs,

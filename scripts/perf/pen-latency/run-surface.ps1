@@ -343,6 +343,36 @@ function Set-TargetKritarc($dir, $map) {
     return [pscustomobject]@{ Path = $path; Backup = $backup; Existed = $existed }
 }
 
+function Set-KritarcGroupKey([string]$group, [string]$key, [string]$value) {
+    # Add a key to a named group, as ui-check-windows.ps1 does for the
+    # waylandcheck plugin. Set-TargetKritarc already backed the file up, and
+    # Restore-TargetKritarc puts the whole file back after the run.
+    $path = Join-Path $env:LOCALAPPDATA 'kritarc'
+    $lines = @()
+    if (Test-Path $path) { $lines = @([System.IO.File]::ReadAllLines($path)) }
+    $result = New-Object System.Collections.Generic.List[string]
+    $inGroup = $false
+    $seenGroup = $false
+    $done = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\s*\[(.*)\]\s*$') {
+            if ($inGroup -and -not $done) { $result.Add("$key=$value"); $done = $true }
+            $inGroup = ($matches[1] -eq $group)
+            if ($inGroup) { $seenGroup = $true }
+            $result.Add($line)
+            continue
+        }
+        if ($inGroup -and ($line -match ('^\s*' + [regex]::Escape($key) + '\s*='))) {
+            if (-not $done) { $result.Add("$key=$value"); $done = $true }
+            continue
+        }
+        $result.Add($line)
+    }
+    if ($inGroup -and -not $done) { $result.Add("$key=$value"); $done = $true }
+    if (-not $seenGroup) { $result.Add("[$group]"); $result.Add("$key=$value") }
+    [System.IO.File]::WriteAllLines($path, [string[]]$result, (New-Object System.Text.UTF8Encoding($false)))
+}
+
 function Set-TargetKritarcColors($dir) {
     # Pin the brush colors in kritarc for a LibrePaint capture run. A leftover
     # white foreground made the synthetic strokes invisible on the white
@@ -402,6 +432,58 @@ function Restore-TargetKritarc($dir, $state) {
     $lines = @("kritarc_restored=$ok")
     if (-not $ok) { $lines += "kritarc_restore_error=$message" }
     Add-Content -Path (Join-Path $dir 'meta.txt') -Value $lines
+}
+
+function Install-SelectionPlugin($dir) {
+    # A selection run loads the perfselection plugin from the user's data
+    # directory, the way ui-check-windows.ps1 installs waylandcheck. A copy of
+    # the same name that is already there is backed up and put back after the
+    # run, and a copy this runner left behind is removed instead of kept.
+    $resource = Join-Path $env:APPDATA 'krita\pykrita'
+    $source = Join-Path $here 'perfselection'
+    $desktopSource = Join-Path $here 'kritapykrita_perfselection.desktop'
+    $target = Join-Path $resource 'perfselection'
+    $targetDesktop = Join-Path $resource 'kritapykrita_perfselection.desktop'
+    $backup = Join-Path $dir 'plugin-before'
+    if (-not (Test-Path $source) -or -not (Test-Path $desktopSource)) {
+        throw "the selection plugin is missing next to the runner"
+    }
+    New-Item -ItemType Directory -Force $resource | Out-Null
+    $state = [pscustomobject]@{ Target = $target; TargetDesktop = $targetDesktop;
+        Backup = (Join-Path $backup 'perfselection');
+        BackupDesktop = (Join-Path $backup 'kritapykrita_perfselection.desktop');
+        Existed = $false; DesktopExisted = $false }
+    if (Test-Path $target) {
+        if (Test-Path (Join-Path $target 'pen-latency-run.txt')) {
+            Remove-Item -Recurse -Force $target
+            Add-Content -Path (Join-Path $dir 'meta.txt') -Value 'plugin_before=stale'
+        } else {
+            New-Item -ItemType Directory -Force $backup | Out-Null
+            Copy-Item -Recurse -Force $target $state.Backup
+            Remove-Item -Recurse -Force $target
+            $state.Existed = $true
+            Add-Content -Path (Join-Path $dir 'meta.txt') -Value 'plugin_before=kept'
+        }
+    } else {
+        Add-Content -Path (Join-Path $dir 'meta.txt') -Value 'plugin_before=absent'
+    }
+    if (Test-Path $targetDesktop) {
+        New-Item -ItemType Directory -Force $backup | Out-Null
+        Copy-Item -Force $targetDesktop $state.BackupDesktop
+        $state.DesktopExisted = $true
+    }
+    Copy-Item -Recurse -Force $source $resource
+    Copy-Item -Force $desktopSource $targetDesktop
+    Set-Content -Path (Join-Path $target 'pen-latency-run.txt') -Value $dir
+    return $state
+}
+
+function Remove-SelectionPlugin($state) {
+    if (-not $state) { return }
+    if (Test-Path $state.Target) { Remove-Item -Recurse -Force $state.Target }
+    if (Test-Path $state.TargetDesktop) { Remove-Item -Force $state.TargetDesktop }
+    if (Test-Path $state.Backup) { Copy-Item -Recurse -Force $state.Backup (Split-Path -Parent $state.Target) }
+    if (Test-Path $state.BackupDesktop) { Copy-Item -Force $state.BackupDesktop $state.TargetDesktop }
 }
 
 function Get-KritarcValues($names) {
@@ -1137,6 +1219,266 @@ function Invoke-Q4Check($request, [string]$target) {
     Log 'done'
 }
 
+function Get-PresentTail([string]$path) {
+    # PresentMon appends rows while the run is live. Return the last row's
+    # TimeInQPC, the bytes on disk and the number of data rows in the tail, or
+    # a null QPC when the file has no row yet.
+    $result = [pscustomobject]@{ Qpc = $null; Bytes = 0; Rows = 0 }
+    if (-not (Test-Path $path)) { return $result }
+    try { $result.Bytes = (Get-Item -Path $path).Length } catch { }
+    try { $lines = @(Get-Content -Path $path -Tail 40 -ErrorAction Stop) } catch { return $result }
+    foreach ($line in $lines) {
+        $fields = $line.Split(',')
+        if ($fields.Count -lt 9) { continue }
+        $value = 0L
+        if ([long]::TryParse($fields[8], [ref]$value)) { $result.Qpc = $value; $result.Rows++ }
+    }
+    return $result
+}
+
+function Get-ProbeLastQpc([string]$path) {
+    if (-not (Test-Path $path)) { return $null }
+    try { $lines = @(Get-Content -Path $path -Tail 5 -ErrorAction Stop) } catch { return $null }
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        $fields = $lines[$i].Split(',')
+        if ($fields.Count -lt 2) { continue }
+        $value = 0L
+        if ([long]::TryParse($fields[0], [ref]$value)) { return $value }
+    }
+    return $null
+}
+
+function Write-StallDiagnostics($dir, $app, [IntPtr]$hwnd, [string]$presentMonCsv, [string]$probePath,
+    [long]$lastQpc, [double]$sincePresent, [int]$silentPolls, [int]$unresponsivePolls, $request) {
+    $meta = Join-Path $dir 'meta.txt'
+    $stamp = Get-Date
+    $hoverSeconds = if ($request.stallHoverSeconds) { [double]$request.stallHoverSeconds } else { 0.5 }
+    $resumeSeconds = if ($request.stallResumeSeconds) { [double]$request.stallResumeSeconds } else { 6 }
+    # Thread-level CPU is not available from Get-Process, so sample the process
+    # twice and divide by the elapsed time: once against one core and once
+    # against the whole machine, which the "CPUの使用率" of the report needs.
+    $process = $null
+    try { $process = Get-Process -Id $app.Id -ErrorAction Stop } catch { }
+    $responding = 'unavailable'
+    $cpuCore = 'unavailable'
+    $cpuMachine = 'unavailable'
+    $workingSetMb = 'unavailable'
+    $threads = 'unavailable'
+    $handles = 'unavailable'
+    if ($process) {
+        try { $responding = $process.Responding } catch { }
+        try { $workingSetMb = [math]::Round($process.WorkingSet64 / 1MB, 1) } catch { }
+        try { $threads = $process.Threads.Count } catch { }
+        try { $handles = $process.HandleCount } catch { }
+        try {
+            $cpuBefore = $process.TotalProcessorTime.TotalSeconds
+            $timeBefore = Get-Date
+            Start-Sleep -Seconds 2
+            $process.Refresh()
+            $cpuAfter = $process.TotalProcessorTime.TotalSeconds
+            $elapsed = ((Get-Date) - $timeBefore).TotalSeconds
+            if ($elapsed -gt 0) {
+                $used = ($cpuAfter - $cpuBefore) / $elapsed * 100
+                $cpuCore = [math]::Round($used, 1)
+                $cpuMachine = [math]::Round($used / [Environment]::ProcessorCount, 1)
+            }
+        } catch { }
+    }
+    $lines = @(
+        'stall_detected=1',
+        ("stall_utc_ms=" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()),
+        ("stall_qpc=" + [long][System.Diagnostics.Stopwatch]::GetTimestamp()),
+        ("stall_last_present_qpc=" + $lastQpc),
+        ("stall_seconds_since_last_present=" + [math]::Round($sincePresent, 2)),
+        ("stall_silent_polls=" + $silentPolls),
+        ("stall_unresponsive_polls=" + $unresponsivePolls),
+        ("stall_process_responding=" + $responding),
+        ("stall_process_cpu_percent_of_core=" + $cpuCore),
+        ("stall_process_cpu_percent_of_machine=" + $cpuMachine),
+        ("stall_process_working_set_mb=" + $workingSetMb),
+        ("stall_process_threads=" + $threads),
+        ("stall_process_handles=" + $handles)
+    )
+    # The probe is the application's own record. Its last ten lines and the
+    # time of the last one are copied next to the run so the report can print
+    # them without the whole file.
+    $probeTail = @()
+    if (Test-Path $probePath) {
+        try { $probeTail = @(Get-Content -Path $probePath -Tail 10 -ErrorAction Stop) } catch { }
+    }
+    $probeLastQpc = Get-ProbeLastQpc $probePath
+    Set-Content -Path (Join-Path $dir 'stall-probe-tail.txt') -Value $probeTail
+    $lines += ("stall_probe_tail_lines=" + $probeTail.Count)
+    $lines += ("stall_probe_last_qpc=" + $probeLastQpc)
+    # The pacer keeps no log of its own in this build. Look for a file that
+    # carries its name and for the literal in the application's own output so
+    # the report can say "none" from a search instead of an assumption.
+    $pacerRecords = @()
+    foreach ($candidate in @((Join-Path $dir 'app.out'), (Join-Path $dir 'app.err'))) {
+        if (Test-Path $candidate) {
+            try {
+                $pacerRecords += @(Select-String -Path $candidate -Pattern 'KisCanvasFramePacer' -SimpleMatch -ErrorAction SilentlyContinue |
+                    ForEach-Object { "source=" + (Split-Path $candidate -Leaf) + " line=" + $_.LineNumber + " text=" + $_.Line })
+            } catch { }
+        }
+    }
+    try {
+        $data = Join-Path $env:LOCALAPPDATA 'krita'
+        if (Test-Path $data) {
+            # A recursive walk of the application's data directory ran for
+            # minutes on the Surface (winstall1), so this reads only the files
+            # the application keeps next to kritarc.
+            $pacerRecords += @(Get-ChildItem -Path $data -File -Filter '*pacer*' -ErrorAction SilentlyContinue |
+                ForEach-Object { "source=" + $_.FullName })
+        }
+    } catch { }
+    $lines += ("stall_pacer_records=" + $(if ($pacerRecords.Count -eq 0) { 'none' } else { $pacerRecords.Count }))
+    if ($pacerRecords.Count -gt 0) {
+        $lines += ("stall_pacer_last=" + $pacerRecords[-1])
+    }
+    Add-Content -Path $meta -Value $lines
+    # One hover after the stop: the same synthetic pen device the measurement
+    # uses, without a stroke. Whether PresentMon records a new present after it
+    # tells apart a presentation that resumes from one that stays stopped.
+    $hoverError = ''
+    $hoverStartQpc = [long][System.Diagnostics.Stopwatch]::GetTimestamp()
+    $hoverResult = ''
+    try {
+        $freshHwnd = [ScreenInput]::MainWindowOf([uint32]$app.Id)
+        $hoverHwnd = $hwnd
+        if ($freshHwnd -ne [IntPtr]::Zero) { $hoverHwnd = $freshHwnd }
+        Set-Content -Path (Join-Path $dir 'stall-hover-window.txt') -Value @(
+            ("recorded=0x{0:X}" -f $hwnd.ToInt64()),
+            ("looked_up=0x{0:X}" -f $freshHwnd.ToInt64()),
+            ("hovered=0x{0:X}" -f $hoverHwnd.ToInt64()),
+            ("client=" + [ScreenInput]::ClientRect($hoverHwnd))
+        )
+        # HoverOnce does not call ShowWindow or SetForegroundWindow: a stopped
+        # application does not answer them, and the first version of this test
+        # hung the runner there.
+        $hoverResult = [PenInject]::HoverOnce($hoverHwnd, (Join-Path $dir 'stall-hover.csv'), $hoverSeconds, 60)
+    } catch { $hoverError = $_.Exception.Message }
+    $before = (Get-PresentTail $presentMonCsv)
+    Start-Sleep -Seconds $resumeSeconds
+    $after = (Get-PresentTail $presentMonCsv)
+    $hoverEndQpc = [long][System.Diagnostics.Stopwatch]::GetTimestamp()
+    $resumed = 0
+    if ($null -ne $after.Qpc -and ($null -eq $before.Qpc -or $after.Qpc -gt $before.Qpc)) { $resumed = 1 }
+    Add-Content -Path $meta -Value @(
+        ("stall_hover_error=" + $hoverError),
+        ("stall_hover_result=" + $hoverResult),
+        ("stall_hover_start_qpc=" + $hoverStartQpc),
+        ("stall_hover_end_qpc=" + $hoverEndQpc),
+        ("stall_hover_last_present_before_qpc=" + $before.Qpc),
+        ("stall_hover_last_present_after_qpc=" + $after.Qpc),
+        ("stall_hover_seconds=" + $hoverSeconds),
+        ("stall_hover_wait_seconds=" + $resumeSeconds),
+        ("stall_hover_resumed_present=" + $resumed)
+    )
+    Log ("stall: presenting stopped " + [math]::Round($sincePresent, 1) + " s ago; hover=" + $hoverResult)
+}
+
+function Get-PageRect($image) {
+    # Finds the white page that fills the middle of a client-area image and
+    # returns its rectangle as x,y,width,height in image pixels. The page is
+    # the only large white area in the window, and no pointer has touched the
+    # canvas before the selection, so the run starts from a clean image.
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = [System.Drawing.Bitmap]::FromFile($image)
+    try {
+        $width = $bitmap.Width
+        $height = $bitmap.Height
+        $cx = [int]($width / 2)
+        $cy = [int]($height / 2)
+        $isPage = {
+            param([int]$x, [int]$y)
+            $pixel = $bitmap.GetPixel($x, $y)
+            return ($pixel.R -ge 230 -and $pixel.G -ge 230 -and $pixel.B -ge 230)
+        }
+        if (-not (& $isPage $cx $cy)) {
+            throw "the client image has no white page at its centre: $image"
+        }
+        $left = $cx
+        while ($left -gt 0 -and (& $isPage ($left - 1) $cy)) { $left-- }
+        $right = $cx
+        while ($right -lt $width - 1 -and (& $isPage ($right + 1) $cy)) { $right++ }
+        $top = $cy
+        while ($top -gt 0 -and (& $isPage $cx ($top - 1))) { $top-- }
+        $bottom = $cy
+        while ($bottom -lt $height - 1 -and (& $isPage $cx ($bottom + 1))) { $bottom++ }
+        return '{0},{1},{2},{3}' -f $left, $top, ($right - $left + 1), ($bottom - $top + 1)
+    }
+    finally {
+        $bitmap.Dispose()
+    }
+}
+
+function Wait-Hold($dir, $app, [IntPtr]$hwnd, [string]$presentMonCsv, [string]$probePath,
+    [double]$holdSeconds, $request) {
+    # Keep the application alive after its input so a stopped presentation can
+    # be seen, sampled and tested with one hover. The stop is declared when
+    # either PresentMon's last present or the application's own probe has not
+    # grown for stallSeconds, or when the window stops answering.
+    $meta = Join-Path $dir 'meta.txt'
+    $holdStartQpc = [long][System.Diagnostics.Stopwatch]::GetTimestamp()
+    Add-Content -Path $meta -Value @(
+        ("hold_seconds=" + $holdSeconds),
+        ("hold_start_qpc=" + $holdStartQpc),
+        ("hold_start_utc_ms=" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
+    )
+    $stallCheck = [bool]$request.stallCheck
+    $stallSeconds = if ($request.stallSeconds) { [double]$request.stallSeconds } else { 6 }
+    $deadline = (Get-Date).AddSeconds($holdSeconds)
+    $last = Get-PresentTail $presentMonCsv
+    $lastPresentChange = Get-Date
+    $probeLast = Get-ProbeLastQpc $probePath
+    $probeChange = Get-Date
+    $unresponsive = 0
+    $recorded = $false
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 1000
+        $current = Get-PresentTail $presentMonCsv
+        if ($null -ne $current.Qpc -and ($null -eq $last.Qpc -or $current.Qpc -ne $last.Qpc)) {
+            $last = $current
+            $lastPresentChange = Get-Date
+        }
+        $currentProbe = Get-ProbeLastQpc $probePath
+        if ($null -ne $currentProbe -and ($null -eq $probeLast -or $currentProbe -ne $probeLast)) {
+            $probeLast = $currentProbe
+            $probeChange = Get-Date
+        }
+        $alive = $true
+        try { $alive = -not $app.HasExited } catch { }
+        if (-not $alive) {
+            if (-not $recorded) { Add-Content -Path $meta -Value 'stall_check_app_exited=1' }
+            break
+        }
+        $stallCheck = [bool]$request.stallCheck
+        if (-not $stallCheck -or $recorded) { continue }
+        $silent = ((Get-Date) - $lastPresentChange).TotalSeconds
+        $probeSilent = ((Get-Date) - $probeChange).TotalSeconds
+        $responding = $true
+        try {
+            $process = Get-Process -Id $app.Id -ErrorAction SilentlyContinue
+            if ($process) { $responding = $process.Responding }
+        } catch { }
+        if (-not $responding) { $unresponsive++ } else { $unresponsive = 0 }
+        $stopped = ($unresponsive -ge 3) -or
+            ($probeSilent -ge $stallSeconds -and $silent -ge $stallSeconds -and $null -ne $last.Qpc)
+        if (-not $stopped) { continue }
+        Write-StallDiagnostics $dir $app $hwnd $presentMonCsv $probePath $last.Qpc $silent `
+            ([int][math]::Floor($silent)) $unresponsive $request
+        $recorded = $true
+    }
+    $final = Get-PresentTail $presentMonCsv
+    if (-not $recorded) { Add-Content -Path $meta -Value 'stall_detected=0' }
+    Add-Content -Path $meta -Value @(
+        ("hold_end_qpc=" + [long][System.Diagnostics.Stopwatch]::GetTimestamp()),
+        ("hold_last_present_qpc=" + $final.Qpc),
+        ("hold_probe_last_qpc=" + (Get-ProbeLastQpc $probePath))
+    )
+}
+
 try {
     $request = Get-Content (Join-Path $here 'request.json') -Raw | ConvertFrom-Json
     $target = [string]$request.target
@@ -1164,6 +1506,8 @@ try {
         if ($process.ExitCode -ne 0) { throw "windows_capture failed: $(Get-Content (Join-Path $dir 'capture.err') -Raw)" }
     }
     Add-Type -Path (Join-Path $here 'PenInject.cs')
+    Add-Type -Path (Join-Path $here 'ScreenInput.cs')
+    Add-Type -Path (Join-Path $here 'WindowCapture.cs') -ReferencedAssemblies System.Drawing
     if ($target -eq 'PenProbe') {
         Add-Type -Path (Join-Path $here 'PenProbe.cs') -ReferencedAssemblies System.Windows.Forms, System.Drawing
     }
@@ -1341,6 +1685,7 @@ try {
         $powerCsv = Join-Path $dir 'power.csv'
         $appOut = Join-Path $dir 'app.out'
         $appErr = Join-Path $dir 'app.err'
+        $selectionPlugin = $null
         try {
             # Battery sampling starts before the application so the CSV has a
             # sample at the start as well as one per second through the input
@@ -1367,6 +1712,29 @@ try {
             # records the launch adds are attributed to this run.
             $crashBefore = @(Get-CrashRecordLines $crashLogPath).Count
             Add-Content -Path (Join-Path $dir 'meta.txt') -Value "crash_log_before=$crashBefore"
+            # A selection run names how the selection is made. "pen" makes it
+            # with the rectangular selection tool and a pen drag, without the
+            # plugin. The other modes install and enable the perfselection
+            # plugin: "window" and "change" let it create the selection through
+            # document.setSelection after the trigger appears, and "plugin"
+            # runs it with the trigger absent, so the plugin polls without
+            # calling document.setSelection. That separates the selection from
+            # a plugin that is merely running.
+            $selectionMode = [string]$request.selection
+            $selectionPen = $selectionMode -eq 'pen'
+            if ($selectionMode -and -not $selectionPen) {
+                $selectionPlugin = Install-SelectionPlugin $dir
+                Set-KritarcGroupKey 'python' 'enable_perfselection' 'true'
+                $env:LIBREPAINT_PERF_SELECTION = '1'
+                $env:LIBREPAINT_PERF_SELECTION_OUT = Join-Path $dir 'selection.json'
+                $env:LIBREPAINT_PERF_SELECTION_TRIGGER = Join-Path $dir 'selection-go'
+                $env:LIBREPAINT_PERF_SELECTION_READY = Join-Path $dir 'selection-ready.json'
+            } else {
+                foreach ($name in @('LIBREPAINT_PERF_SELECTION', 'LIBREPAINT_PERF_SELECTION_OUT',
+                        'LIBREPAINT_PERF_SELECTION_TRIGGER', 'LIBREPAINT_PERF_SELECTION_READY')) {
+                    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+                }
+            }
             $app = Start-Process -FilePath $request.app -ArgumentList @('--nosplash', "`"$appImage`"") -PassThru `
                 -RedirectStandardOutput $appOut -RedirectStandardError $appErr
             $hwnd = Wait-MainWindow $app 120
@@ -1418,6 +1786,150 @@ try {
 
             Start-Sleep -Seconds $settle
             Write-LaunchFacts $dir 'capture' $app
+            if ($selectionPen) {
+                # The old selection procedure: the rectangular selection tool
+                # (J), a pen drag in the bottom-right corner of the page, and
+                # the brush (B). With the canvas as a child widget the drag
+                # confirms the selection, and the corner keeps the outline out
+                # of the trajectory, as the plugin's corner selection does. The
+                # mode names the evidence: "pen" needs the images before and
+                # after the selection to differ inside the application window.
+                # WindowCapture refuses an image when another process's window
+                # covers the application, so changed pixels lie inside the
+                # application window.
+                $selectionBefore = Join-Path $dir 'selection-before.png'
+                $selectionAfter = Join-Path $dir 'selection-after.png'
+                $selectionDrag = Join-Path $dir 'selection-drag.csv'
+                [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
+                $firstError = [WindowCapture]::Save($hwnd, $selectionBefore)
+                if ($firstError) { throw "the selection check could not capture before the selection: $firstError" }
+                $client = [ScreenInput]::ClientRect($hwnd)
+                $page = Get-PageRect $selectionBefore
+                $clientParts = @($client.Split(',') | ForEach-Object { [int]$_ })
+                $pageParts = @($page.Split(',') | ForEach-Object { [int]$_ })
+                $inset = 8
+                $x1 = $clientParts[0] + $pageParts[0] + $pageParts[2] - $inset
+                $y1 = $clientParts[1] + $pageParts[1] + $pageParts[3] - $inset
+                $x0 = $x1 - [int][math]::Round($pageParts[2] * 0.08)
+                $y0 = $y1 - [int][math]::Round($pageParts[3] * 0.08)
+                $selectionTool = [ScreenInput]::Key(0x4A)
+                Start-Sleep -Milliseconds 300
+                $selectionDragFacts = [PenInject]::SelectionDrag($hwnd, $selectionDrag, $x0, $y0, $x1, $y1)
+                Start-Sleep -Milliseconds 600
+                $selectionBrush = [ScreenInput]::Key(0x42)
+                Start-Sleep -Milliseconds 600
+                [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
+                $secondError = [WindowCapture]::Save($hwnd, $selectionAfter)
+                if ($secondError) { throw "the selection check could not capture after the selection: $secondError" }
+                $change = [WindowCapture]::MeasureChange($selectionBefore, $selectionAfter, 16)
+                $changeCount = 0
+                if ($change -match 'count=(\d+)') { $changeCount = [int]$Matches[1] }
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("selection_mode=" + $selectionMode),
+                    ("selection_page=" + $page),
+                    ("selection_client=" + $client),
+                    ("selection_rect=" + $x0 + "," + $y0 + "," + $x1 + "," + $y1),
+                    ("selection_drag=" + $selectionDragFacts),
+                    ("selection_key_j=" + $selectionTool),
+                    ("selection_key_b=" + $selectionBrush),
+                    ("selection_change=" + $change),
+                    ("selection_change_count=" + $changeCount)
+                )
+                Log ("selection panel: mode=pen rect=" + $x0 + "," + $y0 + "-" + $x1 + "," + $y1 + " " + $change)
+                if ($changeCount -lt 1) {
+                    throw "the selection change did not appear: " + $change
+                }
+                # The measurement and the capture tool start from the
+                # maximized window, so return to it before the input window.
+                [void][WindowCapture]::Maximize($hwnd)
+            }
+            elseif ($selectionMode -eq 'plugin') {
+                # The plugin is installed, enabled and running with the
+                # trigger absent, so it never creates a selection. The ready
+                # record from its setup shows that the application loaded it.
+                $readyRecord = Join-Path $dir 'selection-ready.json'
+                $readyDeadline = (Get-Date).AddSeconds(10)
+                while ((Get-Date) -lt $readyDeadline -and -not (Test-Path $readyRecord)) {
+                    Start-Sleep -Milliseconds 250
+                }
+                $readyFacts = 'missing'
+                if (Test-Path $readyRecord) { $readyFacts = (Get-Content $readyRecord -Raw).Trim() }
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("selection_mode=" + $selectionMode),
+                    ("selection_plugin_ready=" + $readyFacts),
+                    ("selection_plugin_trigger=absent")
+                )
+                Log ("selection panel: mode=plugin trigger=absent ready=" + $readyFacts)
+                if ($readyFacts -eq 'missing') {
+                    throw "the selection plugin did not report that it started"
+                }
+            }
+            elseif ($selectionMode) {
+                # The perfselection plugin creates the selection through
+                # document.setSelection, which works with the canvas as a child
+                # window too. The mode names the accepted evidence: "window"
+                # needs the panel as its own window, "change" needs the images
+                # before and after the selection to differ inside the
+                # application window. WindowCapture refuses an image when
+                # another process's window covers the application, so changed
+                # pixels lie inside the application window. No key or pen
+                # input is sent for the selection.
+                $selectionBefore = Join-Path $dir 'selection-before.png'
+                $selectionAfter = Join-Path $dir 'selection-after.png'
+                $selectionRecord = Join-Path $dir 'selection.json'
+                $selectionTrigger = Join-Path $dir 'selection-go'
+                [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
+                $firstError = [WindowCapture]::Save($hwnd, $selectionBefore)
+                if ($firstError) { throw "the selection check could not capture before the selection: $firstError" }
+                $windowsBefore = [ScreenInput]::VisibleWindows([uint32]$app.Id, $hwnd)
+                New-Item -ItemType File -Force $selectionTrigger | Out-Null
+                # The plugin records its own epoch time when it writes
+                # selection.json. This pair maps that clock to the QPC clock of
+                # PresentMon and the probe, so the report can measure from the
+                # selection to the last present inside one run.
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("selection_trigger_utc_ms=" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()),
+                    ("selection_trigger_qpc=" + [long][System.Diagnostics.Stopwatch]::GetTimestamp()),
+                    ("qpc_frequency=" + [System.Diagnostics.Stopwatch]::Frequency)
+                )
+                $selectionDeadline = (Get-Date).AddSeconds(30)
+                while ((Get-Date) -lt $selectionDeadline -and -not (Test-Path $selectionRecord)) {
+                    Start-Sleep -Milliseconds 250
+                }
+                Start-Sleep -Milliseconds 1200
+                $windowsAfter = [ScreenInput]::VisibleWindows([uint32]$app.Id, $hwnd)
+                [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
+                $secondError = [WindowCapture]::Save($hwnd, $selectionAfter)
+                if ($secondError) { throw "the selection check could not capture after the selection: $secondError" }
+                $change = [WindowCapture]::MeasureChange($selectionBefore, $selectionAfter, 16)
+                $selectionFacts = 'missing'
+                if (Test-Path $selectionRecord) { $selectionFacts = (Get-Content $selectionRecord -Raw).Trim() }
+                $afterCount = 0
+                if ($windowsAfter -match 'count=(\d+)') { $afterCount = [int]$Matches[1] }
+                $changeCount = 0
+                if ($change -match 'count=(\d+)') { $changeCount = [int]$Matches[1] }
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("selection_mode=" + $selectionMode),
+                    ("selection_plugin=" + $selectionFacts),
+                    ("selection_windows_before=" + $windowsBefore),
+                    ("selection_windows_after=" + $windowsAfter),
+                    ("selection_windows_after_count=" + $afterCount),
+                    ("selection_change=" + $change),
+                    ("selection_change_count=" + $changeCount)
+                )
+                Log ("selection panel: mode=" + $selectionMode + " windows=" + $afterCount + " " + $change)
+                if ($selectionMode -eq 'change') {
+                    if ($changeCount -lt 1) {
+                        throw "the selection change did not appear: " + $change
+                    }
+                }
+                elseif ($afterCount -lt 1) {
+                    throw "the selection panel did not appear: " + $windowsAfter
+                }
+                # The measurement and the capture tool start from the
+                # maximized window, so return to it before the input window.
+                [void][WindowCapture]::Maximize($hwnd)
+            }
             if ($displayCheck) { Invoke-DisplayCheck $dir $app ([string]$displayCheck.image) }
             elseif ($capture) {
                 # The capture tool injects the pointer itself (it replays the
@@ -1430,19 +1942,39 @@ try {
                 Add-Content -Path (Join-Path $dir 'meta.txt') -Value ("foreground_inject_start=pid={0} name={1} visible={2} same_window={3} app={4} retried=False" -f `
                     $injectForeground.pid, $injectForeground.name, $injectForeground.visible,
                     ($injectForeground.hwnd -eq $hwnd), ($injectForeground.pid -eq $app.Id))
+                # The capture tool finds the canvas from the pixels. The two
+                # window records below say where the application put the
+                # canvas child window and its own client area, so a run that
+                # detects the canvas at a different place can tell a moved
+                # window from a changed canvas.
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("main_client=" + [ScreenInput]::ClientRect($hwnd)),
+                    ("app_children=" + [ScreenInput]::ChildWindows($hwnd))
+                )
                 Invoke-Capture $dir
             }
             else {
-                [PenInject]::Run($hwnd, (Join-Path $dir 'inject.csv'), $options) | Out-Null
-                # PenInject records the window in front right before the first
-                # sample (and after one retry), so the run separates "the app
-                # was in front when the capture began" from "it was still in
-                # front when the input began".
-                Add-Content -Path (Join-Path $dir 'meta.txt') `
-                    -Value "foreground_inject_start=$([PenInject]::ForegroundInjectStart)"
+                if ($request.noPen) {
+                    # A run that measures the application without the pen sends
+                    # no pointer event at all. PenInject.Run always ends with a
+                    # leave sample, so it cannot express "no input".
+                    Add-Content -Path (Join-Path $dir 'meta.txt') -Value 'pen_input=none'
+                } else {
+                    [PenInject]::Run($hwnd, (Join-Path $dir 'inject.csv'), $options) | Out-Null
+                    # PenInject records the window in front right before the first
+                    # sample (and after one retry), so the run separates "the app
+                    # was in front when the capture began" from "it was still in
+                    # front when the input began".
+                    Add-Content -Path (Join-Path $dir 'meta.txt') `
+                        -Value "foreground_inject_start=$([PenInject]::ForegroundInjectStart)"
+                }
             }
             # The probe writer flushes every 500 ms; leave time for the last batch.
             Start-Sleep -Milliseconds 1500
+            $holdSeconds = if ($request.holdSeconds) { [double]$request.holdSeconds } else { 0 }
+            if ($holdSeconds -gt 0) {
+                Wait-Hold $dir $app $hwnd $presentMonCsv (Join-Path $dir 'probe.csv') $holdSeconds $request
+            }
         }
         finally {
             # An application that is gone before the runner stops it crashed
@@ -1491,6 +2023,10 @@ try {
                 $pmStoppedAt = Get-Date
             }
             Restore-TargetKritarc $dir $kritarcState
+            Remove-SelectionPlugin $selectionPlugin
+            Remove-Item Env:LIBREPAINT_PERF_SELECTION -ErrorAction SilentlyContinue
+            Remove-Item Env:LIBREPAINT_PERF_SELECTION_OUT -ErrorAction SilentlyContinue
+            Remove-Item Env:LIBREPAINT_PERF_SELECTION_TRIGGER -ErrorAction SilentlyContinue
             # Stop the device sampler after the application is gone, so the
             # last samples describe the end of the run.
             if ($surfaceSampler) {

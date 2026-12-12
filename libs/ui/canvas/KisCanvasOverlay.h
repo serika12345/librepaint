@@ -31,8 +31,9 @@ enum class KisCanvasOverlayMode {
     /// own window that draws into its own buffer. Its QWindow is made a child
     /// of the canvas QWindow, which keeps it above the canvas surface.
     NativeChild,
-    /// A top-level tool window. The next work implements it; until then it
-    /// behaves like NativeChild.
+    /// A top-level tool window owned by the main window, so the OS composites
+    /// it above the native canvas without making it a child of the canvas
+    /// surface. Windows and Android use it.
     ToolWindow
 };
 
@@ -92,18 +93,27 @@ private:
     void applyMode(KisCanvasOverlayMode mode);
     void setInputRegion(const QRegion &region, const QString &platformName);
     void watchSurfaceWindow(QWidget *canvasWidget);
+    void watchOwnerWindow();
     void reattach();
     void detachCanvas();
     void makeChildWidget();
     void makeOwnWindow();
+    void makeToolWindow();
+    void placeToolWindow();
+    void showToolWindow();
+    void storeCanvasPosition(const QPoint &canvasPos);
 
 private:
     QPointer<QWidget> m_content;
     QPointer<QWidget> m_canvasWidget;
+    QPointer<QWidget> m_ownerWindow;
     QPointer<QWindow> m_surfaceWindow;
     QGraphicsOpacityEffect *m_opacity = nullptr;
     KisCanvasOverlayMode m_mode = KisCanvasOverlayMode::ChildWidget;
+    QPoint m_canvasPos;
     bool m_independentWindow = false;
+    bool m_wantsVisible = false;
+    bool m_placing = false;
 };
 
 #endif // KIS_CANVAS_OVERLAY_H

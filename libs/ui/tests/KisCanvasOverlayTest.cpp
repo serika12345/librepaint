@@ -26,6 +26,9 @@ private Q_SLOTS:
     void surfaceRecreationReattachesContent();
     void reattachAndDestroyFollowTheCanvas();
     void switchingToChildWidgetRestoresChildContent();
+    void toolWindowIsOwnedWindowInGlobalCoordinates();
+    void toolWindowKeepsCanvasParentWhenCanvasChanges();
+    void toolWindowFollowsCanvasGeometryAndVisibility();
 };
 
 void KisCanvasOverlayTest::mode_data()
@@ -283,6 +286,131 @@ void KisCanvasOverlayTest::switchingToChildWidgetRestoresChildContent()
     QCOMPARE(content.parentWidget(), &canvas);
     QVERIFY(!content.testAttribute(Qt::WA_NativeWindow));
     QVERIFY(content.mask().isEmpty());
+}
+
+void KisCanvasOverlayTest::toolWindowIsOwnedWindowInGlobalCoordinates()
+{
+    QWidget main;
+    main.resize(600, 500);
+    main.move(30, 40);
+    main.show();
+
+    QWidget canvas(&main);
+    canvas.resize(400, 300);
+    canvas.move(10, 20);
+    canvas.show();
+
+    QWidget content(&canvas);
+    content.setAttribute(Qt::WA_TranslucentBackground);
+    content.setGeometry(0, 0, 120, 40);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&canvas);
+    overlay.applyMode(KisCanvasOverlayMode::ToolWindow);
+
+    // The tool window is a separate top-level window owned by the main window.
+    // It keeps the canvas as its widget parent, so a component that places
+    // itself with parentWidget() finds the canvas it belongs to.
+    QVERIFY(content.isWindow());
+    QCOMPARE(content.parentWidget(), &canvas);
+    QVERIFY(content.windowFlags().testFlag(Qt::Tool));
+    QVERIFY(content.windowFlags().testFlag(Qt::FramelessWindowHint));
+    QVERIFY(content.testAttribute(Qt::WA_TranslucentBackground));
+    QVERIFY(content.testAttribute(Qt::WA_ShowWithoutActivating));
+    QVERIFY(content.windowHandle());
+    QCOMPARE(content.windowHandle()->transientParent(), main.windowHandle());
+
+    // The component still passes canvas coordinates.
+    overlay.setVisible(true);
+    overlay.move(QPoint(5, 7));
+    QCOMPARE(content.pos(), canvas.mapToGlobal(QPoint(5, 7)));
+    QVERIFY(content.isVisible());
+
+    overlay.setVisible(false);
+    QVERIFY(!content.isVisible());
+}
+
+void KisCanvasOverlayTest::toolWindowKeepsCanvasParentWhenCanvasChanges()
+{
+    QWidget main;
+    main.resize(600, 500);
+    main.show();
+
+    QWidget firstCanvas(&main);
+    firstCanvas.resize(400, 300);
+    firstCanvas.move(10, 20);
+    firstCanvas.show();
+
+    // The second canvas comes before the content, so the content is destroyed
+    // before the parent that would delete it as a child.
+    QWidget secondCanvas(&main);
+    secondCanvas.resize(400, 300);
+    secondCanvas.move(20, 30);
+    secondCanvas.show();
+
+    QWidget content(&firstCanvas);
+    content.setAttribute(Qt::WA_TranslucentBackground);
+    content.setGeometry(0, 0, 120, 40);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&firstCanvas);
+    overlay.applyMode(KisCanvasOverlayMode::ToolWindow);
+    QCOMPARE(content.parentWidget(), &firstCanvas);
+
+    // The canvas widget is replaced, as KisCanvas2::setCanvasWidget does when
+    // the canvas type changes. The tool window follows the new canvas and keeps
+    // a parent, so the canvas popup palette can place itself on it.
+    overlay.attach(&secondCanvas);
+    overlay.applyMode(KisCanvasOverlayMode::ToolWindow);
+
+    QVERIFY(content.isWindow());
+    QCOMPARE(content.parentWidget(), &secondCanvas);
+    QVERIFY(content.windowFlags().testFlag(Qt::Tool));
+    QCOMPARE(content.windowHandle()->transientParent(), main.windowHandle());
+}
+
+void KisCanvasOverlayTest::toolWindowFollowsCanvasGeometryAndVisibility()
+{
+    QWidget main;
+    main.resize(600, 500);
+    main.show();
+
+    QWidget canvas(&main);
+    canvas.resize(400, 300);
+    canvas.move(10, 20);
+    canvas.show();
+
+    QWidget content(&canvas);
+    content.setAttribute(Qt::WA_TranslucentBackground);
+    content.setGeometry(0, 0, 120, 40);
+
+    KisCanvasOverlay overlay(&content, nullptr);
+    overlay.attach(&canvas);
+    overlay.applyMode(KisCanvasOverlayMode::ToolWindow);
+    overlay.setVisible(true);
+    overlay.move(QPoint(5, 7));
+
+    canvas.move(40, 50);
+    QCOMPARE(content.pos(), canvas.mapToGlobal(QPoint(5, 7)));
+
+    // The component hands over the new canvas position through its geometry.
+    const QPoint newCanvasPos(60, 70);
+    content.setGeometry(QRect(newCanvasPos, content.size()));
+    QCOMPARE(content.pos(), canvas.mapToGlobal(newCanvasPos));
+
+    // A hidden canvas hides its overlay, and showing the canvas again returns
+    // the overlay to the same place. The component's own visibility request is
+    // kept while the canvas is hidden.
+    canvas.hide();
+    QVERIFY(!content.isVisible());
+    canvas.show();
+    QVERIFY(content.isVisible());
+    QCOMPARE(content.pos(), canvas.mapToGlobal(newCanvasPos));
+
+    overlay.setVisible(false);
+    canvas.hide();
+    canvas.show();
+    QVERIFY(!content.isVisible());
 }
 
 int main(int argc, char *argv[])

@@ -33,6 +33,7 @@ $request = Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
 Remove-Item -LiteralPath $requestPath -Force
 $name = [string]$request.name
 $child = [string]$request.child
+$stepList = [string]$request.states
 $out = Join-Path $here ("runs\ui-check-" + $name)
 Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -184,8 +185,39 @@ try {
     Set-KritarcGroupKey 'python' 'enable_waylandcheck' 'true'
     Install-Plugin
 
+    Add-Type -Path (Join-Path $here 'ScreenInput.cs')
     Add-Type -Path (Join-Path $here 'PenInject.cs')
     Add-Type -Path (Join-Path $here 'WindowCapture.cs') -ReferencedAssemblies System.Drawing
+
+    function Invoke-InputAction($entry, [IntPtr]$handle, [string]$out) {
+        $action = [string]$entry.action
+        if (-not $action) { return }
+        $point = @($entry.point)
+        $result = ''
+        switch ($action) {
+            'left_click' { $result = [ScreenInput]::Click([int]$point[0], [int]$point[1]) }
+            'right_click' { $result = [ScreenInput]::RightClick([int]$point[0], [int]$point[1]) }
+            'key' { $result = [ScreenInput]::Key([uint16]$entry.key) }
+            'switch_app' { $result = [ScreenInput]::SwitchApplication() }
+            'brush_slots' {
+                foreach ($slot in @($entry.points)) {
+                    $result += [ScreenInput]::Click([int]$slot[0], [int]$slot[1]) + ' '
+                    Start-Sleep -Milliseconds 250
+                }
+            }
+            'esc_pen' {
+                $result = [ScreenInput]::Key(0x1B)
+                Start-Sleep -Milliseconds 150
+                $result += ' ' + [PenInject]::CheckStroke($handle, (Join-Path $out ('pen-' + $entry.state + '.csv')), $false)
+            }
+            'click_pen' {
+                $result = [ScreenInput]::Click([int]$point[0], [int]$point[1])
+                Start-Sleep -Milliseconds 150
+                $result += ' ' + [PenInject]::CheckStroke($handle, (Join-Path $out ('pen-' + $entry.state + '.csv')), $false)
+            }
+        }
+        Log ('input ' + $entry.state + '=' + $action + ' ' + $result)
+    }
 
     Get-Process LibrePaint -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -like '*\pen-latency\*' } |
@@ -194,11 +226,20 @@ try {
 
     $env:LIBREPAINT_UI_CHECK_OUT = $states
     $env:LIBREPAINT_UI_CHECK_CAPTURE = 'window'
-    $env:LIBREPAINT_L1_MAXIMIZE_WINDOW = '1'
+    # The check does not maximize the window: the application maximizes again
+    # while it loads the document, and a maximized client area reaches under
+    # the taskbar, which makes WindowCapture refuse every image. The normal
+    # size is placed inside the work area after the main window appears.
     if ($child -eq '1') {
         $env:LIBREPAINT_CANVAS_CHILD_WINDOW = '1'
     } else {
         Remove-Item Env:LIBREPAINT_CANVAS_CHILD_WINDOW -ErrorAction SilentlyContinue
+    }
+    if ($stepList) {
+        $env:LIBREPAINT_UI_CHECK_STATES = $stepList
+        Log ('states=' + $stepList)
+    } else {
+        Remove-Item Env:LIBREPAINT_UI_CHECK_STATES -ErrorAction SilentlyContinue
     }
     $app = Start-Process -FilePath $request.app -ArgumentList @('--nosplash', "`"$canvas`"") -PassThru `
         -RedirectStandardOutput (Join-Path $out 'app.log') -RedirectStandardError (Join-Path $out 'app.err')
@@ -212,12 +253,20 @@ try {
     }
     if ($handle -eq [IntPtr]::Zero) { throw 'the application did not show a main window' }
     Log ("handle=0x{0:X}" -f $handle.ToInt64())
+    # The application maximizes the window at start, and a maximized client
+    # area can reach below the taskbar, which makes WindowCapture refuse every
+    # image. Put the client area inside the work area before the first capture.
+    Log ('placement=' + [WindowCapture]::PlaceInsideWorkArea($handle))
 
     $seen = 0
     $finished = $false
-    $deadline = (Get-Date).AddSeconds(300)
+    $lastChange = Get-Date
+    # The plugin holds every state for 12 seconds; the full sequence is longer
+    # than five minutes.
+    $deadline = (Get-Date).AddSeconds(900)
     while (-not $finished -and (Get-Date) -lt $deadline) {
         $lines = @(Get-Content -LiteralPath $states -ErrorAction SilentlyContinue)
+        if ($lines.Count -ne $seen) { $lastChange = Get-Date }
         while ($seen -lt $lines.Count) {
             $entry = $lines[$seen] | ConvertFrom-Json
             $seen++
@@ -229,7 +278,32 @@ try {
                 Log ('pen=' + $stroke)
                 continue
             }
+            # The application maximizes the window while it loads the
+            # document, which happens after the main window appears. Put the
+            # client area back inside the work area whenever that changed.
+            $placement = [WindowCapture]::EnsureInsideWorkArea($handle)
+            if ($placement -ne 'inside') { Log ('placement ' + $state + '=' + $placement) }
             $image = Join-Path $out ($state + '.png')
+            if ($state -like '*_setup') {
+                # A setup state is the picture before the operation; the real
+                # input goes to the window after the picture is taken, so the
+                # result state can show what the operation did.
+                $captureError = [WindowCapture]::Save($handle, $image)
+                if ($captureError) { Log ('image ' + $state + '=failed: ' + $captureError) }
+                else { Log ('image ' + $state + '=saved') }
+                Invoke-InputAction $entry $handle $out
+                continue
+            }
+            if ($entry.drag) {
+                # A mouse drag at the operation's result state shows whether
+                # the canvas still takes input. It uses the mouse, so it does
+                # not start a second stroke type over the operation's stroke.
+                [void][ScreenInput]::Activate($handle)
+                $a = @($entry.drag[0])
+                $b = @($entry.drag[1])
+                $line = [ScreenInput]::Drag([int]$a[0], [int]$a[1], [int]$b[0], [int]$b[1])
+                Log ('drag ' + $state + '=' + $line)
+            }
             $captureError = [WindowCapture]::Save($handle, $image)
             if ($captureError) { Log ('image ' + $state + '=failed: ' + $captureError) }
             else { Log ('image ' + $state + '=saved') }
@@ -237,9 +311,30 @@ try {
         if ($finished) { break }
         $app.Refresh()
         if ($app.HasExited) { throw 'the application exited before the check finished' }
+        if (((Get-Date) - $lastChange).TotalSeconds -gt 90) {
+            # A state the application does not write after this long shows the
+            # application stopped recording. Keep what can be measured: whether
+            # its window answers and whether the picture changes at all.
+            $quiet = [int]((Get-Date) - $lastChange).TotalSeconds
+            Log ('stall after ' + $seen + ' states, quiet=' + $quiet + 's')
+            Log ('stall responding=' + $app.Responding)
+            $beforeImage = Join-Path $out 'stall-before.png'
+            $afterImage = Join-Path $out 'stall-after.png'
+            $firstError = [WindowCapture]::Save($handle, $beforeImage)
+            Start-Sleep -Seconds 5
+            $secondError = [WindowCapture]::Save($handle, $afterImage)
+            if ($firstError -or $secondError) {
+                Log ('stall images=failed: ' + $firstError + ' ' + $secondError)
+            } else {
+                $firstHash = (Get-FileHash -LiteralPath $beforeImage -Algorithm SHA256).Hash
+                $secondHash = (Get-FileHash -LiteralPath $afterImage -Algorithm SHA256).Hash
+                Log ('stall images_identical=' + ($firstHash -eq $secondHash))
+            }
+            throw ('stalled after ' + $seen + ' states')
+        }
         Start-Sleep -Milliseconds 300
     }
-    if (-not $finished) { throw 'the check did not finish within 300 seconds' }
+    if (-not $finished) { throw 'the check did not finish within 900 seconds' }
     $script:verdict = 'done'
 }
 catch {
@@ -259,7 +354,7 @@ finally {
     try { Restore-Kritarc } catch { Log ('kritarc_restore_failed: ' + $_.Exception.Message) }
     Remove-Item Env:LIBREPAINT_UI_CHECK_OUT -ErrorAction SilentlyContinue
     Remove-Item Env:LIBREPAINT_UI_CHECK_CAPTURE -ErrorAction SilentlyContinue
-    Remove-Item Env:LIBREPAINT_L1_MAXIMIZE_WINDOW -ErrorAction SilentlyContinue
+    Remove-Item Env:LIBREPAINT_UI_CHECK_STATES -ErrorAction SilentlyContinue
 }
 # The verdict is the last line, so a reader of status.txt sees the outcome
 # after the cleanup records.
