@@ -1325,7 +1325,10 @@ function Write-StallDiagnostics($dir, $app, [IntPtr]$hwnd, [string]$presentMonCs
     try {
         $data = Join-Path $env:LOCALAPPDATA 'krita'
         if (Test-Path $data) {
-            $pacerRecords += @(Get-ChildItem -Path $data -Recurse -File -Filter '*pacer*' -ErrorAction SilentlyContinue |
+            # A recursive walk of the application's data directory ran for
+            # minutes on the Surface (winstall1), so this reads only the files
+            # the application keeps next to kritarc.
+            $pacerRecords += @(Get-ChildItem -Path $data -File -Filter '*pacer*' -ErrorAction SilentlyContinue |
                 ForEach-Object { "source=" + $_.FullName })
         }
     } catch { }
@@ -1339,11 +1342,20 @@ function Write-StallDiagnostics($dir, $app, [IntPtr]$hwnd, [string]$presentMonCs
     # tells apart a presentation that resumes from one that stays stopped.
     $hoverError = ''
     try {
+        $freshHwnd = [ScreenInput]::MainWindowOf([uint32]$app.Id)
+        $hoverHwnd = $hwnd
+        if ($freshHwnd -ne [IntPtr]::Zero) { $hoverHwnd = $freshHwnd }
+        Set-Content -Path (Join-Path $dir 'stall-hover-window.txt') -Value @(
+            ("recorded=0x{0:X}" -f $hwnd.ToInt64()),
+            ("looked_up=0x{0:X}" -f $freshHwnd.ToInt64()),
+            ("hovered=0x{0:X}" -f $hoverHwnd.ToInt64()),
+            ("client=" + [ScreenInput]::ClientRect($hoverHwnd))
+        )
         $hoverOptions = New-Object PenInject+Options
         $hoverOptions.HoverSeconds = $hoverSeconds
         $hoverOptions.RateHz = 60
         $hoverOptions.Strokes = 0
-        [void][PenInject]::Run($hwnd, (Join-Path $dir 'stall-hover.csv'), $hoverOptions)
+        [void][PenInject]::Run($hoverHwnd, (Join-Path $dir 'stall-hover.csv'), $hoverOptions)
     } catch { $hoverError = $_.Exception.Message }
     $before = (Get-PresentTail $presentMonCsv)
     Start-Sleep -Seconds $resumeSeconds

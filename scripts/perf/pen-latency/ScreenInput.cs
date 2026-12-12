@@ -238,6 +238,32 @@ public static class ScreenInput
         return "count=" + count + " windows=" + list.ToString();
     }
 
+    // Returns the visible top-level window of the process with the largest
+    // client area, or zero when none can be read. A hung application can lose
+    // the handle that was recorded at launch (winstall1: GetClientRect failed
+    // on the stored handle while the process was still alive), so the hover
+    // that tests whether the presentation resumes looks the window up again.
+    public static IntPtr MainWindowOf(uint processId)
+    {
+        CheckDpi();
+        IntPtr found = IntPtr.Zero;
+        long best = 0;
+        EnumWindowsProc callback = delegate(IntPtr hwnd, IntPtr param)
+        {
+            uint owner = 0;
+            GetWindowThreadProcessId(hwnd, out owner);
+            if (owner != processId || !IsWindowVisible(hwnd)) return true;
+            RECT client;
+            POINT origin = new POINT();
+            if (!GetClientRect(hwnd, out client) || !ClientToScreen(hwnd, ref origin)) return true;
+            long area = (long)(client.Right - client.Left) * (client.Bottom - client.Top);
+            if (area > best) { best = area; found = hwnd; }
+            return true;
+        };
+        EnumWindows(callback, IntPtr.Zero);
+        return found;
+    }
+
     // Returns the client area of a window in screen coordinates as
     // "left,top,right,bottom", so a run can tell whether the window itself
     // moved between configurations.
