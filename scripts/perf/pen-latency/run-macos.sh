@@ -18,6 +18,8 @@
 #   REFERENCE_LOG=<run>/reference.log (used by the reference applications).
 #   MACOS_CAPTURE_POST_MODE (hid, pid or pid-window; the capture tool default is
 #   hid) selects how the capture tool delivers the input.
+#   MACOS_CAPTURE_POST_FLAGS (comma-separated source, click, topwindow, tablet;
+#   pid and pid-window only) passes --post-flags to the capture tool.
 #   MACOS_CAPTURE_ACTIVATE=1 passes --activate, which brings the measured
 #   application to the front and puts the previous one back afterwards.
 #   LibrePaint reads KisConfig and KisImageConfig from the empty group (the
@@ -25,7 +27,7 @@
 set -euo pipefail
 
 if [ "$#" -lt 6 ] || [ "$5" != "--" ]; then
-  sed -n '4,24p' "$0" >&2
+  sed -n '4,26p' "$0" >&2
   exit 2
 fi
 name=$1 runs=$2 work=$3 out=$4
@@ -33,6 +35,7 @@ shift 5
 here=$(cd "$(dirname "$0")" && pwd)
 capture=${MACOS_CAPTURE:?set MACOS_CAPTURE to the built macos_capture}
 post_mode=${MACOS_CAPTURE_POST_MODE:-}
+post_flags=${MACOS_CAPTURE_POST_FLAGS:-}
 activate_flag=
 if [ "${MACOS_CAPTURE_ACTIVATE:-}" = 1 ]; then activate_flag=--activate; fi
 # ScreenCaptureKit delivers no frame while the session is locked, and the
@@ -70,7 +73,7 @@ for n in $(seq 1 "$runs"); do
   app=$!
   sleep "$settle"
   status=0
-  "$capture" --window-pid "$app" --out "$run" --plan "$work/plan.csv" ${CAPTURE_DENSE:+--dense "$CAPTURE_DENSE"} ${post_mode:+--post-mode "$post_mode"} $activate_flag > "$run/capture.log" 2>&1 || status=$?
+  "$capture" --window-pid "$app" --out "$run" --plan "$work/plan.csv" ${CAPTURE_DENSE:+--dense "$CAPTURE_DENSE"} ${post_mode:+--post-mode "$post_mode"} ${post_flags:+--post-flags "$post_flags"} $activate_flag > "$run/capture.log" 2>&1 || status=$?
   kill -TERM "$app" 2> /dev/null || true
   sleep 2
   kill -KILL "$app" 2> /dev/null || true
