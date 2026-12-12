@@ -46,6 +46,7 @@ public static class ScreenInput
     [DllImport("user32.dll")] static extern uint SendInput(uint count, INPUT[] inputs, int size);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern bool SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr param);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
@@ -130,6 +131,40 @@ public static class ScreenInput
     public static string RightClick(int x, int y)
     {
         return Press(x, y, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP);
+    }
+
+    // Brings the measured window to the front before a drag: a press that
+    // only activates a background window does not reach the canvas.
+    public static string Activate(IntPtr hwnd)
+    {
+        CheckDpi();
+        bool ok = SetForegroundWindow(hwnd);
+        Thread.Sleep(250);
+        return "foreground=" + ok;
+    }
+
+    // Draws a short line with the left button held, for the check that asks
+    // whether the canvas still takes input after an operation.
+    public static string Drag(int x1, int y1, int x2, int y2)
+    {
+        MoveTo(x1, y1);
+        uint down = Send(new INPUT[] { Mouse(MOUSEEVENTF_LEFTDOWN, 0, 0) });
+        int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int width = GetSystemMetrics(SM_CXVIRTUALSCREEN), height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        if (width <= 1) width = GetSystemMetrics(0);
+        if (height <= 1) height = GetSystemMetrics(1);
+        const int steps = 12;
+        for (int i = 1; i <= steps; i++)
+        {
+            int x = x1 + (x2 - x1) * i / steps, y = y1 + (y2 - y1) * i / steps;
+            int nx = (int)Math.Round((x - left) * 65535.0 / Math.Max(1, width - 1));
+            int ny = (int)Math.Round((y - top) * 65535.0 / Math.Max(1, height - 1));
+            Send(new INPUT[] { Mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny) });
+            Thread.Sleep(16);
+        }
+        uint up = Send(new INPUT[] { Mouse(MOUSEEVENTF_LEFTUP, 0, 0) });
+        Thread.Sleep(120);
+        return "down=" + down + " up=" + up;
     }
 
     public static string Key(ushort key)

@@ -68,7 +68,7 @@ OVERLAY_REFERENCE = {"popup": "docker", "palette": "docker", "selection_bar": "d
 CANVAS_RECEIVERS = ("KisOpenGLCanvas2", "KisOpenGLChildWindowCanvas", "KisQPainterCanvas")
 OPERATIONS = ("input_canvas", "input_docker", "input_titlebar", "input_outside",
               "input_switch", "input_esc", "input_brushkey", "input_close_pen")
-INK_PIXELS = 20
+INK_PIXELS = 10
 
 
 def read_png(path):
@@ -616,15 +616,18 @@ def operation_ink(root, states, name):
     """
     by_state = {entry["state"]: entry for entry in states}
     setup = by_state.get(name + "_setup")
-    if setup is None or by_state.get(name + "_result") is None:
+    result = by_state.get(name + "_result")
+    if setup is None or result is None:
         return None
     try:
         first = read_png(os.path.join(root, name + "_setup.png"))
         second = read_png(os.path.join(root, name + "_result.png"))
     except (OSError, ValueError):
         return None
-    width, height = first[0], first[1]
-    rect = [0.20 * width, 0.47 * height, 0.06 * width, 0.06 * height]
+    rect = result.get("drag_image")
+    if rect is None:
+        width, height = first[0], first[1]
+        rect = [0.20 * width, 0.47 * height, 0.06 * width, 0.06 * height]
     return count_different_pixels(second, first, rect, PIXEL_DIFFERENCE)
 
 

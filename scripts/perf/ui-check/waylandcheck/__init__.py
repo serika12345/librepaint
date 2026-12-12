@@ -332,6 +332,17 @@ class WaylandCheck(Extension):
         global_point = widget.mapToGlobal(point)
         return [int(round(global_point.x() * ratio)), int(round(global_point.y() * ratio))]
 
+    def image_point(self, widget, point):
+        """A widget point in the window capture's pixels."""
+        main = self.main_window()
+        if widget is None or main is None:
+            return None
+        ratio = main.devicePixelRatio()
+        origin = main.mapToGlobal(QPoint(0, 0))
+        global_point = widget.mapToGlobal(point)
+        return [int(round((global_point.x() - origin.x()) * ratio)),
+                int(round((global_point.y() - origin.y()) * ratio))]
+
     def tablet(self):
         # A filter on the application sees every tablet event; an event a
         # widget ignores reaches its parent and is counted again, so the count
@@ -723,10 +734,25 @@ class WaylandCheck(Extension):
                        "palette": bool(palette and palette.isVisible())})
         self.write(name + "_setup", **values)
 
-    def input_result(self, name, main, pen=False, **values):
+    def input_result(self, name, main, drag=False, **values):
         palette = find_widget(main, "KisPopupPalette")
-        values.update({"palette": bool(palette and palette.isVisible()), "pen": pen,
-                       "point": self.palette_point(main)})
+        canvas = self.canvas_widget(main)
+        points = None
+        image_rect = None
+        if drag and canvas is not None:
+            # A mouse drag in the free lower-middle area draws the line that
+            # shows the canvas still takes input. It stays away from the
+            # palette in the corner and from the bar in the bottom centre.
+            first = QPoint(int(canvas.width() * 0.35), int(canvas.height() * 0.10))
+            second = QPoint(int(canvas.width() * 0.55), int(canvas.height() * 0.10))
+            points = [self.screen_point(canvas, first), self.screen_point(canvas, second)]
+            a, b = self.image_point(canvas, first), self.image_point(canvas, second)
+            if a is not None and b is not None:
+                image_rect = [min(a[0], b[0]) - 6, min(a[1], b[1]) - 6,
+                              abs(b[0] - a[0]) + 12, abs(b[1] - a[1]) + 12]
+        values.update({"palette": bool(palette and palette.isVisible()),
+                       "point": self.palette_point(main),
+                       "drag": points, "drag_image": image_rect})
         self.write(name + "_result", **values)
 
     def input_canvas_setup(self):
@@ -734,11 +760,11 @@ class WaylandCheck(Extension):
         canvas = self.canvas_widget(main)
         point = None
         if canvas is not None:
-            point = self.screen_point(canvas, QPoint(canvas.width() - 30, canvas.height() - 30))
+            point = self.screen_point(canvas, QPoint(int(canvas.width() * 0.75), int(canvas.height() * 0.10)))
         self.input_ready("input_canvas", main, "left_click", point)
 
     def input_canvas_result(self):
-        self.input_result("input_canvas", self.first_window(), pen=True)
+        self.input_result("input_canvas", self.first_window(), drag=True)
 
     def input_docker_setup(self):
         main = self.first_window()
@@ -751,7 +777,7 @@ class WaylandCheck(Extension):
         self.input_ready("input_docker", main, "left_click", point, found=dock is not None)
 
     def input_docker_result(self):
-        self.input_result("input_docker", self.first_window(), pen=True)
+        self.input_result("input_docker", self.first_window(), drag=True)
 
     def input_titlebar_setup(self):
         main = self.first_window()
@@ -761,24 +787,24 @@ class WaylandCheck(Extension):
         self.input_ready("input_titlebar", main, "left_click", point)
 
     def input_titlebar_result(self):
-        self.input_result("input_titlebar", self.first_window(), pen=True)
+        self.input_result("input_titlebar", self.first_window(), drag=True)
 
     def input_outside_setup(self):
         main = self.first_window()
         canvas = self.canvas_widget(main)
         point = None
         if canvas is not None:
-            point = self.screen_point(canvas, QPoint(canvas.width() - 20, canvas.height() - 20))
+            point = self.screen_point(canvas, QPoint(int(canvas.width() * 0.25), int(canvas.height() * 0.10)))
         self.input_ready("input_outside", main, "right_click", point)
 
     def input_outside_result(self):
-        self.input_result("input_outside", self.first_window(), pen=True)
+        self.input_result("input_outside", self.first_window(), drag=True)
 
     def input_switch_setup(self):
         self.input_ready("input_switch", self.first_window(), "switch_app")
 
     def input_switch_result(self):
-        self.input_result("input_switch", self.first_window(), pen=True)
+        self.input_result("input_switch", self.first_window(), drag=True)
 
     def input_esc_setup(self):
         self.input_ready("input_esc", self.first_window(), "esc_pen")
@@ -790,15 +816,12 @@ class WaylandCheck(Extension):
         self.input_ready("input_brushkey", self.first_window(), "key", key=0x42)
 
     def input_brushkey_result(self):
-        self.input_result("input_brushkey", self.first_window(), pen=True)
+        self.input_result("input_brushkey", self.first_window(), drag=True)
 
     def input_close_pen_setup(self):
-        main = self.first_window()
-        canvas = self.canvas_widget(main)
-        point = None
-        if canvas is not None:
-            point = self.screen_point(canvas, QPoint(canvas.width() - 60, canvas.height() - 60))
-        self.input_ready("input_close_pen", main, "click_pen", point)
+        # Escape closes the palette and the pen goes right after the close,
+        # so this is the pen input the check needs after a closed palette.
+        self.input_ready("input_close_pen", self.first_window(), "esc_pen")
 
     def input_close_pen_result(self):
         self.input_result("input_close_pen", self.first_window())

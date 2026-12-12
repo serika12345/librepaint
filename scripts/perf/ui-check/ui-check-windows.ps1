@@ -285,12 +285,15 @@ try {
                 Invoke-InputAction $entry $handle $out
                 continue
             }
-            if ($entry.pen) {
-                # A stroke after the operation shows whether the canvas still
-                # takes ink. The window stays placed: CheckStroke($false) does
-                # not maximize, so the stroke sits where the capture looks.
-                $stroke = [PenInject]::CheckStroke($handle, (Join-Path $out ('pen-' + $state + '.csv')), $false)
-                Log ('pen ' + $state + '=' + $stroke)
+            if ($entry.drag) {
+                # A mouse drag at the operation's result state shows whether
+                # the canvas still takes input. It uses the mouse, so it does
+                # not start a second stroke type over the operation's stroke.
+                [void][ScreenInput]::Activate($handle)
+                $a = @($entry.drag[0])
+                $b = @($entry.drag[1])
+                $line = [ScreenInput]::Drag([int]$a[0], [int]$a[1], [int]$b[0], [int]$b[1])
+                Log ('drag ' + $state + '=' + $line)
             }
             $captureError = [WindowCapture]::Save($handle, $image)
             if ($captureError) { Log ('image ' + $state + '=failed: ' + $captureError) }
