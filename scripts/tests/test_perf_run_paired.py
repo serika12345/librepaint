@@ -143,7 +143,7 @@ class PairedMeasureTest(unittest.TestCase):
             counts[name] += 1
             return 0
 
-        def analyze(path):
+        def analyze(path, *args):
             return fake_run(values[os.path.basename(path)])
 
         scenario = dict(SCENARIO, max_runs=max_runs)
