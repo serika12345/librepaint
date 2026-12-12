@@ -390,7 +390,9 @@ int main(int argc, const char **argv) {
         }
 
         CGPoint canvasCenter = CGPointMake(bounds.origin.x + (rect[0] + rect[2] / 2) / scale, bounds.origin.y + (rect[1] + rect[3] / 2) / scale);
-        if (!frontWindowAtPointBelongsTo(windowPid, canvasCenter)) {
+        // Only hid posts to the system event tap, where another window in front
+        // would receive the input. pid and pid-window deliver to windowPid only.
+        if (!postToPid && !frontWindowAtPointBelongsTo(windowPid, canvasCenter)) {
             fprintf(stderr, "the window of process %d is not in front at the canvas; no input was posted (%s)\n", windowPid, frontWindowDescriptionAtPoint(canvasCenter).UTF8String);
             [stream stopCaptureWithCompletionHandler:^(NSError *e) { dispatch_semaphore_signal(got); }];
             dispatch_semaphore_wait(got, DISPATCH_TIME_FOREVER);
@@ -411,7 +413,7 @@ int main(int argc, const char **argv) {
                 if (remaining > 2000000) usleep((useconds_t)((remaining - 1500000) / 1000));
             }
             CGPoint point = CGPointMake(bounds.origin.x + s.x / scale, bounds.origin.y + s.y / scale);
-            if ((&s - &samples[0]) % 100 == 0 && !frontWindowAtPointBelongsTo(windowPid, point)) {
+            if (!postToPid && (&s - &samples[0]) % 100 == 0 && !frontWindowAtPointBelongsTo(windowPid, point)) {
                 if (pressed) {
                     CGEventRef release = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp, point, kCGMouseButtonLeft);
                     postEvent(release);
