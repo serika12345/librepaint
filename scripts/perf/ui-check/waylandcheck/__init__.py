@@ -312,6 +312,17 @@ class WaylandCheck(Extension):
                 int(round((top_left.y() - origin.y()) * ratio)),
                 int(round(widget.width() * ratio)), int(round(widget.height() * ratio))]
 
+    def rect_in_image_window(self, rectangle):
+        """A global rectangle in the window capture's pixels."""
+        main = self.main_window()
+        if rectangle is None or main is None:
+            return None
+        ratio = main.devicePixelRatio()
+        origin = main.mapToGlobal(QPoint(0, 0))
+        return [int(round((rectangle[0] - origin.x()) * ratio)),
+                int(round((rectangle[1] - origin.y()) * ratio)),
+                int(round(rectangle[2] * ratio)), int(round(rectangle[3] * ratio))]
+
     def screen_point(self, widget, point=None):
         """A widget point in the physical screen pixels SendInput takes."""
         main = self.main_window()
@@ -340,7 +351,10 @@ class WaylandCheck(Extension):
         if button is not None:
             button.click()
         QApplication.processEvents()
-        self.write("popup", button=rect(button), popups=visible_popups())
+        popups = visible_popups()
+        for popup in popups:
+            popup["rect_image"] = self.rect_in_image_window(popup["rect"])
+        self.write("popup", button=rect(button), popups=popups)
 
     def docker(self):
         for popup in QApplication.topLevelWidgets():
@@ -470,6 +484,20 @@ class WaylandCheck(Extension):
                    rect_image=self.rect_in_image(palette),
                    overlays=self.overlay_record(main) if main is not None else [],
                    overlaps=self.stray_overlaps(main) if main is not None else None)
+
+    def ensure_palette(self, main):
+        """The popup palette and the canvas it belongs to, opening it if hidden.
+
+        A tool-window overlay gives the palette no parent widget, so the canvas
+        comes from the window's canvas widget instead of the palette's parent.
+        """
+        canvas = self.canvas_widget(main) if main is not None else None
+        palette = find_widget(main, "KisPopupPalette")
+        if palette is None or not palette.isVisible():
+            if canvas is not None:
+                self.open_palette_at(canvas, canvas.rect().center())
+                palette = find_widget(main, "KisPopupPalette")
+        return palette, canvas
 
     def rotation_point(self, palette):
         # The main area is the first layout item. drawPointOnAngle(0) puts the
