@@ -196,7 +196,7 @@ class WaylandCheck(Extension):
         self.out = os.environ.get("LIBREPAINT_UI_CHECK_OUT")
         self.capture = os.environ.get("LIBREPAINT_UI_CHECK_CAPTURE", "")
         self.steps = [self.start, self.tablet, self.tablet_result, self.popup, self.docker, self.window,
-                      self.palette, self.rotation, self.rotation_result, self.selection_bar,
+                      self.palette_open_setup, self.palette, self.rotation, self.rotation_result, self.selection_bar,
                       self.bar_hidden, self.bar_shown,
                       self.interactions,
                       self.drag_press, self.drag_1, self.drag_2, self.drag_3, self.drag_release,
@@ -472,6 +472,24 @@ class WaylandCheck(Extension):
                    Qt.MouseButton.RightButton, Qt.MouseButton.NoButton)
         self.pump(500)
 
+    def palette_point(self, main):
+        """Where the palette is opened: the canvas corner away from the bar."""
+        canvas = self.canvas_widget(main) if main is not None else None
+        return self.screen_point(canvas, QPoint(24, 24)) if canvas is not None else None
+
+    def palette_open_setup(self):
+        # The synthetic event the plugin sends to the canvas does not open the
+        # palette when the canvas is a native child window, so the runner
+        # right-clicks the corner with SendInput. The palette then sits in the
+        # corner and leaves the opposite corner free for the operation clicks.
+        main = self.first_window()
+        palette = find_widget(main, "KisPopupPalette")
+        if palette is not None and palette.isVisible():
+            palette.hide()
+            self.pump(200)
+        self.write("palette_open_setup", action="right_click",
+                   point=self.palette_point(main), palette=False)
+
     def palette(self):
         self.hide_extra_windows()
         main = self.first_window()
@@ -493,9 +511,16 @@ class WaylandCheck(Extension):
         """
         canvas = self.canvas_widget(main) if main is not None else None
         palette = find_widget(main, "KisPopupPalette")
+        if palette is not None and palette.parentWidget() is None and canvas is not None:
+            # The popup palette refuses to open without a parent, and the
+            # native child canvas drops the parent it was given. Put it back
+            # so the palette can be exercised in the tool-window mode.
+            palette.setParent(canvas)
+            palette.hide()
         if palette is None or not palette.isVisible():
             if canvas is not None:
-                self.open_palette_at(canvas, canvas.rect().center())
+                # The corner leaves the opposite corner free for the clicks.
+                self.open_palette_at(canvas, QPoint(24, 24))
                 palette = find_widget(main, "KisPopupPalette")
         return palette, canvas
 
@@ -700,13 +725,16 @@ class WaylandCheck(Extension):
 
     def input_result(self, name, main, pen=False, **values):
         palette = find_widget(main, "KisPopupPalette")
-        values.update({"palette": bool(palette and palette.isVisible()), "pen": pen})
+        values.update({"palette": bool(palette and palette.isVisible()), "pen": pen,
+                       "point": self.palette_point(main)})
         self.write(name + "_result", **values)
 
     def input_canvas_setup(self):
         main = self.first_window()
         canvas = self.canvas_widget(main)
-        point = self.screen_point(canvas, canvas.rect().center()) if canvas is not None else None
+        point = None
+        if canvas is not None:
+            point = self.screen_point(canvas, QPoint(canvas.width() - 30, canvas.height() - 30))
         self.input_ready("input_canvas", main, "left_click", point)
 
     def input_canvas_result(self):
@@ -738,7 +766,9 @@ class WaylandCheck(Extension):
     def input_outside_setup(self):
         main = self.first_window()
         canvas = self.canvas_widget(main)
-        point = self.screen_point(canvas, QPoint(canvas.width() // 2, 20)) if canvas is not None else None
+        point = None
+        if canvas is not None:
+            point = self.screen_point(canvas, QPoint(canvas.width() - 20, canvas.height() - 20))
         self.input_ready("input_outside", main, "right_click", point)
 
     def input_outside_result(self):
@@ -765,7 +795,9 @@ class WaylandCheck(Extension):
     def input_close_pen_setup(self):
         main = self.first_window()
         canvas = self.canvas_widget(main)
-        point = self.screen_point(canvas, QPoint(40, 40)) if canvas is not None else None
+        point = None
+        if canvas is not None:
+            point = self.screen_point(canvas, QPoint(canvas.width() - 60, canvas.height() - 60))
         self.input_ready("input_close_pen", main, "click_pen", point)
 
     def input_close_pen_result(self):
@@ -999,8 +1031,12 @@ class WaylandCheck(Extension):
 
     def menu_result(self):
         self.pump(300)
+        main = self.first_window()
+        palette = find_widget(main, "KisPopupPalette")
         self.write("menu_result", found=True, opened=bool(self.menu_rect),
-                   click=self.menu_point, menu=self.menu_rect)
+                   click=self.menu_point, menu=self.menu_rect,
+                   palette=bool(palette and palette.isVisible()),
+                   point=self.palette_point(main))
 
     def done(self):
         for action in self.restore_actions:
