@@ -5,11 +5,17 @@
 //   macos_capture --window-pid PID --out DIR --snapshot
 //       Saves first-frame.png and canvas.json (the white canvas rectangle in
 //       captured pixels) for the largest on-screen window of process PID.
-//   macos_capture --window-pid PID --out DIR --plan plan.csv
+//   macos_capture --window-pid PID --out DIR --plan plan.csv [--post-mode MODE]
 //       Takes the snapshot, applies plan.csv (trajectory.py, relative to the
 //       canvas) to the detected canvas, replays it with Quartz mouse events
 //       while ScreenCaptureKit captures that one window, and writes inject.csv
 //       and capture.csv in the format of mutter_capture.py.
+//       MODE selects how the events are delivered. hid (the default) posts
+//       them with CGEventPost to the HID event tap, which moves the system
+//       cursor. pid posts them to the process of the captured window with
+//       CGEventPostToPid and leaves the cursor where it is. pid-window is pid
+//       plus the captured window's number in the mouse event fields that tell
+//       an application which window is under the pointer.
 //
 // The tool captures one application window only; it has no display capture
 // mode, so nothing else on the screen is recorded. Captured pixels, canvas
@@ -235,6 +241,7 @@ int main(int argc, const char **argv) {
         [NSApplication sharedApplication]; // connects to the window server for the CoreGraphics calls
         int windowPid = 0; BOOL snapshot = NO; NSString *out = nil, *planPath = nil;
         int dark = 128, dense = 6;
+        NSString *postModeName = @"hid";
         for (int i = 1; i < argc; ++i) {
             NSString *a = @(argv[i]);
             if ([a isEqualToString:@"--window-pid"] && i + 1 < argc) windowPid = atoi(argv[++i]);
@@ -242,10 +249,17 @@ int main(int argc, const char **argv) {
             else if ([a isEqualToString:@"--plan"] && i + 1 < argc) planPath = @(argv[++i]);
             else if ([a isEqualToString:@"--dark"] && i + 1 < argc) dark = atoi(argv[++i]);
             else if ([a isEqualToString:@"--dense"] && i + 1 < argc) dense = atoi(argv[++i]);
+            else if ([a isEqualToString:@"--post-mode"] && i + 1 < argc) postModeName = @(argv[++i]);
             else if ([a isEqualToString:@"--snapshot"]) snapshot = YES;
         }
         if (windowPid <= 0 || !out || (!snapshot && !planPath)) {
-            fprintf(stderr, "usage: macos_capture --window-pid PID --out DIR (--snapshot | --plan plan.csv)\n");
+            fprintf(stderr, "usage: macos_capture --window-pid PID --out DIR (--snapshot | --plan plan.csv) [--post-mode hid|pid|pid-window]\n");
+            return 2;
+        }
+        const bool postToPid = ![postModeName isEqualToString:@"hid"];
+        const bool nameWindow = [postModeName isEqualToString:@"pid-window"];
+        if (postToPid && !nameWindow && ![postModeName isEqualToString:@"pid"]) {
+            fprintf(stderr, "unknown --post-mode %s (hid, pid, pid-window)\n", postModeName.UTF8String);
             return 2;
         }
         [[NSFileManager defaultManager] createDirectoryAtPath:out withIntermediateDirectories:YES attributes:nil error:nil];
@@ -282,6 +296,24 @@ int main(int argc, const char **argv) {
             return 1;
         }
         CGRect bounds = window.frame; // points, global coordinates (top-left origin)
+        // --post-mode pid and pid-window deliver each event to the captured
+        // window's process, so the system cursor stays where the user left it.
+        const CGWindowID targetWindowNumber = window.windowID;
+        auto postEvent = [&](CGEventRef event) {
+            if (nameWindow) {
+                CGEventSetIntegerValueField(event, kCGMouseEventWindowUnderMousePointer, (int64_t)targetWindowNumber);
+                CGEventSetIntegerValueField(event, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent, (int64_t)targetWindowNumber);
+            }
+            if (postToPid) CGEventPostToPid(windowPid, event);
+            else CGEventPost(kCGHIDEventTap, event);
+        };
+        auto cursorLocation = [](CGPoint *point) {
+            CGEventRef probe = CGEventCreate(NULL);
+            if (!probe) return false;
+            *point = CGEventGetLocation(probe);
+            CFRelease(probe);
+            return true;
+        };
         SCContentFilter *filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
         SCShareableContentInfo *info = [SCShareableContent infoForFilter:filter];
         double scale = info.pointPixelScale;
@@ -317,6 +349,10 @@ int main(int argc, const char **argv) {
         dispatch_semaphore_wait(got, DISPATCH_TIME_FOREVER);
         if (startError) { fprintf(stderr, "start capture: %s\n", startError.localizedDescription.UTF8String); return 1; }
 
+        CGPoint cursorBefore = CGPointZero;
+        const bool haveCursorBefore = cursorLocation(&cursorBefore);
+        if (postToPid)
+            fprintf(stderr, "post-mode %s; cursor before [%g, %g]\n", postModeName.UTF8String, cursorBefore.x, cursorBefore.y);
         raiseApplication(windowPid);
         usleep(1000000);
         // Park the pointer on the title bar of the target window so that the application's
@@ -324,7 +360,7 @@ int main(int argc, const char **argv) {
         // avoided: a hot corner there opens Mission Control and covers the window.
         CGPoint corner = CGPointMake(bounds.origin.x + bounds.size.width / 2, bounds.origin.y + 10);
         CGEventRef park = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, corner, kCGMouseButtonLeft);
-        CGEventPost(kCGHIDEventTap, park);
+        postEvent(park);
         CFRelease(park);
         if (dispatch_semaphore_wait(output.firstFrame, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0) {
             fprintf(stderr, "no frame captured\n");
@@ -378,7 +414,7 @@ int main(int argc, const char **argv) {
             if ((&s - &samples[0]) % 100 == 0 && !frontWindowAtPointBelongsTo(windowPid, point)) {
                 if (pressed) {
                     CGEventRef release = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp, point, kCGMouseButtonLeft);
-                    CGEventPost(kCGHIDEventTap, release);
+                    postEvent(release);
                     CFRelease(release);
                 }
                 fprintf(stderr, "the window of process %d lost the front; input stopped (%s)\n", windowPid, frontWindowDescriptionAtPoint(point).UTF8String);
@@ -390,12 +426,19 @@ int main(int argc, const char **argv) {
             else type = s.pressed ? kCGEventLeftMouseDragged : kCGEventMouseMoved;
             uint64_t t = nowNs();
             CGEventRef event = CGEventCreateMouseEvent(NULL, type, point, kCGMouseButtonLeft);
-            CGEventPost(kCGHIDEventTap, event);
+            postEvent(event);
             CFRelease(event);
             pressed = s.pressed;
             [injected appendFormat:@"%llu,%s,%s,%.2f,%.2f,%d\n", t, s.phase.c_str(), s.band.c_str(), s.x, s.y, s.pressed];
         }
         usleep(500000);
+        if (postToPid) {
+            CGPoint cursorAfter = CGPointZero;
+            const bool haveCursorAfter = cursorLocation(&cursorAfter);
+            fprintf(stderr, "cursor after [%g, %g] moved [%g, %g]\n", cursorAfter.x, cursorAfter.y,
+                    haveCursorBefore && haveCursorAfter ? cursorAfter.x - cursorBefore.x : 0.0,
+                    haveCursorBefore && haveCursorAfter ? cursorAfter.y - cursorBefore.y : 0.0);
+        }
         [stream stopCaptureWithCompletionHandler:^(NSError *e) { dispatch_semaphore_signal(got); }];
         dispatch_semaphore_wait(got, DISPATCH_TIME_FOREVER);
         @synchronized(output) {

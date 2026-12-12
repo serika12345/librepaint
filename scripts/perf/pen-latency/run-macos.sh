@@ -16,6 +16,8 @@
 #   column that count as ink; the capture tool default is 6, which also counts the brush
 #   outline ring, so a solid brush needs about 18). The application receives
 #   REFERENCE_LOG=<run>/reference.log (used by the reference applications).
+#   MACOS_CAPTURE_POST_MODE (hid, pid or pid-window; the capture tool default is
+#   hid) selects how the capture tool delivers the input.
 #   LibrePaint reads KisConfig and KisImageConfig from the empty group (the
 #   keys before the first [Group] line), not from [General].
 set -euo pipefail
@@ -28,6 +30,7 @@ name=$1 runs=$2 work=$3 out=$4
 shift 5
 here=$(cd "$(dirname "$0")" && pwd)
 capture=${MACOS_CAPTURE:?set MACOS_CAPTURE to the built macos_capture}
+post_mode=${MACOS_CAPTURE_POST_MODE:-}
 # ScreenCaptureKit delivers no frame while the session is locked, and the
 # capture then fails with "no frame captured", which reads like a missing
 # screen recording permission.
@@ -63,7 +66,7 @@ for n in $(seq 1 "$runs"); do
   app=$!
   sleep "$settle"
   status=0
-  "$capture" --window-pid "$app" --out "$run" --plan "$work/plan.csv" ${CAPTURE_DENSE:+--dense "$CAPTURE_DENSE"} > "$run/capture.log" 2>&1 || status=$?
+  "$capture" --window-pid "$app" --out "$run" --plan "$work/plan.csv" ${CAPTURE_DENSE:+--dense "$CAPTURE_DENSE"} ${post_mode:+--post-mode "$post_mode"} > "$run/capture.log" 2>&1 || status=$?
   kill -TERM "$app" 2> /dev/null || true
   sleep 2
   kill -KILL "$app" 2> /dev/null || true
