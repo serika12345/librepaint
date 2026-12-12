@@ -16,6 +16,17 @@
 #include <QWidget>
 #include <QWindow>
 
+namespace
+{
+bool ownerCanShowOverlay(const QWidget *owner)
+{
+    if (!owner || !owner->isVisible()) {
+        return false;
+    }
+    return !(owner->windowState() & Qt::WindowMinimized);
+}
+}
+
 KisCanvasOverlayMode canvasOverlayModeFor(bool nativeCanvas, const QString &platformName)
 {
     if (!nativeCanvas) {
@@ -108,6 +119,10 @@ void KisCanvasOverlay::detachCanvas()
         m_surfaceWindow->removeEventFilter(this);
         m_surfaceWindow = nullptr;
     }
+    if (m_ownerWindow) {
+        m_ownerWindow->removeEventFilter(this);
+        m_ownerWindow = nullptr;
+    }
     m_canvasWidget = nullptr;
 
     // A native child window holds the canvas window as its platform parent.
@@ -140,6 +155,8 @@ void KisCanvasOverlay::applyMode(KisCanvasOverlayMode mode)
 
     if (mode == KisCanvasOverlayMode::ChildWidget) {
         makeChildWidget();
+    } else if (mode == KisCanvasOverlayMode::ToolWindow) {
+        makeToolWindow();
     } else {
         makeOwnWindow();
     }
@@ -153,12 +170,19 @@ void KisCanvasOverlay::makeChildWidget()
         return;
     }
 
-    const bool wasVisible = m_content->isVisible();
+    const bool wasVisible = m_content->isVisible() || m_wantsVisible;
+
+    if (m_ownerWindow) {
+        m_ownerWindow->removeEventFilter(this);
+        m_ownerWindow = nullptr;
+    }
 
     if (m_content->isWindow()) {
         m_content->hide();
         if (QWindow *window = m_content->windowHandle()) {
             window->setMask(QRegion());
+            window->setTransientParent(nullptr);
+            window->setOpacity(1.0);
             window->setParent(nullptr);
         }
     }
@@ -230,6 +254,89 @@ void KisCanvasOverlay::makeOwnWindow()
     }
 }
 
+void KisCanvasOverlay::makeToolWindow()
+{
+    if (!m_content) {
+        return;
+    }
+
+    // The translucent attribute must be set before the native window exists:
+    // Windows decides the alpha format when it creates the platform window.
+    m_content->setAttribute(Qt::WA_TranslucentBackground, true);
+    m_content->setAttribute(Qt::WA_ShowWithoutActivating, true);
+
+    if (!m_content->isWindow()) {
+        m_content->hide();
+        m_content->setParent(nullptr, Qt::Tool | Qt::FramelessWindowHint |
+                                        Qt::NoDropShadowWindowHint);
+    }
+    m_content->winId();
+
+    QWindow *window = m_content->windowHandle();
+    QWidget *owner = m_canvasWidget ? m_canvasWidget->window() : nullptr;
+    if (window) {
+        // An owned window stays above its owner, and Windows hides it with
+        // the owner when the main window is minimized.
+        owner = owner ? owner : m_canvasWidget.data();
+        QWindow *ownerWindow = owner ? owner->windowHandle() : nullptr;
+        if (owner && !ownerWindow) {
+            owner->winId();
+            ownerWindow = owner->windowHandle();
+        }
+        window->setTransientParent(ownerWindow);
+    }
+
+    watchOwnerWindow();
+    placeToolWindow();
+}
+
+void KisCanvasOverlay::watchOwnerWindow()
+{
+    QWidget *owner = m_canvasWidget ? m_canvasWidget->window() : nullptr;
+    if (m_ownerWindow == owner) {
+        return;
+    }
+    if (m_ownerWindow) {
+        m_ownerWindow->removeEventFilter(this);
+    }
+    m_ownerWindow = owner;
+    if (m_ownerWindow) {
+        m_ownerWindow->installEventFilter(this);
+    }
+}
+
+void KisCanvasOverlay::storeCanvasPosition(const QPoint &canvasPos)
+{
+    m_canvasPos = canvasPos;
+}
+
+void KisCanvasOverlay::placeToolWindow()
+{
+    if (!m_content || !m_canvasWidget || m_independentWindow ||
+        m_mode != KisCanvasOverlayMode::ToolWindow) {
+        return;
+    }
+
+    if (!m_wantsVisible || !ownerCanShowOverlay(m_ownerWindow) ||
+        !m_canvasWidget->isVisible()) {
+        m_content->hide();
+        return;
+    }
+
+    m_placing = true;
+    m_content->move(m_canvasWidget->mapToGlobal(m_canvasPos));
+    if (!m_content->isVisible()) {
+        m_content->show();
+    }
+    m_content->raise();
+    m_placing = false;
+}
+
+void KisCanvasOverlay::showToolWindow()
+{
+    placeToolWindow();
+}
+
 void KisCanvasOverlay::watchSurfaceWindow(QWidget *canvasWidget)
 {
     QWindow *surfaceWindow = nullptr;
@@ -255,7 +362,8 @@ void KisCanvasOverlay::watchSurfaceWindow(QWidget *canvasWidget)
 void KisCanvasOverlay::reattach()
 {
     if (!m_content || !m_canvasWidget || m_independentWindow ||
-        m_mode == KisCanvasOverlayMode::ChildWidget) {
+        m_mode == KisCanvasOverlayMode::ChildWidget ||
+        m_mode == KisCanvasOverlayMode::ToolWindow) {
         return;
     }
 
@@ -283,8 +391,12 @@ void KisCanvasOverlay::move(const QPoint &canvasPos)
         return;
     }
 
+    storeCanvasPosition(canvasPos);
+
     if (m_independentWindow && m_canvasWidget) {
         m_content->move(m_canvasWidget->mapToGlobal(canvasPos));
+    } else if (m_mode == KisCanvasOverlayMode::ToolWindow) {
+        placeToolWindow();
     } else {
         m_content->move(canvasPos);
     }
@@ -293,6 +405,13 @@ void KisCanvasOverlay::move(const QPoint &canvasPos)
 void KisCanvasOverlay::setVisible(bool visible)
 {
     if (!m_content) {
+        return;
+    }
+
+    m_wantsVisible = visible;
+
+    if (m_mode == KisCanvasOverlayMode::ToolWindow && !m_independentWindow) {
+        placeToolWindow();
         return;
     }
 
@@ -305,6 +424,20 @@ void KisCanvasOverlay::setVisible(bool visible)
 void KisCanvasOverlay::setOpacity(qreal opacity)
 {
     if (!m_content) {
+        return;
+    }
+
+    if (m_mode == KisCanvasOverlayMode::ToolWindow && !m_independentWindow) {
+        // A top-level translucent window takes its opacity from the window.
+        // A widget graphics effect would be composed into the buffer before
+        // the system blends the window, so the two paths differ.
+        if (m_opacity) {
+            m_content->setGraphicsEffect(nullptr);
+            m_opacity = nullptr;
+        }
+        if (QWindow *window = m_content->windowHandle()) {
+            window->setOpacity(opacity);
+        }
         return;
     }
 
@@ -348,6 +481,29 @@ QWidget *KisCanvasOverlay::content() const
 
 bool KisCanvasOverlay::eventFilter(QObject *watched, QEvent *event)
 {
+    if (m_mode == KisCanvasOverlayMode::ToolWindow && !m_independentWindow) {
+        const QEvent::Type type = event->type();
+        if (watched == m_content && type == QEvent::Move) {
+            // The component hands over canvas coordinates through its
+            // geometry. The window's own position is global once it moved, so
+            // a position already placed is not treated as canvas coordinates.
+            if (!m_placing && m_canvasWidget &&
+                m_content->pos() != m_canvasWidget->mapToGlobal(m_canvasPos)) {
+                storeCanvasPosition(m_content->pos());
+                placeToolWindow();
+            }
+        } else if (watched == m_ownerWindow &&
+                   (type == QEvent::Move || type == QEvent::Resize ||
+                    type == QEvent::Show || type == QEvent::Hide ||
+                    type == QEvent::WindowStateChange)) {
+            placeToolWindow();
+        } else if (watched == m_canvasWidget &&
+                   (type == QEvent::Move || type == QEvent::Resize ||
+                    type == QEvent::Show || type == QEvent::Hide)) {
+            placeToolWindow();
+        }
+    }
+
     if (watched == m_surfaceWindow && event->type() == QEvent::PlatformSurface) {
         auto *surfaceEvent = static_cast<QPlatformSurfaceEvent *>(event);
         if (surfaceEvent->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated) {
