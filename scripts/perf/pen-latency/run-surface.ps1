@@ -343,6 +343,36 @@ function Set-TargetKritarc($dir, $map) {
     return [pscustomobject]@{ Path = $path; Backup = $backup; Existed = $existed }
 }
 
+function Set-KritarcGroupKey([string]$group, [string]$key, [string]$value) {
+    # Add a key to a named group, as ui-check-windows.ps1 does for the
+    # waylandcheck plugin. Set-TargetKritarc already backed the file up, and
+    # Restore-TargetKritarc puts the whole file back after the run.
+    $path = Join-Path $env:LOCALAPPDATA 'kritarc'
+    $lines = @()
+    if (Test-Path $path) { $lines = @([System.IO.File]::ReadAllLines($path)) }
+    $result = New-Object System.Collections.Generic.List[string]
+    $inGroup = $false
+    $seenGroup = $false
+    $done = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\s*\[(.*)\]\s*$') {
+            if ($inGroup -and -not $done) { $result.Add("$key=$value"); $done = $true }
+            $inGroup = ($matches[1] -eq $group)
+            if ($inGroup) { $seenGroup = $true }
+            $result.Add($line)
+            continue
+        }
+        if ($inGroup -and ($line -match ('^\s*' + [regex]::Escape($key) + '\s*='))) {
+            if (-not $done) { $result.Add("$key=$value"); $done = $true }
+            continue
+        }
+        $result.Add($line)
+    }
+    if ($inGroup -and -not $done) { $result.Add("$key=$value"); $done = $true }
+    if (-not $seenGroup) { $result.Add("[$group]"); $result.Add("$key=$value") }
+    [System.IO.File]::WriteAllLines($path, [string[]]$result, (New-Object System.Text.UTF8Encoding($false)))
+}
+
 function Set-TargetKritarcColors($dir) {
     # Pin the brush colors in kritarc for a LibrePaint capture run. A leftover
     # white foreground made the synthetic strokes invisible on the white
@@ -402,6 +432,58 @@ function Restore-TargetKritarc($dir, $state) {
     $lines = @("kritarc_restored=$ok")
     if (-not $ok) { $lines += "kritarc_restore_error=$message" }
     Add-Content -Path (Join-Path $dir 'meta.txt') -Value $lines
+}
+
+function Install-SelectionPlugin($dir) {
+    # A selection run loads the perfselection plugin from the user's data
+    # directory, the way ui-check-windows.ps1 installs waylandcheck. A copy of
+    # the same name that is already there is backed up and put back after the
+    # run, and a copy this runner left behind is removed instead of kept.
+    $resource = Join-Path $env:APPDATA 'krita\pykrita'
+    $source = Join-Path $here 'perfselection'
+    $desktopSource = Join-Path $here 'kritapykrita_perfselection.desktop'
+    $target = Join-Path $resource 'perfselection'
+    $targetDesktop = Join-Path $resource 'kritapykrita_perfselection.desktop'
+    $backup = Join-Path $dir 'plugin-before'
+    if (-not (Test-Path $source) -or -not (Test-Path $desktopSource)) {
+        throw "the selection plugin is missing next to the runner"
+    }
+    New-Item -ItemType Directory -Force $resource | Out-Null
+    $state = [pscustomobject]@{ Target = $target; TargetDesktop = $targetDesktop;
+        Backup = (Join-Path $backup 'perfselection');
+        BackupDesktop = (Join-Path $backup 'kritapykrita_perfselection.desktop');
+        Existed = $false; DesktopExisted = $false }
+    if (Test-Path $target) {
+        if (Test-Path (Join-Path $target 'pen-latency-run.txt')) {
+            Remove-Item -Recurse -Force $target
+            Add-Content -Path (Join-Path $dir 'meta.txt') -Value 'plugin_before=stale'
+        } else {
+            New-Item -ItemType Directory -Force $backup | Out-Null
+            Copy-Item -Recurse -Force $target $state.Backup
+            Remove-Item -Recurse -Force $target
+            $state.Existed = $true
+            Add-Content -Path (Join-Path $dir 'meta.txt') -Value 'plugin_before=kept'
+        }
+    } else {
+        Add-Content -Path (Join-Path $dir 'meta.txt') -Value 'plugin_before=absent'
+    }
+    if (Test-Path $targetDesktop) {
+        New-Item -ItemType Directory -Force $backup | Out-Null
+        Copy-Item -Force $targetDesktop $state.BackupDesktop
+        $state.DesktopExisted = $true
+    }
+    Copy-Item -Recurse -Force $source $resource
+    Copy-Item -Force $desktopSource $targetDesktop
+    Set-Content -Path (Join-Path $target 'pen-latency-run.txt') -Value $dir
+    return $state
+}
+
+function Remove-SelectionPlugin($state) {
+    if (-not $state) { return }
+    if (Test-Path $state.Target) { Remove-Item -Recurse -Force $state.Target }
+    if (Test-Path $state.TargetDesktop) { Remove-Item -Force $state.TargetDesktop }
+    if (Test-Path $state.Backup) { Copy-Item -Recurse -Force $state.Backup (Split-Path -Parent $state.Target) }
+    if (Test-Path $state.BackupDesktop) { Copy-Item -Force $state.BackupDesktop $state.TargetDesktop }
 }
 
 function Get-KritarcValues($names) {
@@ -1343,6 +1425,7 @@ try {
         $powerCsv = Join-Path $dir 'power.csv'
         $appOut = Join-Path $dir 'app.out'
         $appErr = Join-Path $dir 'app.err'
+        $selectionPlugin = $null
         try {
             # Battery sampling starts before the application so the CSV has a
             # sample at the start as well as one per second through the input
@@ -1369,6 +1452,21 @@ try {
             # records the launch adds are attributed to this run.
             $crashBefore = @(Get-CrashRecordLines $crashLogPath).Count
             Add-Content -Path (Join-Path $dir 'meta.txt') -Value "crash_log_before=$crashBefore"
+            # A selection run takes the selection from the perfselection
+            # plugin instead of keys and a pen drag. The plugin is installed
+            # and enabled for the run, and it waits for the trigger that the
+            # selection check writes after its before image.
+            if ($request.selection) {
+                $selectionPlugin = Install-SelectionPlugin $dir
+                Set-KritarcGroupKey 'python' 'enable_perfselection' 'true'
+                $env:LIBREPAINT_PERF_SELECTION = '1'
+                $env:LIBREPAINT_PERF_SELECTION_OUT = Join-Path $dir 'selection.json'
+                $env:LIBREPAINT_PERF_SELECTION_TRIGGER = Join-Path $dir 'selection-go'
+            } else {
+                Remove-Item Env:LIBREPAINT_PERF_SELECTION -ErrorAction SilentlyContinue
+                Remove-Item Env:LIBREPAINT_PERF_SELECTION_OUT -ErrorAction SilentlyContinue
+                Remove-Item Env:LIBREPAINT_PERF_SELECTION_TRIGGER -ErrorAction SilentlyContinue
+            }
             $app = Start-Process -FilePath $request.app -ArgumentList @('--nosplash', "`"$appImage`"") -PassThru `
                 -RedirectStandardOutput $appOut -RedirectStandardError $appErr
             $hwnd = Wait-MainWindow $app 120
@@ -1421,27 +1519,28 @@ try {
             Start-Sleep -Seconds $settle
             Write-LaunchFacts $dir 'capture' $app
             if ($request.selection) {
-                # Open the selection actions panel with the rectangle selection
-                # tool: press J, drag a rectangle with the pen from a quarter to
-                # three quarters of the canvas, and press B to return to the
-                # brush. The mode names the accepted evidence: "window" needs
-                # the panel as its own window, "change" needs the images before
-                # and after the selection to differ inside the application
-                # window. WindowCapture refuses an image when another
-                # process's window covers the application, so changed pixels
-                # lie inside the application window.
+                # The perfselection plugin creates the selection through
+                # document.setSelection, which works with the canvas as a child
+                # window too. The mode names the accepted evidence: "window"
+                # needs the panel as its own window, "change" needs the images
+                # before and after the selection to differ inside the
+                # application window. WindowCapture refuses an image when
+                # another process's window covers the application, so changed
+                # pixels lie inside the application window. No key or pen
+                # input is sent for the selection.
                 $selectionBefore = Join-Path $dir 'selection-before.png'
                 $selectionAfter = Join-Path $dir 'selection-after.png'
-                $selectionDrag = Join-Path $dir 'selection-drag.csv'
+                $selectionRecord = Join-Path $dir 'selection.json'
+                $selectionTrigger = Join-Path $dir 'selection-go'
                 [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
                 $firstError = [WindowCapture]::Save($hwnd, $selectionBefore)
                 if ($firstError) { throw "the selection check could not capture before the selection: $firstError" }
                 $windowsBefore = [ScreenInput]::VisibleWindows([uint32]$app.Id, $hwnd)
-                $selectionTool = [ScreenInput]::Key(0x4A)
-                Start-Sleep -Milliseconds 300
-                $selectionDragFacts = [PenInject]::SelectionDrag($hwnd, $selectionDrag)
-                Start-Sleep -Milliseconds 600
-                $selectionBrush = [ScreenInput]::Key(0x42)
+                New-Item -ItemType File -Force $selectionTrigger | Out-Null
+                $selectionDeadline = (Get-Date).AddSeconds(30)
+                while ((Get-Date) -lt $selectionDeadline -and -not (Test-Path $selectionRecord)) {
+                    Start-Sleep -Milliseconds 250
+                }
                 Start-Sleep -Milliseconds 1200
                 $windowsAfter = [ScreenInput]::VisibleWindows([uint32]$app.Id, $hwnd)
                 [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
@@ -1449,15 +1548,15 @@ try {
                 if ($secondError) { throw "the selection check could not capture after the selection: $secondError" }
                 $change = [WindowCapture]::MeasureChange($selectionBefore, $selectionAfter, 16)
                 $selectionMode = [string]$request.selection
+                $selectionFacts = 'missing'
+                if (Test-Path $selectionRecord) { $selectionFacts = (Get-Content $selectionRecord -Raw).Trim() }
                 $afterCount = 0
                 if ($windowsAfter -match 'count=(\d+)') { $afterCount = [int]$Matches[1] }
                 $changeCount = 0
                 if ($change -match 'count=(\d+)') { $changeCount = [int]$Matches[1] }
                 Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
                     ("selection_mode=" + $selectionMode),
-                    ("selection_key_j=" + $selectionTool),
-                    ("selection_drag=" + $selectionDragFacts),
-                    ("selection_key_b=" + $selectionBrush),
+                    ("selection_plugin=" + $selectionFacts),
                     ("selection_windows_before=" + $windowsBefore),
                     ("selection_windows_after=" + $windowsAfter),
                     ("selection_windows_after_count=" + $afterCount),
@@ -1550,6 +1649,10 @@ try {
                 $pmStoppedAt = Get-Date
             }
             Restore-TargetKritarc $dir $kritarcState
+            Remove-SelectionPlugin $selectionPlugin
+            Remove-Item Env:LIBREPAINT_PERF_SELECTION -ErrorAction SilentlyContinue
+            Remove-Item Env:LIBREPAINT_PERF_SELECTION_OUT -ErrorAction SilentlyContinue
+            Remove-Item Env:LIBREPAINT_PERF_SELECTION_TRIGGER -ErrorAction SilentlyContinue
             # Stop the device sampler after the application is gone, so the
             # last samples describe the end of the run.
             if ($surfaceSampler) {

@@ -54,6 +54,7 @@ if [ "$#" -lt 5 ]; then
 fi
 host=$1 target=$2 runs=$3 app=$4 out=$5 inject=${6:-'{}'}
 here=$(cd "$(dirname "$0")" && pwd)
+ui=$(cd "$here/../ui-check" && pwd)
 remote=pen-latency/l0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -101,8 +102,9 @@ with open(path, "w") as stream:
 PY
 fi
 
-ssh "$host" "New-Item -ItemType Directory -Force $remote | Out-Null; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $remote/runs, $remote/status.txt; Get-Process LibrePaint -ErrorAction SilentlyContinue | Where-Object { \$_.Path -like '*\pen-latency\*' } | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0"
+ssh "$host" "New-Item -ItemType Directory -Force $remote | Out-Null; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $remote/runs, $remote/status.txt, $remote/perfselection, $remote/kritapykrita_perfselection.desktop; Get-Process LibrePaint -ErrorAction SilentlyContinue | Where-Object { \$_.Path -like '*\pen-latency\*' } | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0"
 scp -q "$here/run-surface.ps1" "$here/setup-surface.ps1" "$here/surface_state.ps1" "$here/thread_cpu.ps1" "$here/power.ps1" "$here/PenInject.cs" "$here/ScreenInput.cs" "$here/PenProbe.cs" "$here/Q4Check.cs" "$work/request.json" ${extra[@]+"${extra[@]}"} "$host:$remote/"
+scp -q -r "$ui/perfselection" "$ui/kritapykrita_perfselection.desktop" "$host:$remote/"
 ssh "$host" "schtasks /run /tn LibrePaintPenLatency | Out-Null"
 
 state=""

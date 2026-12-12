@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=perfselection
+Name=Pen latency selection
+Comment=Creates the rectangular selection for the pen-latency selection runs when LIBREPAINT_PERF_SELECTION=1.
