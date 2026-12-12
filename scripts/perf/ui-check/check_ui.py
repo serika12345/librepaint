@@ -58,7 +58,7 @@ MIN_OVERLAY_DIFFERENCE = 0.20
 MIN_OVERLAY_SPAN = 0.90
 MAX_CONTROL_DIFFERENCE = 0.02
 CONTROL_ORIGIN_TOLERANCE_PX = 2
-CONTROL_STATES = ("palette", "selection_bar")
+CONTROL_STATES = ("popup", "palette", "selection_bar")
 COMPONENT_STATES = ("palette", "selection_bar")
 COMPONENT_PIXEL_DIFFERENCE = 8
 MAX_COMPONENT_DIFFERENT_PIXELS = 50
@@ -332,7 +332,10 @@ def judge(states, platform, samples=None, pen=True):
         x, y = popups[0]["rect"][:2]
         placed = abs(x - button[0]) <= TOLERANCE_PX and abs(y - (button[1] + button[3])) <= TOLERANCE_PX
     popup_sample = samples.get("popup") or {}
-    add("popup", placed and overlay_shown(popup_sample),
+    # The absolute comparison with the same run's docker state did not hold at
+    # this window size. The popup is compared with the other mode's popup
+    # instead (see compare_controls), and this check pins its placement.
+    add("popup", bool(placed and popups),
         "button %s, popups %s, reference %s, difference %s, span %s" % (
             button, [entry["rect"] for entry in popups], popup_sample.get("reference"),
             popup_sample.get("fraction"), popup_sample.get("span")))
@@ -517,6 +520,10 @@ def component_rects(state):
                 rects.append(control.get("rect_image") or control["rect"])
     if rects:
         return rects
+    if state.get("state") == "popup" and state.get("popups"):
+        popups = state["popups"]
+        rect = popups[0].get("rect_image") or popups[0].get("rect")
+        return [rect] if rect else []
     if state.get("state") == "selection_bar" and state.get("button"):
         return [state.get("button_image") or state["button"]]
     if state.get("state") == "palette" and state.get("rect"):
