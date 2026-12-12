@@ -1421,33 +1421,45 @@ try {
             Start-Sleep -Seconds $settle
             Write-LaunchFacts $dir 'capture' $app
             if ($request.selection) {
-                # Create a selection with Ctrl+A and require the selection
-                # actions panel to appear before the pen measurement, so the
-                # run measures the panel over the canvas. The capture holds
-                # only the application window; WindowCapture refuses an image
-                # when another process's window covers it.
+                # Open the selection actions panel with the rectangle selection
+                # tool: press J, drag a rectangle with the pen from a quarter to
+                # three quarters of the canvas, and press B to return to the
+                # brush. The panel must appear as its own window before the pen
+                # measurement, so the run measures the panel over the canvas.
+                # WindowCapture refuses an image when another process's window
+                # covers the application.
                 $selectionBefore = Join-Path $dir 'selection-before.png'
                 $selectionAfter = Join-Path $dir 'selection-after.png'
+                $selectionDrag = Join-Path $dir 'selection-drag.csv'
                 [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
                 $firstError = [WindowCapture]::Save($hwnd, $selectionBefore)
                 if ($firstError) { throw "the selection check could not capture before the selection: $firstError" }
                 $windowsBefore = [ScreenInput]::VisibleWindows([uint32]$app.Id, $hwnd)
-                $selectionSent = [ScreenInput]::Hotkey(0x11, 0x41)
+                $selectionTool = [ScreenInput]::Key(0x4A)
+                Start-Sleep -Milliseconds 300
+                $selectionDragFacts = [PenInject]::SelectionDrag($hwnd, $selectionDrag)
+                Start-Sleep -Milliseconds 600
+                $selectionBrush = [ScreenInput]::Key(0x42)
                 Start-Sleep -Milliseconds 1200
                 $windowsAfter = [ScreenInput]::VisibleWindows([uint32]$app.Id, $hwnd)
                 [void][WindowCapture]::EnsureInsideWorkArea($hwnd)
                 $secondError = [WindowCapture]::Save($hwnd, $selectionAfter)
                 if ($secondError) { throw "the selection check could not capture after the selection: $secondError" }
                 $change = [WindowCapture]::MeasureChange($selectionBefore, $selectionAfter, 16)
+                $afterCount = 0
+                if ($windowsAfter -match 'count=(\d+)') { $afterCount = [int]$Matches[1] }
                 Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
-                    ("selection_sent=" + $selectionSent),
+                    ("selection_key_j=" + $selectionTool),
+                    ("selection_drag=" + $selectionDragFacts),
+                    ("selection_key_b=" + $selectionBrush),
                     ("selection_windows_before=" + $windowsBefore),
                     ("selection_windows_after=" + $windowsAfter),
+                    ("selection_windows_after_count=" + $afterCount),
                     ("selection_change=" + $change)
                 )
-                Log ("selection panel: " + $change)
-                if (-not [WindowCapture]::ChangeIsPanel($change)) {
-                    throw "the selection panel did not appear: " + $change
+                Log ("selection panel: windows=" + $afterCount + " " + $change)
+                if ($afterCount -lt 1) {
+                    throw "the selection panel did not appear: " + $windowsAfter
                 }
                 # The measurement and the capture tool start from the
                 # maximized window, so return to it before the input window.

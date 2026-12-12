@@ -205,7 +205,9 @@ public static class ScreenInput
 
     // Lists the visible top-level windows of the process except the main
     // window, so a check can tell whether the selection panel is its own
-    // window (the tool-window mode) and whether such a window appeared.
+    // window (the tool-window mode) and whether such a window appeared. Each
+    // entry carries its screen rectangle (left, top, right, bottom) after the
+    // size, so the result can compare the panel against the stroke area.
     public static string VisibleWindows(uint processId, IntPtr main)
     {
         CheckDpi();
@@ -222,7 +224,9 @@ public static class ScreenInput
             if (width <= 0 || height <= 0) return true;
             StringBuilder name = new StringBuilder(256);
             GetClassNameW(hwnd, name, name.Capacity);
-            list.AppendFormat("0x{0:X}|{1}|{2}x{3};", hwnd.ToInt64(), name.ToString(), width, height);
+            list.AppendFormat("0x{0:X}|{1}|{2}x{3}|{4},{5},{6},{7};",
+                hwnd.ToInt64(), name.ToString(), width, height,
+                rect.Left, rect.Top, rect.Right, rect.Bottom);
             count++;
             return true;
         };

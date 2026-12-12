@@ -244,6 +244,65 @@ public static class PenInject
         return 0;
     }
 
+    // Drags the pen from a quarter to three quarters of the client area in
+    // both axes. The UI check uses it with the rectangle selection tool so
+    // the selection actions panel appears without a mouse press, which stops
+    // the screen check when it follows pen input on the same canvas.
+    public static string SelectionDrag(IntPtr hwnd, string outPath)
+    {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        SetThreadExecutionState(0x80000000u | 0x2u | 0x1u);
+        log = new StringBuilder();
+        log.AppendFormat("# frequency={0}\n", Stopwatch.Frequency);
+        log.Append("qpc,phase,flags,x,y,pressure,tilt_x,tilt_y,ok,error\n");
+        SetForegroundWindow(hwnd);
+        Thread.Sleep(500);
+        string foreground = EnsureForeground(hwnd);
+        RECT rect;
+        POINT origin = new POINT();
+        if (!GetClientRect(hwnd, out rect) || !ClientToScreen(hwnd, ref origin))
+            return "cannot read the target window's client area";
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        double x0 = origin.X + 0.25 * width, y0 = origin.Y + 0.25 * height;
+        double x1 = origin.X + 0.75 * width, y1 = origin.Y + 0.75 * height;
+        log.AppendFormat("# client={0},{1},{2},{3}\n", origin.X, origin.Y, width, height);
+        device = CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT);
+        if (device == IntPtr.Zero)
+            return "CreateSyntheticPointerDevice failed: " + Marshal.GetLastWin32Error();
+        timeBeginPeriod(1);
+        try
+        {
+            const int samples = 48;
+            const double rateHz = 240;
+            long period = (long)(Stopwatch.Frequency / rateHz);
+            long next = Stopwatch.GetTimestamp();
+            Inject("hover", FLAG_INRANGE | FLAG_UPDATE,
+                   (int)Math.Round(x0), (int)Math.Round(y0), 0, 0);
+            for (int i = 0; i <= samples; i++)
+            {
+                double u = (double)i / samples;
+                int x = (int)Math.Round(x0 + (x1 - x0) * u);
+                int y = (int)Math.Round(y0 + (y1 - y0) * u);
+                uint pressure = (uint)Math.Round(1024 * (0.4 + 0.2 * Math.Sin(Math.PI * u)));
+                uint flags = FLAG_INRANGE | FLAG_INCONTACT | FLAG_FIRSTBUTTON |
+                             (i == 0 ? FLAG_DOWN : FLAG_UPDATE);
+                WaitUntil(next); next += period;
+                Inject("select", flags, x, y, pressure, 0);
+            }
+            WaitUntil(next); next += period;
+            Inject("up", FLAG_INRANGE | FLAG_UP,
+                   (int)Math.Round(x1), (int)Math.Round(y1), 0, 0);
+        }
+        finally
+        {
+            timeEndPeriod(1);
+            DestroySyntheticPointerDevice(device);
+            File.WriteAllText(outPath, log.ToString());
+        }
+        return "foreground=" + foreground + " drag=" + (int)Math.Round(x0) + "," + (int)Math.Round(y0) +
+               "-" + (int)Math.Round(x1) + "," + (int)Math.Round(y1);
+    }
+
     // Draws one stroke for the UI check: pressure rises from 0.1 to 1.0 and
     // x tilt from -30 to +30 degrees, so the check sees the ranges a real pen
     // produces. Returns the foreground facts, or an error message.
