@@ -18,6 +18,7 @@ using System.Threading;
 public static class ScreenInput
 {
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT
     {
         public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time;
@@ -51,6 +52,9 @@ public static class ScreenInput
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr param);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int count);
 
     delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr param);
@@ -231,6 +235,44 @@ public static class ScreenInput
             return true;
         };
         EnumWindows(callback, IntPtr.Zero);
+        return "count=" + count + " windows=" + list.ToString();
+    }
+
+    // Returns the client area of a window in screen coordinates as
+    // "left,top,right,bottom", so a run can tell whether the window itself
+    // moved between configurations.
+    public static string ClientRect(IntPtr hwnd)
+    {
+        CheckDpi();
+        RECT client;
+        POINT origin = new POINT();
+        if (!GetClientRect(hwnd, out client) || !ClientToScreen(hwnd, ref origin))
+            return "unavailable";
+        return string.Format("{0},{1},{2},{3}", origin.X, origin.Y,
+            origin.X + client.Right - client.Left, origin.Y + client.Bottom - client.Top);
+    }
+
+    // Lists every native child window below the main window with its screen
+    // rectangle, so a run can compare the canvas the capture finds from the
+    // pixels with the child window the application gives the canvas.
+    public static string ChildWindows(IntPtr main)
+    {
+        CheckDpi();
+        StringBuilder list = new StringBuilder();
+        int count = 0;
+        EnumWindowsProc callback = delegate(IntPtr hwnd, IntPtr param)
+        {
+            RECT rect;
+            if (!GetWindowRect(hwnd, out rect)) return true;
+            StringBuilder name = new StringBuilder(256);
+            GetClassNameW(hwnd, name, name.Capacity);
+            list.AppendFormat("0x{0:X}|{1}|{2},{3},{4},{5}|visible={6};",
+                hwnd.ToInt64(), name.ToString(), rect.Left, rect.Top, rect.Right, rect.Bottom,
+                IsWindowVisible(hwnd));
+            count++;
+            return true;
+        };
+        EnumChildWindows(main, callback, IntPtr.Zero);
         return "count=" + count + " windows=" + list.ToString();
     }
 }

@@ -1455,10 +1455,15 @@ try {
             # A selection run takes the selection from the perfselection
             # plugin instead of keys and a pen drag. The plugin is installed
             # and enabled for the run, and it waits for the trigger that the
-            # selection check writes after its before image.
-            if ($request.selection) {
+            # selection check writes after its before image. The mode "plugin"
+            # installs and enables it without creating a selection, so a run
+            # can separate loading the plugin from making the selection.
+            $selectionMode = [string]$request.selection
+            if ($selectionMode) {
                 $selectionPlugin = Install-SelectionPlugin $dir
                 Set-KritarcGroupKey 'python' 'enable_perfselection' 'true'
+            }
+            if ($selectionMode -and $selectionMode -ne 'plugin') {
                 $env:LIBREPAINT_PERF_SELECTION = '1'
                 $env:LIBREPAINT_PERF_SELECTION_OUT = Join-Path $dir 'selection.json'
                 $env:LIBREPAINT_PERF_SELECTION_TRIGGER = Join-Path $dir 'selection-go'
@@ -1518,7 +1523,7 @@ try {
 
             Start-Sleep -Seconds $settle
             Write-LaunchFacts $dir 'capture' $app
-            if ($request.selection) {
+            if ($selectionMode -and $selectionMode -ne 'plugin') {
                 # The perfselection plugin creates the selection through
                 # document.setSelection, which works with the canvas as a child
                 # window too. The mode names the accepted evidence: "window"
@@ -1547,7 +1552,6 @@ try {
                 $secondError = [WindowCapture]::Save($hwnd, $selectionAfter)
                 if ($secondError) { throw "the selection check could not capture after the selection: $secondError" }
                 $change = [WindowCapture]::MeasureChange($selectionBefore, $selectionAfter, 16)
-                $selectionMode = [string]$request.selection
                 $selectionFacts = 'missing'
                 if (Test-Path $selectionRecord) { $selectionFacts = (Get-Content $selectionRecord -Raw).Trim() }
                 $afterCount = 0
@@ -1588,6 +1592,15 @@ try {
                 Add-Content -Path (Join-Path $dir 'meta.txt') -Value ("foreground_inject_start=pid={0} name={1} visible={2} same_window={3} app={4} retried=False" -f `
                     $injectForeground.pid, $injectForeground.name, $injectForeground.visible,
                     ($injectForeground.hwnd -eq $hwnd), ($injectForeground.pid -eq $app.Id))
+                # The capture tool finds the canvas from the pixels. The two
+                # window records below say where the application put the
+                # canvas child window and its own client area, so a run that
+                # detects the canvas at a different place can tell a moved
+                # window from a changed canvas.
+                Add-Content -Path (Join-Path $dir 'meta.txt') -Value @(
+                    ("main_client=" + [ScreenInput]::ClientRect($hwnd)),
+                    ("app_children=" + [ScreenInput]::ChildWindows($hwnd))
+                )
                 Invoke-Capture $dir
             }
             else {

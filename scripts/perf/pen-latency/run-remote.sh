@@ -90,7 +90,7 @@ if [ "$selection" != off ]; then
   # Open the selection actions panel before the pen trajectory runs. The
   # mode names the evidence the runner accepts: "window" for the panel as
   # its own window, "change" for a changed image inside the application
-  # window.
+  # window, and "plugin" for loading the plugin without a selection.
   python3 -I - "$work/request.json" "$selection" <<'PY'
 import json, sys
 path = sys.argv[1]

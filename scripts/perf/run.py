@@ -788,7 +788,8 @@ def target_selection_mode(target):
 
     "window" requires the selection actions panel to appear as its own
     window, "change" requires the images before and after the selection to
-    differ inside the application window, and "off" skips the check."""
+    differ inside the application window, "plugin" installs and enables the
+    plugin without a selection, and "off" skips the check."""
     value = target.get("selection")
     if value is True:
         return "window"
