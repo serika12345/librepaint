@@ -247,7 +247,10 @@ public static class PenInject
     // Drags the pen from a quarter to three quarters of the client area in
     // both axes. The UI check uses it with the rectangle selection tool so
     // the selection actions panel appears without a mouse press, which stops
-    // the screen check when it follows pen input on the same canvas.
+    // the screen check when it follows pen input on the same canvas. It
+    // repeats the figure-eight hover and the gap hover that Run sends before
+    // the first stroke, so the selection drag reaches the canvas the same way
+    // the measurement line does.
     public static string SelectionDrag(IntPtr hwnd, string outPath)
     {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -266,18 +269,38 @@ public static class PenInject
         double x0 = origin.X + 0.25 * width, y0 = origin.Y + 0.25 * height;
         double x1 = origin.X + 0.75 * width, y1 = origin.Y + 0.75 * height;
         log.AppendFormat("# client={0},{1},{2},{3}\n", origin.X, origin.Y, width, height);
+        Options o = new Options();
+        double cx = origin.X + o.CenterX * width, cy = origin.Y + o.CenterY * height;
+        double ax = o.SpanX * width, ay = o.SpanY * height;
         device = CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT);
         if (device == IntPtr.Zero)
             return "CreateSyntheticPointerDevice failed: " + Marshal.GetLastWin32Error();
         timeBeginPeriod(1);
         try
         {
-            const int samples = 48;
-            const double rateHz = 240;
-            long period = (long)(Stopwatch.Frequency / rateHz);
+            long period = (long)(Stopwatch.Frequency / o.RateHz);
             long next = Stopwatch.GetTimestamp();
-            Inject("hover", FLAG_INRANGE | FLAG_UPDATE,
-                   (int)Math.Round(x0), (int)Math.Round(y0), 0, 0);
+            uint hover = FLAG_INRANGE | FLAG_UPDATE;
+
+            // Hover: the measurement line's figure-eight at the same period.
+            int hoverSamples = (int)(o.HoverSeconds * o.RateHz);
+            for (int i = 0; i < hoverSamples; i++)
+            {
+                double t = 2 * Math.PI * (i / o.RateHz) / o.HoverPeriodSeconds;
+                WaitUntil(next); next += period;
+                Inject("hover", hover, (int)Math.Round(cx + ax * Math.Sin(t)),
+                       (int)Math.Round(cy + ay * 0.5 * Math.Sin(2 * t)), 0, o.PointerId);
+            }
+
+            // The same gap hover at the press point before the first contact.
+            int gapSamples = (int)(o.GapSeconds * o.RateHz);
+            for (int i = 0; i < gapSamples; i++)
+            {
+                WaitUntil(next); next += period;
+                Inject("hover", hover, (int)Math.Round(x0), (int)Math.Round(y0), 0, o.PointerId);
+            }
+
+            const int samples = 48;
             for (int i = 0; i <= samples; i++)
             {
                 double u = (double)i / samples;
@@ -287,11 +310,11 @@ public static class PenInject
                 uint flags = FLAG_INRANGE | FLAG_INCONTACT | FLAG_FIRSTBUTTON |
                              (i == 0 ? FLAG_DOWN : FLAG_UPDATE);
                 WaitUntil(next); next += period;
-                Inject("select", flags, x, y, pressure, 0);
+                Inject("select", flags, x, y, pressure, o.PointerId);
             }
             WaitUntil(next); next += period;
             Inject("up", FLAG_INRANGE | FLAG_UP,
-                   (int)Math.Round(x1), (int)Math.Round(y1), 0, 0);
+                   (int)Math.Round(x1), (int)Math.Round(y1), 0, o.PointerId);
         }
         finally
         {
