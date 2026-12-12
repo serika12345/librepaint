@@ -9,6 +9,7 @@
 
 
 #include <QPen>
+#include <functional>
 #include "kritapainting_export.h"
 #include "kis_types.h"
 #include "kis_node.h"
@@ -26,7 +27,8 @@ public:
     enum Flag {
         None = 0x0,
         SupportsContinuedInterstrokeData = 0x1,
-        SupportsTimedMergeId = 0x2
+        SupportsTimedMergeId = 0x2,
+        SupportsPrediction = 0x4
     };
     Q_DECLARE_FLAGS(Flags, Flag)
 
@@ -44,7 +46,8 @@ public:
             ELLIPSE,
             PAINTER_PATH,
             QPAINTER_PATH,
-            QPAINTER_PATH_FILL
+            QPAINTER_PATH_FILL,
+            PREDICTION
         };
 
         Data(int _strokeInfoId,
@@ -107,6 +110,14 @@ public:
             pen(_pen), customColor(_customColor)
         {}
 
+        Data(int _strokeInfoId,
+             const QVector<QPointF> &_points,
+             const QVector<qreal> &_dtMs)
+            : KisStrokeJobData(KisStrokeJobData::UNIQUELY_CONCURRENT),
+              strokeInfoId(_strokeInfoId),
+              type(PREDICTION), points(_points), dtMs(_dtMs)
+        {}
+
         KisStrokeJobData* createLodClone(int levelOfDetail) override {
             return new Data(*this, levelOfDetail);
         }
@@ -157,6 +168,10 @@ public:
                 pen = rhs.pen;
                 customColor = rhs.customColor;
                 break;
+            case Data::PREDICTION:
+                points = t.map(rhs.points);
+                dtMs = rhs.dtMs;
+                break;
             };
         }
     public:
@@ -169,6 +184,7 @@ public:
         QPointF control2;
 
         vQPointF points;
+        QVector<qreal> dtMs;
         QRectF rect;
         QPainterPath path;
         QPen pen;
@@ -196,6 +212,22 @@ public:
 
     void initStrokeCallback() override;
     void finishStrokeCallback() override;
+    void cancelStrokeCallback() override;
+
+    /**
+     * Reports whether paintersInitialized() created the prediction renderer;
+     * tests read it to observe the state during a stroke.
+     */
+    bool hasPredictionRenderer() const;
+
+    /**
+     * Test hook: registers a reader called with the target projection after
+     * the prediction of an update has been merged into it. The reader also
+     * receives the last confirmed point and the first predicted point, so
+     * tests can check the seam between the confirmed line and the prediction.
+     */
+    void setPredictionProjectionReaderForTest(
+        std::function<void(KisPaintDeviceSP, const QPointF &, const QPointF &)> reader);
 
     void doStrokeCallback(KisStrokeJobData *data) override;
 
@@ -207,11 +239,15 @@ public:
 protected:
     FreehandStrokeStrategy(const FreehandStrokeStrategy &rhs, int levelOfDetail);
 
+    void paintersInitialized() override;
+
 private:
     void init(FreehandStrokeStrategy::Flags flags);
 
-    void tryDoUpdate(bool forceEnd = false);
+    void tryDoUpdate(bool forceEnd = false, bool framePull = false);
+    void tryDoUpdateOnNewData();
     void issueSetDirtySignals();
+    void clearLayerPrediction();
 
 private:
     struct Private;

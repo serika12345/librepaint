@@ -27,11 +27,42 @@ class QCoreApplication;
  * native_pointer (Windows WM_POINTER message; extra = message << 32 | pointer
  * flags), native_wintab, native_mouse, qt_tablet_move, qt_mouse_move,
  * move_compressed, compressed_dispatch, outline_request, stroke_begin,
- * stroke_paint, stroke_dab (the stroke job has painted its dab into the paint
- * device), projection_update, canvas_update_dispatch, canvas_busy_defer,
- * canvas_update_issued, outline_state, canvas_outline_doc,
+ * stroke_paint, stroke_job_start (a stroke job starts to run on an updater
+ * thread), stroke_job_end (the stroke job returned), update_enqueue (a dirty
+ * request of a stroke job reached the update queue; extra = the number of
+ * walkers it added, 0 when it was collected into a queued walker),
+ * update_hold (a queued walker was not taken although an updater slot was
+ * free; extra bit 1 = the level of detail differs, bit 2 = a running merge
+ * job intersects its access rect), projection_merge_queued (a walker left the
+ * update queue for an updater slot; extra = the number of walkers that were
+ * queued), projection_merge_enter (the merge job reached an updater thread,
+ * before it takes the exclusive lock), update_deferred (an update was still
+ * queued when a scheduler pass ended; extra bit 1 = the updates lock was
+ * held, bit 2 = every slot was running, bit 4 = the pass served the strokes
+ * queue first, bits 8 and above = the stroke jobs queued),
+ * stroke_dab (the stroke
+ * job has painted its dab into the paint device), stroke_dirty_issued (the
+ * stroke asks the canvas to redraw; x/y = the newest painted point in image
+ * pixels, extra = its event time in ms), projection_merge_start (an update
+ * merge job starts to combine the dirty nodes into the projection),
+ * projection_merge_end (the merge job returned), canvas_update_signal (the
+ * image tells the canvas that the projection changed),
+ * projection_update (extra 0 = the frameRenderStartCompressor timer, 1 = the
+ * immediate child window canvas, 2 = a paced canvas pickup), projection_pickup (extra 0 = taken at the event loop
+ * turn that coalesces the notifications, 1 = taken just before the pacer
+ * issues a frame), canvas_projection_upload (x/y = the combined dirty
+ * viewport rect, extra = the number of updates uploaded in one call; a paced
+ * canvas records one mark per upload), canvas_update_dispatch,
+ * canvas_busy_defer, canvas_update_issued, outline_state,
+ * canvas_outline_doc,
  * canvas_outline_wdg, canvas_paint_event, canvas_initialize_gl,
- * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped.
+ * canvas_resize_gl, paintgl_begin, paintgl_end and frame_swapped. On Wayland,
+ * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
+ * present_clock, present_request, present_feedback and present_discarded.
+ * present_sequence (x = the request number, extra = the compositor's
+ * presentation sequence number) and present_refresh (x = the request number,
+ * extra = the refresh interval in nanoseconds) carry the values of the
+ * same reply that present_feedback reports.
  *
  * The canvas update path records where an update stopped before a paint.
  * outline_state (one per outline request) uses extra bit 1 = the tool supports
@@ -67,6 +98,19 @@ class QCoreApplication;
  * bit 8 = the fence was waited for, bit 16 = update compression deferred the
  * paint). The H2 wait runs before the update-compression early return, so a
  * deferred paint records its decision instead of skipping the wait.
+ *
+ * The dab queue of the brush records why an update attempt found no
+ * completed dab: brush_prepared_missing carries x = the seqNo of the next job
+ * to be painted (-1 without one), y = its status (0 New, 1 Running,
+ * 2 Completed, -1 without one) and extra = the last completed seqNo * 100000
+ * + the number of jobs in the queue. dab_job_add marks a dab appended to the
+ * queue before its runner starts (x = its seqNo, y = type: 0 Dab,
+ * 1 Postprocess, 2 Copy). dab_job_completed marks a rendering job
+ * that returned (x = its seqNo). brush_update_attempt marks an update
+ * attempt before it reads the queue: x = the jobs that completed since the
+ * previous attempt and extra = the last completed seqNo. brush_update_skip
+ * reason 5 marks the frame-pull early return that leaves the update to the
+ * pacer.
  *
  * H1 (frames queued ahead) records whether its D3D11 call took effect:
  * l1_h1_egl_context (extra = 1 when Qt exposes the EGL context),

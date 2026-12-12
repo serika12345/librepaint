@@ -50,6 +50,7 @@ class KisShapeController;
 class KisCoordinatesConverter;
 class KoViewConverter;
 class KisAbstractCanvasWidget;
+class KisCanvasSurfaceWindow;
 class KisPopupPalette;
 class KisMainWindow;
 
@@ -328,6 +329,7 @@ private Q_SLOTS:
     void slotSelectionChanged();
 
     void slotDoCanvasUpdate();
+    void slotCanvasCacheUpdated();
 
     void bootstrapFinished();
 
@@ -352,6 +354,14 @@ public:
     void connectViewImageSignals();
     void prepareImageForDisplay();
     bool imageUsesFloatingPointColorDepth() const;
+
+    /**
+     * True when an update must wait while the canvas widget paints the
+     * previous frame. A canvas that draws immediately never waits.
+     */
+    static bool defersCanvasUpdateForBusyWidget(bool drawsImmediately,
+                                                bool canvasBusy);
+
     QString handleColorDrop(QDropEvent *event,
                             KisViewManager *viewManager,
                             const KisNodeSP &currentViewNode,
@@ -364,6 +374,9 @@ private:
     Q_DISABLE_COPY(KisCanvas2)
 
     void requestCanvasUpdateMaybeCompressed();
+    void notifyCanvasCacheUpdated();
+    bool uploadPendingProjectionUpdates(bool dispatch);
+    bool pickupPendingProjectionUpdates();
     void connectCurrentCanvas();
     void createCanvas(bool useOpenGL);
     void createQPainterCanvas();

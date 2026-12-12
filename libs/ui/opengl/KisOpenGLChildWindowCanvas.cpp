@@ -1,0 +1,844 @@
+/*
+ *  SPDX-FileCopyrightText: 2026 LibrePaint contributors
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "opengl/KisOpenGLChildWindowCanvas.h"
+
+#include <KisLatencyProbe.h>
+#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+#include "opengl/KisWaylandPresentationProbe.h"
+#endif
+
+#include "KisQStringListFwd.h"
+#include "KisWraparoundAxis.h"
+#include "canvas/KisDisplayConfig.h"
+#include "canvas/kis_canvas_resource_provider.h"
+#include "kis_assert.h"
+#include "kis_canvas_widget_base.h"
+#include "kis_debug.h"
+#include "kis_floating_message.h"
+#include "kis_update_info.h"
+#include "opengl/KisDeferredCanvasGlSetup.h"
+#include "opengl/KisOpenGLCanvasRenderer.h"
+#include "opengl/KisOpenGLContextSwitchLock.h"
+#include "opengl/KisOpenGLSync.h"
+#include "opengl/KisCanvasSurfaceWindow.h"
+#include "opengl/kis_opengl.h"
+#include "opengl/kis_opengl_canvas_debugger.h"
+#include "opengl/kis_opengl_image_textures.h"
+
+#include "canvas/kis_canvas2.h"
+#include "kis_config_notifier.h"
+#include "KisRepaintDebugger.h"
+#include "application/kis_config.h"
+#include "application/ui/workspace/KisViewManager.h"
+#include "KisOpenGLModeProber.h"
+#include "application/ui/orchestration/KisPlatformPluginInterfaceFactory.h"
+
+#include <kis_image.h>
+
+#include <QEvent>
+#include <QIcon>
+#include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
+#include <QOpenGLFramebufferObject>
+#include <QOpenGLFramebufferObjectFormat>
+#include <QOpenGLPaintDevice>
+#include <QPainter>
+#include <QResizeEvent>
+#include <QSizeF>
+#include <QSurface>
+#include <QSurfaceFormat>
+#include <QVBoxLayout>
+#include <QWindow>
+#include <QtGlobal>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+
+#include <qbitarray.h>
+#include <qcolor.h>
+#include <qdebug.h>
+#include <qlogging.h>
+#include <qnamespace.h>
+#include <qopengl.h>
+#include <qpainter.h>
+#include <qscopedpointer.h>
+#include <qsharedpointer.h>
+
+#include <optional>
+
+static bool OPENGL_CHILD_SUCCESS = false;
+
+namespace {
+
+class DeferredCanvasGlTarget : public KisDeferredCanvasGlTarget
+{
+public:
+    explicit DeferredCanvasGlTarget(KisOpenGLCanvasRenderer *renderer)
+        : m_renderer(renderer)
+    {
+    }
+
+    void setDisplayConfig(const KisDisplayConfig &config) override
+    {
+        m_renderer->setDisplayConfig(config);
+    }
+
+    void finishResizingImage(qint32 width, qint32 height) override
+    {
+        m_renderer->finishResizingImage(width, height);
+    }
+
+    void refetchImage() override
+    {
+        m_renderer->openGLImageTextures()->refetchImage();
+    }
+
+private:
+    KisOpenGLCanvasRenderer *m_renderer;
+};
+
+} // namespace
+
+struct KisOpenGLChildWindowCanvas::Private
+{
+public:
+    ~Private() {
+        delete renderer;
+    }
+
+    KisCanvasSurfaceWindow *surface = nullptr;
+    QWidget *container = nullptr;
+    KisOpenGLCanvasRenderer *renderer = nullptr;
+    QScopedPointer<QOpenGLFramebufferObject> fbo;
+    QScopedPointer<KisOpenGLSync> glSyncObject;
+    // The fence of the frame before glSyncObject. isBusy() waits for this one,
+    // so one frame may still be on the GPU when the next one is painted.
+    QScopedPointer<KisOpenGLSync> previousGlSyncObject;
+    KisRepaintDebugger repaintDbg;
+
+    GLenum textureFormat = GL_RGBA8;
+    QRect canvasImageDirtyRect;
+    QRect pendingUpdateRect;
+    QRect currentUpdateRect;
+    QSize rendererWidgetSize;
+
+    // The display config and the image resize that arrived before GL was
+    // initialized. Applying them earlier recreates the texture tiles without
+    // a current context, where their texture size is still zero.
+    std::optional<KisDisplayConfig> pendingDisplayConfig;
+    std::optional<QSize> pendingFinishResize;
+
+    // An empty update rect means a full canvas draw. Keep the wish for one
+    // separate from the rect, so an update request with nothing pending does
+    // not turn into a full canvas redraw.
+    bool fullRedrawWanted = true;
+
+    bool frameScheduled = false;
+    bool glInitialized = false;
+};
+
+class KisOpenGLChildWindowCanvas::CanvasBridge
+    : public KisOpenGLCanvasRenderer::CanvasBridge
+{
+    friend class KisOpenGLChildWindowCanvas;
+    explicit CanvasBridge(KisOpenGLChildWindowCanvas *canvas)
+        : m_canvas(canvas)
+    {}
+    ~CanvasBridge() override = default;
+    Q_DISABLE_COPY(CanvasBridge)
+    KisOpenGLChildWindowCanvas *m_canvas;
+protected:
+    KisCanvas2 *canvas() const override {
+        return m_canvas->canvas();
+    }
+    QOpenGLContext *openglContext() const override {
+        return m_canvas->d->surface->context();
+    }
+    qreal devicePixelRatioF() const override {
+        return m_canvas->devicePixelRatioF();
+    }
+    KisCoordinatesConverter *coordinatesConverter() const override {
+        return m_canvas->coordinatesConverter();
+    }
+    QColor borderColor() const override {
+        return m_canvas->borderColor();
+    }
+    GLenum internalTextureFormat() const override {
+        return m_canvas->d->textureFormat;
+    }
+    GLuint targetFramebuffer() const override {
+        return m_canvas->d->fbo ? m_canvas->d->fbo->handle()
+                                : openglContext()->defaultFramebufferObject();
+    }
+};
+
+KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
+                                                       KisCoordinatesConverter *coordinatesConverter,
+                                                       QWidget *parent,
+                                                       KisImageWSP image,
+                                                       const KisDisplayConfig &displayConfig,
+                                                       QSharedPointer<KisDisplayFilter> displayFilter,
+                                                       BitDepthMode bitDepthRequest)
+    : QWidget(parent)
+    , KisCanvasWidgetBase(canvas, coordinatesConverter)
+    , d(new Private())
+{
+    setProperty("krita_skip_srgb_surface_manager_assignment", true);
+
+    KisConfig cfg(false);
+    cfg.setCanvasState("OPENGL_STARTED");
+
+    d->renderer = new KisOpenGLCanvasRenderer(new CanvasBridge(this), image, displayConfig, displayFilter);
+
+    d->surface = new KisCanvasSurfaceWindow();
+    d->surface->setInputTarget(this);
+    d->surface->setPaintCallback([this] { paintFrame(); });
+    d->surface->setResizeCallback([this](QSize, qreal) { handleSurfaceResize(); });
+    d->surface->setFrameWorkCallback([this] { return hasPendingFrame(); });
+
+    d->container = QWidget::createWindowContainer(d->surface, this);
+    d->container->setFocusPolicy(Qt::NoFocus);
+    d->container->setFocusProxy(this);
+    d->container->setProperty("librepaintCanvasSurface", true);
+
+    QVBoxLayout *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(d->container);
+
+    d->surface->setCursor(cursor());
+
+    connect(d->surface, &KisCanvasSurfaceWindow::frameSwapped, this, [] {
+        KisLatencyProbe::mark("frame_swapped");
+    });
+    connect(d->surface, &KisCanvasSurfaceWindow::frameIssued, this, [this] {
+        KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, 1);
+#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+        // This canvas draws in the compositor frame callback and has no
+        // pacer, so only the latency log needs the presented time.
+        if (KisLatencyProbe::enabled()) {
+            KisWaylandPresentationProbe::requestFeedback(d->surface);
+        }
+#endif
+    });
+
+    connect(d->renderer->openGLImageTextures().data(),
+            SIGNAL(sigShowFloatingMessage(QString, int, bool)),
+            SLOT(slotShowFloatingMessage(QString, int, bool)));
+
+    setAcceptDrops(true);
+    setAutoFillBackground(false);
+
+    setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_NoSystemBackground, true);
+#ifdef Q_OS_MACOS
+    setAttribute(Qt::WA_AcceptTouchEvents, false);
+#else
+    setAttribute(Qt::WA_AcceptTouchEvents, true);
+#endif
+    setAttribute(Qt::WA_InputMethodEnabled, true);
+    setAttribute(Qt::WA_DontCreateNativeAncestors, true);
+
+    // we should make sure the texture doesn't have alpha channel,
+    // otherwise blending will not work correctly.
+    if (KisOpenGLModeProber::instance()->useHDRMode()) {
+        d->textureFormat = GL_RGBA16F;
+    } else {
+        if (bitDepthRequest == BitDepthMode::Depth10Bit) {
+            if (QSurfaceFormat::defaultFormat().redBufferSize() < 10) {
+                warnOpenGL <<
+                    "WARNING: KisOpenGLChildWindowCanvas was created with a 10-bit surface, "
+                    "while the global surface format is still set to 8-bit. Expect "
+                    "color banding to appear";
+            }
+            d->textureFormat = GL_RGB10_A2;
+        } else if (!KisOpenGL::hasOpenGLES()) {
+            /**
+             * When in pure OpenGL mode, the canvas surface will have alpha
+             * channel. Therefore, if our canvas blending algorithm produces
+             * semi-transparent pixels (and it does), then the window itself
+             * will become transparent. Which is not good. In Angle mode,
+             * GL_RGB8 is not available.
+             */
+            d->textureFormat = GL_RGB8;
+        } else {
+            d->textureFormat = GL_RGBA8;
+        }
+    }
+
+    connect(KisConfigNotifier::instance(), SIGNAL(configChanged()), SLOT(slotConfigChanged()));
+    connect(KisConfigNotifier::instance(), SIGNAL(pixelGridModeChanged()), SLOT(slotPixelGridModeChanged()));
+
+    connect(canvas->viewManager()->canvasResourceProvider(), SIGNAL(sigEffectiveCompositeOpChanged()), SLOT(slotUpdateCursorColor()));
+    connect(canvas->viewManager()->canvasResourceProvider(), SIGNAL(sigPaintOpPresetChanged(KisPaintOpPresetSP)), SLOT(slotUpdateCursorColor()));
+
+    slotConfigChanged();
+    slotPixelGridModeChanged();
+    cfg.writeEntry("canvasState", "OPENGL_SUCCESS");
+}
+
+KisOpenGLChildWindowCanvas::~KisOpenGLChildWindowCanvas()
+{
+    /**
+     * Since we delete openGL resources, we should make sure the context is
+     * current. Otherwise resources from some other current context may be
+     * deleted due to resource id aliasing.
+     *
+     * Keep the surface in a local, because deleting Private releases the
+     * renderer, the framebuffer and the sync objects.
+     */
+    KisCanvasSurfaceWindow *surface = d->surface;
+    KisOpenGLContextSwitchLockSkipOnQt5 contextLock(surface->context(), surface);
+
+    delete d;
+}
+
+void KisOpenGLChildWindowCanvas::ensureGlResources()
+{
+    if (!d->glInitialized) {
+        // The deferred display config and image resize recreate the texture
+        // tiles with transparent data, so leave the initial upload to the
+        // setup below and upload the image once after both are applied.
+        d->renderer->initializeGL(false);
+        KisOpenGLSync::init(d->surface->context());
+        // Counts the canvas initializations and records the context format.
+        KisLatencyProbe::mark("canvas_initialize_gl", 0, 0, d->surface->context() ? 1 : 0);
+        d->glInitialized = true;
+        d->rendererWidgetSize = QSize();
+        d->fullRedrawWanted = true;
+
+        DeferredCanvasGlTarget target(d->renderer);
+        applyDeferredCanvasGlSetup(target, d->pendingDisplayConfig, d->pendingFinishResize);
+    }
+
+    if (d->rendererWidgetSize != size()) {
+        d->renderer->resizeGL(width(), height());
+        d->rendererWidgetSize = size();
+        d->canvasImageDirtyRect = rect();
+        d->fullRedrawWanted = true;
+    }
+
+    const QSize fboSize = coordinatesConverter()->viewportDevicePixelSize();
+    if (!fboSize.isEmpty() && (!d->fbo || d->fbo->size() != fboSize)) {
+        QOpenGLFramebufferObjectFormat format;
+        format.setInternalTextureFormat(d->textureFormat);
+        // QPainter's GL engine uses the stencil for paths and clips.
+        format.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
+        d->fbo.reset(new QOpenGLFramebufferObject(fboSize, format));
+        d->canvasImageDirtyRect = rect();
+        d->fullRedrawWanted = true;
+        KisLatencyProbe::mark("gpu_fbo_recreate", fboSize.width(), fboSize.height());
+    }
+}
+
+void KisOpenGLChildWindowCanvas::handleSurfaceResize()
+{
+    if (!d->surface->isExposed()) {
+        return;
+    }
+    // The surface lost or changed its contents. The next frame draws the
+    // whole canvas even when no update rect arrives.
+    d->fullRedrawWanted = true;
+    if (!d->surface->makeCurrent()) {
+        return;
+    }
+
+    ensureGlResources();
+
+    d->surface->doneCurrent();
+}
+
+bool KisOpenGLChildWindowCanvas::hasPendingFrame() const
+{
+    return !d->glInitialized ||
+           d->fullRedrawWanted ||
+           !d->pendingUpdateRect.isEmpty();
+}
+
+void KisOpenGLChildWindowCanvas::paintFrame()
+{
+    ensureGlResources();
+    if (!d->fbo) {
+        return;
+    }
+
+#ifdef Q_OS_WIN
+    // Record the thread that paints once per process, so thread_cpu.csv can
+    // separate the GUI thread from driver threads.
+    static bool paintThreadMarked = false;
+    if (!paintThreadMarked) {
+        paintThreadMarked = true;
+        KisLatencyProbe::mark("paintgl_thread", static_cast<qint64>(GetCurrentThreadId()));
+    }
+#endif
+
+    KisLatencyProbe::mark("paintgl_begin");
+    struct ProbePaintEnd {
+        ~ProbePaintEnd() { KisLatencyProbe::mark("paintgl_end"); }
+    } probePaintEnd;
+
+    const QRect updateRect = takeUpdateRect();
+
+    if (!OPENGL_CHILD_SUCCESS) {
+        KisConfig cfg(false);
+        cfg.writeEntry("canvasState", "OPENGL_PAINT_STARTED");
+    }
+
+    KisOpenglCanvasDebugger::instance()->notifyPaintRequested();
+
+    QOpenGLContext *context = d->surface->context();
+    QOpenGLExtraFunctions *gl = context->extraFunctions();
+
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, d->fbo->handle());
+    gl->glViewport(0, 0, d->fbo->width(), d->fbo->height());
+
+    QRect canvasImageDirtyRect = d->canvasImageDirtyRect & rect();
+    d->canvasImageDirtyRect = QRect();
+    d->renderer->paintCanvasOnly(canvasImageDirtyRect, updateRect);
+
+    {
+        QOpenGLPaintDevice paintDevice(d->fbo->size());
+        paintDevice.setDevicePixelRatio(devicePixelRatioF());
+
+        QPainter gc(&paintDevice);
+        if (!updateRect.isEmpty()) {
+            gc.setClipRect(updateRect);
+        }
+
+        QRect decorationsBoundingRect = coordinatesConverter()->imageRectInWidgetPixels().toAlignedRect();
+
+        if (!updateRect.isEmpty()) {
+            decorationsBoundingRect &= updateRect;
+        }
+
+        d->currentUpdateRect = updateRect;
+        drawDecorations(gc, decorationsBoundingRect);
+        d->currentUpdateRect = QRect();
+        gc.end();
+
+        d->repaintDbg.paint(&paintDevice, updateRect.isEmpty() ? rect() : updateRect);
+    }
+
+    // The glFenceSync object is created after all render commands in the frame,
+    // including the canvas decorations, but before the final blit.
+    d->previousGlSyncObject.reset(d->glSyncObject.take());
+    d->glSyncObject.reset(new KisOpenGLSync());
+
+    const QSize fboSize = d->fbo->size();
+    const QSize windowSize = (QSizeF(d->surface->size()) * devicePixelRatioF()).toSize();
+    gl->glViewport(0, 0, windowSize.width(), windowSize.height());
+
+    const GLuint frameTarget = d->surface->frameTargetFramebuffer();
+#if defined(GL_READ_FRAMEBUFFER) && defined(GL_DRAW_FRAMEBUFFER)
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, d->fbo->handle());
+    gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameTarget);
+    gl->glBlitFramebuffer(0, 0, fboSize.width(), fboSize.height(),
+                          0, 0, fboSize.width(), fboSize.height(),
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, frameTarget);
+#else
+    QOpenGLFramebufferObject::blitFramebuffer(nullptr, QRect(QPoint(), fboSize),
+                                              d->fbo.data(), QRect(QPoint(), fboSize),
+                                              GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    QOpenGLFramebufferObject::bindDefault();
+#endif
+    if (!OPENGL_CHILD_SUCCESS) {
+        KisConfig cfg(false);
+        cfg.writeEntry("canvasState", "OPENGL_SUCCESS");
+        OPENGL_CHILD_SUCCESS = true;
+    }
+}
+
+QRect KisOpenGLChildWindowCanvas::takeUpdateRect()
+{
+    QRect rect = d->pendingUpdateRect;
+    d->pendingUpdateRect = QRect();
+
+    const bool fullRedraw = d->fullRedrawWanted;
+    d->fullRedrawWanted = false;
+
+    if (fullRedraw) {
+        // An empty update rect asks the renderer for the whole canvas.
+        return QRect();
+    }
+
+    if (!qFuzzyCompare(devicePixelRatioF(), qRound(devicePixelRatioF()))) {
+        // Enable partial updates only for integer scaling, as
+        // KisOpenGLCanvas2::paintEvent() does for the same Qt bug.
+        return this->rect();
+    }
+
+    return rect;
+}
+
+void KisOpenGLChildWindowCanvas::addUpdateRect(const QRect &rect)
+{
+    if (!rect.isEmpty()) {
+        d->pendingUpdateRect |= rect;
+    }
+}
+
+void KisOpenGLChildWindowCanvas::scheduleFrame()
+{
+    if (d->surface->drawsImmediately()) {
+        // The surface draws once per event-loop turn and coalesces the
+        // requests of that turn.
+        d->surface->requestFrame();
+        return;
+    }
+
+    if (d->frameScheduled) {
+        return;
+    }
+
+    d->frameScheduled = true;
+    QMetaObject::invokeMethod(this, [this] {
+        d->frameScheduled = false;
+        d->surface->requestFrame();
+    }, Qt::QueuedConnection);
+}
+
+bool KisOpenGLChildWindowCanvas::event(QEvent *e)
+{
+    if (e->type() == QEvent::CursorChange) {
+        d->surface->setCursor(cursor());
+    }
+    return QWidget::event(e);
+}
+
+void KisOpenGLChildWindowCanvas::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+
+    d->rendererWidgetSize = QSize();
+    d->canvasImageDirtyRect = rect();
+    d->fullRedrawWanted = true;
+    KisLatencyProbe::mark("canvas_resize_gl", width(), height());
+    scheduleFrame();
+}
+
+void KisOpenGLChildWindowCanvas::paintEvent(QPaintEvent *e)
+{
+    // x/y = the paint event rect, extra bit 1 = the widget is visible, bit 2 =
+    // the widget is minimized. Together with canvas_update_issued this
+    // separates "Qt never delivered a paint event" from "a paint event
+    // arrived but painted nothing".
+    KisLatencyProbe::mark("canvas_paint_event", e->rect().width(), e->rect().height(),
+                          (isVisible() ? 1 : 0) | (isMinimized() ? 2 : 0));
+
+    addUpdateRect(e->rect());
+    scheduleFrame();
+    e->accept();
+}
+
+void KisOpenGLChildWindowCanvas::paintToolOutline(const KisOptimizedBrushOutline &path, int thickness)
+{
+    d->renderer->paintToolOutline(path, d->currentUpdateRect, thickness);
+}
+
+bool KisOpenGLChildWindowCanvas::isBusy() const
+{
+    // One frame may be in flight. Waiting for the newest fence deferred about
+    // 75 % of the stroke updates on GNOME Wayland by about 3 ms, because a
+    // stroke update usually arrives within 1.5 ms after the previous paint
+    // (Issue #108, 2026-12-02). The fence of the frame before still keeps the
+    // GPU queue from growing beyond two frames.
+    //
+    // drawFrame() ends with doneCurrent(), so this query usually runs without
+    // a current context. The sync status is only defined for a context, so
+    // activate the surface context for the query and restore the previous
+    // state afterwards through the lock. When some context is already
+    // current, query in it instead: every canvas context shares the global
+    // share context, and sync objects are shared within a share group.
+    bool isBusyStatus = false;
+    if (d->previousGlSyncObject) {
+        QOpenGLContext *context = d->surface->context();
+        if (!QOpenGLContext::currentContext() && context) {
+            KisOpenGLContextSwitchLock contextLock(context, d->surface);
+            isBusyStatus = !d->previousGlSyncObject->isSignaled();
+        } else {
+            isBusyStatus = !d->previousGlSyncObject->isSignaled();
+        }
+    }
+    KisOpenglCanvasDebugger::instance()->notifySyncStatus(isBusyStatus);
+    return isBusyStatus;
+}
+
+void KisOpenGLChildWindowCanvas::setLodResetInProgress(bool value)
+{
+    d->renderer->setLodResetInProgress(value);
+}
+
+void KisOpenGLChildWindowCanvas::slotConfigChanged()
+{
+    // updateConfig() uploads the checker texture once the GL resources exist.
+    // Before initializeGL() it only records settings, so the constructor call
+    // stays without a context and does not create one on a hidden surface.
+    if (d->glInitialized) {
+        KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
+        d->renderer->updateConfig();
+    } else {
+        d->renderer->updateConfig();
+    }
+
+    notifyConfigChanged();
+}
+
+void KisOpenGLChildWindowCanvas::slotPixelGridModeChanged()
+{
+    d->renderer->updatePixelGridMode();
+
+    d->canvasImageDirtyRect = rect();
+    addUpdateRect(rect());
+    scheduleFrame();
+}
+
+void KisOpenGLChildWindowCanvas::slotUpdateCursorColor()
+{
+    d->renderer->updateCursorColor();
+}
+
+void KisOpenGLChildWindowCanvas::slotShowFloatingMessage(const QString &message, int timeout, bool priority)
+{
+    canvas()->imageView()->showFloatingMessage(message, QIcon(), timeout, priority ? KisFloatingMessage::High : KisFloatingMessage::Medium);
+}
+
+void KisOpenGLChildWindowCanvas::setDisplayFilter(QSharedPointer<KisDisplayFilter> displayFilter)
+{
+    KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
+    d->renderer->setDisplayFilter(displayFilter);
+}
+
+void KisOpenGLChildWindowCanvas::notifyImageColorSpaceChanged(const KoColorSpace *cs)
+{
+    KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
+    d->renderer->notifyImageColorSpaceChanged(cs);
+}
+
+void KisOpenGLChildWindowCanvas::setWrapAroundViewingMode(bool value)
+{
+    d->renderer->setWrapAroundViewingMode(value);
+    d->canvasImageDirtyRect = rect();
+    addUpdateRect(rect());
+    scheduleFrame();
+}
+
+bool KisOpenGLChildWindowCanvas::wrapAroundViewingMode() const
+{
+    return d->renderer->wrapAroundViewingMode();
+}
+
+void KisOpenGLChildWindowCanvas::setWrapAroundViewingModeAxis(WrapAroundAxis value)
+{
+    d->renderer->setWrapAroundViewingModeAxis(value);
+    d->canvasImageDirtyRect = rect();
+    addUpdateRect(rect());
+    scheduleFrame();
+}
+
+WrapAroundAxis KisOpenGLChildWindowCanvas::wrapAroundViewingModeAxis() const
+{
+    return d->renderer->wrapAroundViewingModeAxis();
+}
+
+void KisOpenGLChildWindowCanvas::channelSelectionChanged(const QBitArray &channelFlags)
+{
+    d->renderer->channelSelectionChanged(channelFlags);
+}
+
+void KisOpenGLChildWindowCanvas::setDisplayConfig(const KisDisplayConfig &config)
+{
+    if (!d->glInitialized) {
+        // Recreating the texture tiles without a current context leaves their
+        // size at zero, and the buffer storage asserts on a zero size.
+        d->pendingDisplayConfig = config;
+        return;
+    }
+
+    KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
+    d->renderer->setDisplayConfig(config);
+}
+
+void KisOpenGLChildWindowCanvas::finishResizingImage(qint32 w, qint32 h)
+{
+    if (!d->glInitialized) {
+        d->pendingFinishResize = QSize(w, h);
+        return;
+    }
+
+    KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
+    d->renderer->finishResizingImage(w, h);
+}
+
+KisUpdateInfoSP KisOpenGLChildWindowCanvas::startUpdateCanvasProjection(const QRect &rc)
+{
+    return d->renderer->startUpdateCanvasProjection(rc);
+}
+
+QRect KisOpenGLChildWindowCanvas::updateCanvasProjection(KisUpdateInfoSP info)
+{
+    // The vector overload holds the surface context lock around this texture
+    // upload.
+    return d->renderer->updateCanvasProjection(info);
+}
+
+QVector<QRect> KisOpenGLChildWindowCanvas::updateCanvasProjection(const QVector<KisUpdateInfoSP> &infoObjects)
+{
+    KisOpenGLContextSwitchLockSkipOnQt5 contextLock(d->surface->context(), d->surface);
+    return KisCanvasWidgetBase::updateCanvasProjection(infoObjects);
+}
+
+void KisOpenGLChildWindowCanvas::updateCanvasImage(const QRect &imageUpdateRect)
+{
+    d->canvasImageDirtyRect |= imageUpdateRect;
+    // x/y = the requested region. The count is the number of QWidget::update
+    // calls the canvas makes; a desktop path that issues more of them than
+    // the ANGLE path is a candidate for its extra CPU time.
+    KisLatencyProbe::mark("canvas_widget_update_request", imageUpdateRect.width(),
+                          imageUpdateRect.height(), 1);
+    addUpdateRect(imageUpdateRect);
+    scheduleFrame();
+}
+
+void KisOpenGLChildWindowCanvas::updateCanvasDecorations(const QRect &decoUpdateRect)
+{
+    KisLatencyProbe::mark("canvas_widget_update_request", decoUpdateRect.width(),
+                          decoUpdateRect.height(), 2);
+    addUpdateRect(decoUpdateRect);
+    scheduleFrame();
+}
+
+bool KisOpenGLChildWindowCanvas::callFocusNextPrevChild(bool next)
+{
+    return focusNextPrevChild(next);
+}
+
+KisOpenGLImageTexturesSP KisOpenGLChildWindowCanvas::openGLImageTextures() const
+{
+    return d->renderer->openGLImageTextures();
+}
+
+QWindow *KisOpenGLChildWindowCanvas::surfaceWindow() const
+{
+    return d->surface;
+}
+
+QVariant KisOpenGLChildWindowCanvas::inputMethodQuery(Qt::InputMethodQuery query) const
+{
+    return processInputMethodQuery(query);
+}
+
+void KisOpenGLChildWindowCanvas::inputMethodEvent(QInputMethodEvent *event)
+{
+    processInputMethodEvent(event);
+}
+
+void KisOpenGLChildWindowCanvas::focusInEvent(QFocusEvent *event)
+{
+    processFocusInEvent(event);
+}
+
+void KisOpenGLChildWindowCanvas::focusOutEvent(QFocusEvent *event)
+{
+    processFocusOutEvent(event);
+}
+
+void KisOpenGLChildWindowCanvas::hideEvent(QHideEvent *e)
+{
+    QWidget::hideEvent(e);
+    notifyDecorationsWindowMinimized(true);
+}
+
+void KisOpenGLChildWindowCanvas::showEvent(QShowEvent *e)
+{
+    QWidget::showEvent(e);
+    notifyDecorationsWindowMinimized(false);
+}
+
+KisOpenGLChildWindowCanvas::BitDepthMode KisOpenGLChildWindowCanvas::currentBitDepthMode() const
+{
+    return
+        d->textureFormat == GL_RGB10_A2 &&
+        d->surface->format().redBufferSize() == 10 &&
+        d->surface->format().greenBufferSize() == 10 &&
+        d->surface->format().blueBufferSize() == 10 ?
+            BitDepthMode::Depth10Bit :
+            BitDepthMode::Depth8Bit;
+}
+
+bool KisOpenGLChildWindowCanvas::drawsOnNativeSurface() const
+{
+    return true;
+}
+
+QString KisOpenGLChildWindowCanvas::currentBitDepthUserReport() const
+{
+    QString report;
+    QDebug str(&report);
+
+    str << "Texture Format: " << Qt::hex << Qt::showbase << d->textureFormat << Qt::reset;
+
+    switch (d->textureFormat) {
+        case GL_RGB10_A2:
+            str << " (" << "GL_RGB10_A2" << ")";
+            break;
+#ifdef GL_RGB10
+        case GL_RGB10:
+            str << " (" << "GL_RGB10" << ")";
+            break;
+#endif /* GL_RGB10 */
+#ifdef GL_RGB12
+        case GL_RGB12:
+            str << " (" << "GL_RGB12" << ")";
+            break;
+#endif /* GL_RGB12 */
+#ifdef GL_RGBA16
+        case GL_RGBA16:
+            str << " (" << "GL_RGBA16" << ")";
+            break;
+#endif /* GL_RGBA16 */
+#ifdef GL_RGB16
+        case GL_RGB16:
+            str << " (" << "GL_RGB16" << ")";
+            break;
+#endif /* GL_RGB16 */
+        case GL_RGBA16F:
+            str << " (" << "GL_RGBA16F" << ")";
+            break;
+        case GL_RGB8:
+            str << " (" << "GL_RGB8" << ")";
+            break;
+        case GL_RGBA8:
+            str << " (" << "GL_RGBA8" << ")";
+            break;
+        default:
+            str << " (" << "<unknown>" << ")";
+            break;
+    }
+    str << Qt::endl;
+
+    str << "FBO Buffer Size: "
+        << "R: " << d->surface->format().redBufferSize() << " "
+        << "G: " << d->surface->format().greenBufferSize() << " "
+        << "B: " << d->surface->format().blueBufferSize() << " "
+        << "A: " << d->surface->format().alphaBufferSize() << Qt::endl;
+
+    str << "Window Buffer Size: "
+        << "R: " << d->surface->format().redBufferSize() << " "
+        << "G: " << d->surface->format().greenBufferSize() << " "
+        << "B: " << d->surface->format().blueBufferSize() << " "
+        << "A: " << d->surface->format().alphaBufferSize() << Qt::endl;
+
+    str << "Global Buffer Size: "
+        << "R: " << QSurfaceFormat::defaultFormat().redBufferSize() << " "
+        << "G: " << QSurfaceFormat::defaultFormat().greenBufferSize() << " "
+        << "B: " << QSurfaceFormat::defaultFormat().blueBufferSize() << " "
+        << "A: " << QSurfaceFormat::defaultFormat().alphaBufferSize() << Qt::endl;
+
+    return report;
+}

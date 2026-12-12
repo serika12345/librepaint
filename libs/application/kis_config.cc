@@ -2382,6 +2382,58 @@ void KisConfig::setEnableBrushSpeedLogging(bool value) const
     m_cfg.writeEntry("enableBrushSpeedLogging", value);
 }
 
+bool KisConfig::useStrokePrediction(bool defaultValue) const
+{
+    // The prediction line is an experimental feature: it is off by default
+    // on every platform because a sudden stop shows an overshoot of up to the
+    // movement cap (CHARTER, prediction line, 2026-11-25).
+    if (defaultValue) return false;
+    return m_cfg.readEntry("useStrokePrediction", false);
+}
+
+void KisConfig::setUseStrokePrediction(bool value) const
+{
+    m_cfg.writeEntry("useStrokePrediction", value);
+}
+
+qreal KisConfig::strokePredictionHorizonMs(bool defaultValue) const
+{
+    // TODO(perf): The 50 ms horizon is a fixed value that stands in for the
+    // running input-to-display latency, which differs per platform, display
+    // path and load. Derive the horizon from the measured latency of each
+    // frame once the canvas presents through the OpenGL canvas presented
+    // outside Qt's composition (DECISIONS.md 2026-12-05) and that path
+    // reports when its frames reach the screen.
+    return (defaultValue ? 50.0 : m_cfg.readEntry("strokePredictionHorizonMs", 50.0));
+}
+
+qreal KisConfig::strokePredictionAnchorMs(bool defaultValue) const
+{
+    return (defaultValue ? 24.0 : m_cfg.readEntry("strokePredictionAnchorMs", 24.0));
+}
+
+qreal KisConfig::strokePredictionMaxMoveDiameters(bool defaultValue) const
+{
+    return (defaultValue ? 8.0 : m_cfg.readEntry("strokePredictionMaxMoveDiameters", 8.0));
+}
+
+qreal KisConfig::strokePredictionExpiryMs(bool defaultValue) const
+{
+    const qreal value = defaultValue ? 20.0
+                                     : m_cfg.readEntry("strokePredictionExpiryMs", 20.0);
+    return qBound(5.0, value, 100.0);
+}
+
+QString KisConfig::strokePredictionPredictor(bool defaultValue) const
+{
+    const QString value = defaultValue
+        ? QStringLiteral("kalman")
+        : m_cfg.readEntry("strokePredictionPredictor", "kalman");
+    return value == QStringLiteral("linear") || value == QStringLiteral("kalman-jerk")
+        ? value
+        : QStringLiteral("kalman");
+}
+
 void KisConfig::setDisableVectorOptimizations(bool value)
 {
     // use the old key name for compatibility

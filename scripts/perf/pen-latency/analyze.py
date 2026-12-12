@@ -570,25 +570,13 @@ class Run:
             result["l1_events"] = {
                 event: len(self.events.get(event, []))
                 for event in ("last_frame_completed_on_gpu", "qt_update_deferred",
-                              "qt_update_deferred_skipped", "canvas_busy_defer",
-                              "gpu_wait_begin", "gpu_wait_end")
+                              "qt_update_deferred_skipped", "canvas_busy_defer")
             }
             completed = self.events.get("last_frame_completed_on_gpu", [])
             if completed:
                 result["l1_last_frame_completed"] = {
                     "n": len(completed),
                     "completed": sum(1 for entry in completed if entry[3] == 1),
-                }
-            h2_states = self.events.get("l1_h2_state", [])
-            if h2_states:
-                wait_end = self.events.get("gpu_wait_end", [])
-                result["l1_h2"] = {
-                    "n": len(h2_states),
-                    "fence": sum(1 for entry in h2_states if int(entry[3]) & 2),
-                    "complete": sum(1 for entry in h2_states if int(entry[3]) & 4),
-                    "waited": sum(1 for entry in h2_states if int(entry[3]) & 8),
-                    "deferred": sum(1 for entry in h2_states if int(entry[3]) & 16),
-                    "wait_completed": sum(1 for entry in wait_end if int(entry[3]) == 1),
                 }
             h1 = l1_max_frame_latency(self.events)
             if h1:
@@ -662,19 +650,6 @@ class Run:
             times = self.times(event)
             gaps = [self.ms(b - a) for a, b in zip(times, times[1:]) if self.ms(b - a) < MAX_LINK_MS]
             stats["rate." + event + "_interval"] = gaps
-
-        # H2 (waiting for the display handoff): pair each recorded wait with
-        # the end marker that follows it, so the analysis shows how long the
-        # GUI thread actually blocked on the previous frame.
-        wait_begin = self.times("gpu_wait_begin")
-        wait_end = self.times("gpu_wait_end")
-        if wait_begin:
-            durations = []
-            for begin in wait_begin:
-                index = bisect.bisect_left(wait_end, begin)
-                if index < len(wait_end):
-                    durations.append(self.ms(wait_end[index] - begin))
-            stats["gpu_wait.duration"] = durations
 
         self.stroke_queue(stats)
 
@@ -980,10 +955,6 @@ def summarize_render_path(events):
         "texture_buffers_off": bool(flags & 4),
         "texture_buffers_on": bool(flags & 8),
     }
-    texture = events.get("l1_texture_buffers", [])
-    if texture:
-        result["texture_buffers"] = bool(texture[-1][1])
-        result["texture_buffers_switch"] = int(texture[-1][3]) - 1
     return result
 
 
@@ -996,9 +967,8 @@ def format_render_path(entry):
                        ("texture_buffers_off", "pbo-off"), ("texture_buffers_on", "pbo-on")):
         if entry.get(key):
             flags.append(label)
-    text = "renderer=%s swap_interval=%d texture_buffers=%s" % (
-        entry.get("renderer_name", "unknown"), entry.get("swap_interval", -1),
-        "unknown" if "texture_buffers" not in entry else ("pbo" if entry["texture_buffers"] else "direct"))
+    text = "renderer=%s swap_interval=%d" % (
+        entry.get("renderer_name", "unknown"), entry.get("swap_interval", -1))
     if flags:
         text += " flags{%s}" % ",".join(flags)
     return text
@@ -1248,17 +1218,6 @@ def format_l1_last_frame_completed(entry):
     return "completed=%d/%d (%.1f%%)" % (entry.get("completed", 0), n, 100.0 * entry.get("completed", 0) / n)
 
 
-def format_l1_h2(entry):
-    """H2 (waiting for the display handoff) decisions from the probe log."""
-    n = entry.get("n", 0)
-    if not n:
-        return "n=0"
-    return "n=%d fence=%d complete=%d waited=%d deferred=%d wait_done=%d" % (
-        n, entry.get("fence", 0), entry.get("complete", 0),
-        entry.get("waited", 0), entry.get("deferred", 0),
-        entry.get("wait_completed", 0))
-
-
 def format_l1_h1(entry):
     """Outcome of the H1 (frames queued ahead) D3D11 call from the probe log."""
     def flag(value):
@@ -1349,9 +1308,6 @@ def main(argv):
                 continue
             if key == "l1_h1":
                 print("   %-44s %s" % (key, format_l1_h1(stat)))
-                continue
-            if key == "l1_h2":
-                print("   %-44s %s" % (key, format_l1_h2(stat)))
                 continue
             if key == "contact.stroke_paint_to_dab_speed":
                 print("   %-44s %s" % (key, format_stroke_queue_by_speed(stat)))

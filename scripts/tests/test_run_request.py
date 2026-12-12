@@ -23,9 +23,9 @@ class RequestTest(unittest.TestCase):
     def test_environment_reaches_the_request(self):
         request = request_module.build_request(
             "LibrePaint", 1, "C:/LibrePaint.exe", name="T",
-            env={"LIBREPAINT_L1_SWAP_INTERVAL": "0", "LIBREPAINT_L1_WAIT_FOR_GPU": "1"})
+            env={"LIBREPAINT_L1_SWAP_INTERVAL": "0", "LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION": "1"})
         self.assertEqual(request["env"],
-                         {"LIBREPAINT_L1_SWAP_INTERVAL": "0", "LIBREPAINT_L1_WAIT_FOR_GPU": "1"})
+                         {"LIBREPAINT_L1_SWAP_INTERVAL": "0", "LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION": "1"})
 
     def test_without_environment_the_field_is_absent(self):
         request = request_module.build_request("LibrePaint", 1, "C:/LibrePaint.exe", name="T")

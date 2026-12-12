@@ -72,6 +72,13 @@ public: // KisAbstractCanvasWidget
     BitDepthMode currentBitDepthMode() const override;
     QString currentBitDepthUserReport() const override;
 
+    /**
+     * True when the canvas draws into a native surface of its own instead of
+     * the widget hierarchy. Components that cover the canvas use this to
+     * choose how they stay above it.
+     */
+    virtual bool drawsOnNativeSurface() const;
+
 protected:
     KisCanvas2 *canvas() const;
 

@@ -6,7 +6,9 @@
  */
 
 #include <KisLatencyProbe.h>
-#include <KisL1Switches.h>
+#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+#include "opengl/KisWaylandPresentationProbe.h"
+#endif
 #include "KisQStringListFwd.h"
 #include "KisWraparoundAxis.h"
 #include "kis_assert.h"
@@ -110,6 +112,9 @@ public:
     QRect canvasImageDirtyRect;
     KisOpenGLCanvasRenderer *renderer;
     QScopedPointer<KisOpenGLSync> glSyncObject;
+    // The fence of the frame before glSyncObject. isBusy() waits for this one,
+    // so one frame may still be on the GPU when the next one is painted.
+    QScopedPointer<KisOpenGLSync> previousGlSyncObject;
     KisRepaintDebugger repaintDbg;
 #ifdef Q_OS_IOS
     bool applicationActive {true};
@@ -154,7 +159,20 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     // The gap from paintgl_end to here is Qt's composition setup; the gap
     // from here to frame_swapped contains the platform swap (SwapBuffers on
     // desktop OpenGL, the ANGLE exchange).
-    connect(this, &QOpenGLWidget::aboutToCompose, this, [] { KisLatencyProbe::mark("canvas_about_to_compose"); });
+    // On Wayland the compose ends with the commit of the surface that shows the
+    // canvas: its own window when the canvas is native, otherwise the
+    // top-level window. The presentation feedback requested here belongs to
+    // that commit.
+    connect(this, &QOpenGLWidget::aboutToCompose, this, [this] {
+        KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, windowHandle() ? 1 : 0);
+#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+        // No canvas keeps a pacer on Wayland, so only the latency log needs
+        // the presented time.
+        if (KisLatencyProbe::enabled()) {
+            KisWaylandPresentationProbe::requestFeedback(windowHandle() ? windowHandle() : window()->windowHandle());
+        }
+#endif
+    });
 
     connect(d->renderer->openGLImageTextures().data(),
             SIGNAL(sigShowFloatingMessage(QString, int, bool)),
@@ -417,33 +435,6 @@ void KisOpenGLCanvas2::paintGL()
     }
 #endif
 
-    // H2 (waiting for the display handoff): finish the GPU work of the
-    // previous frame before starting the next one. The wait must come before
-    // the update-compression early return below. The frames whose previous
-    // GPU work is unfinished are exactly the frames that compression defers,
-    // and a wait placed after the early return is never reached from them.
-    // LIBREPAINT_L1_WAIT_FOR_GPU is for the L1 measurements only;
-    // KisL1Switches.h owns the removal condition.
-    if (KisL1Switches::waitForGpuBeforeNextFrame()) {
-        // l1_h2_state records the decision even when nothing is waited for:
-        // bit 1 = the switch is on, bit 2 = the previous frame's fence exists,
-        // bit 4 = the fence had already completed, bit 8 = the fence was
-        // waited for.
-        qint64 state = 1;
-        if (d->glSyncObject) {
-            state |= 2;
-            if (!d->glSyncObject->isSignaled()) {
-                state |= 8;
-                KisLatencyProbe::mark("gpu_wait_begin");
-                const bool completed = d->glSyncObject->waitForCompletion(100 * 1000 * 1000LL);
-                KisLatencyProbe::mark("gpu_wait_end", 0, 0, completed ? 1 : 0);
-            } else {
-                state |= 4;
-            }
-        }
-        KisLatencyProbe::mark("l1_h2_state", 0, 0, state);
-    }
-
     KisLatencyProbe::mark("paintgl_begin");
     struct ProbePaintEnd {
         ~ProbePaintEnd() { KisLatencyProbe::mark("paintgl_end"); }
@@ -482,6 +473,7 @@ void KisOpenGLCanvas2::paintGL()
     // commands in a frame, not just the OpenGL canvas itself. Putting it
     // outside of KisOpenGLRenderer allows the canvas widget to do extra
     // rendering, which a QtQuick2-based canvas will need.
+    d->previousGlSyncObject.reset(d->glSyncObject.take());
     d->glSyncObject.reset(new KisOpenGLSync());
 
     if (!OPENGL_SUCCESS) {
@@ -743,7 +735,12 @@ bool KisOpenGLCanvas2::isBusy() const
     }
 #endif
 
-    const bool isBusyStatus = d->glSyncObject && !d->glSyncObject->isSignaled();
+    // One frame may be in flight. Waiting for the newest fence deferred about
+    // 75 % of the stroke updates on GNOME Wayland by about 3 ms, because a
+    // stroke update usually arrives within 1.5 ms after the previous paint
+    // (Issue #108, 2026-12-02). The fence of the frame before still keeps the
+    // GPU queue from growing beyond two frames.
+    const bool isBusyStatus = d->previousGlSyncObject && !d->previousGlSyncObject->isSignaled();
     KisOpenglCanvasDebugger::instance()->notifySyncStatus(isBusyStatus);
     return isBusyStatus;
 }

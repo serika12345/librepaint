@@ -4,8 +4,8 @@
 
 Inputs:
 - a scenario file (scripts/perf/scenarios/*.json): trajectory, application
-  settings, number of runs, the rest between Windows runs, spread limit, and
-  the per-metric regression threshold in milliseconds;
+  settings, number of runs, the rest between Windows runs, and the
+  per-metric regression threshold in milliseconds;
 - a local hosts file (not tracked; see scripts/perf/hosts.example.json): how
   to reach every host and how to start every target there.
 
@@ -24,14 +24,16 @@ over all runs. A Windows target can set "presentmon": "off" to leave
 PresentMon out for a comparison, "env" to pass environment variables to the
 measured application (run-surface.ps1 records them in meta.txt), and
 "kritarc" to set root kritarc keys for one run (the file is restored after
-the run). A Windows target records the device state (surface_state.ps1) with
+the run). A Linux or macOS target can set "kritarc" as well; its keys are
+added to the scenario's kritarc for that target. A Windows target records the device state (surface_state.ps1) with
 "surface_state": "light" (the default: one Get-Counter call per five seconds,
 no per-second process list) or "on" (one WMI sample per second); only an
 explicit "off" records nothing. Before every run the runner waits, unless the
-target sets "surface_state_wait": "off", for the device's % Processor
-Performance to reach 75 % twice in a row (one Get-Counter read per five
-seconds, at most 120 s); a run whose reading stayed below 70 % during the
-measurement is marked and left out of the aggregation. A Windows target that
+target sets "surface_state_wait": "off", for the device's high-precision
+temperature to stay below 45 C for two samples in a row (one WMI read per
+five seconds, at most 900 s); a run whose % Processor Performance stayed
+below 70 % during the measurement is marked and left out of the
+aggregation. A Windows target that
 sets "thread_cpu": "on"
 has thread_cpu.ps1 sample the process and thread CPU counters; the table then
 shows the CPU time inside the injected input window. A target that sets
@@ -47,13 +49,45 @@ counted in the table.
 
 The group writes one line per event to the event log (build/perf/events.log,
 or --events): the start of the group and of every run, each result or failure,
-the early stop of a target that failed twice in a row for the same reason, and
-the exit code at the end (format: scripts/perf/events_log.py).
+the early stop of a target that failed twice in a row for the same reason, the
+settle of every window and the exit code at the end (format:
+scripts/perf/events_log.py). A target whose window counted fewer runs than the
+scenario's "runs" is reported on standard error as an anomaly, and the exit
+code is 4. A run that detected no ink, or fewer than half of the ink frames of
+the baseline run of its "before" target, measured a canvas that did not show
+the strokes; it is reported as an anomaly and the measurement stops with the
+exit code 3 (--analyze-only reports the same anomaly). A run whose recorded
+% Processor Performance stayed below 70 % is
+counted; when three such runs arrive in a row across targets, the group stops
+with an anomaly on standard error and the exit code 5. A run whose
+surface-state.csv recorded a during sample without AC power (Win32_Battery
+BatteryStatus other than 2) is left out of the aggregation; two such runs in a
+row stop the group with an anomaly on standard error and the exit code 6.
+
+The first "warmup_runs" successful runs of a target are measured but left out
+of the aggregation. The aggregation uses the last "runs" usable runs (the
+window) of every target. A target of the hosts file can set "before" to the
+name of another target of the same host: it is then the changed version and
+the named target the version before the change. The two alternate in every
+round, and the i-th counted run of each forms a pair. For every judgement
+unit the comparison is the 95 % Student t interval of the mean of the paired
+differences of the run medians (after minus before; every metric is lower is
+better). An interval wholly below zero is an improvement, wholly above zero a
+regression, and one that contains zero is inconclusive. While a unit of the
+pair is inconclusive, both targets get further runs up to "max_runs"; an
+interval that still contains zero there is reported as inconclusive. A
+target outside a pair gets no further runs after "runs". The spread of the
+run medians is reported and plays no part in the verdict. Every run records its
+canvas, frame size, scale and refresh rate (conditions), and the judge refuses
+a comparison whose conditions differ from the baseline by more than 2 %. A
+target of the hosts file can set "reference": true; the table then shows every
+target's median minus the reference target's median. --baseline-out writes a
+baseline JSON that carries only the keys the comparison reads.
 
 Usage:
   run.py --scenario scripts/perf/scenarios/pen-light.json --hosts build/perf/hosts.json \
          --label q1 --out build/perf/runs [--only windows,linux] [--baseline OLD.json] \
-         [--summary docs/perf/results/<file>.json]
+         [--summary docs/perf/results/<file>.json] [--baseline-out docs/perf/baselines/<file>.json]
   run.py --analyze-only RUN_ROOT ...   (re-analyze collected runs)
 """
 
@@ -81,16 +115,21 @@ import thread_cpu  # noqa: E402
 DEFAULT_EVENTS = os.path.join(ROOT, "build", "perf", "events.log")
 
 
-def kritarc_text(scenario):
+def kritarc_text(scenario, target=None):
     """Render the scenario's kritarc for the Linux and macOS runners.
 
     LibrePaint reads KisConfig and KisImageConfig from the empty group, which
     KConfig keeps before the first "[Group]" line; Krita does not read
     "General". The scenario names its runtime settings "General", so those
     keys are written as root keys and any other section follows as a group.
+    A target's "kritarc" keys (target_kritarc) are root keys too and replace
+    the scenario's keys of the same name, so that two targets of one host can
+    differ in one setting, such as the stroke prediction.
     """
     sections = scenario.get("kritarc", {})
-    general = sections.get("General", {})
+    general = dict(sections.get("General", {}))
+    if target is not None:
+        general.update(target_kritarc(target))
     lines = ["%s=%s" % (key, value) for key, value in general.items()]
     for section, values in sections.items():
         if section == "General":
@@ -108,6 +147,12 @@ def run_command(argv, env=None, cwd=None):
 
 
 FAILED_LINE = re.compile(r"^\s*failed:\s*(.*)$")
+
+# run-surface.ps1 reports this reason when %LOCALAPPDATA%\kritacrash.log
+# gained "Error occurred on" records during the run: the application crashed
+# without exiting, so the run's values cannot enter the aggregation.
+CRASH_LOG_FAILURE = "crash log grew during the run"
+CRASH_LOG_STOP_EXIT = 7
 
 
 def status_files(run_root, host, target, since=None):
@@ -190,57 +235,279 @@ def latest_run_dir(run_root, host, target, started):
     return newest
 
 
+def capture_offset(host, path):
+    """capture_offset_ms of the host, checked against the frame times of the run.
+
+    mutter_capture.py writes "frame_time": "presentation" when its frame times
+    already are the presentation times (DEVELOPMENT.md, performance
+    measurement); subtracting the 16 ms of older Linux hosts files would then
+    shorten every value.
+    """
+    offset = float(host.get("capture_offset_ms", 0.0))
+    meta = os.path.join(path, "capture-meta.json")
+    if offset and os.path.exists(meta):
+        with open(meta) as handle:
+            if json.load(handle).get("frame_time") == "presentation":
+                raise SystemExit("host %s: set capture_offset_ms to 0; the frame times of %s already are "
+                                 "presentation times" % (host.get("name"), path))
+    return offset
+
+
 def run_detail(run_root, host, target, started):
     """Return the state and medians of the run that just finished.
 
+    The state label is classified for Windows hosts only and is "-" elsewhere.
     A run without a capture (the application did not start) has no medians.
     """
     newest = latest_run_dir(run_root, host, target, started)
     if newest is None or not os.path.exists(os.path.join(newest, "capture.csv")):
         return "state=unknown hover=- ink=-"
     result = capture_analyze.analyze_run(newest)
-    offset = float(host.get("capture_offset_ms", 0.0))
+    offset = capture_offset(host, newest)
 
     def median(metric):
         value = (result.get(metric) or {}).get("p50")
         return "-" if value is None else "%.1f" % (value - offset)
 
-    state = (result.get("state") or {}).get("label", "unknown")
+    state = "-"
+    if host.get("kind") == "windows":
+        state = (result.get("state") or {}).get("label", "unknown")
     return "state=%s hover=%s ink=%s" % (
         state, median("hover.input_to_capture"), median("ink.input_to_capture"))
 
 
+def has_capture(path):
+    """Whether the run wrote the capture.csv that the analysis reads."""
+    return bool(path) and os.path.exists(os.path.join(path, "capture.csv"))
+
+
+def run_anomalies(path):
+    """Problems of a run's capture that stop the measurement.
+
+    A band whose captured stroke is far narrower than the injected one is
+    missing its ink. Dwell offsets that disagree mean something stayed on
+    screen ahead of the still pen, which moves the ink calibration. A run
+    without capture.csv has no analysis and no anomaly. The same analysis sets
+    the run's "excluded" note, so --analyze-only keeps the run out of the
+    aggregation instead of stopping the measurement.
+    """
+    if not has_capture(path):
+        return []
+    result = capture_analyze.analyze_run(path)
+    found = ["ink missing: %s" % band for band in result.get("ink_missing") or []]
+    if result.get("ink_calibration_disagrees"):
+        found.append("ink dwell offsets disagree: spread %.0f px over %d dwells" % (
+            result["calibration"]["ink"]["spread_px"], result["calibration"]["ink"]["n"]))
+    return found
+
+
+def ink_detections(run):
+    """The number of capture frames of one run that showed the injected ink.
+
+    A run whose canvas does not show the image, for example a checkerboard
+    instead of the white paper, records no ink frame for the stroke bands.
+    Such a run measures no pen path, so its latency must not be judged.
+    """
+    stat = (run.get("metrics") or {}).get("ink.input_to_capture") or {}
+    return number_or_none(stat.get("n")) or 0
+
+
+def ink_detection_anomalies(run, baseline_run):
+    """Return why a run's ink detection is too low to judge, or [].
+
+    A run without any ink detection, or with fewer than half of the ink frames
+    of the baseline run it is paired with, did not draw the strokes. The
+    baseline run is the counted run of the target's "before" target; a target
+    without one is only judged for the zero case.
+    """
+    detections = ink_detections(run)
+    if detections == 0:
+        return ["no ink detected in the capture"]
+    baseline = ink_detections(baseline_run) if baseline_run is not None else 0
+    if baseline and detections * 2 < baseline:
+        return ["ink detected in %d frames, less than half of the baseline run's %d" % (
+            detections, baseline)]
+    return []
+
+
+def comparison_runs(data):
+    """The runs that comparison_units pairs for one target.
+
+    summarize drops the warm-up runs first and then the runs that another
+    reason excluded or that ran at a low processor performance. The ink check
+    uses the same list, so a run that the comparison leaves out does not shift
+    the baseline of the runs that remain.
+    """
+    runs = data.get("runs") if isinstance(data.get("runs"), list) else []
+    return usable_runs({"runs": [run for run in runs if not run.get("warmup")]})
+
+
+def ink_anomalies(summary, hosts, scenario):
+    """Return (host, target, run name, message) of the runs with too little ink.
+
+    The baseline of an after target is its before target's run at the same
+    index of comparison_runs, which is the pairing of comparison_units. A
+    target without a "before" target is judged for the zero case only. A
+    scenario that does not measure ink has no such anomaly.
+    """
+    if "ink.input_to_capture" not in scenario["metrics"]:
+        return []
+    found = []
+    for host in hosts:
+        entry = (summary.get("hosts") or {}).get(host.get("name")) or {}
+        pairs = before_pairs(host)
+        counted = {target: comparison_runs(data)
+                   for target, data in (entry.get("targets") or {}).items()}
+        for target, before in pairs.items():
+            baseline = counted.get(before) or []
+            for index, run in enumerate(counted.get(target) or []):
+                for message in ink_detection_anomalies(
+                        run, baseline[index] if index < len(baseline) else None):
+                    found.append((host.get("name"), target, run.get("name", "?"), message))
+        for target, runs in counted.items():
+            if target in pairs:
+                continue
+            for run in runs:
+                for message in ink_detection_anomalies(run, None):
+                    found.append((host.get("name"), target, run.get("name", "?"), message))
+    return found
+
+
+def settle_settings(scenario):
+    """Return the scenario's (runs, warmup_runs, max_runs).
+
+    "warmup_runs" (default 0) counts the first successful runs of every target
+    that are measured but not aggregated. "max_runs" (default "runs") is the
+    most counted runs a target of a before and after pair may collect while
+    the pair's comparison is inconclusive.
+    """
+    runs = scenario.get("runs")
+    if not isinstance(runs, int) or isinstance(runs, bool) or runs < 1:
+        raise SystemExit("scenario: runs must be a positive integer")
+    warmup_runs = scenario.get("warmup_runs", 0)
+    if not isinstance(warmup_runs, int) or isinstance(warmup_runs, bool) or warmup_runs < 0:
+        raise SystemExit("scenario: warmup_runs must be a non-negative integer")
+    max_runs = scenario.get("max_runs", runs)
+    if not isinstance(max_runs, int) or isinstance(max_runs, bool) or max_runs < 1:
+        raise SystemExit("scenario: max_runs must be a positive integer")
+    if runs > max_runs:
+        raise SystemExit("scenario: max_runs (%d) is smaller than runs (%d)" % (max_runs, runs))
+    return runs, warmup_runs, max_runs
+
+
+def set_aside_unmeasured(run_root, hosts, measured):
+    """Move the run directories this invocation did not measure out of the host directories.
+
+    The collection copies the whole output directory of a host, so the
+    directories left by an interrupted earlier invocation arrive with the
+    first collected run. They would be counted as runs of this invocation.
+    They move to <run_root>/_unmeasured/<host>/, where summarize does not
+    look, and stay available for inspection. "measured" maps a host name to
+    the set of directory names this invocation measured. Returns the moved
+    directory names.
+    """
+    moved = []
+    for host in hosts:
+        out = os.path.join(run_root, host["name"])
+        if not os.path.isdir(out):
+            continue
+        prefixes = tuple(target["name"] + "-" for target in host["targets"])
+        for name in sorted(os.listdir(out)):
+            path = os.path.join(out, name)
+            if not os.path.isdir(path) or not name.startswith(prefixes) \
+                    or name in measured.get(host["name"], ()):
+                continue
+            aside = os.path.join(run_root, "_unmeasured", host["name"])
+            os.makedirs(aside, exist_ok=True)
+            os.rename(path, os.path.join(aside, name))
+            moved.append(name)
+    return moved
+
+
 def measure_runs(hosts, scenario, run_root, label, events=None):
-    """Run every target once per round and stop a target that keeps failing.
+    """Run every target and keep measuring until its window settles.
 
     A target whose run fails twice in a row for the same reason (the text
     after "failed: " of status.txt) skips its remaining rounds; the other
-    targets continue. A target gets another run while fewer than
-    scenario["runs"] of its runs are usable (no failure and no processor
-    performance below the limit) and it has not used twice that many runs.
-    A Windows target rests for the scenario's "rest_seconds" after every run
-    except the last one. Every start, result, early stop and rest is written
-    to the event log when one is given.
+    targets continue. The first "warmup_runs" successful runs of a target are
+    measured but not recorded. Every further successful run is recorded with
+    run_record and counted as summarize counts it, so a run whose processor
+    performance stayed below the limit or that measured another window is not
+    usable. A target gets another run while fewer than "runs" runs are
+    counted, or, for a target of a before and after pair, while fewer than
+    "max_runs" runs are counted and a unit of the pair's comparison is
+    inconclusive (comparison_units). A target
+    starts at most warmup_runs + 2 * max_runs runs, failures and warm-ups
+    included. After every run that leaves at least "runs" counted runs, a
+    settle event reports the window. A Windows target rests for the scenario's
+    "rest_seconds" after every run except the last one. Every start, result,
+    early stop, settle and rest is written to the event log when one is given.
+    A run whose recorded % Processor Performance stayed below 70 % is counted
+    across targets, and DEVICE_LOW_STOP_RUNS such runs in a row stop the group.
+
+    Run directories that this invocation did not measure (left by an
+    interrupted earlier one) are set aside before the function returns.
 
     Returns the names of the failed runs.
     """
     failures = []
+    measured = {host["name"]: set() for host in hosts}
     abandoned = set()
     previous_reason = {}
     rest_seconds = scenario.get("rest_seconds", 0)
-    started_runs = {(host["name"], target["name"]): 0
-                    for host in hosts for target in host["targets"]}
-    usable = {key: 0 for key in started_runs}
+    runs, warmup_runs, max_runs = settle_settings(scenario)
+    starts_limit = warmup_runs + 2 * max_runs
+    kinds = {(host["name"], target["name"]): host["kind"]
+             for host in hosts for target in host["targets"]}
+    before_of = {}
+    afters_of = {}
+    for host in hosts:
+        for after, before in before_pairs(host).items():
+            before_of[(host["name"], after)] = (host["name"], before)
+            afters_of.setdefault((host["name"], before), []).append((host["name"], after))
+    started_runs = {key: 0 for key in kinds}
+    successes = {key: 0 for key in kinds}
+    records = {key: [] for key in kinds}
+    low_streak = 0
+    battery_streak = 0
+
+    def counted(key):
+        """The target's usable records, as summarize counts them."""
+        return usable_runs({"runs": records[key]})
+
+    def window(key):
+        """The last "runs" counted records."""
+        return counted(key)[-runs:]
+
+    def comparison(key):
+        """The comparison units of an after target, or None for any other target."""
+        if key not in before_of:
+            return None
+        return comparison_units(counted(before_of[key]), counted(key), kinds[key], scenario)
+
+    def unstable(key):
+        """Whether a pair the target belongs to has an inconclusive comparison unit.
+
+        A target can be the after side of one pair and the before side of
+        others; every such pair counts.
+        """
+        afters = ([key] if key in before_of else []) + afters_of.get(key, [])
+        return any(inconclusive(comparison(after)) for after in afters)
 
     def needs_run(key):
-        return (key not in abandoned
-                and usable[key] < scenario["runs"]
-                and started_runs[key] < 2 * scenario["runs"])
+        if key in abandoned or started_runs[key] >= starts_limit:
+            return False
+        count = len(counted(key))
+        if count < runs:
+            return True
+        if count >= max_runs:
+            return False
+        return unstable(key)
 
     if events:
         events_log.write(events, "run-start", label, "-", "-",
                          "scenario %s, %d rounds, %d host(s)" % (
-                             scenario["name"], scenario["runs"], len(hosts)))
+                             scenario["name"], runs, len(hosts)))
     while True:
         pending = [key for key in started_runs if needs_run(key)]
         if not pending:
@@ -263,12 +530,73 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                 if status == 0:
                     previous_reason.pop(key, None)
                     path = latest_run_dir(run_root, host, target, started)
-                    state = surface_state(path) if path else {}
-                    if not device_performance_low({"surface_state": state}):
-                        usable[key] += 1
+                    if path:
+                        measured[host["name"]].add(os.path.basename(path))
+                    off_ac = battery_off_ac_anomalies(path) if path else []
+                    if off_ac:
+                        for anomaly in off_ac:
+                            print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
+                                  file=sys.stderr)
+                        battery_streak += 1
+                        if battery_streak >= BATTERY_OFF_AC_STOP_RUNS:
+                            raise SystemExit(6)
+                    else:
+                        battery_streak = 0
+                        successes[key] += 1
+                        anomalies = run_anomalies(path)
+                        if anomalies:
+                            for anomaly in anomalies:
+                                print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
+                                      file=sys.stderr)
+                            raise SystemExit(3)
+                        if path:
+                            record = run_record(path, host, scenario)
+                            record["start"] = number
+                            baseline_run = None
+                            will_be_counted = (
+                                successes[key] > warmup_runs
+                                and record.get("excluded") is None
+                                and not device_performance_low(record))
+                            if will_be_counted and before_of.get(key):
+                                baseline_runs = counted(before_of[key])
+                                index = len(counted(key))
+                                if index < len(baseline_runs):
+                                    baseline_run = baseline_runs[index]
+                            anomalies = (ink_detection_anomalies(record, baseline_run)
+                                         if has_capture(path)
+                                         and "ink.input_to_capture" in scenario["metrics"]
+                                         and record.get("excluded") is None else [])
+                            if anomalies:
+                                for anomaly in anomalies:
+                                    print("ANOMALY %s (%s %s)" % (anomaly, target["name"], path),
+                                          file=sys.stderr)
+                                raise SystemExit(3)
+                            if successes[key] > warmup_runs:
+                                records[key].append(record)
+                            low_streak = device_low_streak(low_streak, record)
+                            if low_streak >= DEVICE_LOW_STOP_RUNS:
+                                state = record.get("surface_state") or {}
+                                print("ANOMALY processor performance low in %d consecutive runs: "
+                                      "%s %s%%" % (
+                                          low_streak, target["name"],
+                                          state.get("during_min_processor_performance_pct")),
+                                      file=sys.stderr)
+                                raise SystemExit(5)
                     if events:
                         events_log.write(events, "target-done", label, target["name"], number,
                                          run_detail(run_root, host, target, started))
+                    if events and len(counted(key)) >= runs:
+                        capped = []
+                        if len(counted(key)) >= max_runs and unstable(key):
+                            capped.append("runs")
+                        if started_runs[key] >= starts_limit and (
+                                len(counted(key)) < runs
+                                or (len(counted(key)) < max_runs and unstable(key))):
+                            capped.append("starts")
+                        events_log.write(events, "settle", label, target["name"], number,
+                                         settle_line(window(key), len(counted(key)),
+                                                     kinds[key], scenario, comparison(key),
+                                                     unstable(key), capped))
                 else:
                     failures.append("%s/%s round %d" % (host["name"], target["name"], number))
                     line = status_last_line(run_root, host, target, started)
@@ -277,6 +605,12 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                         events_log.write(events, "target-failed", label, target["name"], number,
                                          line or "no status.txt")
                     if reason is not None and previous_reason.get(key) == reason:
+                        if reason == CRASH_LOG_FAILURE:
+                            # A crash that leaves the process alive repeats
+                            # while the application keeps drawing with a broken
+                            # state; stop the measurement instead of measuring
+                            # more values that cannot be compared.
+                            raise SystemExit(CRASH_LOG_STOP_EXIT)
                         abandoned.add(key)
                         if events:
                             events_log.write(events, "target-abandoned", label, target["name"], number,
@@ -292,6 +626,10 @@ def measure_runs(hosts, scenario, run_root, label, events=None):
                         events_log.write(events, "rest", label, target["name"], number,
                                          "rest_seconds=%s" % rest_seconds)
                     time.sleep(float(rest_seconds))
+    moved = set_aside_unmeasured(run_root, hosts, measured)
+    if moved:
+        print("set aside %d run directories that this invocation did not measure: %s"
+              % (len(moved), ", ".join(moved)), file=sys.stderr)
     return failures
 
 
@@ -319,17 +657,25 @@ def target_environment(target):
     return checked
 
 
+# Root kritarc keys every target gets unless it sets them. The Windows runner
+# edits the device's own kritarc, so a key left there by an earlier experiment
+# stays in effect: useStrokePrediction=true made the 2026-12-02 Windows runs
+# measure the prediction line, which CHARTER keeps off by default.
+DEFAULT_TARGET_KRITARC = {"useStrokePrediction": "false"}
+
+
 def target_kritarc(target):
     """Return the target's root kritarc keys after checking names and values.
 
     The keys are written to the empty group of kritarc, where LibrePaint reads
     the hidden useMaximumFrameLatencyOne switch. run-surface.ps1 backs the file
-    up before the run and restores it afterwards.
+    up before the run and restores it afterwards. DEFAULT_TARGET_KRITARC fills
+    the keys the target leaves out.
     """
     kritarc = target.get("kritarc", {})
     if not isinstance(kritarc, dict):
         raise SystemExit("target %s: kritarc must be an object" % target["name"])
-    checked = {}
+    checked = dict(DEFAULT_TARGET_KRITARC)
     for name, value in kritarc.items():
         if not KRITARC_KEY.match(name):
             raise SystemExit("target %s: invalid kritarc key: %s" % (target["name"], name))
@@ -401,6 +747,42 @@ def target_power(target):
     return mode
 
 
+def capture_dense_problems(hosts):
+    """Return why the hosts file would let a capture count the brush outline ring as ink.
+
+    The default capture threshold counts the outline ring of the brush as ink,
+    which shortens the ink latency (DEVELOPMENT.md, performance measurement;
+    the 2026-12-01 Linux values were recorded from a copied hosts file without
+    the setting). Every target that is not a reference target therefore sets
+    the threshold: "capture_dense" on Linux and macOS targets, the env entry
+    LIBREPAINT_CAPTURE_DENSE on Windows targets. A run that compares the ring
+    on purpose sets "capture_dense_off" to the reason instead.
+    """
+    problems = []
+    for host in hosts:
+        kind = host.get("kind")
+        for target in host.get("targets", []):
+            name = "%s/%s" % (host.get("name"), target.get("name"))
+            reason = target.get("capture_dense_off")
+            if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+                problems.append("%s: capture_dense_off must be the reason as a string" % name)
+                continue
+            if kind == "windows":
+                if target.get("capture_dense") is not None:
+                    problems.append("%s: Windows targets set the env entry LIBREPAINT_CAPTURE_DENSE "
+                                    "instead of capture_dense" % name)
+                    continue
+                dense = (target.get("env") or {}).get("LIBREPAINT_CAPTURE_DENSE")
+            else:
+                dense = target.get("capture_dense")
+            if dense is not None and reason is not None:
+                problems.append("%s: set either the capture threshold or capture_dense_off" % name)
+            elif dense is None and reason is None and target.get("reference") is not True:
+                problems.append("%s: set the capture threshold (%s) or capture_dense_off with the reason" % (
+                    name, "env LIBREPAINT_CAPTURE_DENSE" if kind == "windows" else "capture_dense"))
+    return problems
+
+
 def runner_for(host, target, scenario, run_root):
     """Return (argv, env, collect) to run one measurement of target on host."""
     trajectory = json.dumps(scenario["trajectory"])
@@ -421,8 +803,6 @@ def runner_for(host, target, scenario, run_root):
         return argv, env, None
     if kind in ("linux", "macos") and target.get("env"):
         raise SystemExit("target %s: env is supported only for Windows targets" % target["name"])
-    if kind in ("linux", "macos") and target.get("kritarc"):
-        raise SystemExit("target %s: kritarc is supported only for Windows targets" % target["name"])
     if kind in ("linux", "macos") and target.get("surface_state"):
         raise SystemExit("target %s: surface_state is supported only for Windows targets" % target["name"])
     if kind in ("linux", "macos") and target.get("surface_state_wait") is not None:
@@ -434,9 +814,13 @@ def runner_for(host, target, scenario, run_root):
     if kind == "linux":
         command = " ".join(shlex.quote(a) for a in target["command"])
         remote_out = host["remote_out"] + "/" + scenario["name"]
+        dense = "CAPTURE_DENSE=%d " % int(target["capture_dense"]) if target.get("capture_dense") else ""
+        if target.get("capture_memory"):
+            dense += "CAPTURE_MEMORY=%s " % shlex.quote(target["capture_memory"])
         script = (
-            "cd %s && TRAJECTORY_JSON=%s KRITARC=%s scripts/perf/pen-latency/run-linux.sh %s 1 %s %s -- %s"
-            % (shlex.quote(host["repo"]), shlex.quote(trajectory), shlex.quote(kritarc_text(scenario)),
+            ("cd %s && LATENCY_PROBE=%s " + dense + "TRAJECTORY_JSON=%s KRITARC=%s scripts/perf/pen-latency/run-linux.sh %s 1 %s %s -- %s")
+            % (shlex.quote(host["repo"]), "1" if target.get("probe") else "0", shlex.quote(trajectory),
+               shlex.quote(kritarc_text(scenario, target)),
                shlex.quote(target["name"]), shlex.quote(host["work"] + "/" + target["name"]),
                shlex.quote(remote_out), command)
         )
@@ -446,7 +830,9 @@ def runner_for(host, target, scenario, run_root):
         argv = [os.path.join(HERE, "pen-latency", "run-macos.sh"), target["name"], "1",
                 os.path.join(host["work"], target["name"]), out, "--"] + target["command"]
         env = {"MACOS_CAPTURE": host["capture_tool"], "TRAJECTORY_JSON": trajectory,
-               "KRITARC": kritarc_text(scenario)}
+               "KRITARC": kritarc_text(scenario, target), "LATENCY_PROBE": "1" if target.get("probe") else "0"}
+        if target.get("capture_dense"):
+            env["CAPTURE_DENSE"] = str(int(target["capture_dense"]))
         return argv, env, None
     raise SystemExit("unknown host kind: %s" % kind)
 
@@ -460,9 +846,26 @@ def target_of(run_name, targets):
 
 
 def shifted(stat, offset):
+    """Subtract the capture clock correction from a time statistic."""
     if not stat.get("n"):
         return stat
     return {key: (value - offset if key in ("p05", "p50", "p95") else value) for key, value in stat.items()}
+
+
+def metric_unit(metric):
+    """The unit of a metric's values: px for a distance, ms otherwise."""
+    return "px" if metric.endswith("_px") else "ms"
+
+
+def capture_metric(stat, metric, offset):
+    """Return a metric of one run, corrected when it is a time to the capture.
+
+    Only the input to capture times carry the capture clock; a distance such
+    as l2p.residual_px stays as analyzed.
+    """
+    if metric.endswith(".input_to_capture"):
+        return shifted(stat, offset)
+    return stat
 
 
 def presentmon_status(run):
@@ -498,10 +901,27 @@ def device_performance_low(run):
     return value is not None and 0 < value < DEVICE_MIN_PROCESSOR_PERFORMANCE_PCT
 
 
+# Three low runs in a row mean the device slowed down, not the version under
+# test. After the measuring Windows device restarted on 2026-11-21, "% Processor
+# Performance" reached 236 % while "% Performance Limit" showed 72 %, so that
+# value does not mark a slowdown and the earlier rule stopped every time. A
+# single "% Processor Performance" reading before a run also varied from 73 %
+# to 219 % in normal hours, so it cannot serve as the mark either. After the
+# slowdown from 11:30 on, every target's run in a row was left out of the
+# aggregation by device_performance_low. The caller stops on the streak.
+DEVICE_LOW_STOP_RUNS = 3
+
+
+def device_low_streak(previous, run):
+    """Count the runs in a row whose recorded processor performance was low."""
+    return previous + 1 if device_performance_low(run) else 0
+
+
 def usable_runs(data):
     """Runs of one target that took part in the measurement and can be aggregated."""
     return [run for run in data.get("runs", [])
-            if not run_excluded(run) and not device_performance_low(run)]
+            if not run_excluded(run) and not device_performance_low(run)
+            and not run_on_battery(run)]
 
 
 def metric_needs_presentmon(metric):
@@ -523,8 +943,8 @@ SURFACE_STATE_KEYS = {
     "surface_state_wait_mode": "wait_mode",
     "surface_state_wait": "wait",
     "surface_state_wait_seconds": "wait_seconds",
-    "surface_state_wait_min_pct": "wait_min_pct",
-    "surface_state_wait_last_pct": "wait_last_pct",
+    "surface_state_wait_first_c": "wait_first_c",
+    "surface_state_wait_last_c": "wait_last_c",
     "surface_state_before_max_temp_c": "before_max_temp_c",
     "surface_state_before_processor_performance_pct": "before_processor_performance_pct",
     "surface_state_before_total_cpu_pct": "before_total_cpu_pct",
@@ -579,6 +999,64 @@ def during_performance_readings(path):
             else:
                 readings.append(value)
     return readings, missing
+
+
+# Win32_Battery.BatteryStatus 2 means the system has access to AC. The runner
+# writes one surface-state.csv row per sample, so a during row with any other
+# value (including a failed read) leaves the run without a verified AC state.
+BATTERY_STATUS_ON_AC = "2"
+
+# Two runs in a row measured without AC power mean the device is on battery,
+# not the version under test. The group stops instead of measuring a state that
+# cannot be compared with the earlier sessions (2026-12-07).
+BATTERY_OFF_AC_STOP_RUNS = 2
+
+
+def battery_power(path):
+    """Return (during samples, off-AC samples, off-AC statuses) of one run.
+
+    None means the runner wrote no surface-state.csv (Linux, macOS, an older
+    runner or surface_state off), so the run is not judged by its power state.
+    """
+    csv_path = os.path.join(path, "surface-state.csv")
+    if not os.path.exists(csv_path):
+        return None
+    rows = []
+    with open(csv_path, encoding="utf-8", errors="replace") as handle:
+        reader = csv.DictReader(handle)
+        if "battery_status" not in (reader.fieldnames or []):
+            # An older runner wrote the file without the power columns; its
+            # runs stay usable because the state cannot be read from them.
+            return None
+        for row in reader:
+            if row.get("phase") == "during":
+                rows.append(row)
+    off_ac = [row for row in rows
+              if (row.get("battery_status") or "").strip() != BATTERY_STATUS_ON_AC]
+    statuses = sorted({(row.get("battery_status") or "").strip() or "unavailable"
+                       for row in off_ac})
+    return len(rows), len(off_ac), statuses
+
+
+def battery_off_ac_anomalies(path):
+    """Return why a run measured without AC power, or [].
+
+    The check reads the during rows of surface-state.csv. A run without that
+    file stays usable, as do runs whose every during sample reported AC.
+    """
+    recorded = battery_power(path)
+    if not recorded:
+        return []
+    total, off_ac, statuses = recorded
+    if not off_ac:
+        return []
+    return ["run measured without AC power: BatteryStatus %s in %d of %d samples" % (
+        ", ".join(statuses), off_ac, total)]
+
+
+def run_on_battery(run):
+    """Whether the run recorded a during sample without AC power."""
+    return (number_or_none(run.get("battery_off_ac_samples")) or 0) > 0
 
 
 def surface_state(path):
@@ -693,6 +1171,26 @@ def aggregate(runs, metrics):
     return aggregated
 
 
+def aggregate_all_input(runs):
+    """Median, P95, P99, samples and unmatched points of the all ink input metric.
+
+    The metric is not a judgement metric of a scenario, so the aggregation
+    carries it beside the scenario metrics to keep the summary readable.
+    """
+    entries = [run.get("all_input") for run in runs if (run.get("all_input") or {}).get("n")]
+    if not entries:
+        return None
+    medians = [entry["p50"] for entry in entries]
+    return {
+        "median": statistics.median(medians),
+        "p95": statistics.median([entry["p95"] for entry in entries]),
+        "p99": statistics.median([entry["p99"] for entry in entries]),
+        "samples": sum(entry["n"] for entry in entries),
+        "unmatched": sum(entry.get("unmatched", 0) for entry in entries),
+        "runs": len(entries),
+    }
+
+
 def aggregate_thread_cpu(runs):
     """Median of the per-run thread CPU values inside the input window."""
     entries = [run.get("thread_cpu") for run in runs if run.get("thread_cpu")]
@@ -744,8 +1242,347 @@ def aggregate_power(runs):
     return result
 
 
+CANVAS_FILES = ("canvas.json", "capture-meta.json")
+
+
+def canvas_conditions(path):
+    """Return the capture conditions of one run, or None when they were not recorded.
+
+    The writers record the canvas rectangle in captured pixels as
+    [left, top, width, height]: windows_capture.cpp and macos_capture.mm write
+    canvas.json with "frame" [width, height] and, on macOS, "scale" and
+    "refresh" (Windows writes "refresh" too); mutter_capture.py writes
+    capture-meta.json with "frame" and neither scale nor refresh. A missing or
+    unreadable file leaves the conditions unknown instead of guessing values.
+    """
+    for name in CANVAS_FILES:
+        file_path = os.path.join(path, name)
+        if not os.path.exists(file_path):
+            continue
+        try:
+            with open(file_path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            return None
+        canvas = data.get("canvas")
+        if not (isinstance(canvas, list) and len(canvas) == 4
+                and all(isinstance(value, (int, float)) for value in canvas)):
+            return None
+        width, height = canvas[2], canvas[3]
+        if not (width > 0 and height > 0):
+            return None
+        frame = data.get("frame")
+        return {
+            "canvas": [int(width), int(height)],
+            "frame": [int(value) for value in frame]
+            if isinstance(frame, list) and len(frame) == 2 else None,
+            "scale": number_or_none(data.get("scale")),
+            "refresh": number_or_none(data.get("refresh")),
+        }
+    return None
+
+
+def conditions_within(first, other):
+    """Whether two runs recorded the same canvas (2 %), scale and refresh (1 Hz)."""
+    if not first or not other:
+        return False
+    for index in (0, 1):
+        if abs(other["canvas"][index] - first["canvas"][index]) > 0.02 * first["canvas"][index]:
+            return False
+    for key in ("scale", "refresh"):
+        now, before = first.get(key), other.get(key)
+        if now is None or before is None:
+            if now is not before:
+                return False
+            continue
+        tolerance = 1.0 if key == "refresh" else 0.0
+        if abs(now - before) > tolerance:
+            return False
+    return True
+
+
+def conditions_differ(current, base):
+    """Whether a target's conditions differ from the baseline's by more than allowed."""
+    for index in (0, 1):
+        if abs(current["canvas"][index] - base["canvas"][index]) > 0.02 * base["canvas"][index]:
+            return True
+    for key, tolerance in (("scale", 0.0), ("refresh", 1.0)):
+        now, before = current.get(key), base.get(key)
+        if now is None or before is None:
+            continue
+        if abs(now - before) > tolerance:
+            return True
+    return False
+
+
+def target_conditions(window):
+    """Return the window's conditions, or None when no run recorded them.
+
+    "stable" is false when a run of the window recorded another canvas
+    (width or height beyond 2 %), scale or refresh (beyond 1 Hz), or none at
+    all.
+    """
+    recorded = [run.get("conditions") for run in window]
+    values = [value for value in recorded if value]
+    if not values:
+        return None
+    first = values[0]
+    stable = len(values) == len(recorded) and all(
+        conditions_within(first, value) for value in values)
+    return {"canvas": first["canvas"], "frame": first["frame"], "scale": first["scale"],
+            "refresh": first["refresh"], "stable": stable}
+
+
+def run_medians(runs, metric):
+    """The metric's per-run medians, leaving out runs without a value."""
+    values = []
+    for run in runs:
+        stat = (run.get("metrics") or {}).get(metric) or {}
+        if stat.get("n") and stat.get("p50") is not None:
+            values.append(stat["p50"])
+    return values
+
+
+# Two-sided 95 % quantiles of Student's t for 1 to 30 degrees of freedom.
+# Above 30 the value for 30 is used, which widens the interval slightly.
+T_975 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+         2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
+         2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042)
+
+
+def paired_interval(before, after):
+    """Return the 95 % t interval of the mean of after[i] - before[i], or None.
+
+    The i-th values of the two lists form a pair; values without a partner
+    are left out. Fewer than two pairs give None. The verdict is
+    "improvement" when the interval is wholly below zero, "regression" when
+    it is wholly above zero and "inconclusive" otherwise.
+    """
+    differences = [later - earlier for earlier, later in zip(before, after)]
+    count = len(differences)
+    if count < 2:
+        return None
+    mean = statistics.mean(differences)
+    quantile = T_975[min(count - 1, len(T_975)) - 1]
+    half = quantile * statistics.stdev(differences) / (count ** 0.5)
+    low, high = mean - half, mean + half
+    if high < 0:
+        verdict = "improvement"
+    elif low > 0:
+        verdict = "regression"
+    else:
+        verdict = "inconclusive"
+    return {"pairs": count, "mean": mean, "low": low, "high": high, "verdict": verdict}
+
+
+def before_pairs(host_config):
+    """Return {after target name: before target name} of one host.
+
+    A target names the version before its change with "before". The name
+    must be another target of the same host.
+    """
+    targets = host_config.get("targets", [])
+    names = {target["name"] for target in targets}
+    pairs = {}
+    for target in targets:
+        before = target.get("before")
+        if before is None:
+            continue
+        if before not in names or before == target["name"]:
+            raise SystemExit("hosts: target %s names an unknown before target %r" % (
+                target["name"], before))
+        pairs[target["name"]] = before
+    return pairs
+
+
+def comparison_units(before_runs, after_runs, host_kind, scenario):
+    """Return [(metric, None, paired_interval)] of an after target against its before target.
+
+    Each metric is one unit over all counted runs, including Windows hover
+    metrics: the pairs follow the alternating order of the runs, and a state
+    split would leave a unit without pairs when the two targets settle in
+    different hover states (the old 1.0.3 build runs only in the low state and
+    the current build only in the high state, 2026-11-26), which kept the
+    comparison inconclusive until max_runs.
+    """
+    return [(metric, None, paired_interval(run_medians(before_runs, metric),
+                                           run_medians(after_runs, metric)))
+            for metric in scenario["metrics"]]
+
+
+def inconclusive(units):
+    """Whether a comparison has a unit without an interval or with an inconclusive one."""
+    return any(interval is None or interval["verdict"] == "inconclusive"
+               for _, _, interval in units or [])
+
+
+def unit_name(metric, state):
+    """The judgement unit's full name, as it is recorded in settle.unsettled."""
+    return metric if state is None else "%s[%s]" % (metric, state)
+
+
+def settle_short_name(metric, state):
+    """The metric's family name, with the state for a Windows state group."""
+    base = metric.split(".", 1)[0]
+    return base if state is None else "%s[%s]" % (base, state)
+
+
+def settle_units(window, host_kind, scenario):
+    """Return [(metric, state, run medians)] for the window's judgement units.
+
+    Windows hover metrics are split by the run's state label, as judge splits
+    them; every other metric is one unit. A run without the metric's value
+    stays out of that unit's medians.
+    """
+    units = []
+    for metric in scenario["metrics"]:
+        groups = {}
+        if host_kind == "windows" and metric.startswith("hover."):
+            for run in window:
+                label = (run.get("state") or {}).get("label", "unknown")
+                groups.setdefault(label, []).append(run)
+        labels = sorted(label for label in groups if label in ("low", "high"))
+        if labels:
+            if "unknown" in groups:
+                labels.append("unknown")
+            for label in labels:
+                units.append((metric, label, run_medians(groups[label], metric)))
+        else:
+            units.append((metric, None, run_medians(window, metric)))
+    return units
+
+
+def settle_line(window, counted_runs, host_kind, scenario, comparison=None, unsettled=False,
+                capped=()):
+    """Return the detail of a settle event: the window's spreads, the comparison and the outcome.
+
+    The spreads are informational. "comparison" holds the units of an after
+    target (comparison_units) and is shown as mean[low,high] in milliseconds.
+    "unsettled" says whether the target's pair is still inconclusive.
+    """
+    units = settle_units(window, host_kind, scenario)
+    short = {}
+    for metric, state, _ in units:
+        name = settle_short_name(metric, state)
+        short[name] = short.get(name, 0) + 1
+    parts = []
+    if window:
+        parts.append("window=%s..%s" % (window[0].get("start", "?"), window[-1].get("start", "?")))
+    parts.append("counted=%d" % counted_runs)
+    for metric, state, values in units:
+        name = settle_short_name(metric, state)
+        if short[name] > 1:
+            name = unit_name(metric, state)
+        if len(values) < 2:
+            parts.append("%s=n/a" % name)
+            continue
+        center = statistics.median(values)
+        spread = (max(values) - min(values)) / center if center else None
+        parts.append("%s=%s" % (name, "n/a" if spread is None else "%.1f%%" % (100 * spread)))
+    for metric, state, interval in comparison or []:
+        name = "vs-before:%s" % unit_name(metric, state)
+        if interval is None:
+            parts.append("%s=n/a" % name)
+        else:
+            parts.append("%s=%+.1f[%+.1f,%+.1f]" % (
+                name, interval["mean"], interval["low"], interval["high"]))
+    parts.append("settled=%s" % ("no" if unsettled else "yes"))
+    parts.extend("capped=%s" % value for value in capped)
+    return " ".join(parts)
+
+
+def metric_groups(data, host_kind, metric, stat):
+    """Return [(state, group stat, runs)] of one metric, split for Windows hover."""
+    states = [state for state in data.get("states", {}) if state in ("low", "high")]
+    if host_kind == "windows" and metric.startswith("hover.") and states:
+        groups = [(state, data["states"][state]["metrics"].get(metric), data["states"][state]["runs"])
+                  for state in sorted(states)]
+        if "unknown" in data.get("states", {}):
+            groups.append(("unknown", data["states"]["unknown"]["metrics"].get(metric),
+                           data["states"]["unknown"]["runs"]))
+        return groups
+    return [(None, stat, stat.get("runs"))]
+
+
+def valid_runs(data):
+    """The runs the judgement counts: the window when the summary has one."""
+    runs = data.get("runs") if isinstance(data.get("runs"), list) else []
+    if any("in_window" in run for run in runs):
+        return [run for run in runs if run.get("in_window")]
+    return usable_runs(data)
+
+
+def states_of(host, window, scenario):
+    """The window's state groups; a target that is not a Windows target is not split."""
+    if host["kind"] != "windows":
+        return {}
+    groups = {}
+    for run in window:
+        groups.setdefault(run["state"].get("label", "unknown"), []).append(run)
+    states = {}
+    for state, state_runs in sorted(groups.items()):
+        states[state] = {
+            "runs": len(state_runs),
+            "presentmon": sum(1 for run in state_runs if presentmon_status(run) == "present"),
+            "presentmon_status": {
+                status: sum(1 for run in state_runs if presentmon_status(run) == status)
+                for status in ("present", "partial", "none")
+            },
+            "metrics": aggregate(state_runs, scenario["metrics"]),
+        }
+    return states
+
+
+def run_record(path, host, scenario):
+    """Return the record of one run: medians, state, device state and conditions.
+
+    summarize and measure_runs build their records with this function, so the
+    judgement during a measurement and after it sees the same values. A
+    successful run without capture.csv (the application started but the
+    capture did not finish) has no medians.
+    """
+    offset = capture_offset(host, path)
+    if os.path.exists(os.path.join(path, "capture.csv")):
+        result = capture_analyze.analyze_run(path)
+    else:
+        result = {}
+    battery = battery_power(path)
+    return {
+        "name": os.path.basename(path),
+        "metrics": {metric: capture_metric(result.get(metric, {"n": 0}), metric, offset)
+                    for metric in scenario["metrics"]},
+        "state": result.get("state", {"label": "unknown"}),
+        "presentmon": result.get("presentmon", {"present": False}),
+        "foreground": result.get("foreground", {}),
+        "foreground_inject": result.get("foreground_inject", {}),
+        "excluded": result.get("excluded"),
+        "surface_state": surface_state(path),
+        "battery_during_samples": battery[0] if battery else 0,
+        "battery_off_ac_samples": battery[1] if battery else 0,
+        "battery_off_ac_statuses": battery[2] if battery else [],
+        "thread_cpu": thread_cpu.summarize(path),
+        "power": power.summarize(path),
+        "power_state": power_state(path),
+        "speed_groups": result.get("ink.speed_groups", []),
+        "speed_change": result.get("ink.speed_change", []),
+        "all_input": capture_metric(result.get("ink.all_input_to_capture", {"n": 0}),
+                                    "ink.all_input_to_capture", offset),
+        "conditions": canvas_conditions(path),
+    }
+
+
 def summarize(run_root, hosts, scenario):
-    """Analyze every run directory and group run medians by host, target and state."""
+    """Analyze every run directory and group the window's medians by host, target and state.
+
+    The first "warmup_runs" runs of a target are kept in "runs" as warm-ups
+    and stay out of the aggregation and the run counts. The aggregation uses
+    the last "runs" usable runs (the window) of every target; "settle" reports
+    how many runs were counted, how large the window is and which judgement
+    units of an after target stayed inconclusive against its before target.
+    An after target also carries "comparison": the before target's name and
+    every unit's interval. Only a Windows target is split by state.
+    """
+    runs_needed, warmup_runs, _ = settle_settings(scenario)
     summary = {"scenario": scenario["name"], "hosts": {}}
     for host in hosts:
         host_dir = os.path.join(run_root, host["name"])
@@ -761,40 +1598,37 @@ def summarize(run_root, hosts, scenario):
             target = target_of(run_name, host["targets"])
             if target is None:
                 continue
-            result = capture_analyze.analyze_run(path)
             data = entry["targets"].setdefault(target, {"runs": []})
-            data["runs"].append({
-                "name": run_name,
-                "metrics": {metric: shifted(result.get(metric, {"n": 0}), offset) for metric in scenario["metrics"]},
-                "state": result.get("state", {"label": "unknown"}),
-                "presentmon": result.get("presentmon", {"present": False}),
-                "foreground": result.get("foreground", {}),
-                "foreground_inject": result.get("foreground_inject", {}),
-                "excluded": result.get("excluded"),
-                "surface_state": surface_state(path),
-                "thread_cpu": thread_cpu.summarize(path),
-                "power": power.summarize(path),
-                "power_state": power_state(path),
-                "speed_groups": result.get("ink.speed_groups", []),
-                "speed_change": result.get("ink.speed_change", []),
-            })
+            data["runs"].append(run_record(path, host, scenario))
+        counted_of = {}
         for target, data in entry["targets"].items():
-            valid = usable_runs(data)
-            data["excluded"] = sum(1 for run in data["runs"] if run_excluded(run))
+            warmup = data["runs"][:warmup_runs]
+            for index, run in enumerate(data["runs"]):
+                run["warmup"] = index < warmup_runs
+            measured = data["runs"][len(warmup):]
+            counted = usable_runs({"runs": measured})
+            counted_of[target] = counted
+            window = counted[-runs_needed:]
+            window_ids = {id(run) for run in window}
+            for run in data["runs"]:
+                run["in_window"] = id(run) in window_ids
+            data["excluded"] = sum(1 for run in measured if run_excluded(run))
             data["device_low"] = sum(
-                1 for run in data["runs"]
+                1 for run in measured
                 if not run_excluded(run) and device_performance_low(run))
+            data["battery_off_ac"] = sum(1 for run in measured if run_on_battery(run))
             data["device_readings_missing"] = sum(
-                1 for run in data["runs"]
+                1 for run in measured
                 if (number_or_none((run.get("surface_state") or {}).get("during_readings_missing")) or 0) > 0)
-            data["shifts"] = shift_notes(valid)
+            data["shifts"] = shift_notes(window)
             data["foreground_inject_lost"] = sum(
-                1 for run in valid if (run.get("foreground_inject") or {}).get("foreground") is False)
-            data["metrics"] = aggregate(valid, scenario["metrics"])
-            data["thread_cpu"] = aggregate_thread_cpu(valid)
-            data["power"] = aggregate_power(valid)
+                1 for run in window if (run.get("foreground_inject") or {}).get("foreground") is False)
+            data["metrics"] = aggregate(window, scenario["metrics"])
+            data["all_input"] = aggregate_all_input(window)
+            data["thread_cpu"] = aggregate_thread_cpu(window)
+            data["power"] = aggregate_power(window)
             data["presentmon"] = {
-                status: sum(1 for run in valid if presentmon_status(run) == status)
+                status: sum(1 for run in window if presentmon_status(run) == status)
                 for status in ("present", "partial", "none")
             }
             data["surface_state_modes"] = {
@@ -807,26 +1641,58 @@ def summarize(run_root, hosts, scenario):
                 key = (run.get("surface_state") or {}).get("wait") or "unrecorded"
                 waits[key] = waits.get(key, 0) + 1
             data["surface_state_waits"] = waits
-            groups = {}
-            for run in valid:
-                groups.setdefault(run["state"].get("label", "unknown"), []).append(run)
-            data["states"] = {}
-            for state, state_runs in sorted(groups.items()):
-                data["states"][state] = {
-                    "runs": len(state_runs),
-                    "presentmon": sum(1 for run in state_runs if presentmon_status(run) == "present"),
-                    "presentmon_status": {
-                        status: sum(1 for run in state_runs if presentmon_status(run) == status)
-                        for status in ("present", "partial", "none")
-                    },
-                    "metrics": aggregate(state_runs, scenario["metrics"]),
-                }
+            data["states"] = states_of(host, window, scenario)
+            data["conditions"] = target_conditions(window)
+            data["settle"] = {
+                "warmup_runs": len(warmup),
+                "counted_runs": len(counted),
+                "window_runs": len(window),
+                "unsettled": [],
+            }
+        for after, before in before_pairs(host).items():
+            data = entry["targets"].get(after)
+            if data is None:
+                continue
+            units = comparison_units(counted_of.get(before, []), counted_of[after],
+                                     host["kind"], scenario)
+            data["comparison"] = {"before": before, "units": [
+                dict({"metric": metric, "state": state}, **(interval or {"verdict": "inconclusive"}))
+                for metric, state, interval in units]}
+            data["settle"]["unsettled"] = [
+                unit_name(metric, state) for metric, state, interval in units
+                if interval is None or interval["verdict"] == "inconclusive"]
         summary["hosts"][host["name"]] = entry
     return summary
 
 
+def short_targets(summary, hosts, scenario):
+    """Return (host, target, window_runs, excluded, device_low) for short windows.
+
+    A target is short when its window counted fewer runs than the scenario's
+    "runs". A target or host missing from the summary counts as 0 runs.
+    """
+    runs = settle_settings(scenario)[0]
+    short = []
+    for host in hosts:
+        host_data = (summary.get("hosts") or {}).get(host["name"]) or {}
+        targets = host_data.get("targets") or {}
+        for target in host.get("targets", []):
+            data = targets.get(target["name"]) or {}
+            window_runs = (data.get("settle") or {}).get("window_runs") or 0
+            if window_runs < runs:
+                short.append((host["name"], target["name"], window_runs,
+                              data.get("excluded") or 0, data.get("device_low") or 0))
+    return short
+
+
+def baseline_target(baseline, host, target):
+    """Return the baseline's record of one target, or {}."""
+    host_data = (baseline or {}).get("hosts", {}).get(host, {})
+    return (host_data.get("targets", {}) or {}).get(target) or {}
+
+
 def baseline_metric(baseline, host, target, metric, state):
-    base = (baseline or {}).get("hosts", {}).get(host, {}).get("targets", {}).get(target, {})
+    base = baseline_target(baseline, host, target)
     if state is not None:
         state_data = base.get("states", {}).get(state)
         if not state_data:
@@ -838,22 +1704,16 @@ def baseline_metric(baseline, host, target, metric, state):
 def judge(summary, scenario, baseline=None):
     """Return rows of (host, target, metric, median, p95, spread, delta, verdict, notes, state)."""
     rows = []
-    limit = scenario.get("spread_limit", 0.05)
+    runs = settle_settings(scenario)[0]
     for host, entry in summary["hosts"].items():
+        kind = entry.get("kind")
         for target, data in entry["targets"].items():
-            valid = usable_runs(data) if isinstance(data.get("runs"), list) else []
-            states = [state for state in data.get("states", {}) if state in ("low", "high")]
+            valid = valid_runs(data)
+            base_target = baseline_target(baseline, host, target)
+            base_unsettled = (base_target.get("settle") or {}).get("unsettled") or []
+            conditions = data.get("conditions")
             for metric, stat in data.get("metrics", {}).items():
-                grouped = states if metric.startswith("hover.") else []
-                if grouped:
-                    groups = [(state, data["states"][state]["metrics"].get(metric), data["states"][state]["runs"])
-                              for state in sorted(grouped)]
-                    if "unknown" in data.get("states", {}):
-                        groups.append(("unknown", data["states"]["unknown"]["metrics"].get(metric),
-                                       data["states"]["unknown"]["runs"]))
-                else:
-                    groups = [(None, stat, stat["runs"])]
-                for state, group_stat, group_runs in groups:
+                for state, group_stat, group_runs in metric_groups(data, kind, metric, stat):
                     if not group_stat:
                         continue
                     notes, problems = [], []
@@ -862,11 +1722,25 @@ def judge(summary, scenario, baseline=None):
                             state, group_runs, len(valid) if valid else len(data["runs"])))
                         if group_stat["runs"] < 2:
                             problems.append("only %d run in state" % group_stat["runs"])
-                    if group_stat["spread"] is not None and group_stat["spread"] >= limit:
-                        problems.append("spread %.1f%% >= %.0f%%" % (100 * group_stat["spread"], 100 * limit))
+                    compared = data.get("comparison") or {}
+                    for unit in compared.get("units", []):
+                        if unit["metric"] != metric or unit["state"] not in (None, state):
+                            continue
+                        if "mean" not in unit:
+                            notes.append("vs %s: too few pairs" % compared["before"])
+                            continue
+                        text = "vs %s %+.1f %s [%+.1f, %+.1f] over %d pairs" % (
+                            compared["before"], unit["mean"], metric_unit(metric),
+                            unit["low"], unit["high"], unit["pairs"])
+                        if unit["verdict"] == "regression":
+                            problems.append("regression " + text)
+                        elif unit["verdict"] == "improvement":
+                            notes.append("improvement " + text)
+                        else:
+                            notes.append("not shown " + text)
                     total_runs = len(valid) if valid else stat["runs"]
-                    if total_runs < scenario["runs"]:
-                        problems.append("%d of %d runs" % (total_runs, scenario["runs"]))
+                    if total_runs < runs:
+                        problems.append("%d of %d runs" % (total_runs, runs))
                     if data.get("excluded"):
                         notes.append("%d run(s) left out: app not foreground or not presenting" % data["excluded"])
                     if data.get("device_low"):
@@ -882,16 +1756,31 @@ def judge(summary, scenario, baseline=None):
                     partial = sum(1 for run in valid if presentmon_status(run) == "partial")
                     if metric_needs_presentmon(metric) and partial:
                         notes.append("%d partial PresentMon run(s) left out" % partial)
+                    if unit_name(metric, state) in base_unsettled:
+                        notes.append("baseline unsettled")
+                    differ = False
+                    if baseline is not None:
+                        base_conditions = base_target.get("conditions")
+                        if base_conditions and conditions:
+                            if conditions_differ(conditions, base_conditions):
+                                problems.append("conditions differ from baseline: canvas %dx%d vs baseline %dx%d" % (
+                                    conditions["canvas"][0], conditions["canvas"][1],
+                                    base_conditions["canvas"][0], base_conditions["canvas"][1]))
+                                differ = True
+                        else:
+                            notes.append("conditions unknown")
+                    if conditions and conditions.get("stable") is False:
+                        notes.append("conditions vary inside the window")
                     base_stat = baseline_metric(baseline, host, target, metric, state)
                     delta = None
-                    if base_stat:
+                    if base_stat and not differ:
                         delta = group_stat["median"] - base_stat["median"]
                         threshold = scenario["metrics"][metric]["regression_ms"]
                         if delta > threshold:
                             problems.append("regression +%.1f ms" % delta)
                         elif delta < -threshold:
                             notes.append("improvement %.1f ms" % delta)
-                    elif baseline is not None and state is not None:
+                    elif base_stat is None and baseline is not None and state is not None:
                         notes.append("baseline has no %s state" % state)
                     verdict = "check" if problems else "ok"
                     rows.append((host, target, metric, group_stat["median"], group_stat["p95"], group_stat["spread"],
@@ -899,14 +1788,138 @@ def judge(summary, scenario, baseline=None):
     return rows
 
 
-def table(rows):
-    lines = ["| host | target | metric | state | median ms | P95 ms | spread | vs baseline | verdict | notes |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+def table(rows, extra=None):
+    columns = ["host", "target", "metric", "state", "median ms", "P95 ms", "spread", "vs baseline"]
+    if extra is not None:
+        columns.append("minus reference")
+    columns.extend(["verdict", "notes"])
+    lines = ["| " + " | ".join(columns) + " |",
+             "| " + " | ".join("---" for _ in columns) + " |"]
     for host, target, metric, median, p95, spread, delta, verdict, notes, state in rows:
-        lines.append("| %s | %s | %s | %s | %.1f | %.1f | %s | %s | %s | %s |" % (
-            host, target, metric, state or "-", median, p95, "-" if spread is None else "%.1f%%" % (100 * spread),
-            "-" if delta is None else "%+.1f" % delta, verdict, notes))
+        cells = [host, target, metric, state or "-", "%.1f" % median, "%.1f" % p95,
+                 "-" if spread is None else "%.1f%%" % (100 * spread),
+                 "-" if delta is None else "%+.1f" % delta]
+        if extra is not None:
+            cells.append(extra.get((host, target, metric, state), "-"))
+        cells.extend([verdict, notes])
+        lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
+
+
+def reference_pairs(host_config):
+    """Return {target name: reference target name} of one host.
+
+    A target names its reference with "against". Without it, the host's only
+    reference target ("reference": true) is the target's reference; a host
+    with several reference targets leaves a target that does not say which
+    one without a reference. Reference targets have no reference.
+    """
+    targets = host_config.get("targets", [])
+    references = [target["name"] for target in targets if target.get("reference") is True]
+    pairs = {}
+    for target in targets:
+        if target.get("reference") is True:
+            continue
+        against = target.get("against")
+        if against is not None:
+            if against in references:
+                pairs[target["name"]] = against
+        elif len(references) == 1:
+            pairs[target["name"]] = references[0]
+    return pairs
+
+
+def reference_columns(summary, baseline, hosts):
+    """Return the target-minus-reference cell of every judged row.
+
+    The reference of a target is given by reference_pairs; the baseline side
+    uses the targets of the same names. The value is the target's median
+    minus the reference's median of the same metric (the metrics aggregate),
+    in milliseconds, with a sign. When the baseline has both medians, the
+    baseline difference follows in parentheses. Reference targets and
+    targets without a reference have no cell.
+    """
+    pairs_of = {host["name"]: reference_pairs(host) for host in hosts or []}
+    cells = {}
+    for host, entry in summary.get("hosts", {}).items():
+        pairs = pairs_of.get(host, {})
+        for target, data in (entry.get("targets") or {}).items():
+            reference = pairs.get(target)
+            if reference is None:
+                continue
+            reference_data = (entry.get("targets") or {}).get(reference) or {}
+            for metric, stat in (data.get("metrics") or {}).items():
+                reference_stat = (reference_data.get("metrics") or {}).get(metric)
+                if not reference_stat:
+                    continue
+                difference = stat["median"] - reference_stat["median"]
+                base_target = baseline_metric(baseline, host, target, metric, None)
+                base_reference = baseline_metric(baseline, host, reference, metric, None)
+                if base_target and base_reference:
+                    value = "%+.1f (base %+.1f)" % (
+                        difference, base_target["median"] - base_reference["median"])
+                else:
+                    value = "%+.1f" % difference
+                for state, group_stat, _ in metric_groups(data, entry.get("kind"), metric, stat):
+                    if group_stat:
+                        cells[(host, target, metric, state)] = value
+    return cells
+
+
+BASELINE_FORMAT = 1
+
+
+def baseline_document(summary, hosts, scenario):
+    """Return the baseline document of a summary: only the keys the comparison reads.
+
+    The document carries no run names, paths, ssh names, environment variables
+    or tool locations, so it can be kept in the repository.
+    """
+    runs, warmup_runs, max_runs = settle_settings(scenario)
+    reference_names = {}
+    for host in hosts or []:
+        reference_names[host["name"]] = {
+            target["name"]: bool(target.get("reference")) for target in host.get("targets", [])}
+
+    def stats(metrics):
+        return {metric: {key: stat.get(key) for key in ("median", "p95", "spread", "runs")}
+                for metric, stat in (metrics or {}).items()}
+
+    document = {
+        "format": BASELINE_FORMAT,
+        "label": summary.get("label"),
+        "date": summary.get("date"),
+        "commit": summary.get("commit"),
+        "scenario": summary.get("scenario"),
+        "settings": {"runs": runs, "warmup_runs": warmup_runs, "max_runs": max_runs},
+        "hosts": {},
+    }
+    for host, entry in summary.get("hosts", {}).items():
+        targets = {}
+        for target, data in (entry.get("targets") or {}).items():
+            window = [run for run in data.get("runs", []) if run.get("in_window")]
+            medians = {}
+            for metric in data.get("metrics") or {}:
+                values = run_medians(window, metric)
+                if values:
+                    medians[metric] = values
+            targets[target] = {
+                "reference": reference_names.get(host, {}).get(target, False),
+                "metrics": stats(data.get("metrics")),
+                "states": {state: {"runs": state_data.get("runs"),
+                                   "metrics": stats(state_data.get("metrics"))}
+                           for state, state_data in (data.get("states") or {}).items()},
+                "run_medians": medians,
+                "conditions": data.get("conditions"),
+                "settle": data.get("settle"),
+            }
+        document["hosts"][host] = {
+            "kind": entry.get("kind"),
+            "system": entry.get("system"),
+            "capture_offset_ms": entry.get("capture_offset_ms"),
+            "targets": targets,
+        }
+    return document
 
 
 def speed_table(runs):
@@ -967,6 +1980,8 @@ def main(argv):
     parser.add_argument("--only", help="comma-separated host names")
     parser.add_argument("--baseline", help="summary JSON to compare with")
     parser.add_argument("--summary", help="where to write the summary JSON")
+    parser.add_argument("--baseline-out", metavar="PATH",
+                        help="write the allowlisted baseline JSON here")
     parser.add_argument("--analyze-only", metavar="RUN_ROOT", help="analyze collected runs without measuring")
     parser.add_argument("--events", default=DEFAULT_EVENTS,
                         help="event log the auditor follows (default: build/perf/events.log)")
@@ -982,6 +1997,9 @@ def main(argv):
     else:
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         run_root = os.path.join(args.out, "%s-%s-%s" % (scenario["name"], args.label, stamp))
+        problems = capture_dense_problems(hosts)
+        if problems:
+            raise SystemExit("hosts: " + "; ".join(problems))
         failures = measure_runs(hosts, scenario, run_root, args.label, events)
         if failures:
             print("failed runs: " + ", ".join(failures), file=sys.stderr)
@@ -993,13 +2011,13 @@ def main(argv):
                                        capture_output=True, text=True).stdout.strip()
     baseline = json.load(open(args.baseline)) if args.baseline else None
     verdict_rows = judge(summary, scenario, baseline)
-    print(table(verdict_rows))
+    print(table(verdict_rows, reference_columns(summary, baseline, hosts) or None))
     present_lines = []
     for host, entry in summary["hosts"].items():
         if entry.get("kind") != "windows":
             continue
         for target, data in entry["targets"].items():
-            valid = usable_runs(data)
+            valid = valid_runs(data)
             counts = data.get("presentmon") or {
                 "present": sum(1 for run in valid if presentmon_status(run) == "present"),
                 "partial": sum(1 for run in valid if presentmon_status(run) == "partial"),
@@ -1075,7 +2093,7 @@ def main(argv):
     speed_lines = []
     for host, entry in summary["hosts"].items():
         for target, data in entry["targets"].items():
-            valid = usable_runs(data) if isinstance(data.get("runs"), list) else []
+            valid = valid_runs(data)
             speed_rows = speed_table(valid)
             if speed_rows:
                 speed_lines.append("   %s/%s (speed px/ms, runs, median ms, P95 ms, spread, tip px)" % (
@@ -1090,6 +2108,19 @@ def main(argv):
     if speed_lines:
         print("== ink speed groups")
         print("\n".join(speed_lines))
+    all_input_lines = []
+    for host, entry in summary["hosts"].items():
+        for target, data in entry["targets"].items():
+            stat = data.get("all_input")
+            if not stat:
+                continue
+            all_input_lines.append(
+                "   %s/%s: median %.1f ms, P95 %.1f ms, P99 %.1f ms, %d samples, %d unmatched, %d run(s)" % (
+                    host, target, stat["median"], stat["p95"], stat["p99"],
+                    stat["samples"], stat["unmatched"], stat["runs"]))
+    if all_input_lines:
+        print("== all ink inputs to capture")
+        print("\n".join(all_input_lines))
     thread_lines = []
     for host, entry in summary["hosts"].items():
         for target, data in entry["targets"].items():
@@ -1137,7 +2168,25 @@ def main(argv):
     with open(destination, "w") as handle:
         json.dump(summary, handle, indent=2, sort_keys=True)
     print("summary: " + destination)
+    if args.baseline_out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.baseline_out)), exist_ok=True)
+        with open(args.baseline_out, "w") as handle:
+            json.dump(baseline_document(summary, hosts, scenario), handle, indent=2, sort_keys=True)
+        print("baseline: " + args.baseline_out)
     status = 1 if any(row[7] != "ok" for row in verdict_rows) else 0
+    runs_needed = settle_settings(scenario)[0]
+    short = short_targets(summary, hosts, scenario)
+    for host, target, window_runs, excluded, device_low in short:
+        print("ANOMALY too few counted runs: %s/%s %d of %d (excluded %d, processor performance low %d)"
+              % (host, target, window_runs, runs_needed, excluded, device_low),
+              file=sys.stderr)
+    if short:
+        status = 4
+    ink_found = ink_anomalies(summary, hosts, scenario)
+    for host, target, run, message in ink_found:
+        print("ANOMALY %s (%s/%s %s)" % (message, host, target, run), file=sys.stderr)
+    if ink_found and status < 3:
+        status = 3
     if events:
         events_log.write(events, "run-done", args.label, "-", "-", str(status))
     return status

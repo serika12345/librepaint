@@ -44,6 +44,7 @@
 #include <KoResourcePaths.h>
 #include <application/kis_config.h>
 #include <kis_debug.h>
+#include <KisQpaPlatformChoice.h>
 #include <kis_image_config.h>
 #include <kritaversion.h>
 #include <opengl/kis_opengl.h>
@@ -58,6 +59,7 @@
 
 #ifdef Q_OS_WIN
 #include "KisWindowsPointerEventFilter.h"
+#include "KisWindowsPointerTimes.h"
 #include "wintab/KisWintabPacketPeeker.h"
 #include <dialogs/KisDlgCustomTabletResolution.h>
 #endif
@@ -76,6 +78,7 @@
 #include "KisIOSLifecycleHandler.h"
 #include "KisIOSMemoryWarningHandler.h"
 #include "KisIOSPencilInteraction.h"
+#include "KisIOSPredictedTouches.h"
 #endif
 
 #ifdef Q_OS_ANDROID
@@ -479,7 +482,8 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
 
 #if defined HAVE_X11
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
-        qputenv("QT_QPA_PLATFORM", "xcb");
+        qputenv("QT_QPA_PLATFORM", kisDefaultQpaPlatform(qgetenv("XDG_SESSION_TYPE"),
+                                                         qgetenv("WAYLAND_DISPLAY")));
     }
 #elif defined Q_OS_WIN
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
@@ -1167,11 +1171,24 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     QWindow *window = mainWindow ? mainWindow->windowHandle() : nullptr;
     void *nativeView = window ? reinterpret_cast<void *>(window->winId()) : nullptr;
     installKisIOSPencilInteraction(nativeView, handleKisIOSPencilTap);
+    installKisIOSPredictedTouches(nativeView);
 #endif
 
     KisLatencyProbe::installNativeFilter(&app);
 
 #ifdef Q_OS_WIN
+    // msg.time only moves with the system timer, so Qt gives several samples
+    // of a fast pen the same time. The pointer samples keep the per-sample
+    // performance count for the tablet events.
+    {
+        LARGE_INTEGER frequency;
+        if (::QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0) {
+            auto *pointerTimes = new KisWindowsPointerTimes;
+            pointerTimes->setFrequency(quint64(frequency.QuadPart));
+            KisWindowsPointerTimes::install(pointerTimes);
+        }
+    }
+
     // The window frame and the Windows Ink press-and-hold gesture never reach
     // Qt as events. Q4 stage 3 (c41d66281e and 33a49f25d1) keeps the canvas
     // Enter/Leave, the cursor and the long press working with official Qt.

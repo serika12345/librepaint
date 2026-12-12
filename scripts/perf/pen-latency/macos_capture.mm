@@ -48,6 +48,8 @@ struct Sample { double t; std::string phase, band; double x, y; int pressed; };
 @property(nonatomic) NSMutableString *rows;
 @end
 
+static void savePng(CVPixelBufferRef pixels, NSString *path);
+
 @implementation Output
 - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
     if (type != SCStreamOutputTypeScreen) return;
@@ -86,11 +88,22 @@ struct Sample { double t; std::string phase, band; double x, y; int pressed; };
                 if (columns[i] > 0) { if (xmin < 0) xmin = b.x0 + i; xmax = b.x0 + i; }
                 if (columns[i] >= self.dense) { if (dxmin < 0) dxmin = b.x0 + i; dxmax = b.x0 + i; }
             }
+            // dense_gap: the widest run of non-dense columns between the first and
+            // the last dense column. A hole between a displayed line and a
+            // predicted line shows up here; dense_xmax alone extends over it.
+            int gap = 0;
+            if (dxmin >= 0) {
+                int run = 0;
+                for (int i = dxmin - b.x0; i <= dxmax - b.x0; ++i) {
+                    if (columns[i] < self.dense) { if (++run > gap) gap = run; } else { run = 0; }
+                }
+            }
             if (xmin < 0) {
-                [self.rows appendFormat:@"%llu,%llu,%s,,,,,,\n", frameNs, arrival, b.name.c_str()];
+                [self.rows appendFormat:@"%llu,%llu,%s,,,,,,,\n", frameNs, arrival, b.name.c_str()];
             } else {
                 NSString *dense = dxmin < 0 ? @"," : [NSString stringWithFormat:@"%d,%d", dxmin, dxmax];
-                [self.rows appendFormat:@"%llu,%llu,%s,%d,%d,%@,%d,%d\n", frameNs, arrival, b.name.c_str(), xmin, xmax, dense, ymin, ymax];
+                NSString *gapText = dxmin < 0 ? @"" : [NSString stringWithFormat:@"%d", gap];
+                [self.rows appendFormat:@"%llu,%llu,%s,%d,%d,%@,%d,%d,%@\n", frameNs, arrival, b.name.c_str(), xmin, xmax, dense, ymin, ymax, gapText];
             }
         }
         CVPixelBufferUnlockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
@@ -283,12 +296,17 @@ int main(int argc, const char **argv) {
         config.height = pixelHeight;
         config.pixelFormat = kCVPixelFormatType_32BGRA;
         config.showsCursor = NO;
-        config.minimumFrameInterval = CMTimeMake(1, 240);
+        // MACOS_CAPTURE_MAX_FPS (default 240) bounds the frame rate. A change
+        // that follows the previous delivered frame by less than the interval
+        // can be left undelivered until the next change, which hides the last
+        // frame of a stroke that a canvas presents without display sync.
+        const char *maxFps = getenv("MACOS_CAPTURE_MAX_FPS");
+        config.minimumFrameInterval = CMTimeMake(1, maxFps ? atoi(maxFps) : 240);
         config.queueDepth = 6;
 
         Output *output = [[Output alloc] init];
         output.firstFrame = dispatch_semaphore_create(0);
-        output.rows = [NSMutableString stringWithString:@"frame_ns,arrival_ns,band,xmin,xmax,dense_xmin,dense_xmax,ymin,ymax\n"];
+        output.rows = [NSMutableString stringWithString:@"frame_ns,arrival_ns,band,xmin,xmax,dense_xmin,dense_xmax,ymin,ymax,dense_gap\n"];
         output.dark = dark; output.dense = dense;
         SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:nil];
         dispatch_queue_t queue = dispatch_queue_create("capture", DISPATCH_QUEUE_SERIAL);

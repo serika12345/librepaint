@@ -154,9 +154,8 @@ LibrePaint の現在のコードにも ANGLE の既知の問題がある。ANGLE
 
 ### 2.4 他の Windows のペイントソフトの描画方式
 
-Clip Studio Paint は Windows の動作要件に OpenGL 3.3 対応の GPU を挙げている。ANGLE や
-Direct3D への変換を要件にしていない
-（https://www.clipstudio.net/en/dl/system/）。
+主要な商用のペイントソフト 1 本は、Windows の動作要件に OpenGL 3.3 対応の GPU を挙げている。ANGLE や
+Direct3D への変換を要件にしていない（公式のシステム要件の文書で確認した。個別の名称と出典は記載しない）。
 
 Paint.NET 5.1 は Direct2D と DXGI Flip Model、Async Present を使い、入力の遅れを
 大きく減らしたと公式ブログに書いている。GPU の効果と調整は Direct2D の効果グラフで
@@ -328,13 +327,15 @@ L2 で desktop を既定にする判断は、次の条件をすべて満たす�
 5. タブレットの入力が ANGLE のときと同じであることを確認する。Wintab と Windows Ink の
    押下、ホバー、Enter と Leave、タッチを、同じ合成入力と実機のペンで比べる。
 6. CPU と電力が ANGLE の H1（先積みのフレーム数）=1 と H5（ホバーの間引き）の組より
-   10% を超えて悪化しないことを確認する。CHARTER は取りこぼし率、CPU、電力を
-   悪化させないことを求めている。
+   10%を超えて悪化しないことを確認する。ANGLEの組を変更前、desktopを変更後として交互に測り、
+   回ごとの値の差の95%信頼区間の上限がANGLEの組の中央値の10%以下であることを確かめる。
+   CHARTERは取りこぼし率、CPU、電力を悪化させないことを求めている。
 7. 利用者が `kritadisplayrc` の `OpenGLRenderer` を `"angle"`、`"software"`、`"none"` に
    変えて戻せることを、起動できない状態でも確かめる。
-8. 同じセッションで desktop と ANGLE を交互に各 5 回測り、回ごとの中央値のばらつきが
-   5% 未満であることを確かめる。目標は Surface のホバー中央値 25ms 前後、P95 35ms 以下で、
-   インクを悪化させないことである。
+8. 同じセッションでANGLEを変更前、desktopを変更後として交互に測り、回ごとの中央値の差の
+   95%信頼区間で判定する。ホバーは区間の全体が0より小さいこと、インクは悪化と判定されないことを
+   確かめる。区間が0をまたぐあいだは、`max_runs`まで回を足す。目標はSurfaceのホバー中央値
+   25ms前後、P95 35ms以下で、インクを悪化させないことである。
 
 上策は 1、2、7 を同じ変更に含められるため、この条件を満たしやすい。中策は 1 を
 既知のドライバーの範囲でしか満たさず、一覧の外の失敗を残す。下策は 1 と 2 を持たず、
@@ -363,7 +364,6 @@ Qt のソフトウェア OpenGL と QPainter に置き換える。Q4 でフォ�
 - Qt 6「Changes to Qt OpenGL」: https://doc.qt.io/qt-6/opengl-changes-qt6.html
 - Qt Wiki「Qt 5 on Windows ANGLE and OpenGL」: https://wiki.qt.io/Qt_5_on_Windows_ANGLE_and_OpenGL
 - Krita の `libs/ui/opengl/kis_opengl.cpp`: https://invent.kde.org/graphics/krita/-/blob/master/libs/ui/opengl/kis_opengl.cpp
-- Clip Studio Paint「System Requirements」: https://www.clipstudio.net/en/dl/system/
 - Paint.NET Blog「Paint.NET 5.1 is now available!」: https://blog.paint.net/2024/11/12/paint-net-5-1-is-now-available/
 - GIMP「GIMP 3.0 Released」: https://www.gimp.org/news/2025/03/16/gimp-3-0-released/
 - GIMP Documentation「6.6. Experimental Playground」: https://docs.gimp.org/3.0/en/gimp-prefs-playground.html

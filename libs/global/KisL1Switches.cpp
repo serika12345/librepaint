@@ -6,10 +6,14 @@
 #include "KisL1Switches.h"
 
 #include <QByteArray>
+#include <QGuiApplication>
 #include <QtGlobal>
 
 namespace
 {
+constexpr int kWaylandBrushMinUpdatePeriodMs = 1;
+constexpr int kOtherBrushMinUpdatePeriodMs = 10;
+
 bool isSet(const char *name)
 {
     return qEnvironmentVariableIsSet(name);
@@ -27,39 +31,12 @@ bool flagValue(const char *name)
     const QByteArray value = qgetenv(name).trimmed().toLower();
     return value == "1" || value == "true" || value == "on" || value == "yes";
 }
-
-QSize sizeValue(const char *name)
-{
-    const QByteArray value = qgetenv(name).trimmed();
-    const int separator = value.indexOf('x');
-    if (separator <= 0) return QSize();
-
-    bool widthOk = false;
-    bool heightOk = false;
-    const int width = value.left(separator).toInt(&widthOk);
-    const int height = value.mid(separator + 1).toInt(&heightOk);
-    if (!widthOk || !heightOk || width <= 0 || height <= 0) return QSize();
-    return QSize(width, height);
-}
 }
 
 namespace KisL1Switches
 {
 namespace Detail
 {
-int readMaxFrameLatency()
-{
-    if (!isSet("LIBREPAINT_L1_MAX_FRAME_LATENCY")) return 0;
-    const int value = integerValue("LIBREPAINT_L1_MAX_FRAME_LATENCY", 0);
-    return value >= 1 && value <= 3 ? value : 0;
-}
-
-int resolveMaxFrameLatency(int switchedValue, bool useLowLatencyByDefault)
-{
-    if (switchedValue > 0) return switchedValue;
-    return useLowLatencyByDefault ? 1 : 0;
-}
-
 int readSwapInterval()
 {
     if (!isSet("LIBREPAINT_L1_SWAP_INTERVAL")) return -1;
@@ -67,24 +44,14 @@ int readSwapInterval()
     return value == 0 || value == 1 ? value : -1;
 }
 
-bool readWaitForGpuBeforeNextFrame()
+bool readMaximizeWindow()
 {
-    return flagValue("LIBREPAINT_L1_WAIT_FOR_GPU");
-}
-
-QSize readWindowSize()
-{
-    return sizeValue("LIBREPAINT_L1_WINDOW_SIZE");
+    return flagValue("LIBREPAINT_L1_MAXIMIZE_WINDOW");
 }
 
 bool readDisableMoveCompression()
 {
     return flagValue("LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION");
-}
-
-bool readDisableUpdateThrottle()
-{
-    return flagValue("LIBREPAINT_L1_DISABLE_UPDATE_THROTTLE");
 }
 
 QString readOpenGLRenderer()
@@ -94,12 +61,62 @@ QString readOpenGLRenderer()
     return QString();
 }
 
-int readTextureBuffers()
+int readBrushMinUpdatePeriodMs()
 {
-    const QByteArray value = qgetenv("LIBREPAINT_L1_TEXTURE_BUFFERS").trimmed().toLower();
+    return readBrushMinUpdatePeriodMs(QGuiApplication::platformName());
+}
+
+int readBrushMinUpdatePeriodMs(const QString &platformName)
+{
+    if (isSet("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS")) {
+        const int value = integerValue("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS", -1);
+        return value >= 1 && value <= 100 ? value : -1;
+    }
+    // Wayland has no pacer, so the compositor shows an update as soon as it
+    // arrives and the brush minimum period is the whole wait.
+    return platformName.startsWith(QLatin1String("wayland"))
+        ? kWaylandBrushMinUpdatePeriodMs : kOtherBrushMinUpdatePeriodMs;
+}
+
+bool readBrushUpdateRestartOnGo()
+{
+    if (!isSet("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO")) return true;
+    const QByteArray value = qgetenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO").trimmed().toLower();
+    return !(value == "0" || value == "false" || value == "off" || value == "no");
+}
+
+int readFramePacing()
+{
+    const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING").trimmed().toLower();
     if (value == "off" || value == "0" || value == "false" || value == "no") return 0;
     if (value == "on" || value == "1" || value == "true" || value == "yes") return 1;
     return -1;
+}
+
+int readFramePacingMarginUs()
+{
+    if (!isSet("LIBREPAINT_FRAME_PACING_MARGIN_US")) return -1;
+    const int value = integerValue("LIBREPAINT_FRAME_PACING_MARGIN_US", -1);
+    return value >= 0 && value <= 16000 ? value : -1;
+}
+
+bool readFramePacingEagerStroke()
+{
+    const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE").trimmed().toLower();
+    return value == "1";
+}
+
+int readCanvasChildWindow()
+{
+    if (!isSet("LIBREPAINT_CANVAS_CHILD_WINDOW")) return -1;
+    const int value = integerValue("LIBREPAINT_CANVAS_CHILD_WINDOW", -1);
+    return value == 0 || value == 1 ? value : -1;
+}
+
+bool canvasChildWindowFor(const QString &platformName, int switchValue)
+{
+    if (switchValue >= 0) return switchValue == 1;
+    return platformName.startsWith(QLatin1String("wayland"));
 }
 
 }
@@ -109,27 +126,15 @@ int readTextureBuffers()
 // string allocation to the measured path, so each value is read once per
 // process and kept in the function-local static. The test seam is
 // Detail::read*(), which reads the environment again on every call.
-int maxFrameLatency()
-{
-    static const int value = Detail::readMaxFrameLatency();
-    return value;
-}
-
 int swapInterval()
 {
     static const int value = Detail::readSwapInterval();
     return value;
 }
 
-bool waitForGpuBeforeNextFrame()
+bool maximizeWindow()
 {
-    static const bool value = Detail::readWaitForGpuBeforeNextFrame();
-    return value;
-}
-
-QSize windowSize()
-{
-    static const QSize value = Detail::readWindowSize();
+    static const bool value = Detail::readMaximizeWindow();
     return value;
 }
 
@@ -139,21 +144,50 @@ bool disableMoveCompression()
     return value;
 }
 
-bool disableUpdateThrottle()
-{
-    static const bool value = Detail::readDisableUpdateThrottle();
-    return value;
-}
-
 QString openGLRenderer()
 {
     static const QString value = Detail::readOpenGLRenderer();
     return value;
 }
 
-int textureBuffers()
+int brushMinUpdatePeriodMs()
 {
-    static const int value = Detail::readTextureBuffers();
+    static const int value = Detail::readBrushMinUpdatePeriodMs();
     return value;
+}
+
+bool brushUpdateRestartOnGo()
+{
+    static const bool value = Detail::readBrushUpdateRestartOnGo();
+    return value;
+}
+
+int framePacing()
+{
+    static const int value = Detail::readFramePacing();
+    return value;
+}
+
+int framePacingMarginUs()
+{
+    static const int value = Detail::readFramePacingMarginUs();
+    return value;
+}
+
+bool framePacingEagerStroke()
+{
+    static const bool value = Detail::readFramePacingEagerStroke();
+    return value;
+}
+
+int canvasChildWindow()
+{
+    static const int value = Detail::readCanvasChildWindow();
+    return value;
+}
+
+bool canvasChildWindowFor(const QString &platformName)
+{
+    return Detail::canvasChildWindowFor(platformName, canvasChildWindow());
 }
 }

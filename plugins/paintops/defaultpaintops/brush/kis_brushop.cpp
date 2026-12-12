@@ -11,6 +11,9 @@
 
 #include "kis_brushop.h"
 
+#include <KisL1Switches.h>
+#include <KisLatencyProbe.h>
+
 #include <QElapsedTimer>
 #include <QRect>
 
@@ -69,7 +72,10 @@ KisBrushOp::KisBrushOp(const KisPaintOpSettingsSP settings, KisPainter *painter,
     , m_avgNumDabs(50)
     , m_avgUpdateTimePerDab(50)
     , m_idealNumRects(KisImageConfig(true).maxNumberOfThreads())
-    , m_minUpdatePeriod(10)
+    // LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS is for the ink measurements only;
+    // KisL1Switches.h owns the removal condition.
+    , m_minUpdatePeriod(KisL1Switches::brushMinUpdatePeriodMs() > 0
+                            ? KisL1Switches::brushMinUpdatePeriodMs() : 10)
     , m_maxUpdatePeriod(100)
 {
     Q_UNUSED(image);
@@ -167,6 +173,8 @@ struct KisBrushOp::UpdateSharedState
     // speed metrics
     QVector<QPointF> dabPoints;
     QElapsedTimer dabRenderingTimer;
+    // Probe: when this update started to run.
+    QElapsedTimer startedAt;
 
     // final report
     QVector<QRect> allDirtyRects;
@@ -216,12 +224,17 @@ void KisBrushOp::addMirroringJobs(Qt::Orientation direction,
 std::pair<int, bool> KisBrushOp::doAsynchronousUpdate(QVector<KisRunnableStrokeJobData*> &jobs)
 {
     bool someDabsAreStillInQueue = false;
+    int lastCompletedSeqNo = -1;
+    const int completedJobs = m_dabExecutor->takeCompletedJobs(&lastCompletedSeqNo);
+    KisLatencyProbe::mark("brush_update_attempt", completedJobs, 0, lastCompletedSeqNo);
     const bool hasPreparedDabsAtStart = m_dabExecutor->hasPreparedDabs();
 
     if (!m_updateSharedState && hasPreparedDabsAtStart) {
+        KisLatencyProbe::mark("brush_update_go");
 
         m_updateSharedState = toQShared(new UpdateSharedState());
         UpdateSharedStateSP state = m_updateSharedState;
+        state->startedAt.start();
 
         state->painter = painter();
 
@@ -371,11 +384,25 @@ std::pair<int, bool> KisBrushOp::doAsynchronousUpdate(QVector<KisRunnableStrokeJ
                     m_updateSharedState.clear();
                 }
         );
-    } else if (m_updateSharedState && hasPreparedDabsAtStart) {
-        someDabsAreStillInQueue = true;
+    } else {
+        if (m_updateSharedState) {
+            KisLatencyProbe::mark("brush_update_skip", 3,
+                                  m_updateSharedState->startedAt.elapsed());
+        }
+        if (!hasPreparedDabsAtStart) {
+            KisLatencyProbe::mark("brush_update_skip", 4, 0);
+        }
+        if (m_updateSharedState && hasPreparedDabsAtStart) {
+            someDabsAreStillInQueue = true;
+        }
     }
 
     return std::make_pair(m_currentUpdatePeriod, someDabsAreStillInQueue);
+}
+
+QList<KisRenderedDab> KisBrushOp::renderPendingDabsForPreview(int *lastTakenSeqNo)
+{
+    return m_dabExecutor->renderPendingDabsForPreview(lastTakenSeqNo);
 }
 
 KisSpacingInformation KisBrushOp::updateSpacingImpl(const KisPaintInformation &info) const

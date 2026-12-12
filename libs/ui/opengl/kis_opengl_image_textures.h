@@ -9,6 +9,8 @@
 #include <QVector>
 #include <QOpenGLFunctions>
 
+#include <functional>
+
 #include "kritaui_export.h"
 
 #include "kis_shared.h"
@@ -79,8 +81,29 @@ public:
     /**
      * Complete initialization can only happen once an OpenGL context has been created.
      * @param f Pointer to OpenGL functions. They must already be initialized.
+     * @param uploadImage Whether to upload the whole image after creating the
+     * tiles. A caller that applies deferred state which recreates the tiles
+     * passes false and calls refetchImage() once after applying it.
      */
-    void initGL(QOpenGLFunctions *f);
+    void initGL(QOpenGLFunctions *f, bool uploadImage = true);
+
+    /**
+     * Upload the whole image into the texture tiles.
+     *
+     * Recreating the tiles, for example after a monitor profile change or an
+     * image resize, starts them transparent and drops the pixels the earlier
+     * tiles carried. Call this with a current OpenGL context to refill them.
+     * The image is read under the same read-only barrier as
+     * KisCanvas2::refetchDataFromImage().
+     */
+    void refetchImage();
+
+    /**
+     * Observe the full-image update that refetchImage() builds, before it is
+     * uploaded. A test uses this to inspect the image content without a GL
+     * context.
+     */
+    void testingSetFullImageUpdateObserver(std::function<void(KisOpenGLUpdateInfoSP)> observer);
 
     void setChannelFlags(const QBitArray &channelFlags);
     void setProofingConfig(KisProofingConfigurationSP);
@@ -211,6 +234,8 @@ private:
 
     bool m_useOcio {false};
     bool m_initialized {false};
+
+    std::function<void(KisOpenGLUpdateInfoSP)> m_fullImageUpdateObserver;
 
     KisOpenGLUpdateInfoBuilder m_updateInfoBuilder;
 };

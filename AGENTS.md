@@ -92,7 +92,11 @@ contain `git worktree add`.
 Prefer direct dependencies on concrete owners. Add an abstraction only when
 the active change has multiple production implementations, a required test
 seam, or a dependency cycle that relocation cannot remove. Temporary
-compatibility code carries its removal condition. Do not create test files
+compatibility code carries its removal condition. Every compromise, such as
+a fixed constant standing in for a measured or OS-reported value, a
+workaround, or a deferred design fix, carries a `TODO(perf):` comment at the
+code that states what is compromised, the better design, and the condition
+for revisiting it. Do not create test files
 over 2,000 lines. Quarantine a flaky test only with its reproduction and
 removal condition recorded in Issue #108.
 

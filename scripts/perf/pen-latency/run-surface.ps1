@@ -22,6 +22,27 @@
 # also records the timer resolution, the foreground window and the app process
 # settings at the start, after the first window and before the capture.
 # status.txt reports progress and ends with "done" or "failed: <reason>".
+# A run fails when %LOCALAPPDATA%\kritacrash.log gains "Error occurred on"
+# records during it: the application crashed without exiting (2026-12-08),
+# so its values cannot be compared with a run that did not crash.
+#
+# Before each run the runner waits for the device to cool. On 2026-11-21 the
+# measuring device limited the CPU package to 3-9 W once the maximum
+# HighPrecisionTemperature of Win32_PerfFormattedData_Counters_
+# ThermalZoneInformation reached about 50 C, from 25-32 W when cold. A load on
+# every core from 44 C held 220 % performance for 28 s and dropped above
+# 50 C; started at 49 C it stayed near 9 W from the beginning, and about six
+# minutes of idle from 49 C reached 42 C. A run started while the device is
+# hot therefore records values that cannot be compared with a cool one. The
+# wait reads that temperature every five seconds and returns once it is below
+# 45 C for two samples in a row, with a 900 s cap. It runs in its own process
+# so a blocked WMI read cannot hold the runner.
+#
+# Before a LibrePaint run the runner pins the brush colors in kritarc to a
+# black foreground and a white background. A leftover white foreground made
+# the synthetic strokes invisible on the white canvas, so the capture held only
+# the brush outline and the prediction line (2026-11-21). The whole file is
+# restored after the application exits, as for the scenario's kritarc keys.
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -29,11 +50,44 @@ $status = Join-Path $here 'status.txt'
 $script:runStatus = $null
 Set-Content -Path $status -Value 'starting'
 
+# run-ui-check-windows.sh starts the UI check through this same scheduled task,
+# so the check also runs in the logged-on interactive desktop. The marker file
+# exists only for the run that the tool starts, and the tool removes it.
+$uiCheckRequest = Join-Path $here 'ui-check-request.json'
+if (Test-Path -LiteralPath $uiCheckRequest) {
+    & (Join-Path $here 'ui-check-windows.ps1')
+    exit 0
+}
+
 function Log([string]$text) {
     Add-Content -Path $status -Value $text
     # Keep each run's own progress: the next run overwrites the shared
     # status.txt, which hid the progress lines of an earlier run (2026-11-10).
     if ($script:runStatus) { Add-Content -Path $script:runStatus -Value $text }
+}
+
+# The application's crash log is append-only. A launch that adds
+# "Error occurred on" records has crashed even while the process stays alive
+# (2026-12-08), so the values of that run do not belong to the measurement.
+$crashLogPath = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'kritacrash.log' } else { $null }
+
+function Get-CrashRecordLines([string]$path) {
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { return @() }
+    return @(Select-String -LiteralPath $path -SimpleMatch -Pattern 'Error occurred on' `
+        -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
+}
+
+# The end-of-run count must tell "no record" apart from "could not read the
+# log". An unreadable log is written to meta.txt as unreadable instead of 0,
+# so a later analysis never reads it as a run without a new record.
+function Test-CrashLogReadable([string]$path) {
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { return $false }
+    try {
+        $null = Get-Content -LiteralPath $path -TotalCount 1 -ErrorAction Stop
+        return $true
+    } catch {
+        return $false
+    }
 }
 
 # Launch-time facts that can latch the hover state of one run (L1 of Issue
@@ -168,12 +222,12 @@ function Wait-MainWindow($process, [int]$seconds) {
     throw "no main window after $seconds s"
 }
 
-function Invoke-SurfaceStateWait($surfaceScript, $dir, [int]$timeoutSeconds, [int]$minimumPct) {
+function Invoke-SurfaceStateWait($surfaceScript, $dir, [int]$timeoutSeconds, [int]$maximumC) {
     # The wait must never hold the runner. On 2026-11-11 the first wait hung
     # the runner for 36 minutes before the application started: the call did
     # not pass -Out, which used to be a mandatory parameter, so the hidden,
     # non-interactive console waited at a parameter prompt. The wait's own
-    # 120 s cap never started. -Out is now optional, and this still passes a
+    # cap never started. -Out is now optional, and this still passes a
     # path and runs the wait in its own powershell.exe with a wall-clock
     # limit: one blocked WMI read must not hold the runner either.
     $graceSeconds = 15
@@ -183,8 +237,8 @@ function Invoke-SurfaceStateWait($surfaceScript, $dir, [int]$timeoutSeconds, [in
     $started = Get-Date
     $process = Start-Process -FilePath 'powershell.exe' -PassThru -WindowStyle Hidden `
         -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-            '-File', "`"$surfaceScript`"", '-Out', "`"$waitCsv`"", '-WaitForProcessorPerformance',
-            '-WaitMinimumPct', [string]$minimumPct, '-WaitTimeoutSeconds', [string]$timeoutSeconds) `
+            '-File', "`"$surfaceScript`"", '-Out', "`"$waitCsv`"", '-WaitForCoolDevice',
+            '-WaitMaximumC', [string]$maximumC, '-WaitTimeoutSeconds', [string]$timeoutSeconds) `
         -RedirectStandardOutput $out -RedirectStandardError $err
     $finished = $process.WaitForExit(($timeoutSeconds + $graceSeconds) * 1000)
     $elapsed = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
@@ -204,8 +258,9 @@ function Invoke-SurfaceStateWait($surfaceScript, $dir, [int]$timeoutSeconds, [in
             'surface_state_wait=timeout',
             "surface_state_wait_seconds=$elapsed",
             'surface_state_wait_samples=0',
-            'surface_state_wait_min_pct=unavailable',
-            'surface_state_wait_last_pct=unavailable',
+            "surface_state_wait_maximum_c=$maximumC",
+            'surface_state_wait_first_c=unavailable',
+            'surface_state_wait_last_c=unavailable',
             'surface_state_wait_source=wmi',
             'surface_state_wait_timed_out=process'
         )
@@ -286,6 +341,48 @@ function Set-TargetKritarc($dir, $map) {
     [System.IO.File]::WriteAllLines($path, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
     Add-Content -Path (Join-Path $dir 'meta.txt') -Value $meta
     return [pscustomobject]@{ Path = $path; Backup = $backup; Existed = $existed }
+}
+
+function Set-TargetKritarcColors($dir) {
+    # Pin the brush colors in kritarc for a LibrePaint capture run. A leftover
+    # white foreground made the synthetic strokes invisible on the white
+    # canvas, so the capture kept only the brush outline and the prediction
+    # line (2026-11-21). Set-TargetKritarc already backed the file up; the whole
+    # file is restored after the application exits.
+    $path = Join-Path $env:LOCALAPPDATA 'kritarc'
+    $lines = @()
+    if (Test-Path $path) {
+        $lines = @([System.IO.File]::ReadAllLines($path))
+    }
+    $section = $lines.Count
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*\[') { $section = $i; break }
+    }
+    $root = New-Object System.Collections.Generic.List[string]
+    for ($i = 0; $i -lt $section; $i++) { $root.Add($lines[$i]) }
+    $rest = New-Object System.Collections.Generic.List[string]
+    for ($i = $section; $i -lt $lines.Count; $i++) { $rest.Add($lines[$i]) }
+
+    # KConfig stores a multi-line value as one line whose line breaks are the
+    # two characters \n, so each pin is a single line in the root group.
+    $pins = @{
+        'LastForeGroundColor' = 'LastForeGroundColor=<!DOCTYPE LastForeGroundColor>\n<LastForeGroundColor>\n <RGB b="0" g="0" r="0" space="sRGB-elle-V2-srgbtrc.icc"/>\n</LastForeGroundColor>\n'
+        'LastBackGroundColor' = 'LastBackGroundColor=<!DOCTYPE LastBackGroundColor>\n<LastBackGroundColor>\n <RGB b="1" g="1" r="1" space="sRGB-elle-V2-srgbtrc.icc"/>\n</LastBackGroundColor>\n'
+    }
+    foreach ($name in @('LastForeGroundColor', 'LastBackGroundColor')) {
+        $pattern = '^\s*' + [regex]::Escape($name) + '\s*='
+        $found = $false
+        for ($i = 0; $i -lt $root.Count; $i++) {
+            if ($root[$i] -match $pattern) {
+                $root[$i] = $pins[$name]
+                $found = $true
+            }
+        }
+        if (-not $found) { $root.Add($pins[$name]) }
+    }
+    $out = @($root) + @($rest)
+    [System.IO.File]::WriteAllLines($path, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
+    Add-Content -Path (Join-Path $dir 'meta.txt') -Value 'kritarc_pinned.colors=fg_black,bg_white'
 }
 
 function Restore-TargetKritarc($dir, $state) {
@@ -1057,7 +1154,12 @@ try {
     $plan = Join-Path $here 'plan.csv'
     function Invoke-Capture([string]$dir) {
         $log = Join-Path $dir 'capture.log'
-        $process = Start-Process -FilePath $captureTool -ArgumentList @('--out', "`"$dir`"", '--plan', "`"$plan`"") `
+        # LIBREPAINT_CAPTURE_DENSE (a target env entry) sets --dense, the dark pixels per
+        # column that count as ink. The default 6 also counts the brush outline ring, which
+        # leads the ink in motion; a solid brush of 22 pixels needs about 16.
+        $captureArguments = @('--out', "`"$dir`"", '--plan', "`"$plan`"")
+        if ($env:LIBREPAINT_CAPTURE_DENSE) { $captureArguments += @('--dense', $env:LIBREPAINT_CAPTURE_DENSE) }
+        $process = Start-Process -FilePath $captureTool -ArgumentList $captureArguments `
             -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError (Join-Path $dir 'capture.err')
         if ($process.ExitCode -ne 0) { throw "windows_capture failed: $(Get-Content (Join-Path $dir 'capture.err') -Raw)" }
     }
@@ -1079,9 +1181,9 @@ try {
         Log ("unknown surface_state '" + $surfaceStateMode + "', recording nothing")
         $surfaceStateMode = 'off'
     }
-    # Waiting for the device to leave a throttled state is a setting of its
-    # own: it uses one Get-Counter read per five seconds before the run and
-    # changes nothing during it. It stays on when the state recording is off.
+    # Waiting for the device to cool is a setting of its own: it reads the
+    # WMI temperature once per five seconds before the run and changes nothing
+    # during it. It stays on when the state recording is off.
     $surfaceStateWait = if ($null -ne $request.surface_state_wait) { [string]$request.surface_state_wait } else { 'on' }
     if ($surfaceStateWait -notin @('off', 'on')) {
         Log ("unknown surface_state_wait '" + $surfaceStateWait + "', waiting")
@@ -1108,6 +1210,8 @@ try {
     $runName = if ($request.name) { [string]$request.name } else { $target }
     $id = '{0}-{1}' -f $runName, (Get-Date -Format 'yyyyMMdd-HHmmss')
 
+    $crashLogFailureStreak = 0
+    $crashLogFailedRuns = 0
     for ($n = 1; $n -le $runs; $n++) {
         $dir = Join-Path $here ("runs\{0}-{1}" -f $id, $n)
         New-Item -ItemType Directory -Force $dir | Out-Null
@@ -1118,14 +1222,14 @@ try {
         Add-Content -Path (Join-Path $dir 'meta.txt') -Value "thread_cpu_mode=$threadCpuMode"
         Add-Content -Path (Join-Path $dir 'meta.txt') -Value "power_mode=$powerMode"
         Write-LaunchFacts $dir 'start' $null
-        # Wait for the device to recover before it is measured. The wait runs
+        # Wait for the device to cool before it is measured. The wait runs
         # in a separate process before the sampler and the application start,
-        # so a throttled device delays the run instead of changing its values,
-        # and a blocked counter read stops at a hard limit instead of holding
+        # so a hot device delays the run instead of changing its values,
+        # and a blocked WMI read stops at a hard limit instead of holding
         # the runner.
         if ($surfaceStateWait -eq 'on' -and (Test-Path $surfaceScript)) {
             try {
-                $waitLines = @(Invoke-SurfaceStateWait $surfaceScript $dir 120 75)
+                $waitLines = @(Invoke-SurfaceStateWait $surfaceScript $dir 900 45)
                 if ($waitLines.Count) {
                     Add-Content -Path (Join-Path $dir 'meta.txt') -Value $waitLines
                     Log ("surface state wait: " + ($waitLines -join ' '))
@@ -1185,7 +1289,12 @@ try {
         Set-TargetEnvironment $request.env
         if ($target -eq 'LibrePaint') { $env:LIBREPAINT_LATENCY_LOG = Join-Path $dir 'probe.csv' }
         else { Remove-Item Env:LIBREPAINT_LATENCY_LOG -ErrorAction SilentlyContinue }
-        $kritarcState = Set-TargetKritarc $dir $request.kritarc
+        $kritarcRequest = $request.kritarc
+        # The pinning below needs the backup that Set-TargetKritarc makes, so a
+        # run without scenario keys still passes an (empty) key map.
+        if (-not $kritarcRequest) { $kritarcRequest = [pscustomobject]@{} }
+        $kritarcState = Set-TargetKritarc $dir $kritarcRequest
+        if ($target -eq 'LibrePaint') { Set-TargetKritarcColors $dir }
         # Record the values that are actually in effect after the target's
         # overrides. The scenario's newOutlineStyle and fpsLimit are not
         # written by the Windows runner, so the run has to state what it read
@@ -1204,6 +1313,7 @@ try {
         $surfaceCsv = Join-Path $dir 'surface-state.csv'
         $surfaceStop = Join-Path $dir 'surface-state.stop'
         $surfaceSampler = $null
+        $appExitedDuringRun = $false
         if ($surfaceStateMode -ne 'off' -and (Test-Path $surfaceScript)) {
             try {
                 & $surfaceScript -Out $surfaceCsv -Phase before -Samples 1
@@ -1253,6 +1363,10 @@ try {
             # plugins and the canvas state, which the probe cannot show. A run
             # whose canvas stopped repainting (2026-11-10 22:55) needs these
             # lines to tell a failed GL start from a stalled update path.
+            # Count the crash records immediately before the launch, so the
+            # records the launch adds are attributed to this run.
+            $crashBefore = @(Get-CrashRecordLines $crashLogPath).Count
+            Add-Content -Path (Join-Path $dir 'meta.txt') -Value "crash_log_before=$crashBefore"
             $app = Start-Process -FilePath $request.app -ArgumentList @('--nosplash', "`"$appImage`"") -PassThru `
                 -RedirectStandardOutput $appOut -RedirectStandardError $appErr
             $hwnd = Wait-MainWindow $app 120
@@ -1331,7 +1445,15 @@ try {
             Start-Sleep -Milliseconds 1500
         }
         finally {
-            if ($app -and -not $app.HasExited) {
+            # An application that is gone before the runner stops it crashed
+            # during the run; its capture has no ink to analyze, so the run
+            # fails instead of stopping the whole measurement (Issue #108,
+            # 2026-12-03: two paced launches crashed at startup).
+            if ($app -and $app.HasExited) {
+                $appExitedDuringRun = $true
+                Add-Content -Path (Join-Path $dir 'meta.txt') `
+                    -Value "app_exited_during_run=1", "app_exit_code=$($app.ExitCode)"
+            } elseif ($app) {
                 Stop-Process -Id $app.Id -Force
                 [void]$app.WaitForExit(5000)
             }
@@ -1381,6 +1503,32 @@ try {
                 } catch { }
             }
         }
+        # Count again at the end of the run before the application exit check,
+        # so a run whose application exited still records whether the crash
+        # log grew. A record added by the launch marks the run failed even
+        # though the process kept running, and the first added record names
+        # the crash in the run's own status.txt.
+        $crashReadable = Test-CrashLogReadable $crashLogPath
+        $crashRecords = @()
+        $crashAfter = 0
+        $crashGrew = $false
+        $crashFirstRecord = ''
+        if ($crashReadable) {
+            $crashRecords = @(Get-CrashRecordLines $crashLogPath)
+            $crashAfter = $crashRecords.Count
+            $crashGrew = $crashAfter -gt $crashBefore
+            if ($crashGrew) { $crashFirstRecord = ([string]$crashRecords[$crashBefore]).Trim() }
+        }
+        $crashAfterLine = if ($crashReadable) { "crash_log_after=$crashAfter" } else { 'crash_log_after=unreadable' }
+        $crashGrewLine = if ($crashReadable) { "crash_log_grew=$crashGrew" } else { 'crash_log_grew=unreadable' }
+        Add-Content -Path (Join-Path $dir 'meta.txt') -Value @($crashAfterLine, $crashGrewLine)
+        if ($crashGrew -and $crashFirstRecord) {
+            Add-Content -Path (Join-Path $dir 'meta.txt') -Value ("crash_log_first_record=" + $crashFirstRecord)
+        }
+        if ($appExitedDuringRun) {
+            if ($crashGrew -and $crashFirstRecord) { Log ("crash log first record: " + $crashFirstRecord) }
+            throw "the application exited during the run"
+        }
         if ($threadCpuMode -eq 'on') {
             $threadLines = @(
                 "thread_cpu_csv_bytes=$(if (Test-Path $threadCsv) { (Get-Item $threadCsv).Length } else { 0 })",
@@ -1399,9 +1547,9 @@ try {
                     foreach ($row in $powerRows) {
                         $online = ([string]$row.power_online).Trim()
                         $charging = ([string]$row.charging).Trim()
-                        $status = ([string]$row.battery_status).Trim()
+                        $batteryStatus = ([string]$row.battery_status).Trim()
                         if ($online -in @('True', '1') -or $charging -in @('True', '1') -or
-                            $status -in @('2', '6', '7', '8', '9')) {
+                            $batteryStatus -in @('2', '6', '7', '8', '9')) {
                             $powerAc = 1
                         }
                     }
@@ -1470,7 +1618,19 @@ try {
             Log "presentmon=$presentMonState"
         }
         Start-Sleep -Seconds 2
+        if ($crashGrew) {
+            $crashLogFailureStreak++
+            $crashLogFailedRuns++
+            if ($crashFirstRecord) { Log ("crash log first record: " + $crashFirstRecord) }
+            Log 'failed: crash log grew during the run'
+            # Two such runs in a row: stop here instead of leaving more
+            # values that cannot enter the aggregation.
+            if ($crashLogFailureStreak -ge 2) { exit 7 }
+        } else {
+            $crashLogFailureStreak = 0
+        }
     }
+    if ($crashLogFailedRuns -gt 0) { exit 1 }
     Log 'done'
 }
 catch {

@@ -135,6 +135,15 @@ target_compile_definitions(KisOpenGLUpdateInfoBuilderContractTest PRIVATE
     kritapigment_EXPORTS
 )
 
+kis_add_test(
+    KisOpenGLDeferredCanvasSetupContractTest.cpp
+    TEST_NAME KisOpenGLDeferredCanvasSetupContractTest
+    LINK_LIBRARIES
+        kritaapplicationui
+        kritatestsdk
+        Qt${QT_MAJOR_VERSION}::Test
+)
+
 kis_add_tests(
     kis_doc2_test.cpp
     kis_file_layer_test.cpp
@@ -150,6 +159,43 @@ kis_add_test( FreehandStrokeContractTest.cpp
     TEST_NAME FreehandStrokeContractTest
     LINK_LIBRARIES kritapainting kritalibbrush kritatestsdk
     )
+
+kis_add_test( KisStrokePredictionRenderContractTest.cpp
+    $<TARGET_PROPERTY:kritatestsdk,SOURCE_DIR>/stroke_testing_utils.cpp
+    TEST_NAME KisStrokePredictionRenderContractTest
+    LINK_LIBRARIES kritapainting kritaapplicationui kritalibbrush kritatestsdk
+    )
+
+target_include_directories(KisStrokePredictionRenderContractTest PRIVATE
+    ${CMAKE_SOURCE_DIR}/plugins/paintops/defaultpaintops/brush
+    ${CMAKE_SOURCE_DIR}/plugins/paintops/libpaintop
+    )
+
+target_link_libraries(KisStrokePredictionRenderContractTest
+    kritapaintopruntime
+    kritapixelbrushobjects
+    )
+
+kis_add_test(
+    KisCanvasOverlayTest.cpp
+    TEST_NAME KisCanvasOverlayTest
+    LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
+    )
+
+kis_add_test(
+    KisCanvasFramePacerContractTest.cpp
+    TEST_NAME KisCanvasFramePacerContractTest
+    LINK_LIBRARIES kritaapplicationui kritaglobal Qt${QT_MAJOR_VERSION}::Test
+    )
+
+kis_add_test(
+    KisCanvasSurfaceWindowContractTest.cpp
+    ../canvas/kis_canvas_updates_compressor.cpp
+    TEST_NAME KisCanvasSurfaceWindowContractTest
+    LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
+    )
+target_compile_definitions(KisCanvasSurfaceWindowContractTest PRIVATE
+    LIBREPAINT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 kis_add_test(
     KisCanvasUpdatesCompressorContractTest.cpp
@@ -308,6 +354,7 @@ kis_add_test(
     KisSelectionActionsPanelContractTest.cpp
     LINK_LIBRARIES
         kritauiselectionactionspanelobjects
+        kritaapplicationui
         Qt${QT_MAJOR_VERSION}::Core
         Qt${QT_MAJOR_VERSION}::Gui
         Qt${QT_MAJOR_VERSION}::Widgets

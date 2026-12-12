@@ -56,6 +56,19 @@ TABLET_INTERVAL_LOW_MS = 2.8
 TABLET_INTERVAL_HIGH_MS = 2.4
 STATE_UNKNOWN = "unknown"
 
+# A captured stroke narrower than this fraction of the injected stroke is
+# missing its ink. A white foreground on the white canvas left only the brush
+# outline and the prediction line in the capture (2026-11-21).
+INK_MISSING_RATIO = 0.5
+
+# The ink offset is the median of the line end minus the pen position at the
+# end of every still dwell. Clean runs agree within 7 px on every platform; a
+# predicted segment left on screen while the pen was still moved single dwells
+# 13 to 81 px ahead and the median with them, so the ink latency of a run
+# swung between 5 and 40 ms (Windows, 2026-12-02). Hover is not checked: its
+# offset comes from the outline centre, which no prediction moves.
+CALIBRATION_SPREAD_MAX_PX = 10.0
+
 
 def read_inject(path):
     with open(path) as handle:
@@ -76,6 +89,7 @@ def read_capture(path):
                 "xmin": int(r["xmin"]),
                 "xmax": int(r["xmax"]),
                 "dense_xmax": int(r["dense_xmax"]) if r["dense_xmax"] else None,
+                "dense_gap": int(r["dense_gap"]) if r.get("dense_gap") else None,
                 "arrival": int(r["arrival_ns"]),
             }
     return dict(sorted(frames.items()))
@@ -265,11 +279,15 @@ def frame_samples(directory):
     """Return (frames, offsets, samples) for a run.
 
     samples lists (kind, frame_ns, crossed_ns, arrival_ns, speed_px_ms,
-    pen_x, pen_speed_px_ms, signed_gap_px). The last three describe the pen
-    tip at the capture frame time: its x, its speed there, and the signed
-    distance from the displayed line end to the pen tip. A positive signed
-    gap means the line end is behind the pen tip (latency left); a negative
-    one means it is ahead (prediction overshoot).
+    pen_x, pen_speed_px_ms, signed_gap_px, dense_gap_px, pass_id, direction,
+    line_end_px). The middle three describe the pen tip at the capture frame
+    time: its x, its speed there, and the signed distance from the displayed
+    line end to the pen tip. A positive signed gap means the line end is
+    behind the pen tip (latency left); a negative one means it is ahead
+    (prediction overshoot). dense_gap_px is the capture tool's dense_gap
+    (None for a tool that did not write the column), pass_id identifies the
+    pass in all_passes, direction is the pass direction, and line_end_px is
+    the displayed line end after the calibration offset.
     """
     injected = read_inject(os.path.join(directory, "inject.csv"))
     frames = read_capture(os.path.join(directory, "capture.csv"))
@@ -285,7 +303,7 @@ def frame_samples(directory):
     offset = {kind: statistics.median(values) if values else None for kind, values in offsets.items()}
 
     samples = []
-    for pass_ in all_passes:
+    for pass_id, pass_ in enumerate(all_passes):
         if offset[pass_.kind] is None:
             continue
         begin, end = pass_.times[0], pass_.times[-1] + MAX_LATENCY_NS
@@ -306,8 +324,78 @@ def frame_samples(directory):
             line_end = value - offset[pass_.kind]
             signed_gap = pass_.direction * (pen_x - line_end) if pen_x is not None else None
             samples.append((pass_.kind, t, crossed, detection["arrival"], speed,
-                            pen_x, pen_speed, signed_gap))
+                            pen_x, pen_speed, signed_gap, detection.get("dense_gap"),
+                            pass_id, pass_.direction, line_end))
     return frame_times, offsets, offset, samples
+
+
+def all_input_samples(directory):
+    """Return (values_ms, unmatched) for every moving ink injection point.
+
+    The value is the time from one injected moving ink sample to the first
+    captured frame at or after it whose displayed line end, after the same
+    calibration offset as frame_samples, is at or beyond the injected position
+    in the pass direction. A point whose frame is not captured within
+    MAX_LATENCY_NS is not counted and is added to unmatched instead.
+    """
+    injected = read_inject(os.path.join(directory, "inject.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frame_times = list(frames)
+    all_passes = passes(injected)
+    offsets = collections.defaultdict(list)
+    for pass_ in all_passes:
+        offsets[pass_.kind].extend(dwell_offsets(pass_, frames, frame_times))
+    offset = statistics.median(offsets["ink"]) if offsets["ink"] else None
+    if offset is None:
+        return [], sum(len(pass_.move) for pass_ in all_passes if pass_.kind == "ink")
+    values = []
+    unmatched = 0
+    for pass_ in all_passes:
+        if pass_.kind != "ink":
+            continue
+        shown = []
+        begin = bisect.bisect_left(frame_times, pass_.times[0])
+        end = bisect.bisect_right(frame_times, pass_.times[-1] + MAX_LATENCY_NS)
+        for t in frame_times[begin:end]:
+            detection = frames[t].get(pass_.band)
+            if detection is None:
+                continue
+            line_end = position("ink", detection)
+            if line_end is None:
+                continue
+            shown.append((t, line_end - offset))
+        shown_times = [entry[0] for entry in shown]
+        for sample in pass_.move:
+            injected_ns, x = sample[0], sample[3]
+            crossed = None
+            index = bisect.bisect_left(shown_times, injected_ns)
+            for t, line_end in shown[index:]:
+                if pass_.direction * (line_end - x) >= 0:
+                    crossed = t
+                    break
+            if crossed is None:
+                unmatched += 1
+            else:
+                values.append((crossed - injected_ns) / 1e6)
+    return values, unmatched
+
+
+def all_input_stats(directory):
+    """Median, P95, P99, sample count and unmatched count of all_input_samples."""
+    values, unmatched = all_input_samples(directory)
+    stat = {"n": len(values), "unmatched": unmatched}
+    if values:
+        stat["p50"] = statistics.median(values)
+        stat["p95"] = analyze.percentile(values, 0.95)
+        stat["p99"] = analyze.percentile(values, 0.99)
+    return stat
+
+
+def format_all_input(stat):
+    if not stat.get("n"):
+        return "n=0 unmatched=%d" % stat.get("unmatched", 0)
+    return "p50=%5.1f p95=%5.1f p99=%5.1f n=%d unmatched=%d" % (
+        stat["p50"], stat["p95"], stat["p99"], stat["n"], stat.get("unmatched", 0))
 
 
 META_FOREGROUND = "app_foreground_capture"
@@ -475,6 +563,41 @@ def classify_hover_state(frame_to_arrival_p50_ms, tablet_interval_p05_ms):
     return labels.pop(), "; ".join(reason for _, reason in votes)
 
 
+def ink_coverage(directory):
+    """Width of the captured stroke against the injected stroke, per band.
+
+    planned_px is the x range of the pressed samples of a stroke band in
+    inject.csv. seen_px is the widest x range the capture recorded for the same
+    band. A band whose ink never reached the canvas shows only the brush
+    outline, so seen_px stays far below planned_px (2026-11-21).
+    """
+    inject_path = os.path.join(directory, "inject.csv")
+    capture_path = os.path.join(directory, "capture.csv")
+    if not os.path.exists(inject_path) or not os.path.exists(capture_path):
+        return {}
+    planned = {}
+    for _, _, band, x, _, pressed in read_inject(inject_path):
+        if not band.startswith("stroke") or not pressed:
+            continue
+        low, high = planned.get(band, (x, x))
+        planned[band] = (min(low, x), max(high, x))
+    seen = {}
+    for frame in read_capture(capture_path).values():
+        for band, entry in frame.items():
+            width = entry["xmax"] - entry["xmin"] + 1
+            if width > seen.get(band, 0):
+                seen[band] = width
+    result = {}
+    for band, (low, high) in planned.items():
+        planned_px = high - low
+        if planned_px <= 0:
+            continue
+        seen_px = seen.get(band, 0)
+        result[band] = {"planned_px": planned_px, "seen_px": seen_px,
+                        "ratio": seen_px / planned_px}
+    return result
+
+
 def analyze_run(directory):
     frame_times, offsets, offset, samples = frame_samples(directory)
     stats = collections.defaultdict(list)
@@ -489,7 +612,10 @@ def analyze_run(directory):
 
     intervals = [(b - a) / 1e6 for a, b in zip(frame_times, frame_times[1:]) if b - a < 100_000_000]
     result = {key: analyze.describe(values) for key, values in sorted(stats.items())}
-    result.update(l2p_summary(samples))
+    result["ink.all_input_to_capture"] = all_input_stats(directory)
+    result.update(l2p_summary(l2p_tip_samples(directory)))
+    result.update(l2p_settle(directory))
+    result.update(l2p_stop_metrics(directory))
     result["frames"] = {"n": len(frame_times), "interval": analyze.describe(intervals)}
     result["calibration"] = {
         kind: {"offset_px": offset[kind], "spread_px": (max(v) - min(v)) if v else None, "n": len(v)}
@@ -517,7 +643,18 @@ def analyze_run(directory):
     result["foreground"] = foreground
     result["foreground_inject"] = inject_foreground_state(directory)
     result["presentation"] = presentation
+    result["ink_coverage"] = ink_coverage(directory)
+    ink_missing = [band for band, value in result["ink_coverage"].items()
+                   if value["ratio"] < INK_MISSING_RATIO]
+    result["ink_missing"] = ink_missing
     result["excluded"] = exclusion_reason(foreground, presentation)
+    if result["excluded"] is None and ink_missing:
+        result["excluded"] = "ink missing in " + ", ".join(ink_missing)
+    ink_spread = result["calibration"]["ink"]["spread_px"]
+    result["ink_calibration_disagrees"] = (ink_spread is not None
+                                           and ink_spread > CALIBRATION_SPREAD_MAX_PX)
+    if result["excluded"] is None and result["ink_calibration_disagrees"]:
+        result["excluded"] = "ink dwell offsets disagree by %.0f px" % ink_spread
     return result
 
 
@@ -561,7 +698,244 @@ def l2p_summary(samples):
     }
     if gaps_ms:
         result["l2p.signed_gap_ms"] = analyze.describe(gaps_ms)
+    holes = [sample[8] for sample in samples if sample[0] == "ink" and sample[8] is not None]
+    if holes:
+        result["l2p.hole_px"] = analyze.describe(holes)
+    ends = collections.defaultdict(list)
+    for sample in samples:
+        if sample[0] == "ink":
+            ends[sample[9]].append(sample)
+    retracts = []
+    for group in ends.values():
+        group = sorted(group, key=lambda sample: sample[1])
+        for before, after in zip(group, group[1:]):
+            retracts.append(max(0.0, -before[10] * (after[11] - before[11])))
+    if retracts:
+        result["l2p.retract_px"] = analyze.describe(retracts)
     return result
+
+
+SETTLE_WINDOW_NS = 100_000_000
+SETTLE_GAP_PX = -1.0
+STOP_WINDOW_NS = 200_000_000
+
+
+def l2p_settle(directory):
+    """Time from the last injection of each ink pass until the line end settles.
+
+    A pass settles at the first frame between its last injection T_end and
+    T_end + 100 ms whose line end is at most 1.0 px ahead of the last injected
+    position, in the pass direction. Frames are read without Pass.locate so
+    that a predicted line end outside the input range is still inspected. A
+    pass with no such frame is not counted.
+    """
+    injected = read_inject(os.path.join(directory, "inject.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frame_times = list(frames)
+    all_passes = passes(injected)
+    if not all_passes:
+        return {}
+    offsets = {"hover": [], "ink": []}
+    for pass_ in all_passes:
+        offsets[pass_.kind].extend(dwell_offsets(pass_, frames, frame_times))
+    ink_offset = statistics.median(offsets["ink"]) if offsets["ink"] else None
+    if ink_offset is None:
+        return {}
+    values = []
+    peaks = []
+    for pass_ in all_passes:
+        if pass_.kind != "ink" or not pass_.times:
+            continue
+        t_end, last_x = pass_.times[-1], pass_.xs[-1]
+        begin = bisect.bisect_left(frame_times, t_end)
+        end = bisect.bisect_right(frame_times, t_end + SETTLE_WINDOW_NS)
+        settled = None
+        peak = 0.0
+        for t in frame_times[begin:end]:
+            detection = frames[t].get(pass_.band)
+            if detection is None:
+                continue
+            value = position("ink", detection)
+            if value is None:
+                continue
+            gap = pass_.direction * (last_x - (value - ink_offset))
+            peak = max(peak, -gap)
+            if settled is None and gap >= SETTLE_GAP_PX:
+                settled = (t - t_end) / 1e6
+        if settled is not None:
+            values.append(settled)
+        peaks.append(peak)
+    result = {}
+    if values:
+        result["l2p.settle_ms"] = analyze.describe(values)
+    if peaks:
+        # How far the line end passed the final pointer position after the
+        # last injection: the visible overshoot of a stroke that stops.
+        result["l2p.stop_overshoot_px"] = analyze.describe(peaks)
+    return result
+
+
+def l2p_stop_metrics(directory):
+    """What the displayed line end does after a stroke stops.
+
+    For every ink pass the frames from the last injection T_end to
+    T_end + STOP_WINDOW_NS are read without Pass.locate, so a predicted line
+    end beyond the last injected position stays visible. ahead is the signed
+    distance from the last injected position to the calibrated line end in
+    the pass direction; a positive value means the line end passed it. The
+    end speed comes from the injection pairs in the last 12 ms before T_end.
+    A pass with no frame in the window has no value. The probe keys appear
+    only when probe.csv exists.
+    """
+    injected = read_inject(os.path.join(directory, "inject.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frame_times = list(frames)
+    all_passes = passes(injected)
+    offsets = {"hover": [], "ink": []}
+    for pass_ in all_passes:
+        offsets[pass_.kind].extend(dwell_offsets(pass_, frames, frame_times))
+    ink_offset = statistics.median(offsets["ink"]) if offsets["ink"] else None
+    if ink_offset is None:
+        return {}
+    overshoot_ms = []
+    retracts = []
+    settles = []
+    pass_speeds = []
+    examined = 0
+    unsettled = 0
+    for pass_ in all_passes:
+        if pass_.kind != "ink" or not pass_.times:
+            continue
+        t_end, x_end = pass_.times[-1], pass_.xs[-1]
+        begin = bisect.bisect_left(frame_times, t_end)
+        end = bisect.bisect_right(frame_times, t_end + STOP_WINDOW_NS)
+        aheads = []
+        times = []
+        for t in frame_times[begin:end]:
+            detection = frames[t].get(pass_.band)
+            if detection is None:
+                continue
+            value = position("ink", detection)
+            if value is None:
+                continue
+            aheads.append(pass_.direction * ((value - ink_offset) - x_end))
+            times.append(t)
+        if not aheads:
+            continue
+        examined += 1
+        end_speeds = []
+        for k in range(1, len(pass_.times)):
+            if pass_.times[k] < t_end - 12_000_000:
+                continue
+            duration_ms = (pass_.times[k] - pass_.times[k - 1]) / 1e6
+            if duration_ms > 0:
+                end_speeds.append(abs(pass_.xs[k] - pass_.xs[k - 1]) / duration_ms)
+        v_end = statistics.median(end_speeds) if end_speeds else 0.0
+        peak = max(aheads)
+        if v_end >= MIN_SPEED_FOR_MS:
+            overshoot_ms.append(max(0.0, peak) / v_end)
+        peak_index = aheads.index(peak)
+        retract = 0.0
+        for k in range(peak_index, len(aheads) - 1):
+            retract = max(retract, max(0.0, aheads[k] - aheads[k + 1]))
+        retracts.append(retract)
+        settle = None
+        for k in range(peak_index, len(aheads) - 1):
+            if aheads[k] <= 1.0 and aheads[k + 1] <= 1.0:
+                settle = (times[k] - t_end) / 1e6
+                break
+        if settle is None:
+            unsettled += 1
+        else:
+            settles.append(settle)
+        speeds = []
+        for k in range(1, len(pass_.move)):
+            if pass_.move[k - 1][1] == "move_decel" or pass_.move[k][1] == "move_decel":
+                continue
+            duration_ms = (pass_.move[k][0] - pass_.move[k - 1][0]) / 1e6
+            if duration_ms > 0:
+                speeds.append(abs(pass_.move[k][3] - pass_.move[k - 1][3]) / duration_ms)
+        if speeds:
+            pass_speeds.append(statistics.median(speeds))
+    result = {}
+    if overshoot_ms:
+        result["l2p.stop_overshoot_ms"] = dict(analyze.describe(overshoot_ms), max=max(overshoot_ms))
+    if retracts:
+        result["l2p.stop_retract_px"] = dict(analyze.describe(retracts), max=max(retracts))
+    if settles:
+        result["l2p.stop_settle_ms"] = dict(analyze.describe(settles), max=max(settles))
+    if examined:
+        result["l2p.stop_unsettled"] = {"n": unsettled, "of": examined}
+    if pass_speeds:
+        result["l2p.pass_speed_px_ms"] = dict(analyze.describe(pass_speeds), max=max(pass_speeds))
+    probe_path = os.path.join(directory, "probe.csv")
+    if os.path.exists(probe_path):
+        frequency, events = analyze.load_probe(probe_path)
+        clears = events.get("prediction_clear", [])
+        updates = [entry[0] for entry in events.get("prediction_update", [])]
+        stale = []
+        last_update = None
+        next_update = 0
+        for clear in clears:
+            while next_update < len(updates) and updates[next_update] <= clear[0]:
+                last_update = updates[next_update]
+                next_update += 1
+            if last_update is not None and frequency:
+                stale.append((clear[0] - last_update) * 1000.0 / frequency)
+        if stale:
+            result["l2p.stale_prediction_ms"] = dict(analyze.describe(stale), max=max(stale))
+        reasons = collections.Counter(str(entry[3]) for entry in clears)
+        if reasons:
+            result["l2p.prediction_clear_reason"] = {key: reasons[key] for key in sorted(reasons)}
+    return result
+
+
+def l2p_tip_samples(directory):
+    """Ink frames during each pass, kept without Pass.locate.
+
+    Pass.locate drops a frame whose displayed line end lies beyond the
+    positions the pointer has crossed. A prediction line ahead of the pen tip
+    is such a frame, so the located samples never show the overshoot and bias
+    the residual. These samples keep every ink frame between the first and
+    the last injection of a pass. The line end is the calibrated displayed
+    position, the pen tip is the interpolated injected position at the frame
+    time, and the tuple has the layout of frame_samples() (crossed time and
+    line speed are None) so that l2p_summary() reads it unchanged.
+    """
+    injected = read_inject(os.path.join(directory, "inject.csv"))
+    frames = read_capture(os.path.join(directory, "capture.csv"))
+    frame_times = list(frames)
+    all_passes = passes(injected)
+    inject_times = [sample[0] for sample in injected]
+    inject_xs = [sample[3] for sample in injected]
+    inject_interval_ms = median_interval_ms(inject_times)
+    offsets = []
+    for pass_ in all_passes:
+        if pass_.kind == "ink":
+            offsets.extend(dwell_offsets(pass_, frames, frame_times))
+    if not offsets:
+        return []
+    ink_offset = statistics.median(offsets)
+    samples = []
+    for pass_id, pass_ in enumerate(all_passes):
+        if pass_.kind != "ink":
+            continue
+        begin, end = pass_.times[0], pass_.times[-1]
+        for t in frame_times[bisect.bisect_left(frame_times, begin): bisect.bisect_right(frame_times, end)]:
+            detection = frames[t].get(pass_.band)
+            if detection is None:
+                continue
+            value = position("ink", detection)
+            if value is None:
+                continue
+            line_end = value - ink_offset
+            pen_x, pen_speed = pen_tip_at(inject_times, inject_xs, t, inject_interval_ms)
+            if pen_x is None:
+                continue
+            samples.append(("ink", t, None, detection["arrival"], None, pen_x, pen_speed,
+                            pass_.direction * (pen_x - line_end), detection.get("dense_gap"),
+                            pass_id, pass_.direction, line_end))
+    return samples
 
 
 def ink_speed_groups(samples):
@@ -771,7 +1145,8 @@ def main(argv):
             print("   calibration %-5s offset=%s px spread=%s px n=%d" % (kind, entry["offset_px"], entry["spread_px"], entry["n"]))
         for key, stat in result.items():
             if key in ("frames", "calibration", "state", "presentmon", "foreground",
-                       "foreground_inject", "presentation", "excluded"):
+                       "foreground_inject", "presentation", "excluded",
+                       "ink_coverage", "ink_missing", "ink_calibration_disagrees"):
                 continue
             if key == "ink.speed_groups":
                 print("   %-28s %s" % (key, format_speed_groups(stat)))
@@ -784,6 +1159,16 @@ def main(argv):
                 continue
             if key == "l2p.speed_change":
                 print("   %-28s %s" % (key, analyze.format_l2p_speed_changes(stat)))
+                continue
+            if key == "l2p.stop_unsettled":
+                print("   %-28s n=%d of=%d" % (key, stat["n"], stat["of"]))
+                continue
+            if key == "ink.all_input_to_capture":
+                print("   %-28s %s" % (key, format_all_input(stat)))
+                continue
+            if key == "l2p.prediction_clear_reason":
+                print("   %-28s %s" % (key, " ".join(
+                    "%s=%d" % (reason, count) for reason, count in sorted(stat.items()))))
                 continue
             print("   %-28s %s" % (key, analyze.format_stat(stat)))
     comparison = analyze.compare(results, PRIMARY, require_presentmon=False)

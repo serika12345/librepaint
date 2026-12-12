@@ -9,13 +9,13 @@ let
   inherit (pkgs) lib;
   buildPkgs = pkgs.buildPackages;
   incrementalPlatform = "windows";
-  librepaintUnwrapped = import ./krita.nix {
+  librepaintUnwrapped = (import ./krita.nix {
     inherit
       pkgs
       hostPkgs
       source
       ;
-  };
+  });
   incrementalDiscardedHooks = [
     "preUnpack"
     "postUnpack"

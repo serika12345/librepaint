@@ -95,6 +95,7 @@ struct KisToolFreehandHelper::Private
     QVector<KisFreehandStrokeInfo*> strokeInfos;
     KisResourcesSnapshotSP resources;
     KisStrokeId strokeId;
+    bool strokePredictionEnabled = false;
 
     KisPaintInformation previousPaintInformation;
     // Used only by basic, weighted and pixel smoothing.
@@ -316,6 +317,20 @@ bool KisToolFreehandHelper::isRunning() const
     return bool(m_d->strokeId);
 }
 
+void KisToolFreehandHelper::setStrokePredictionEnabled(bool value)
+{
+    m_d->strokePredictionEnabled = value;
+}
+
+void KisToolFreehandHelper::paintPrediction(const QVector<QPointF> &points,
+                                            const QVector<qreal> &dtMs)
+{
+    if (!m_d->strokePredictionEnabled || !isRunning()) return;
+
+    m_d->strokesFacade->addJob(m_d->strokeId,
+                               new FreehandStrokeStrategy::Data(0, points, dtMs));
+}
+
 void KisToolFreehandHelper::initPaintImpl(qreal startAngle,
                                           const KisPaintInformation &pi,
                                           KoCanvasResourceProvider *resourceManager,
@@ -355,12 +370,18 @@ void KisToolFreehandHelper::initPaintImpl(qreal startAngle,
     createPainters(m_d->strokeInfos,
                    startDist);
 
+    FreehandStrokeStrategy::Flags strokeFlags =
+        FreehandStrokeStrategy::SupportsContinuedInterstrokeData |
+        FreehandStrokeStrategy::SupportsTimedMergeId;
+    if (m_d->strokePredictionEnabled) {
+        strokeFlags |= FreehandStrokeStrategy::SupportsPrediction;
+    }
+
     KisStrokeStrategy *stroke =
         new FreehandStrokeStrategy(m_d->resources,
                                    m_d->strokeInfos,
                                    m_d->transactionText,
-                                   FreehandStrokeStrategy::SupportsContinuedInterstrokeData |
-                                   FreehandStrokeStrategy::SupportsTimedMergeId);
+                                   strokeFlags);
 
     m_d->strokeId = m_d->strokesFacade->startStroke(stroke);
 
@@ -1052,6 +1073,11 @@ void KisToolFreehandHelper::paintBezierCurve(int strokeInfoId,
                                              const QPointF &control2,
                                              const KisPaintInformation &pi2)
 {
+    // The curve job carries the point to the stroke directly, without
+    // paintLine. Mark it here so the stroke intervals exist on the canvases
+    // whose smoothing sends every point through this path.
+    KisLatencyProbe::mark("stroke_paint", pi2.pos().x(), pi2.pos().y());
+    m_d->hasPaintAtLeastOnce = true;
 
 #ifdef DEBUG_BEZIER_CURVES
     KisPaintInformation tpi1;
@@ -1077,7 +1103,6 @@ void KisToolFreehandHelper::paintBezierCurve(int strokeInfoId,
     paintLine(tpi1, tpi2);
 #endif
 
-    m_d->hasPaintAtLeastOnce = true;
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId,
                                                                 pi1, control1, control2, pi2));

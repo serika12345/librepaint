@@ -53,6 +53,7 @@ QWidget *canvasWidget(KisViewManager *viewManager);
 QWidget *canvasWidget(KisCanvasWidgetBase *canvas);
 bool hasSelection(KisViewManager *viewManager);
 QRectF selectionRect(KisViewManager *viewManager);
+const KoColorDisplayRendererInterface *displayRenderer(KisViewManager *viewManager);
 
 QAbstractButton *createActionButton(const ActionButtonData &data,
                                     int size,

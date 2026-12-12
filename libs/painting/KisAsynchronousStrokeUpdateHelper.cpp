@@ -7,6 +7,7 @@
 #include "KisAsynchronousStrokeUpdateHelper.h"
 #include "kis_assert.h"
 #include "kis_image_interfaces.h"
+#include <KisFramePullClock.h>
 #include <qobjectdefs.h>
 
 KisAsynchronousStrokeUpdateHelper::UpdateData::~UpdateData() = default;
@@ -17,11 +18,15 @@ KisAsynchronousStrokeUpdateHelper::KisAsynchronousStrokeUpdateHelper()
     m_updateThresholdTimer.setSingleShot(false);
     m_updateThresholdTimer.setInterval(80 /* ms */);
     connect(&m_updateThresholdTimer, SIGNAL(timeout()), SLOT(slotAsyncUpdateCame()));
+    connect(KisFramePullClock::instance(), &KisFramePullClock::pullRequested,
+            this, &KisAsynchronousStrokeUpdateHelper::slotFramePullRequested);
 }
 
 KisAsynchronousStrokeUpdateHelper::~KisAsynchronousStrokeUpdateHelper()
 {
-
+    if (m_countedAsActiveStroke) {
+        KisFramePullClock::instance()->strokeEnded();
+    }
 }
 
 void KisAsynchronousStrokeUpdateHelper::initUpdateStreamLowLevel(KisStrokesFacade *strokesFacade, KisStrokeId strokeId)
@@ -36,6 +41,11 @@ void KisAsynchronousStrokeUpdateHelper::startUpdateStreamLowLevel()
     KIS_SAFE_ASSERT_RECOVER_RETURN(m_strokeId);
 
     m_updateThresholdTimer.start();
+
+    if (!m_countedAsActiveStroke) {
+        m_countedAsActiveStroke = true;
+        KisFramePullClock::instance()->strokeStarted();
+    }
 }
 
 void KisAsynchronousStrokeUpdateHelper::startUpdateStream(KisStrokesFacade *strokesFacade, KisStrokeId strokeId)
@@ -59,6 +69,11 @@ void KisAsynchronousStrokeUpdateHelper::cancelUpdateStream()
     m_updateThresholdTimer.stop();
     m_strokeId.clear();
     m_strokesFacade = 0;
+
+    if (m_countedAsActiveStroke) {
+        m_countedAsActiveStroke = false;
+        KisFramePullClock::instance()->strokeEnded();
+    }
 }
 
 bool KisAsynchronousStrokeUpdateHelper::isActive() const
@@ -78,4 +93,16 @@ void KisAsynchronousStrokeUpdateHelper::slotAsyncUpdateCame(bool forceUpdate)
                             m_customUpdateFactory ?
                                 m_customUpdateFactory(forceUpdate) :
                                 new UpdateData(forceUpdate));
+}
+
+void KisAsynchronousStrokeUpdateHelper::slotFramePullRequested()
+{
+    if (!m_strokeId || !m_strokesFacade || !m_countedAsActiveStroke) return;
+
+    KisStrokeJobData *data = m_customUpdateFactory ?
+        m_customUpdateFactory(false) : new UpdateData(false);
+    if (UpdateData *update = dynamic_cast<UpdateData*>(data)) {
+        update->framePull = true;
+    }
+    m_strokesFacade->addJob(m_strokeId, data);
 }

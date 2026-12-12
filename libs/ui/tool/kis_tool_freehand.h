@@ -16,8 +16,12 @@
 #include "kis_smoothing_options.h"
 #include "kis_signal_compressor_with_param.h"
 #include "KoPointerEvent.h"
+#include <KisStrokePrediction.h>
+#include <KisStrokePredictor.h>
 
 #include "kritaui_export.h"
+
+#include <memory>
 
 class KoPointerEvent;
 class KoCanvasBase;
@@ -25,6 +29,7 @@ class KUndo2MagicString;
 
 class KisPaintingInformationBuilder;
 class KisToolFreehandHelper;
+class QTimer;
 
 
 class KRITAUI_EXPORT KisToolFreehand : public KisToolPaint
@@ -61,6 +66,11 @@ protected:
 
     bool wantsAutoScroll() const override;
 
+
+    /// Whether the stroke is drawn where the pointer is, so that the display-only
+    /// prediction line fits it. Tools that delay or reshape the stroke (Dyna,
+    /// Lazy Brush) keep the default; the brush tool turns it on.
+    virtual bool strokePredictionSupported() const { return false; }
 
     virtual void initStroke(KoPointerEvent *event);
     virtual void doStroke(KoPointerEvent *event);
@@ -102,6 +112,19 @@ private:
      */
     qreal calculatePerspective(const QPointF &documentPoint);
 
+    /**
+     * Display-only prediction line (Issue #129). The prediction never reaches
+     * the paint device, the history or the saved file.
+     */
+    bool evaluatePrediction();
+    void startPrediction(KoPointerEvent *event);
+    void updatePrediction(KoPointerEvent *event);
+    void clearPrediction(int reason);
+    /// Called when no pointer event arrived for the prediction's gap time: a
+    /// pressed pointer that stops sends no events, so the last prediction would
+    /// stay on the screen until the release.
+    void expirePrediction();
+
 private Q_SLOTS:
     void updateMaskSyntheticEventsFromTouch();
 
@@ -125,6 +148,15 @@ private:
 
     bool m_paintopBasedSamplingInAction {false};
     KisSignalCompressorWithParam<qreal> m_brushResizeCompressor;
+
+    std::unique_ptr<KisStrokePredictor> m_predictor;
+    KisStrokePredictionSettings m_predictionSettings;
+    qreal m_predictionMaxMovePx {0.0};
+    qreal m_predictionExpiryMs {20.0};
+    bool m_predictionActive {false};
+    bool m_predictionEnabledForStroke {false};
+    bool m_predictionShown {false};
+    QTimer *m_predictionExpiry {nullptr};
 
     std::optional<KoPointerEventWrapper> m_beginAlternateActionEvent;
 };

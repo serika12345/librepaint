@@ -1876,6 +1876,8 @@ set(kritaui_LIB_SRCS
 
     canvas/kis_canvas_widget_base.cpp
     canvas/kis_canvas2.cpp
+    canvas/KisCanvasOverlay.cpp
+    canvas/KisCanvasFramePacer.cpp
     canvas/kis_canvas_tool_support.cpp
     canvas/kis_canvas_updates_compressor.cpp
     canvas/kis_canvas_controller.cpp
@@ -1996,6 +1998,8 @@ set(kritaui_LIB_SRCS
 
     opengl/kis_opengl.cpp
     opengl/kis_opengl_canvas2.cpp
+    opengl/KisOpenGLChildWindowCanvas.cpp
+    opengl/KisCanvasSurfaceWindow.cpp
     opengl/kis_opengl_canvas_debugger.cpp
     opengl/kis_opengl_image_textures.cpp
     opengl/kis_texture_tile.cpp
@@ -2011,6 +2015,7 @@ set(kritaui_LIB_SRCS
     canvas/kis_fps_decoration.cpp
 
     tool/kis_selection_tool_helper.cpp
+    tool/KisStrokePredictorFactory.cpp
     tool/kis_tool_freehand.cc
     tool/kis_painting_information_builder_adapters.cpp
     tool/kis_tool_freehand_helper.cpp
@@ -2345,6 +2350,13 @@ add_dependencies(
     kritaapplicationui
     kritaapplicationui_generated_ui_headers
 )
+# This object library includes kis_dlg_preferences.h, which includes generated
+# UI headers (ui_WdgPopupPaletteSettings.h). Without the dependency a clean
+# parallel make compiles it before the headers exist (Issue #130).
+add_dependencies(
+    kritauiselectionactionspanelsourceobjects
+    kritaapplicationui_generated_ui_headers
+)
 
 target_sources(
     kritaapplicationui
@@ -2353,6 +2365,37 @@ target_sources(
         ${kritaui_HEADERS_MOC}
         ${kritaui_LIB_SRCS}
 )
+
+# The latency probe records the wp_presentation time of the canvas window on
+# Wayland (KisWaylandPresentationProbe.h).
+# kritaapplicationui is defined in libs/application, where the protocol code
+# generated here is not visible, so the probe is an object library.
+if (HAVE_WAYLAND)
+    add_library(kritauiwaylandpresentationobjects OBJECT
+        opengl/KisWaylandPresentationProbe.cpp
+    )
+    qt6_generate_wayland_protocol_client_sources(kritauiwaylandpresentationobjects
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/opengl/protocols/presentation-time.xml
+    )
+    target_include_directories(kritauiwaylandpresentationobjects
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_link_libraries(kritauiwaylandpresentationobjects
+        PRIVATE
+            Qt::Gui
+            Qt::GuiPrivate
+            Qt::WaylandClient
+            kritaglobal
+    )
+    set_target_properties(kritauiwaylandpresentationobjects PROPERTIES
+        AUTOMOC OFF
+        POSITION_INDEPENDENT_CODE ON
+    )
+    target_sources(kritaapplicationui PRIVATE $<TARGET_OBJECTS:kritauiwaylandpresentationobjects>)
+    target_compile_definitions(kritaapplicationui PRIVATE LIBREPAINT_WAYLAND_PRESENTATION_PROBE)
+    target_link_libraries(kritaapplicationui PRIVATE Qt::WaylandClient)
+endif()
 
 if(IOS)
     # Qt 6 exposes the GLES backend through QT_CONFIG(opengles2), while this
@@ -2427,8 +2470,10 @@ if (KRITA_USE_SURFACE_COLOR_MANAGEMENT_API)
 endif()
 
 if(WIN32)
-    # d3d11 supplies ID3D11Device1 for the L1 H1 (frames queued ahead) switch.
-    target_link_libraries(kritaapplicationui PRIVATE dxgi d3d11)
+    # d3d11 supplies ID3D11Device1 for the L1 H1 (frames queued ahead) switch;
+    # dwmapi reports the display refresh for KisCanvasFramePacer; opengl32
+    # supplies the WGL entry points.
+    target_link_libraries(kritaapplicationui PRIVATE dxgi d3d11 dwmapi opengl32)
 
     # Private headers are needed for:
     #    * KisDlgCustomTabletResolution

@@ -19,6 +19,7 @@
 #include "opengl/kis_texture_tile.h"
 #include "opengl/kis_texture_tile_update_info.h"
 #include <QtGlobal>
+#include <utility>
 #include <qbitarray.h>
 #include <qimage.h>
 #include <qlist.h>
@@ -51,6 +52,7 @@
 #include <KoColorModelStandardIds.h>
 
 #include "kis_image.h"
+#include "KisImageBarrierLock.h"
 #include "application/kis_config.h"
 #include "application/ui/orchestration/KisPart.h"
 #include "KisOpenGLModeProber.h"
@@ -122,7 +124,7 @@ KisOpenGLImageTextures::KisOpenGLImageTextures(KisImageWSP image,
     Q_ASSERT(renderingIntent < 4);
 }
 
-void KisOpenGLImageTextures::initGL(QOpenGLFunctions *f)
+void KisOpenGLImageTextures::initGL(QOpenGLFunctions *f, bool uploadImage)
 {
     if (f) {
         m_glFuncs = f;
@@ -143,8 +145,33 @@ void KisOpenGLImageTextures::initGL(QOpenGLFunctions *f)
     m_glFuncs->glGenTextures(1, &(*m_checkerTexture));
     recreateImageTextureTiles();
 
-    KisOpenGLUpdateInfoSP info = updateCache(m_image->bounds(), m_image);
+    if (uploadImage) {
+        refetchImage();
+    }
+}
+
+void KisOpenGLImageTextures::refetchImage()
+{
+    if (!m_initialized || !m_image) {
+        return;
+    }
+
+    KisOpenGLUpdateInfoSP info;
+    {
+        KisImageReadOnlyBarrierLock lock(m_image);
+        info = updateCache(m_image->bounds(), m_image);
+    }
+
+    if (m_fullImageUpdateObserver) {
+        m_fullImageUpdateObserver(info);
+    }
     recalculateCache(info, false);
+}
+
+void KisOpenGLImageTextures::testingSetFullImageUpdateObserver(
+        std::function<void(KisOpenGLUpdateInfoSP)> observer)
+{
+    m_fullImageUpdateObserver = std::move(observer);
 }
 
 KisOpenGLImageTextures::~KisOpenGLImageTextures()
@@ -315,6 +342,11 @@ void KisOpenGLImageTextures::recalculateCache(KisUpdateInfoSP info, bool blockMi
 {
     if (!m_initialized) {
         dbgUI << "OpenGL: Tried to edit image texture cache before it was initialized.";
+        return;
+    }
+
+    if (m_textureTiles.isEmpty()) {
+        dbgUI << "OpenGL: Tried to edit image texture cache before the tiles were created.";
         return;
     }
 

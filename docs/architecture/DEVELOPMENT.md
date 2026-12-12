@@ -253,6 +253,17 @@ iOS、Android、Windowsは依存定義ごとの環境を`build-ios/nix-profiles/
 `build/nix-profiles/`へ固定する。製品ソースの編集では同じ環境・Ninja木・キャッシュを再利用し、
 依存定義の変更では新しい構成指紋の木を使う。
 
+#### 増分構築の木の起動
+
+`build/tdd-linux/bin/krita`は、構築場所からの起動を拒否する（`krita/main.cc`が、実行ファイルの場所に`KRITA_BUILD_DIR`を含むときに`qFatal`を出す）。増分構築の後に木をインストール先へ展開し、そこから起動する。展開は数秒で終わる。
+
+```sh
+direnv exec . cmake --install build/tdd-linux --prefix <展開先>
+direnv exec . env LD_LIBRARY_PATH=<展開先>/lib <展開先>/bin/krita
+```
+
+展開した実行ファイルはRPATHを持たないため、`LD_LIBRARY_PATH`で展開先の`lib`を指す。Qtなどの依存は開発シェルの環境から得る。性能計測（`scripts/perf/run.py`）の対象にするときは、開発シェルの環境変数を読み込み、`HOME`、`XDG_*`、`DISPLAY`を計測の値へ戻してから起動する小さな起動スクリプトを、対象の起動コマンドにする。製品のnix構築（`packages.<system>.librepaint-linux`）はKrita本体を全部コンパイルし直す（約1.5時間）ため、依存や配布物を変えるときだけ使う。
+
 ### 実装前の構築範囲監査
 
 対象の実装、利用側、試験、CMake定義、対応Issueを読み、変更で守る結果を決める。
@@ -352,7 +363,7 @@ Androidは構築費用が大きいため、この条件に沿って検証する�
 | --- | --- |
 | `trajectory.py` | 全OS共通の軌跡（ホバーの往復、左から右への線）と、キャンバスに対する相対の再生計画。`speed_profiles`で1本の線の中の速さを変えられる |
 | `windows_capture.cpp` | Windows。合成ペン入力（PT_PEN）とDXGI Desktop Duplication。時刻はQueryPerformanceCounter |
-| `mutter_capture.py` | Linux（GNOME）。mutterのRemoteDesktopとScreenCast（PipeWire）。時刻はCLOCK_MONOTONIC |
+| `mutter_capture.py` | Linux（GNOME）。mutterのRemoteDesktopとScreenCast（PipeWire）。時刻はCLOCK_MONOTONIC。既定では、最初のモニターのフレームでキャンバスを探した後、別のScreenCastのセッションで帯を含む領域だけをリニアのDMA-BUFとして受ける。capsには`max-framerate=0/1`を付け、mutterの最小間隔の判定を外す。エリアのストリームは描画の後のアイドル時に記録されるので、mutterの合成の締め切りの見積もりに加わらない。フレームの時刻は、記録の時刻の直後の垂直同期の時刻とし、`DRM_IOCTL_WAIT_VBLANK`で読む。記録の時刻は、PipeWireのバッファーのヘッダーの時刻を`pipewiresrc`のLOGの出力から読んで求める。GStreamerの`basesrc`ではライブのソースの時刻が回ごとに置き直されるためである。`--stream monitor`ではモニター全体をフレームの中でblitするので、mutterの締め切りが2〜4ms早まり、計測される側の遅れが延びる。`--memory memfd`では、mutterのメインスレッドで画面の読み戻しのためにGPUの完了を待つ時間が生じ、その間は入力の事象がアプリへ送られない。どちらも診断用である。hostsのtargetでは`capture_memory`で受け方を指定する。`capture-meta.json`の`frame_time`が`presentation`の回に0以外の`capture_offset_ms`を使った場合は、`run.py`が止まる |
 | `macos_capture.mm` | macOS。Quartzのマウスイベントと ScreenCaptureKit。時刻はmach_absolute_time |
 | `capture_analyze.py` | 取り込み結果から、入力から表示までの時間を集計し、回ごとの中央値のばらつきを出す。速さごとの値と、速さが変わった直後の値も出す |
 | `analyze.py` | WindowsのPresentMonの記録と時刻記録（`LIBREPAINT_LATENCY_LOG`）から、区間ごとの内訳を出す。ストロークの待ち行列から実際に dab を描くまでの時間も出す |
@@ -362,6 +373,7 @@ Androidは構築費用が大きいため、この条件に沿って検証する�
 | `power.ps1` / `power.py` | Windows。対象が`power`を`on`にした回だけ、`Win32_Battery`（残量%、`BatteryStatus`、`EstimatedRunTime`）と、使えるなら`root\wmi`の`BatteryStatus`（`RemainingCapacity` mWh、`DischargeRate` mW、`PowerOnline`）を1秒ごとに`power.csv`へ書く。`power.py`が合成入力の区間の平均の放電の速さ（mW）と放電量（mWh）を出し、ACにつながっていた回を`power_ac=1`として集計から外す |
 | `run-surface.ps1`の待ち | `surface_state_wait`が`on`（既定）の回は、アプリの起動前に`surface_state.ps1 -WaitForProcessorPerformance`を別の`powershell.exe`で動かす。待ちの中は言語に依存しない`Win32_PerfFormattedData_Counters_ProcessorInformation`から`% Processor Performance`を読む。`-Out`は待ちでは不要（省略できる）。親は120秒に15秒を足した実時間で打ち切り、止まらない読み取りを`Stop-Process`で終わらせる。結果は`surface-state-wait.out`と`meta.txt`の`surface_state_wait_*`に残す |
 | `presentation_check.py` | 表示時刻を通知する参照アプリの記録と取り込みを突き合わせ、取り込みの時刻を検証する |
+| `presentation_inject.py` | 画面キャプチャを使わずに、Waylandの`wp_presentation`の表示時刻から遅れを求める。KWinでは録画が表示と別に描き直されるので、この道具で測る。`/dev/uinput`の仮想のペンタブレットで注入し、2点のホバーでキャンバスの位置を求めてから、ホバーと押した線を行ごとに描く。`REFERENCE_LOG`を書くアプリが対象で、回ごとに`inject.csv`と`result.json`が残る。`result.json`には、注入から表示までと、その内訳のアプリの受信までと受信から表示までが、ホバーとインクに分けて入る。`--librepaint`を付けると、実行ごとに空のホームと白い画像でLibrePaintを起動し、計測用ログ`probe.csv`の`present_*`の行から表示時刻を読む |
 | 参照アプリ | 入力を受けたらすぐ描く最小のアプリ。`PenProbe.cs`（Windows）、`reference_app.py`と`wayland_reference_app.c`（Linux）、`macos_reference_app.m`と`macos_metal_reference_app.m`（macOS） |
 | 記録用ライブラリ | ソースを変えずに画面への受け渡しを記録する`gl_swap_trace.c`（Linux、LD_PRELOAD）、`macos_gl_trace.m`（macOS、DYLD_INSERT_LIBRARIES）、GUIスレッドの呼び出し履歴を採る`stack_sampler.c`（Linux） |
 
@@ -370,7 +382,7 @@ Androidは構築費用が大きいため、この条件に沿って検証する�
 | OS | 確認方法 | 結果 | 扱い |
 | --- | --- | --- | --- |
 | Windows | 同じ回のPresentMonの表示時刻 | 中央値の差2ms以内。表示方式は取り込み中も変わらない | 補正なし |
-| Linux（GNOME） | `wayland_reference_app.c`のwp_presentationの通知 | 取り込みの時刻が表示より15.8〜16.7ms遅い | 16msを引く |
+| Linux（GNOME） | `presentation_check.py`で、試験アプリ`scripts/perf/wgpu-embed`のwp_presentationの通知と比べる | エリアのストリームで求めたフレームの時刻は表示時刻と一致する | 補正なし。hostsの`capture_offset_ms`は0にする |
 | macOS | `macos_metal_reference_app.m`のpresentedTime | 差+0.5ms | 補正なし |
 
 Windowsでは、計測対象を利用者の画面のセッションで動かすため、スケジュールされたタスクを
@@ -391,22 +403,20 @@ L1の仮説は、同じ版のまま環境変数で切り替える。変数がな
 
 | 変数 | 仮説 | 値 | 効果 |
 | --- | --- | --- | --- |
-| `LIBREPAINT_L1_MAX_FRAME_LATENCY` | H1（先積みのフレーム数） | 1〜3 | ANGLEのD3D11デバイスに`SetMaximumFrameLatency`を設定する。クライアントの拡張一覧（`eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS)`）とディスプレイの一覧を別々に調べ、EGLのデバイス（`EGL_EXT_device_query`の`EGL_DEVICE_EXT`）からD3D11デバイス（`EGL_ANGLE_device_d3d`の`EGL_D3D11_DEVICE_ANGLE`）を取る。拡張の有無、`eglQueryDisplayAttribEXT`と`eglQueryDeviceAttribEXT`の関数アドレス、拡張の判定にかかわらず呼び出した戻り値、EGLコンテキストとデバイスの取得、`IDXGIDevice1`の成否、設定のHRESULT、読み戻した値を`l1_h1_*`として時刻記録に残す。一覧の文字列は`probe.egl.txt`に1回だけ書く。`analyze.py`が`l1_h1 egl=… client_ext=… display_ext=… device_query=… entry=… display_attrib=… device_attrib=… device=… set=… readback=…`と出す |
-| `LIBREPAINT_L1_WAIT_FOR_GPU` | H2（表示待ちの歯止め） | 1 | 前のフレームのGPU完了を待ってから次を描く。待ちは更新の間引きの早期の戻りより前に置き、間引かれた描画でも待ちに入る。待ったかどうかにかかわらず判定を`l1_h2_state`に残し（extraのbit 1が切り替え、bit 2がフェンスの有無、bit 4が完了済み、bit 8が待った、bit 16が間引かれた描画）、待ったときは`gpu_wait_begin`/`gpu_wait_end`も出す（`gpu_wait_end`のextraは1が時間内の完了）。`analyze.py`が`l1_h2 n=… fence=… complete=… waited=… deferred=… wait_done=…`と出し、待ちの長さを`gpu_wait.duration`に出す |
 | `LIBREPAINT_L1_SWAP_INTERVAL` | H3（垂直同期） | 0または1 | サーフェスの交換間隔を上書きする |
-| `LIBREPAINT_L1_WINDOW_SIZE` | H4（1フレームのGPU負荷） | `幅x高さ` | 起動後の窓の大きさを変える。保存された配置が最大化または全画面なら、その状態を解いてから大きさを設定する |
 | `LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION` | H5（ホバーの間引き） | 1 | 10msの移動イベントの圧縮を通さない（`tabletEventsDelay=0`はkritarcで設定する） |
-| `LIBREPAINT_L1_DISABLE_UPDATE_THROTTLE` | H6（フォークの更新の間引きの歯止め） | 1 | 前のフレームがGPU上でも描く。Qtの`QT_FRAME_COMPRESSION_MODE=2`も設定する。時刻記録に`last_frame_completed_on_gpu`/`qt_update_deferred`を出す |
 | `LIBREPAINT_L1_OPENGL_RENDERER` | H7（フォークなし・ANGLEを使わないOpenGL） | `desktop`/`angle`/`auto` | kritarcの`OpenGLRenderer`を上書きする。正式版Qtの版は別の構築で測る |
-| `LIBREPAINT_L1_TEXTURE_BUFFERS` | L2のCPUの原因（テクスチャーの転送） | `off`/`on` | `off`はPBOを使わず、ANGLEと同じ直接の`glTexSubImage2D`にする。`on`はANGLEでもPBOを使う（`KRITA_UNLOCK_TEXTURE_BUFFERS`と同じ効果を切り替えで行う）。実行した転送の方式を`l1_texture_buffers`（x=1がPBO、extra=切り替えの値+1）に1回残す |
+| `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSとLinuxのWaylandでは、切り替えに関係なくペーサーを作らない。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_pull_lead`、`pacer_pull_late`、`pacer_issue`、`dwm_timing`を出す。`pacer_pull_late`のxには、タイマーの期限より0.5msを超えて遅れた引き込みの遅れをマイクロ秒で出し、extraにはGUIスレッドが期限の時点でイベントループで待っていたとき0、GUIスレッドが作業中だったとき1を出す。`pacer_pull_lead`のxには、その引き込みを計画するときに期限より早めた量をマイクロ秒で出し、yにはその量の元にしたタイマーだけの起き遅れの標本の数を出す。リードはGUIスレッドが期限の時点でイベントループで待っていた引き込みの起き遅れだけのP90から求め、GUIスレッドが作業中だった引き込みの遅れは除く。`pacer_arm`のextraには、最後の垂直同期から目標までの周期の数を出し、発行の予定を組み直したときは-1を出す |
+| `LIBREPAINT_FRAME_PACING_MARGIN_US` | 表示の周期に合わせた描画 | 0〜16000 | 描画の終わりの見込みと垂直同期の間に空ける時間をマイクロ秒で上書きする。既定は1000である |
+| `LIBREPAINT_FRAME_PACING_TEST_PERIOD_US` | 表示の周期に合わせた描画の検査 | 正の整数 | 指定した周期をマイクロ秒で持つ擬似の垂直同期を単調時計の上に作り、周期を読めないOSでもペーサーを動かす。開発機でメモリの検査ツールを使ってペーサーを検査するために使う。LinuxとmacOSで表示の周期を読むようになったら削除する |
+| `LIBREPAINT_CANVAS_CHILD_WINDOW` | キャンバスの子ウィンドウ | `0`/`1` | OpenGLのキャンバスをQOpenGLWidgetの代わりにネイティブの子ウィンドウへ描く。子ウィンドウは`KisOpenGLChildWindowCanvas`が持ち、`KisCanvasSurfaceWindow`がそのサーフェスになる。LinuxのWaylandでは、この子ウィンドウのキャンバスを更新が届くとすぐに描く。1回のイベントループのターンで届いた複数の更新は1回の描画にまとめ、フレームコールバックとペーサーを待たない。交換間隔は0にする。LinuxのWaylandではこの経路が既定であり、`0`でQOpenGLWidgetの経路にする。ほかのOSでは変数のないときにQOpenGLWidgetの経路を使い、`1`でこの経路にする。iOSではこの切り替えを用意しない。WindowsとmacOSでも子ウィンドウのキャンバスを計測して既定にした時点でこの切り替えとQOpenGLWidgetの経路を削除する |
 
-`LIBREPAINT_L1_WIDGETS_RHI`は、Qt 6の`QOpenGLWidget`がRHIの合成を前提にしているため削除した。0にするとコンテキストが初期化されず、キャンバスが描かれない（2026-11-11の`no-rhi`の回で`paintgl_begin`が0回、`frame_swapped`が17回、取り込みに線とホバーが写らなかった）。ウィジェットの合成の経路は、この版では切り替えられない。
 
 `LIBREPAINT_LATENCY_LOG`がある起動では、コンテキストとGPUオブジェクトの回数を`probe.csv`の印で数える。`gl_make_current`と`gl_done_current`はアプリが呼んだ回である。`gl_make_current`のextraは、bit 1が既にcurrent、bit 2がキャンバスのロック、bit 4が元のコンテキストへの復帰を表す。`gl_done_current`のextraは、bit 1が元のコンテキストがない場合の`doneCurrent`を表す。Qtの中の`makeCurrent`は印を置けないため、`paintgl_begin`を描画の1回、`canvas_about_to_compose`を合成の1回として数える。`gpu_texture_create`/`destroy`/`image`、`gpu_buffer_create`/`destroy`/`allocate`、`gpu_fbo_recreate`、`gpu_sync_create`/`destroy`は、GPUメモリーとオブジェクトの作成・破棄である。カラーセレクタは`color_selector_update`と`color_selector_paint`で数える。`analyze.py`は`gpu_objects`の1行に、フレーム数、フレームあたりの`make_current`と`done_current`の回数、内訳、GPUオブジェクトの回数を出す。
 
 `selectSurfaceConfig()`が選んだrendererと、最初のフレームの検査の結果と、印で飛ばしたrendererは、標準エラーに1行ずつ出し、`LIBREPAINT_LATENCY_LOG`の`probe.csv`にも`l1_renderer_selection`（x=選んだrenderer、y=候補の数、extraのbit 1が明示の選択）、`l1_renderer_skipped`（x=飛ばしたrenderer）、`l1_first_frame_check`（x=検査したrenderer、y=1が合格）として残す。`selectSurfaceConfig()`は`KisUsageLogger`の初期化より前に走るため、計測の起動ではsysinfoのログに残らない。WindowsのGUIのアプリはコンソールがないとQtのログをデバッガーに送るため、`LIBREPAINT_LATENCY_LOG`がある起動では`QT_FORCE_STDERR_LOGGING=1`を設定し、標準エラーを`app.err`に残す。`analyze.py`は`renderer_selection`の1行にまとめる。
 
-切り替えのコードは`libs/global/KisL1Switches.h`がまとめる。それぞれの削除の条件は
+切り替えのコードは`libs/global/KisL1Switches.h`がまとめる。L1の切り替えの削除の条件は
 L2（Windowsの遅れを直す）で既定にするか、L1の比較が終わった時点で削除する。Windowsの
 `meta.txt`の`env.*`は、集計で回ごとの切り替えを確かめるために使う。計測の開始時に
 アプリが最前面でなく（`app_foreground_capture=False`）、合成入力の区間の`frame_swapped`
@@ -420,7 +430,11 @@ L2（Windowsの遅れを直す）で既定にするか、L1の比較が終わっ
 `run.py`が`TARGET_KRITARC`に載せ、`run-surface.ps1`がアプリの起動前にキーを書き、
 `kritarc-before.txt`に元のファイルを控えて、アプリの終了後に必ず戻す。`meta.txt`には
 `kritarc_original.<キー>`（元の値、なければ`absent`）、`kritarc_override.<キー>`、
-`kritarc_restored`を残す。kritarcはWindowsの対象だけで使える。`meta.txt`には、復元の後に
+`kritarc_restored`を残す。LinuxとmacOSの対象にも`kritarc`を書ける。そのキーは、
+シナリオのkritarcの同じ名前のキーを置き換えて、その対象の回だけに書かれる。予測の線の
+`useStrokePrediction`のように、同じ機器の2つの対象で1つの設定だけを変えて比べるときに使う。
+対象が`useStrokePrediction`を書かない場合は、`run.py`が`false`を書く。Windowsでは機器のkritarcを書き換えるので、2026-12-02の計測では、前の実験で残った`useStrokePrediction=true`が既定の状態の計測に効いていた。
+Windowsの`meta.txt`には、復元の後に
 アプリがkritarcへ残した値（`kritarc_after.canvasState`、`kritarc_after.OpenGLRenderer`、
 `kritarc_after.useOpenGL`、`kritarc_after.useMaximumFrameLatencyOne`）と、アプリの標準出力・
 標準エラーの大きさ（`app_log_bytes`、`app_err_bytes`）も残す。アプリの標準出力と標準エラーは
@@ -503,6 +517,14 @@ CPUを多く使う上位5プロセスを、計測の前・1秒ごとの計測中
 `during_max_total_cpu_pct`が10ポイント以上変わった回に`marked:`の印を付け、
 `== environment changes`に並べる（判定は変えない）。
 
+`surface-state.csv`の各行には、`Win32_Battery`の`BatteryStatus`と
+`EstimatedChargeRemaining`、有効な電源プランの名前、バッテリー節約機能の状態も残す。
+`BatteryStatus`が2の行では、システムがAC電源に接続している。`run.py`は、計測中の行に
+2以外の`BatteryStatus`を含む回を集計から外し、
+`ANOMALY run measured without AC power: ...`を標準エラーに書く。そのような回が2回
+続いたときは、終了コード6で計測を止める。電源の列を追加する前の形式の
+`surface-state.csv`の回は、電源の状態の判定を省いて集計へ残す。
+
 CPUの比較では、`hosts.json`のWindowsの対象に`thread_cpu`を`on`と書くと、
 `thread_cpu.ps1`がアプリのプロセスとスレッドのCPU時間（`Process.TotalProcessorTime`と
 `ProcessThread.TotalProcessorTime`。WindowsのProcessとThreadの性能カウンターと同じ値）を
@@ -533,11 +555,13 @@ GUIスレッド（`main_thread`）と描画スレッド（`paintgl_thread`）の
 2. 画面の明るさ、表示（2736×1824@59）、起動するアプリ、`kritarc`を回の間で変えない。
    ほかのアプリを閉じ、`surface_state_wait`（既定`on`）で`% Processor Performance`が
    75%以上を2回続けるまで待ってから始める。
-3. 比べる2つの対象の`hosts.json`に`power: "on"`を書き、同じセッションの中で交互に
-   各5回測る。回ごとの放電量のばらつきが5%以上なら、各10回まで増やす。
-4. `analyze.py`の`power`の1行（`rate` mW、`discharged` mWh）と、`run.py`の
-   `== battery power (input interval)`の中央値で比べる。ACの回、`power.csv`のない回、
-   `rate_mw`のない回は比べない。
+3. 比べる2つの対象の`hosts.json`に`power: "on"`を書き、変更後の対象の`before`に変更前の
+   対象を書いて、同じセッションの中で交互に各5回測る。
+4. 回ごとの放電の速さ`rate_mw`を測った順に組にし、差の平均の95%信頼区間で比べる。区間が0を
+   またぐ場合は各10回まで増やす。`run.py`の組の比較はシナリオの指標だけを扱うので、放電の
+   速さの区間は、集計のJSONにある回ごとの`power`の値から求める。`analyze.py`の`power`の1行と、
+   `run.py`の`== battery power (input interval)`の中央値は目安として読む。ACの回、`power.csv`の
+   ない回、`rate_mw`のない回は比べない。
 
 SRUM（`powercfg /srumutil`）は、アプリごとのエネルギー推定を一定の長い区間（分〜時の粒度）で
 記録するため、1回の入力区間（約33秒）の前後差として切り出せず、実行中の変化も追えない。
@@ -621,6 +645,12 @@ macOSでは`CFFIXED_USER_HOME`で利用者の設定を変えずに起動し、�
 macOSの取り込みと入力には、実行する端末アプリへ画面収録とアクセシビリティの許可が必要。
 取り込みは計測対象アプリのウィンドウだけを対象にし（`macos_capture --window-pid`）、画面全体は取り込まない。
 
+インクの端は、1列に`--dense`個以上の濃い画素がある列の右端として検出する。ブラシの輪郭の輪は黒で、1列に濃い画素が12個あるため、既定の`--dense 6`では輪もインクの列に数えられる。動いている区間では輪がインクの先に出るので、インクの遅れが短く出る。輪を外す値はブラシが取り込みの画素で占める高さの4分の3に当たり、2026-11-23の計測用のブラシではmacOSが18、Linuxが12、Windowsが16である。macOSとLinuxのtargetは`capture_dense`で、Windowsのtargetは`env`の`LIBREPAINT_CAPTURE_DENSE`で指定する。`run.py`では、参照アプリでないtargetにこの指定がないと、計測を起動せずに止まる。輪を含めて比べる計測では、指定の代わりに`capture_dense_off`へ理由の文字列を書く。同じ軌跡で輪を外すと、主指標はmacOSで12.1msから26.6ms、Linuxで10.6ms、Windowsで13.7ms増えた。輪を含む値は、予測なしのインクの遅れを短く見せる。
+
+インクの較正では、各静止区間の終わりの線の端とペンの位置の差を求め、その中央値を補正量にする。静止中に予測線が線の端に残ると、その区間の差だけがペンより先に出て、中央値も動く。2026-12-02のWindowsでは、残った予測線によって補正量が回ごとに3.6〜50.6pxに変わり、インクの中央値が5〜40msの間で揺れた。残りのない回では、静止区間どうしの差の幅は7px以内である。`capture_analyze.py`では、幅が10pxを超える回を`ink dwell offsets disagree`として集計から外す。`run.py`では、その回の後に`ANOMALY`行を標準エラーへ書いて、終了コード3で止まる。ホバーの輪郭の中心は予測線で動かないので、ホバーの較正はこの検査の対象外である。
+
+キャンバスが透明の市松模様を出していると、取り込みのインクの検出は0件になる。`run.py`では、インクの検出が0件の回と、変更前の対象の同じ組の回の半分未満の回を`ANOMALY`行として標準エラーへ書き、終了コード3で止まる。組は、集計と比較が使う回の並びの同じ位置で選ぶ。除外された回があっても、残った回どうしを同じ組として比べる。`--analyze-only`でも集計の後に同じ検査をして、同じ終了コードを返す。取り込みの`capture.csv`がない回は従来どおり失敗と再試行の扱いとし、この検査の対象から外す。
+
 ```sh
 # Linux（デスクトップにログインしたセッションで）
 scripts/perf/pen-latency/run-linux.sh <名前> 5 <作業ディレクトリー> <出力先> -- <アプリのコマンド>
@@ -629,6 +659,12 @@ MACOS_CAPTURE=/path/macos_capture \
   scripts/perf/pen-latency/run-macos.sh <名前> 5 <作業ディレクトリー> <出力先> -- <アプリのコマンド>
 ```
 
+`run-linux.sh`は各回の前に`org.gnome.ScreenSaver.SetActive false`で消えた画面を起こす。
+GNOMEは、アイドル時間（既定300秒）の後に画面が消えている間と、画面がロックされている間、
+画面収録の作成を`Session creation inhibited`で拒否する。起こしても画面が有効なまま（ロック）の
+ときは、`the screen is locked or blanked and cannot be woken; unlock it at the machine`を
+出して止まる。
+
 `run-linux.sh`と`run-macos.sh`は、既定のkritarcを空のグループ（最初の`[Group]`より前）に
 書く。LibrePaintの`KisConfig`と`KisImageConfig`は`KConfigGroup::group(QString())`を読むため、
 `[General]`に書いた`newOutlineStyle`、`fpsLimit`、`newCursorStyle`は効かない（2026-11-09以前の
@@ -636,20 +672,24 @@ Linuxの計測はこの状態で、設定は既定のままだった）。`run.p
 空のグループのキーとして書き出す。
 
 複数の機器と対象をまとめて計測するときは、`scripts/perf/run.py`を使う。シナリオ
-（`scripts/perf/scenarios/*.json`）が軌跡、設定、回数、ばらつきの上限、悪化と判定する差を定め、
+（`scripts/perf/scenarios/*.json`）が軌跡、設定、回数、悪化と判定する差を定め、
 手元の機器の設定（`scripts/perf/hosts.example.json`を写した`build/perf/hosts.json`。Git の管理外）が
 各機器への入り方、対象の起動方法、取り込みの補正値を定める。各回で対象を交互に1回ずつ測り、
 集計をJSONに保存し、基準の集計と比べた判定の表を出す。判定が`check`の行があると終了コードは1になる。
 すべての機器に入れる1台（WindowsとLinuxにはssh、macOSはその機器自身）で実行する。
 シナリオの`rest_seconds`（既定0）は、Windowsの対象の回と回の間の休みの秒数である。各回の後
-（失敗した回も含む）にその秒数だけ待ち、最後の回の後は待たない。`run.py`は、失敗せず、
-計測中の`% Processor Performance`が70%を下回らなかった回（比較に使える回）がシナリオの
-`runs`に達するまで、対象ごとに回を足す。足せる回は対象ごとに`runs`回まで（合計は最大2倍）で、
-値のない回は使える回と数える。
+（失敗した回も含む）にその秒数だけ待ち、最後の回の後は待たない。`run.py`は、シナリオの
+`warmup_runs`回（既定0）を集計せずに測り、使える回が`runs`に達するまで対象ごとに回を足す。
+変更前と変更後の組の対象では、比較の結果が出ないあいだ、`max_runs`に達するまで
+両方の対象に回を足す。`max_runs`の既定値は`runs`である。開始の上限は
+`warmup_runs + 2 × max_runs`回で、値のない回は使える回と数える。計測機の出力ディレクトリーは
+丸ごと取り込むため、中断した前回の計測が取り込まれずに残した回が混ざる。`run.py`は、この計測で
+測っていない回のディレクトリーを、終了時に`<計測結果>/_unmeasured/<機器>/`へ移す（消さない）。
 
 ```sh
 scripts/perf/run.py --scenario scripts/perf/scenarios/pen-light.json --hosts build/perf/hosts.json \
-  --label <名前> [--only windows,linux] [--baseline <前回の集計.json>] [--summary docs/perf/results/<名前>.json]
+  --label <名前> [--only windows,linux] [--baseline <前回の集計.json>] [--summary docs/perf/results/<名前>.json] \
+  [--baseline-out docs/perf/baselines/<名前>.json]
 scripts/perf/run.py --scenario ... --hosts ... --analyze-only <計測結果のディレクトリー>
 ```
 
@@ -658,10 +698,14 @@ scripts/perf/run.py --scenario ... --hosts ... --analyze-only <計測結果の�
 1行を書くたびにファイルを閉じる（`tail -F`で追える）。種類は`run-start`（計測の組の開始）、
 `target-start`、`target-done`（成功。詳細に状態とホバー・インクの中央値）、`target-failed`
 （詳細に`status.txt`の最後の行）、`target-abandoned`（下の打ち切り）、`rest`（回と回の間の
-休みの開始。詳細に秒数）、`step`（自動の確認の
+休みの開始。詳細に秒数）、`settle`（回ごとの窓の判定。詳細に窓の範囲、集計対象の回数、
+判定単位ごとのばらつき、変更前との差と95%信頼区間、比較の結果が出たかどうか、上限で止めた理由）、`step`（自動の確認の
 手順の開始と終了。詳細に手順の名前）、`step-timeout`、`run-done`（終了コード）である。
 同じ対象で、同じ理由（`status.txt`の最後の行の`failed: `から後ろ）の失敗が2回続いたら、
 `run.py`はその対象の残りの回を回さずに`target-abandoned`を書き、ほかの対象は続ける。
+`run-surface.ps1`は`%LOCALAPPDATA%\kritacrash.log`の「Error occurred on」の件数を回の前後で比べ、
+増えた回を`crash log grew during the run`として失敗にし、この失敗が2回続いたときは`run.py`が
+終了コード7で計測を止める。
 すべての対象を打ち切ったら計測の組を終える。自動の確認の各手順は、`run-surface.ps1`が
 600秒の見張りとは別に上限を持つ（クリップボード60秒、タブ60秒、日本語配列60秒、ちらつき180秒、
 ペンの各項目120秒）。上限を超えた手順は`status.txt`に`step <名前> end timeout`と記録し、
@@ -671,16 +715,88 @@ scripts/perf/run.py --scenario ... --hosts ... --analyze-only <計測結果の�
 判定の規則：
 
 - 比較する対象は、同じ機器、同じ窓とキャンバスの大きさ、同じ設定で交互に計測する。
-- 各対象を5回測り、回ごとの中央値のばらつき（最大と最小の差を中央値で割ったもの）が5%未満で
-  あることを確かめる。満たさない場合は回数を増やす。
+- 各対象の最初の`warmup_runs`回（`pen-light.json`は1回）は、起動と描画の準備のために測るが
+  集計しない。失敗した開始はwarm-upを消費しない。
+- 集計には、warm-upを除いた使える回（終了状態が0で、計測中の`% Processor Performance`が70%を
+  下回らず、ほかの窓を測っていない回）の直近`runs`回（窓）を使う。窓に入らなかった回は集計の
+  JSONに残し、`in_window`で区別する。窓は直近の連続した回であり、ばらつきの小さい窓を選び直さない。
+- 変更の効果は、変更前と変更後を交互に測って判定する。機器の設定で変更後の対象の`before`に
+  同じ機器の変更前の対象の名前を書く。`run.py`では両方の対象の集計対象の回を測った順に組にし、
+  判定単位ごとに、回ごとの中央値の差の平均について95%信頼区間をtの分布で求める。判定単位は
+  シナリオの各指標で、Windowsのホバーも状態で分けずに全回で組にする。旧版と新版では
+  ホバーの状態が分かれることがあり、状態ごとに組にすると組がそろわず、`max_runs`まで回が
+  足されるためである。差は変更後から変更前を引いた値で、
+  どの指標も小さいほど良い。区間の全体が0より小さければ改善、0より大きければ悪化とし、悪化の行は
+  判定を`check`にする。区間が0をまたぐあいだは、集計対象の回が`max_runs`に達するまで
+  両方の対象に回を足す。`pen-light.json`の`max_runs`は10回である。達しても0をまたぐ判定単位は
+  改善を確かめられなかったものとし、注記に`not shown`と書き、集計のJSONと基準の
+  `settle.unsettled`に残す。変更前と変更後の組に入らない対象は、`runs`回で止める。
+- 回ごとの中央値のばらつきは、最大と最小の差を中央値で割った値である。ばらつきは表に出し、
+  回を足す条件と判定には使わない。
+- 1つの対象の開始の上限は、warm-upと失敗の回を含めて`warmup_runs + 2 × max_runs`回である。
+- 集計対象の回が`runs`以上になった後の回ごとに、`settle`のイベントに窓の範囲、集計対象の
+  回数、判定単位ごとのばらつき、変更後の対象では変更前との差と95%信頼区間、比較の結果が
+  出たかどうか、上限で止めた理由を書く。
+- 各回の取り込みは、キャンバスの大きさ、フレームの大きさ、倍率、リフレッシュレートを
+  `canvas.json`（Linuxは`capture-meta.json`）に残す。`run.py`はこれを回ごとの`conditions`
+  として集計し、窓の回で2%を超えてキャンバスが違うか、倍率が違い、リフレッシュレートが1 Hzを
+  超えて違う回が混ざるときは`conditions vary inside the window`と注記する。基準と比べるとき、
+  キャンバスの幅か高さが基準の値から2%を超えて違うか、倍率が違い、リフレッシュレートが1 Hzを
+  超えて違えば、その行を`check`にして差（`vs baseline`）を出さない。LinuxとmacOSの計測の
+  手順は窓の大きさを指定する手段を持たないため、条件を記録して比べる。
+- `--baseline-out`は、集計のあとに許可リストのキーだけの基準のJSONを書く（`docs/perf/baselines/`）。
+  キーは`format`、`label`、`date`、`commit`、`scenario`、`settings`（`runs`、`warmup_runs`、
+  `max_runs`）と、`hosts`の各機器の`kind`、`system`、`capture_offset_ms`、
+  各対象の`reference`、`metrics`（中央値、P95、ばらつき、回数）、`states`、窓の回の中央値
+  （`run_medians`）、`conditions`、`settle`である。回の名前、経路、sshの名前、環境変数、
+  kritarc、取り込みの道具の場所は書かない。`--baseline`はこのファイルと、これまでの集計の
+  JSON（`--summary`）のどちらも読む。基準の`settle.unsettled`に判定単位が並ぶと、比較の注記に
+  `baseline unsettled`と出る。2026-11-16の基準では、`settle.unsettled`に5%未満に収束しなかった
+  判定単位が入っている。それ以降の基準では、変更前との区間が0をまたいだ判定単位が入る。
+
+```sh
+scripts/perf/run.py --scenario scripts/perf/scenarios/pen-light.json \
+  --hosts build/perf/hosts.json --label <名前> \
+  --baseline-out docs/perf/baselines/<名前>.json
+```
+
+- `hosts.json`の対象に`"reference": true`を書くと、その機器の参照アプリになる。表の
+  `minus reference`の列は、各対象の中央値から同じ機器の参照アプリの中央値を引いた値
+  （ms、符号つき）である。基準に両方の値があれば、基準での差を`(base +2.8)`の形で添える。
+  判定はこれまでどおり対象の値と基準の差で行う。参照アプリが機器に1つなら、参照アプリでない
+  全対象がそれと比べられる。参照アプリが2つ以上ある機器（Linuxの X11 と Wayland など）では、
+  参照アプリでない対象に`"against": "<参照アプリの対象名>"`を書き、書かない対象の列は空にする。
+  参照アプリの行には列の値がない。
+- 対象の起動コマンドが指すNixのストアパスは、GCの根（`nix-build -o`や`nix build --out-link`
+  の出力リンク）の下のパスを使う。根のないストアパスは次のGCで消え、対象は
+  `application exited before the measurement`で止まる。X11の参照アプリのPythonは
+  `scripts/perf/pen-latency/reference-env.nix`で作る
+  （`nix-build scripts/perf/pen-latency/reference-env.nix -o <出力リンク>`、起動コマンドは
+  `<出力リンク>/bin/python3`）。
+- macOSの計測では、`run-macos.sh`を実行する端末アプリに画面収録とアクセシビリティの許可を
+  与える。`macos_capture`は入力を送る前にアクセシビリティの許可を調べ、ないときは
+  `Accessibility is not granted to the process that runs this tool; posted mouse events would be dropped`
+  を出して終了コード1で止まる。画面収録の許可がないときは
+  `no shareable content (Screen Recording permission?)`で止まる。取り込むのは対象プロセスの、
+  画面上にある100画素以上の窓のうち最も面積の大きい1つだけで、画面全体を取り込む経路はない。
+  キャンバスが300画素未満のときは`no white canvas of at least 300 px visible`で止まる。入力の
+  前に、キャンバスの中心が対象の窓のものであることを確かめ、前面になければ
+  `the window of process ... is not in front at the canvas; no input was posted (...)`を出して
+  終了コード1で止まる。計測中も100サンプルごとに前面を確かめ、対象が前面から外れたら入力を
+  止めて`the window of process ... lost the front; input stopped (...)`で終了コード1で終わる。
+  `run-macos.sh`は取り込みの終了コードが0でない回を`run N: capture failed: ...`として記録し、
+  その場で終了コード1で止まる。計測の前にアプリを前面に出し、ポインターは対象の窓のタイトル
+  バーに置く。
 - OSをまたぐ比較は、絶対値よりも同じ回の参照アプリとの差で行う。
 - 合成入力はOSの入力の入口から始まるため、ペンのハードウェアからOSまでの遅れは含まない。
   この区間は、`PenProbe.cs`で報告レートを数値として記録する。
 - Windowsのホバーは、起動ごとに約56msと約63msの2つの状態に分かれる（L1（Windowsの約50msの
   遅れの原因の特定））。`capture_analyze.py`が各回を`hover.frame_to_arrival`の中央値と
-  `rate.qt_tablet_move_interval`のp05で`low`/`high`/`unknown`に分け、`run.py`はホバーの
-  比較を状態ごとに行う。インクは全回でまとめる。状態の境目は2026-11-09の20回の値
-  （低い状態 11.2msと3.0〜3.3ms、高い状態 9.6〜9.8msと0.5〜2.0ms）で決めた。
+  `rate.qt_tablet_move_interval`のp05で`low`/`high`/`unknown`に分け、`run.py`では基準の
+  集計とのホバーの比較を状態ごとに行う。インクは全回でまとめる。状態の境目は2026-11-09の20回の値
+  （低い状態 11.2msと3.0〜3.3ms、高い状態 9.6〜9.8msと0.5〜2.0ms）で決めた。状態の分類と
+  状態ごとの比較はWindowsの対象だけで行う。LinuxとmacOSの対象は状態で分けず、ホバーも
+  全回でまとめる。
 - Windowsの対象は`presentmon`を`"off"`にするとPresentMonなしで測れる（既定は`on`）。
   PresentMonの記録がない回は集計に`PresentMon=none`と出し、内訳の比較から外す。CSVはあるが
   `TimeInQPC`の範囲が合成入力の期間の95%未満しか覆っていない回は`PresentMon=partial`と出し、
@@ -782,6 +898,163 @@ Surfaceへは`run-remote.sh`が`run-surface.ps1`、`Q4Check.cs`、`PenInject.cs`
 `checks.json`の`not_reproducible`に残し、Q4の最後に実機で確かめる。`run-surface.ps1`の
 確認の分岐は`request.json`の`check`があるときだけ通り、通常の計測の動作を変えない。
 `Q4Check.cs`は証拠を集めるだけで判定をせず、`check.py`がWindowsなしで判定を試験できる。
+
+### 表示の経路ごとの画面の確認
+
+Linuxでは、Waylandのセッションで既定の描画の経路がWaylandへの直接の接続になり、
+それ以外のセッションではxcbになる。`krita/main.cc`では、`QT_QPA_PLATFORM`が未設定のときに
+`libs/global/KisQpaPlatformChoice.h`の規則で値が決まる。利用者が`QT_QPA_PLATFORM`を
+指定した場合は、その値が優先される。
+
+経路ごとに、ペンの筆圧と傾きが届くか、ポップアップ、切り離したパネル、2つ目の窓が
+表示されるかを、ログイン中のGNOMEのセッションがあるLinuxの開発機で確かめる。ペンの検査では、
+アプリの起動の前に`virtual_tablet.py`で`/dev/uinput`に仮想のペンタブレットが作られ、
+プラグインがペンの状態に進むと、筆圧を0.1から1.0へ、
+横の傾きを−30度から+30度へ変えながら1本の線が描かれる。開発機では、NixOSの設定の
+`hardware.uinput.enable`と`uinput`のグループで、利用者に`/dev/uinput`への書き込みを許している。`run-ui-check.sh`では、検査用の
+プラグイン`scripts/perf/ui-check/waylandcheck`を入れたアプリが起動される。プラグインが
+状態を1つずつ作り、各状態でmutterの画面共有を通して画面が撮られる。最初の状態の後に、
+状態表示の欄を1回クリックする。Waylandでは、直前に実際の入力がないとポップアップが
+開かないためである。
+
+```sh
+# Linuxの開発機
+scripts/perf/ui-check/run-ui-check.sh ~/pen-latency/ui-check-wayland -- \
+  env QT_QPA_PLATFORM=wayland LIBREPAINT_L1_MAXIMIZE_WINDOW=1 ~/pen-latency/dev-run.sh --nosplash
+python3 scripts/perf/ui-check/check_ui.py ~/pen-latency/ui-check-wayland/states.jsonl --platform wayland
+```
+
+`check_ui.py`では、アプリが受け取ったペンの事象の筆圧と傾きの範囲、Qtの座標でポップアップがボタンの直下に出たか、パネルが切り離されて
+表示されたか、2つの窓が表示されたかが判定される。Waylandではコンポジタが窓の位置を
+決めるため、出力先の`<状態>.png`で画面上の配置を確かめる。
+
+ペンの事象は、届いたウィジェットのクラス名ごとに数える。`check_ui.py`は`KisOpenGLCanvas2`、`KisOpenGLChildWindowCanvas`、`KisQPainterCanvas`のいずれかが
+受け取った事象が1つ以上あることを確かめ、ストロークがキャンバスの入力の経路を
+通ったことを判定する。子ウィンドウのキャンバスに切り替えても、同じ判定で入力の
+経路を検査できる。
+
+ポップアップパレットと選択の操作パネルでは、キャンバスの上に重ねて描かれたことを
+画面の画素で確かめる。パレットの状態では、既定の入力の割り当てで右ボタンに
+割り当てられたポップアップウィジェットの表示を開くために、キャンバスへ右ボタンの
+押下と解放を送る。選択の操作パネルの状態では、パレットを閉じ、選択の操作パネルを
+有効にする設定を切り替え、文書の中央の半分を矩形で選択する。パレットでは状態が可視で、
+記録した矩形の中心の画素が、その隣で取ったキャンバスの背景の画素と違うことを
+`check_ui.py`が確かめる。選択の操作パネルでは、状態が可視で、`select-all`のボタンの画素が
+キャンバスの背景と違うことを確かめる。重ねた物の位置は、記録した矩形の近くを縦に探し、
+背景と違う画素が続く最も長い区間の中央として取る。
+
+GNOME 50ではXorgのセッションが廃止されたため、xcbの経路を実際のXサーバーで確かめる検査は、
+`UI_CHECK_SESSION=xorg`を指定してDockerのコンテナの中のXorgで行う。`xorg-server.sh`を実行すると
+空のイメージとホストのNixのストアを読み取り専用で使うコンテナで仮想の画面のドライバーを使う
+1920×1080のXorgが起動される。コンテナには仮想のペンタブレットの装置だけが渡され、Xorgの
+libinputのドライバーでペンとして読まれる。ホストのキーボードとマウスはホストのセッションに残る。
+アプリのOpenGLを使う窓はGLXがないと一部が黒く表示されるため、コンテナにはnixpkgsのMesaが
+`/run/opengl-driver`として渡され、XサーバーでソフトウェアのGLXが使えるようになっている。
+窓の管理にはopenboxを使い、画面は`xwd`で撮る。道具は`xorg-env.nix`で用意し、開発機の利用者は
+`docker`のグループに入っている必要がある。ホストに残るのは`build/perf/xorg-env`が指すNixのストアのパスと、
+空のイメージ`librepaint-empty:1`である。
+
+```sh
+# Linuxの開発機
+nix-build scripts/perf/ui-check/xorg-env.nix -o build/perf/xorg-env
+UI_CHECK_SESSION=xorg scripts/perf/ui-check/run-ui-check.sh ~/pen-latency/ui-check-xorg -- \
+  ~/pen-latency/dev-run.sh --nosplash
+python3 scripts/perf/ui-check/check_ui.py ~/pen-latency/ui-check-xorg/states.jsonl --platform xcb
+```
+
+KDE Plasmaでの検査は、`UI_CHECK_SESSION=kwin`を指定してDockerのコンテナの中のKWinで行う。
+`kwin-server.sh`を実行するとKWinが1920×1080の仮想の出力で起動され、アプリはその
+Waylandの接続口に表示される。KWinはホストのGPUの描画専用の装置だけを使って描き、画面の出力は
+GNOMEが使ったまま残る。画面はKWinの`org.kde.KWin.ScreenShot2`で撮る。仮想の出力のKWinでは入力の装置が
+読まれず、入力はKWinの擬似入力のプロトコル`org_kde_kwin_fake_input`だけで受け付けられる。
+そのため、ポップアップに必要な実際の入力は`kwin_click.py`のクリックで与え、ペンの検査は
+`--no-pen`で外す。ペンの筆圧と傾きは、GNOMEとXorgの検査で確かめる。クリックが状態表示の欄に
+当たるようにアプリの窓を最大化して起動する。道具は`kwin-env.nix`で用意する。
+
+```sh
+# Linuxの開発機
+nix-build scripts/perf/ui-check/kwin-env.nix -o build/perf/kwin-env
+UI_CHECK_SESSION=kwin scripts/perf/ui-check/run-ui-check.sh ~/pen-latency/ui-check-kwin -- \
+  env LIBREPAINT_L1_MAXIMIZE_WINDOW=1 ~/pen-latency/dev-run.sh --nosplash
+python3 scripts/perf/ui-check/check_ui.py ~/pen-latency/ui-check-kwin/states.jsonl --platform wayland --no-pen
+```
+
+### wgpuの組み込みの試験アプリ
+
+段階Gでキャンバスの表示をwgpuへ移す前に`scripts/perf/wgpu-embed`の試験アプリで3つの項目を確かめる。
+1つ目はネイティブの子ウィンドウにペンタブレットの入力が届くか、2つ目はツールの装飾と
+キャンバスに重ねたウィジェットが見えるか、3つ目は同じ点を描いたときの遅れがQOpenGLWidgetより
+短いかである。
+
+試験アプリには2つのキャンバスがあり、`--canvas gl`ではQOpenGLWidget、`--canvas wgpu`では
+ネイティブの子ウィンドウへwgpuが直接描く。どちらのキャンバスでも、製品と同じくCPUの画像に
+インクを描き、ホバーの印と装飾を別の画像にQPainterで描き、変わった矩形だけをGPUの
+テクスチャへ送って1回の描画で重ねる。印は参照アプリと同じで、取り込みの計測でそのまま測れる。
+装飾は橙色の円で、取り込みではインクとして数えられない明るさにしている。製品と条件をそろえるため、
+OpenGLのキャンバスでは交換で垂直同期を待たず、wgpuは画面をつないでいるGPUを選ぶ。
+wgpuの表示方式は`--present`で`fifo`、`mailbox`、`immediate`から選ぶ。製品と同じく交換で待たない
+方式は`mailbox`である。
+
+道具は`env.nix`で固定版のnixpkgsのQt 6.12.0とwgpu-native 29.0.1.1をバイナリキャッシュから得る。
+`build.sh`では`build/perf/wgpu-embed`に構築し、Qtのプラグインの場所とVulkanの読み込み部の場所を
+設定する起動スクリプト`wgpu-embed-check`が書き出される。
+
+```sh
+# Linuxの開発機
+scripts/perf/wgpu-embed/build.sh
+scripts/perf/wgpu-embed/check.sh wgpu wayland ~/pen-latency/wgpu-embed/check-wgpu-wayland mailbox
+```
+
+macOSでも同じ`build.sh`で構築できる。wgpuはMetalで描き、キャンバスのNSViewにCAMetalLayerを付けて描画面にする。
+Metalではmailboxを使えないため、交換で待たない方式は`immediate`である。macOSには仮想のペンタブレットの
+仕組みがないため、写しは`--demo`で起動時に線とホバーの印を描かせ、`macos_capture`の`--snapshot`で撮る。
+
+```sh
+# Mac
+scripts/perf/wgpu-embed/build.sh
+build/perf/wgpu-embed/wgpu-embed-check --canvas wgpu --present immediate --demo --overlay-widgets &
+<macos_capture> --window-pid $! --out <出力先> --snapshot
+```
+
+Windows向けにはLinuxの開発機で`build-windows.sh`を実行して交差構築する。製品のWindows向けの構築環境の
+MinGWとQtを使い、wgpu-nativeは`wgpu-native-windows.nix`で固定版のnixpkgsから交差構築する。
+バイナリキャッシュにこの構築はないため、初回は約15分かかる。`build/perf/wgpu-embed-windows/deploy`に
+実行ファイル、Qtのプラットフォームのプラグイン、読み込まれるDLLが集められる。このフォルダーを
+Windowsの機器へ写し、`run.py`のWindowsの対象では`runner_target`を`LibrePaint`、`app`を実行ファイルにする。
+Windowsの計測の道具からは引数を渡せないため、キャンバスと表示方式は`env`の`WGPU_EMBED_CANVAS`と
+`WGPU_EMBED_PRESENT`で選ぶ。
+
+```sh
+# Linuxの開発機
+scripts/perf/wgpu-embed/build-windows.sh
+```
+
+`check.sh`では、アプリの起動の前に`virtual_tablet.py`で仮想のペンタブレットが作られ、
+1本の線が描かれる。続いてキャンバスがクリックされ、ポインターをキャンバスに置いたまま画面が撮られる。
+`summary.txt`には、キャンバスが受け取ったペンの事象の件数と筆圧の範囲が書かれる。
+`hover/first-frame.png`では、インク、ホバーの印、装飾の円、`--overlay-widgets`の2つの
+ウィジェットの見え方を確かめる。遅れは`scripts/perf/run.py`の対象に起動スクリプトを書いて測る。
+`before`にOpenGLのキャンバスの対象を書くと交互に測った差の95%信頼区間で判定される。
+Waylandでは、キャンバスの面にWaylandの表示時刻の通知を付け、各フレームを渡した時刻と表示された時刻を
+`reference.log`に書く。`scripts/perf/pen-latency/presentation_check.py`に計測の回のフォルダーを渡すと
+入力から画像を渡すまで、画像を渡してから表示されるまで、表示から取り込みまでに分けて集計される。
+
+```json
+{"name": "embed-gl-wayland", "capture_dense": 12,
+ "command": ["env", "QT_QPA_PLATFORM=wayland", "<repo>/build/perf/wgpu-embed/wgpu-embed-check", "--canvas", "gl"]},
+{"name": "embed-wgpu-wayland-mailbox", "capture_dense": 12, "before": "embed-gl-wayland",
+ "command": ["env", "QT_QPA_PLATFORM=wayland", "<repo>/build/perf/wgpu-embed/wgpu-embed-check",
+             "--canvas", "wgpu", "--present", "mailbox"]}
+```
+
+GNOMEのWaylandでQtが窓の枠を自分で描く場合は、ネイティブの子ウィンドウに次の制約がある。
+キャンバスに重ねたネイティブでないウィジェットは、キャンバスの面の下に隠れる。ネイティブの
+ウィジェットは、中身がタイトルバーの高さだけ下にずれて表示される。Qt 6.12.0の
+`QWaylandShmBackingStore::flush`では、ネイティブの子ウィンドウへ写すときに窓の枠の余白が
+足されないためである。Qtの既定では、ネイティブにしたウィジェットの兄弟と先祖の兄弟もネイティブに
+なるため、試験アプリでは`Qt::AA_DontCreateNativeWidgetSiblings`を設定している。
+`--native-siblings`を付けるとQtの既定の振る舞いを再現できる。xcbと、窓の枠を消した
+Waylandでは、すべてのウィジェットが正しい位置に表示される。
 
 ## デスクトップ
 
@@ -946,6 +1219,14 @@ systemctl --user list-units "q*" "librepaint-*" "l1-*" "l2-*" "win-*" --no-legen
 `.cache/librepaint/ccache/windows`を共有する。初回だけ`configure`が
 ソース配置とCMake構成を作り、以後は`build krita`が変更された翻訳単位とDLLだけを更新する。
 `nix/windows`を変えたときは新しい木が作られる。
+
+端末へ構築物をコピーするときは、`./scripts/build-incremental windows build`を対象なしで実行する。
+`krita`ターゲットは`krita.dll`と`libkrita*.dll`だけを更新するため、
+`kritadefaultpaintops.dll`などのプラグインは古いまま残る。
+続いて`python3 scripts/platform/check-windows-dll-imports.py`を実行し、
+`bin`の`krita*.dll`、`libkrita*.dll`、`LibrePaint.exe`が同じディレクトリーのDLLから
+取り込む名前をすべて輸出していることを確認する。検査が0件の欠落を報告してから端末へコピーする。
+スクリプトは引数を省くと`build-incremental windows path`が示す木の`bin`を検査する。
 
 Windowsは正式版Qtだけを使う。Qtの定義は`nix/windows/krita.nix`の`qt`
 （nixpkgsの`qt6Packages`のMinGW交差構築）を使う。依存だけの出力
@@ -1338,6 +1619,77 @@ build-incremental ios deploy [device-id]
 配備先は`KRITA_IOS_DEVICE`、版は`KRITA_IOS_BUNDLE_VERSION`、通信ポートは
 `KRITA_IOS_DEPLOY_PORT`、起動待機は`KRITA_IOS_LAUNCH_SETTLE_SECONDS`でも指定できる。
 配備の最後に使用中のNix入力を保護し、空き容量が閾値未満ならキャッシュ保守を行う。
+
+### 予測の線の実機での確認
+
+iOSの予測タッチから作る線を実機で確かめる。端末の準備と接続はAltStoreへの配備と同じである。
+
+```sh
+packaging/ios/scripts/check-prediction.sh [device-id]
+```
+
+省略時は最初の利用可能なCoreDeviceを選ぶ。導入済みのLibrePaintを再起動し、記録を
+`Library/Application Support/latency.csv`へ書く。案内に従い、新しい画像にApple Pencilで線を20本以上描く。
+速く描いて止める線と、ゆっくり描く線を混ぜる。待ち時間は`KRITA_IOS_PREDICTION_SECONDS`で決まり、既定は120秒である。
+待ち時間の間は30秒ごとに残りの秒数を表示する。記録と`librepaint.log`は`build-ios/deploy/prediction-<日時>.csv`と
+`.log`へ回収する。
+
+判定では、iOSの予測の線の記録、200以上の更新のキー、99%以上の一致率、点を持つOSの項目、描いた予測点、
+予測点の消去を確かめる。条件を満たさない場合は`ANOMALY`行を標準エラーへ書く。終了コードの意味は次のとおりである。
+
+- 0:すべての条件を満たす。
+- 1:いずれかの条件を満たさない。
+- 2:引数が誤っているか、導入済みのアプリが見つからない。
+- 3:記録またはログを回収できない。
+
+### ペン入力から表示までの遅れの計測
+
+USBでMacにつないだiPadで、合成したApple Pencilの線をLibrePaintに描かせ、入力から表示までの遅れを測る。
+Macでは、iPadの画面を取り込みながら手順を進める。結果は他の環境と同じ`inject.csv`と`capture.csv`になり、
+`capture_analyze.py`で解析する。この機種のiPadはペン先のホバーを検知できないので、計測の対象はインクの線だけである。
+
+準備は次のとおりである。
+
+- XcodeのiOSの構成部品を入れる。部品がない場合は`xcodebuild -downloadPlatform iOS -architectureVariant arm64`で取得する。
+- iPadの設定のデベロッパの項目でUI Automationを有効にする。最初の実行で求められたらiPadでパスコードを入力する。
+- 試験用のアプリに署名する開発チームを環境変数`IPAD_DEVELOPMENT_TEAM`で渡す。
+- 最初の実行でMacにカメラの利用の確認が出たら許可する。iPadの画面の取り込みは、macOSではカメラの装置として扱われる。
+- 取り込みでフレームが届かない場合は、iPadのケーブルを一度抜いて差し直す。差し直すとUSBの接続が画面の取り込み用に切り替わる。
+
+LibrePaintは増分構築で作ったIPAに開発用のプロファイルで署名して入れる。プロファイルは
+識別子`local.librepaint.ipad.xcodedev`のアプリをXcodeの自動署名で端末向けに構築すると作られる。
+
+```sh
+KRITA_IOS_IPA_ONLY=1 build-incremental ios deploy [device-id]
+scripts/perf/ipad-pen/install-dev.sh build-ios/deploy/LibrePaint-iOS-<版>.ipa <device-id>
+IPAD_DEVELOPMENT_TEAM=<チーム> scripts/perf/ipad-pen/run-ipad.sh NAME RUNS OUT_DIR
+python3 scripts/perf/pen-latency/capture_analyze.py OUT_DIR/NAME-*
+```
+
+`KRITA_IOS_IPA_ONLY=1`を付けるとAltStoreへの配備の手順はIPAを`build-ios/deploy/`へ書いたところで終わる。
+`run-ipad.sh`の手順は次のとおりである。
+
+1. 試験用のアプリPencilProbeとそのUIの試験を構築し、3点を叩く較正でパネル本来の縦向きの座標からウィンドウの座標への写像を求める。
+2. LibrePaintを新しい2048×1536の画像と計測の記録で起動し、取り込んだ画面からキャンバスを見つける。キャンバスの中に`trajectory.py`の線を置いた計画を作る。
+3. 回ごとにLibrePaintを起動し直す。取り込みを始め、PencilProbeの点滅、線の再生、2回目の点滅の順に進める。
+4. LibrePaintの記録からApple Pencilの各点の時刻と位置を読む。時計の差で時刻をMacの時計に直して`inject.csv`を書く。
+
+線を描くには、Recapで合成したペンのイベントの列を試験の実行役からtestmanagerdの再生の受け口へ直接渡す。
+XCTestの公開の機能では指のタッチしか合成できず、再生の公開の入口は一般の開発者の端末では断られる。
+LibrePaintではApple Pencilのタッチを受けるたびに計測の記録へ`ios_pencil_sample`の行が書かれる。
+この行にはOSの時刻と位置が入る。計測の起動では`LIBREPAINT_SKIP_AUTOSAVE_RECOVERY=1`を渡し、
+強制終了で残った自動保存の復元の確認を飛ばす。
+
+時計の差は点滅で求める。PencilProbeでは1秒あたり120回の表示の13回ごとに画面が白と黒に切り替わり、
+各切り替えの表示の予定時刻がiPadの時計で記録される。Macで取り込んだフレームの時刻との差の中央値が、その時点の時計の差である。
+取り込みは1秒あたり60回なので、切り替えの半分は1回分の8.3ミリ秒遅れて見える。予定時刻どおりに見えた側の組から差を求める。
+2つの時計の進み方は100万分の50前後違い、取り込み側の時刻は約17秒ごとに0.8ミリ秒の段で補正される。
+そのため、各点の差は線の前後2回の点滅の間で補間する。
+
+計測の値には、取り込みの間隔による最大8.3ミリ秒の上乗せが入る。前後の比較では、変更の前と後の両方に同じ条件で入る。
+ハイスピードカメラとの突き合わせによる絶対値の確認は、まだ行っていない。
+`ANOMALY`行は点滅の組が足りない場合、時計の差の動きが100万分の200を超える場合、
+LibrePaintの記録の点が計画より少ない場合に出る。
 
 ### LiveContainerへの導入
 

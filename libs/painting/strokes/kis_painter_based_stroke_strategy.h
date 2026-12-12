@@ -50,8 +50,17 @@ protected:
     KisPaintDeviceSP targetDevice() const;
     KisSelectionSP activeSelection() const;
 
+    /**
+     * Called from the initialization job after the painters, the target
+     * device, and the selection have been prepared.
+     */
+    virtual void paintersInitialized() {}
+
     KisMaskedFreehandStrokePainter* maskedPainter(int strokeInfoId);
     int numMaskedPainters() const;
+
+    KisPainter* mainPainter(int strokeInfoId) const;
+    KisFreehandStrokeInfo* mainStrokeInfo(int strokeInfoId) const;
 
     void setUndoEnabled(bool value);
 

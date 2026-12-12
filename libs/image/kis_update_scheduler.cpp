@@ -20,6 +20,8 @@
 #include "kis_simple_update_queue.h"
 #include "kis_strokes_queue.h"
 
+#include <KisLatencyProbe.h>
+
 #include "kis_queues_progress_updater.h"
 #include "KisImageConfigNotifier.h"
 
@@ -381,8 +383,11 @@ void KisUpdateScheduler::processQueues()
 
     if(m_d->processingBlocked) return;
 
+    bool strokesBranch = false;
+
     if(m_d->strokesQueue.needsExclusiveAccess()) {
         DEBUG_BALANCING_METRICS("STROKES", "X");
+        strokesBranch = true;
         m_d->strokesQueue.processQueue(m_d->updaterContext,
                                         !m_d->updatesQueue.isEmpty());
 
@@ -392,6 +397,7 @@ void KisUpdateScheduler::processQueues()
     }
     else if(m_d->balancingRatio() * m_d->strokesQueue.sizeMetric() > m_d->updatesQueue.sizeMetric()) {
         DEBUG_BALANCING_METRICS("STROKES", "N");
+        strokesBranch = true;
         m_d->strokesQueue.processQueue(m_d->updaterContext,
                                         !m_d->updatesQueue.isEmpty());
         tryProcessUpdatesQueue();
@@ -402,6 +408,24 @@ void KisUpdateScheduler::processQueues()
         m_d->strokesQueue.processQueue(m_d->updaterContext,
                                         !m_d->updatesQueue.isEmpty());
 
+    }
+
+    // A dirty update is still waiting after this pass. extra bit 1 = the
+    // updates lock is held, bit 2 = every updater slot is running, bit 4 = the
+    // pass served the strokes queue first; bits 8 and above hold the number of
+    // stroke jobs queued, which the balancing ratio compares.
+    if (KisLatencyProbe::enabled() && !m_d->updatesQueue.isEmpty()) {
+        qint64 reason = 0;
+        if (m_d->updatesLockCounter) {
+            reason |= 1;
+        } else if (!m_d->updaterContext.hasSpareThread()) {
+            reason |= 2;
+        }
+        if (strokesBranch) {
+            reason |= 4;
+        }
+        KisLatencyProbe::mark("update_deferred", 0, 0,
+                              reason | (qint64(m_d->strokesQueue.sizeMetric()) << 8));
     }
 
     progressUpdate();

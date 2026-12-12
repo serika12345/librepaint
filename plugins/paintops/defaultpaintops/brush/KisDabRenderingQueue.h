@@ -15,6 +15,7 @@
 
 #include <QList>
 class KoColorSpace;
+class KisDabRenderingJob;
 struct KisRenderedDab;
 
 #include "KisDabCacheUtils.h"
@@ -44,7 +45,18 @@ public:
 
     QList<KisDabRenderingJobSP> notifyJobFinished(int seqNo, int usecsTime = -1);
 
+    /// Returns the number of jobs that completed since the previous call,
+    /// and writes the seqNo of the most recently completed job to
+    /// @p lastCompletedSeqNo (-1 when no job has completed). The latency
+    /// probe uses it to tie a completion to the update attempt after it.
+    int takeCompletedJobs(int *lastCompletedSeqNo);
+
     QList<KisRenderedDab> takeReadyDabs(bool returnMutableDabs = false, int oneTimeLimit = -1, bool *someDabsLeft = 0);
+
+    /// Copies of the jobs that takeReadyDabs() has not returned yet, in order.
+    /// Devices are not copied. lastTakenSeqNo receives the seqNo of the last
+    /// job takeReadyDabs() returned, or -1.
+    QList<KisDabRenderingJob> pendingJobsSnapshot(int *lastTakenSeqNo) const;
 
     bool hasPreparedDabs() const;
 

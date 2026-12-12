@@ -11,7 +11,10 @@
 # Usage: run-macos.sh NAME RUNS WORK OUT_DIR -- COMMAND [ARGS...]
 #   COMMAND receives the canvas path as its last argument.
 # Environment: MACOS_CAPTURE (built macos_capture, required), KRITARC (default settings in the empty group),
-#   SETTLE_SECONDS (default 5), TRAJECTORY_JSON. The application receives
+#   SETTLE_SECONDS (default 5), TRAJECTORY_JSON, LATENCY_PROBE (1 = the application
+#   writes <run>/probe.csv through LIBREPAINT_LATENCY_LOG), CAPTURE_DENSE (dark pixels per
+#   column that count as ink; the capture tool default is 6, which also counts the brush
+#   outline ring, so a solid brush needs about 18). The application receives
 #   REFERENCE_LOG=<run>/reference.log (used by the reference applications).
 #   LibrePaint reads KisConfig and KisImageConfig from the empty group (the
 #   keys before the first [Group] line), not from [General].
@@ -25,6 +28,14 @@ name=$1 runs=$2 work=$3 out=$4
 shift 5
 here=$(cd "$(dirname "$0")" && pwd)
 capture=${MACOS_CAPTURE:?set MACOS_CAPTURE to the built macos_capture}
+# ScreenCaptureKit delivers no frame while the session is locked, and the
+# capture then fails with "no frame captured", which reads like a missing
+# screen recording permission.
+session=$(ioreg -n Root -d1)
+if [[ $session == *'"CGSSessionScreenIsLocked"=Yes'* ]]; then
+  echo "the screen is locked; unlock it at the machine" >&2
+  exit 1
+fi
 settle=${SETTLE_SECONDS:-5}
 trajectory=${TRAJECTORY_JSON:-}
 [ -n "$trajectory" ] || trajectory='{}'
@@ -46,12 +57,13 @@ for n in $(seq 1 "$runs"); do
   rm -rf "$home"
   mkdir -p "$home/Library/Preferences" "$run"
   printf '%s' "$kritarc" > "$home/Library/Preferences/kritarc"
+  if [ "${LATENCY_PROBE:-}" = 1 ]; then export LIBREPAINT_LATENCY_LOG="$run/probe.csv"; else unset LIBREPAINT_LATENCY_LOG; fi
   "${clean_env[@]}" CFFIXED_USER_HOME=$home HOME=$home REFERENCE_LOG=$run/reference.log \
     "$@" "$work/canvas.png" > "$run/app.log" 2>&1 < /dev/null &
   app=$!
   sleep "$settle"
   status=0
-  "$capture" --window-pid "$app" --out "$run" --plan "$work/plan.csv" > "$run/capture.log" 2>&1 || status=$?
+  "$capture" --window-pid "$app" --out "$run" --plan "$work/plan.csv" ${CAPTURE_DENSE:+--dense "$CAPTURE_DENSE"} > "$run/capture.log" 2>&1 || status=$?
   kill -TERM "$app" 2> /dev/null || true
   sleep 2
   kill -KILL "$app" 2> /dev/null || true

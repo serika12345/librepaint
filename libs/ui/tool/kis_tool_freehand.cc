@@ -11,6 +11,8 @@
 
 #include "kis_tool_freehand.h"
 #include <KisLatencyProbe.h>
+#include <KisStrokePredictionCap.h>
+#include <KisStrokePredictorFactory.h>
 #include <klocalizedstring.h>
 #include <QPainter>
 #include <QRect>
@@ -39,13 +41,19 @@
 // Krita/ui
 #include "KisPerStrokeRandomSource.h"
 #include "canvas/kis_abstract_perspective_grid.h"
+#include <QLineF>
+#include <QTimer>
+
 #include "application/kis_config.h"
+#include <KisStrokePredictionPolicy.h>
+#include <KoCompositeOpIds.h>
 #include "kis_assert.h"
 #include "kis_config_notifier.h"
 #include "kis_global.h"
 #include <kis_layer.h>
 #include "kis_image_config.h"
 #include "canvas/kis_canvas2.h"
+#include <kis_coordinates_converter.h>
 #include "kis_cursor.h"
 #include <application/ui/workspace/KisViewManager.h>
 #include <canvas/kis_painting_assistants_decoration.h>
@@ -185,6 +193,7 @@ void KisToolFreehand::activate(const QSet<KoShape*> &shapes)
 void KisToolFreehand::deactivate()
 {
     if (mode() == PAINT_MODE) {
+        clearPrediction(3);
         endStroke();
         setMode(KisTool::HOVER_MODE);
     }
@@ -210,6 +219,8 @@ void KisToolFreehand::endStroke()
     m_helper->endPaint();
     bool paintOpIgnoredEvent = currentPaintOpPreset()->settings()->mouseReleaseEvent();
     Q_UNUSED(paintOpIgnoredEvent);
+
+    clearPrediction(1);
 }
 
 bool KisToolFreehand::primaryActionSupportsHiResEvents() const
@@ -259,7 +270,9 @@ void KisToolFreehand::beginPrimaryAction(KoPointerEvent *event)
         canvas2->viewManager()->disableControls();
     }
 
+    evaluatePrediction();
     initStroke(event);
+    startPrediction(event);
 }
 
 void KisToolFreehand::continuePrimaryAction(KoPointerEvent *event)
@@ -272,6 +285,10 @@ void KisToolFreehand::continuePrimaryAction(KoPointerEvent *event)
      * Actual painting
      */
     doStroke(event);
+
+    if (m_predictionActive) {
+        updatePrediction(event);
+    }
 }
 
 void KisToolFreehand::endPrimaryAction(KoPointerEvent *event)
@@ -291,6 +308,175 @@ void KisToolFreehand::endPrimaryAction(KoPointerEvent *event)
     }
 
     setMode(KisTool::HOVER_MODE);
+}
+
+bool KisToolFreehand::evaluatePrediction()
+{
+    m_predictionEnabledForStroke = false;
+
+    KisConfig cfg(true);
+
+    KisStrokePredictionPolicyInput input;
+    input.settingEnabled = cfg.useStrokePrediction();
+    input.smoothingType = int(smoothingOptions()->smoothingType());
+    input.paintOpId = currentPaintOpPreset()->paintOp().id();
+    input.opacity = currentPaintOpPreset()->settings()->paintOpOpacity();
+    input.flow = currentPaintOpPreset()->settings()->paintOpFlow();
+    input.eraser = isEraser();
+    input.compositeNormal = currentPaintOpPreset()->settings()->paintOpCompositeOp() == COMPOSITE_OVER;
+    input.assistantActive = m_assistant;
+    input.toolSupported = strokePredictionSupported();
+
+    const KisStrokePredictionPolicyReason reason = KisStrokePredictionPolicy::evaluate(input);
+
+    KisCanvas2 *canvas2 = dynamic_cast<KisCanvas2 *>(canvas());
+    if (!canvas2 || reason != KisStrokePredictionPolicyReason::Enabled) {
+        KisLatencyProbe::mark("prediction_policy", 0, 0, int(reason));
+        m_helper->setStrokePredictionEnabled(false);
+        return false;
+    }
+
+    m_predictionEnabledForStroke = true;
+    m_helper->setStrokePredictionEnabled(true);
+    return true;
+}
+
+void KisToolFreehand::startPrediction(KoPointerEvent *event)
+{
+    if (!m_predictionEnabledForStroke) return;
+
+    KisCanvas2 *canvas2 = dynamic_cast<KisCanvas2 *>(canvas());
+    if (!canvas2) return;
+
+    KisConfig cfg(true);
+
+    KisStrokePredictionSettings settings;
+    settings.horizonMs = cfg.strokePredictionHorizonMs();
+    settings.anchorMs = cfg.strokePredictionAnchorMs();
+    m_predictionMaxMovePx = cfg.strokePredictionMaxMoveDiameters() * currentPaintOpPreset()->settings()->paintOpSize();
+    m_predictionExpiryMs = cfg.strokePredictionExpiryMs();
+    m_predictionSettings = settings;
+
+    const QTransform widgetToDocument =
+        canvas2->coordinatesConverter()->documentToWidgetTransform().inverted();
+    const QTransform linearWidgetToDocument(widgetToDocument.m11(),
+                                            widgetToDocument.m12(),
+                                            widgetToDocument.m21(),
+                                            widgetToDocument.m22(),
+                                            0.0, 0.0);
+
+    m_predictor = KisStrokePredictorFactory::create(*event, m_predictionSettings,
+                                                    cfg.strokePredictionPredictor(),
+                                                    linearWidgetToDocument);
+    m_predictor->reset();
+    KisLatencyProbe::mark("prediction_source", 0, 0, int(m_predictor->source()));
+
+    m_predictionActive = true;
+    KisLatencyProbe::mark("prediction_policy", 0, 0, 0);
+}
+
+void KisToolFreehand::updatePrediction(KoPointerEvent *event)
+{
+    if (!m_predictor) return;
+
+    KisStrokePredictionSample sample;
+    sample.documentPos = event->point;
+    sample.timeMs = qreal(event->time());
+    sample.pressure = event->pressure();
+    sample.tablet = event->isTabletEvent();
+    m_predictor->addSample(sample);
+
+    const KisStrokePredictionMiss miss = m_predictor->lastSampleMiss();
+    if (miss != KisStrokePredictionMiss::None) {
+        KisLatencyProbe::mark("prediction_miss", event->point.x(), event->point.y(), int(miss));
+    }
+
+    KisLatencyProbe::mark("prediction_update", event->point.x(), event->point.y(), qint64(event->time()));
+
+    KisStrokePredictionResult result = m_predictor->predict(m_predictionSettings.horizonMs);
+
+    KisImageWSP image = this->image();
+    if (image) {
+        KisStrokePredictionCap::mapToPixels(result, QTransform::fromScale(image->xRes(), image->yRes()));
+        KisStrokePredictionCap::apply(result, m_predictionMaxMovePx);
+    }
+
+    if (image && result.valid) {
+        QVector<QPointF> points;
+        QVector<qreal> dtMs;
+
+        const qreal horizonMs = m_predictionSettings.horizonMs;
+
+        if (result.latestIndex >= 0 && result.latestIndex < result.polyline.size()) {
+            QPointF previous = result.polyline.at(result.latestIndex);
+            qreal accumulatedPx = 0.0;
+
+            for (int i = result.latestIndex + 1; i < result.polyline.size(); ++i) {
+                const QPointF point = result.polyline.at(i);
+                accumulatedPx += QLineF(previous, point).length();
+                previous = point;
+
+                points.append(point);
+                dtMs.append(result.moveLength > 0.0
+                                ? accumulatedPx / result.moveLength * horizonMs
+                                : horizonMs);
+            }
+        }
+
+        m_helper->paintPrediction(points, dtMs);
+        m_predictionShown = true;
+
+        const QPointF tip = result.polyline.isEmpty() ? QPointF() : result.polyline.constLast();
+        const int confidence = result.confidence >= 0.0
+            ? qRound(result.confidence * 1000)
+            : -1;
+        // This mark is in image pixels; prediction_update is in document coordinates.
+        KisLatencyProbe::mark("prediction_point", tip.x(), tip.y(), confidence);
+    } else if (m_predictionShown) {
+        m_helper->paintPrediction(QVector<QPointF>(), QVector<qreal>());
+        KisLatencyProbe::mark("prediction_clear", 0, 0, 2);
+        m_predictionShown = false;
+    }
+
+    if (!m_predictionExpiry) {
+        m_predictionExpiry = new QTimer(this);
+        m_predictionExpiry->setSingleShot(true);
+        m_predictionExpiry->setTimerType(Qt::PreciseTimer);
+        connect(m_predictionExpiry, &QTimer::timeout, this, [this]() { expirePrediction(); });
+    }
+
+    m_predictionExpiry->start(qRound(m_predictionExpiryMs));
+}
+
+void KisToolFreehand::expirePrediction()
+{
+    if (!m_predictionActive) return;
+    if (!m_predictionShown) return;
+
+    m_helper->paintPrediction(QVector<QPointF>(), QVector<qreal>());
+    KisLatencyProbe::mark("prediction_clear", 0, 0, 4);
+    m_predictionShown = false;
+}
+
+void KisToolFreehand::clearPrediction(int reason)
+{
+    const bool wasActive = m_predictionActive;
+
+    if (m_predictionExpiry) {
+        m_predictionExpiry->stop();
+    }
+
+    m_predictionActive = false;
+    m_predictionShown = false;
+    if (m_predictor) {
+        m_predictor->reset();
+    }
+
+    // One clear row per stroke: the prediction was either showing or it was
+    // not, and only the first carries the reason the stroke ended.
+    if (wasActive) {
+        KisLatencyProbe::mark("prediction_clear", 0, 0, reason);
+    }
 }
 
 bool KisToolFreehand::trySampleByPaintOp(KoPointerEvent *event, AlternateAction action)

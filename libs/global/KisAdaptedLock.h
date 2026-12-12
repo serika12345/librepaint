@@ -8,6 +8,8 @@
 #define KISADAPTEDLOCK_H
 
 #include <mutex>
+#include <type_traits>
+#include <utility>
 
 /**
  * A wrapper class that adapts std::unique_lock to any kind
@@ -51,6 +53,22 @@ public:
     KisAdaptedLock(Object object, std::adopt_lock_t t)
         : Adapter(object)
         , std::unique_lock<Adapter>(static_cast<Adapter&>(*this), t)
+    {}
+
+    /**
+     * Forwards several arguments to an adapter that needs more than the
+     * locked object to describe its target.
+     */
+    template<typename Object1, typename Object2, typename... Objects,
+             typename = std::enable_if_t<
+                 !std::is_same_v<std::decay_t<Object2>, std::try_to_lock_t> &&
+                 !std::is_same_v<std::decay_t<Object2>, std::defer_lock_t> &&
+                 !std::is_same_v<std::decay_t<Object2>, std::adopt_lock_t>>>
+    KisAdaptedLock(Object1 &&object1, Object2 &&object2, Objects &&...objects)
+        : Adapter(std::forward<Object1>(object1),
+                  std::forward<Object2>(object2),
+                  std::forward<Objects>(objects)...)
+        , std::unique_lock<Adapter>(static_cast<Adapter&>(*this))
     {}
 
     KisAdaptedLock(KisAdaptedLock &&rhs)
