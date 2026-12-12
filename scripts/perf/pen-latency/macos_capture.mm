@@ -145,6 +145,58 @@ static void raiseApplication(pid_t pid) {
     CFRelease(application);
 }
 
+// --activate: the process id of the application in front.
+static pid_t frontmostProcessId() {
+    NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+    return front ? front.processIdentifier : 0;
+}
+
+// --activate: sets the application frontmost and raises its main window with
+// the Accessibility API. Returns the first AXError that is not kAXErrorSuccess.
+static AXError setApplicationFrontmost(pid_t pid) {
+    AXUIElementRef application = AXUIElementCreateApplication(pid);
+    if (!application) return kAXErrorFailure;
+    AXError error = AXUIElementSetAttributeValue(application, kAXFrontmostAttribute, kCFBooleanTrue);
+    CFTypeRef window = NULL;
+    if (error == kAXErrorSuccess) {
+        AXError copied = AXUIElementCopyAttributeValue(application, kAXMainWindowAttribute, &window);
+        if (copied == kAXErrorSuccess && window)
+            error = AXUIElementPerformAction((AXUIElementRef)window, kAXRaiseAction);
+        else if (copied != kAXErrorSuccess)
+            error = copied;
+        if (window) CFRelease(window);
+    }
+    CFRelease(application);
+    return error;
+}
+
+// --activate: waits until NSWorkspace reports pid as the frontmost application.
+static bool waitForFrontmost(pid_t pid, double seconds) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    while ([deadline timeIntervalSinceNow] > 0) {
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+        if (frontmostProcessId() == pid) return true;
+        usleep(50000);
+    }
+    return frontmostProcessId() == pid;
+}
+
+// --activate puts the application that was in front back when the run ends,
+// including the error returns after the activation, so the destructor does it.
+struct FrontmostActivation {
+    pid_t before = 0;
+    bool active = false;
+    ~FrontmostActivation() {
+        if (!active) return;
+        if (before > 0) {
+            AXError error = setApplicationFrontmost(before);
+            fprintf(stderr, "activate: restored pid=%d\n", before);
+            if (error != kAXErrorSuccess)
+                fprintf(stderr, "activate: restoring pid=%d failed with AXError %d\n", before, (int)error);
+        }
+    }
+};
+
 // True when the frontmost visible window at the global point belongs to pid.
 // The tool posts mouse presses and drags, so it posts nothing while another
 // application's window covers the target point.
@@ -240,6 +292,7 @@ int main(int argc, const char **argv) {
         mach_timebase_info(&timebase);
         [NSApplication sharedApplication]; // connects to the window server for the CoreGraphics calls
         int windowPid = 0; BOOL snapshot = NO; NSString *out = nil, *planPath = nil;
+        BOOL activate = NO;
         int dark = 128, dense = 6;
         NSString *postModeName = @"hid";
         for (int i = 1; i < argc; ++i) {
@@ -250,10 +303,11 @@ int main(int argc, const char **argv) {
             else if ([a isEqualToString:@"--dark"] && i + 1 < argc) dark = atoi(argv[++i]);
             else if ([a isEqualToString:@"--dense"] && i + 1 < argc) dense = atoi(argv[++i]);
             else if ([a isEqualToString:@"--post-mode"] && i + 1 < argc) postModeName = @(argv[++i]);
+            else if ([a isEqualToString:@"--activate"]) activate = YES;
             else if ([a isEqualToString:@"--snapshot"]) snapshot = YES;
         }
         if (windowPid <= 0 || !out || (!snapshot && !planPath)) {
-            fprintf(stderr, "usage: macos_capture --window-pid PID --out DIR (--snapshot | --plan plan.csv) [--post-mode hid|pid|pid-window]\n");
+            fprintf(stderr, "usage: macos_capture --window-pid PID --out DIR (--snapshot | --plan plan.csv) [--post-mode hid|pid|pid-window] [--activate]\n");
             return 2;
         }
         const bool postToPid = ![postModeName isEqualToString:@"hid"];
@@ -353,6 +407,24 @@ int main(int argc, const char **argv) {
         const bool haveCursorBefore = cursorLocation(&cursorBefore);
         if (postToPid)
             fprintf(stderr, "post-mode %s; cursor before [%g, %g]\n", postModeName.UTF8String, cursorBefore.x, cursorBefore.y);
+        FrontmostActivation activation;
+        if (activate) {
+            activation.before = frontmostProcessId();
+            fprintf(stderr, "activate: before pid=%d\n", activation.before);
+            AXError error = setApplicationFrontmost(windowPid);
+            if (error != kAXErrorSuccess) {
+                fprintf(stderr, "activate: setting the frontmost application failed with AXError %d\n", (int)error);
+                return 1;
+            }
+            activation.active = true;
+            if (!waitForFrontmost(windowPid, 5.0)) {
+                NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+                fprintf(stderr, "activate: the frontmost application did not become %d within 5 s; front is %s (pid %d)\n",
+                        windowPid, front.localizedName ? front.localizedName.UTF8String : "unknown", frontmostProcessId());
+                return 1;
+            }
+            fprintf(stderr, "activate: front pid=%d\n", windowPid);
+        }
         raiseApplication(windowPid);
         usleep(1000000);
         // Park the pointer on the title bar of the target window so that the application's
