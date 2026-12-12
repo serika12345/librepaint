@@ -288,16 +288,20 @@ def display_height(run):
 
 
 def surfaceflinger_composition(directory):
-    """Return the composition type of the reference SurfaceView layer.
+    """Return the composition type of the app's SurfaceView layer.
 
     The HWC layer table of dumpsys SurfaceFlinger prints one line for the
     layer name and the next line with Z, window type and composition type.
     DEVICE means the hardware overlay displays the layer; CLIENT means the
-    GPU compositor draws it into a client target.
+    GPU compositor draws it into a client target. The reference app draws
+    into a ReferenceActivity SurfaceView and LibrePaint into the MainActivity
+    one, so both names select the layer of the app under measurement.
     """
     lines = read_text(os.path.join(directory, "surfaceflinger-during.txt")).splitlines()
     for index, line in enumerate(lines):
-        if "SurfaceView[" not in line or "ReferenceActivity" not in line:
+        if "SurfaceView[" not in line:
+            continue
+        if "ReferenceActivity" not in line and "MainActivity" not in line:
             continue
         for follow in lines[index + 1:index + 4]:
             fields = follow.split("|")

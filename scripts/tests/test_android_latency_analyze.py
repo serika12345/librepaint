@@ -715,6 +715,19 @@ class AnalyzeLatencyTest(unittest.TestCase):
         self.assertNotIn("input_to_scan", samples[0])
         self.assertNotIn("input_to_display_fence", samples[0])
 
+    def test_surfaceflinger_composition_reads_the_librepaint_layer(self):
+        directory = os.path.join(self.temp.name, "run-14")
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, "surfaceflinger-during.txt"),
+                  "w", encoding="utf-8") as handle:
+            handle.write(
+                "Display 1 HWC layers (top to bottom):\n"
+                " ac5946 SurfaceView[io.github.serika1[...]ta.android"
+                ".MainActivity](BLAST)#1870\n"
+                "          10 |            0 |     DEVICE |          0 |\n")
+        self.assertEqual(
+            analyze_latency.surfaceflinger_composition(directory), "DEVICE")
+
     def test_front_buffer_scan_rotates_the_row_into_the_panel(self):
         directory = os.path.join(self.temp.name, "run-15")
         rows = [
