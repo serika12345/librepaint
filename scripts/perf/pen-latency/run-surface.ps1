@@ -1449,6 +1449,9 @@ try {
                 if (-not [WindowCapture]::ChangeIsPanel($change)) {
                     throw "the selection panel did not appear: " + $change
                 }
+                # The measurement and the capture tool start from the
+                # maximized window, so return to it before the input window.
+                [void][WindowCapture]::Maximize($hwnd)
             }
             if ($displayCheck) { Invoke-DisplayCheck $dir $app ([string]$displayCheck.image) }
             elseif ($capture) {

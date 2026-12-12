@@ -798,6 +798,7 @@ def runner_for(host, target, scenario, run_root):
                "SURFACE_STATE_WAIT": target_surface_state_wait(target),
                "THREAD_CPU": target_thread_cpu(target),
                "POWER": target_power(target),
+               "SELECTION": "on" if target.get("selection") else "off",
                "TARGET_ENV": json.dumps(target_environment(target), sort_keys=True),
                "TARGET_KRITARC": json.dumps(target_kritarc(target), sort_keys=True)}
         return argv, env, None

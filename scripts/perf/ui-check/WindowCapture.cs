@@ -303,6 +303,23 @@ public static class WindowCapture
         return 0;
     }
 
+    // Restores the maximized state the measurement normally starts in, after
+    // a check that had to place the window inside the work area to capture it.
+    public static string Maximize(IntPtr hwnd)
+    {
+        try
+        {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+            Thread.Sleep(500);
+            return "maximized";
+        }
+        catch (Exception error)
+        {
+            return "maximize failed: " + error.GetType().Name;
+        }
+    }
+
     // Saves the client area to path and returns "" on success or the reason
     // the image could not be written.
     public static string Save(IntPtr hwnd, string path)
