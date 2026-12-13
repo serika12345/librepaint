@@ -31,6 +31,17 @@ void addConstantLine(KisStrokePrediction &predictor, qreal speed,
     }
 }
 
+// 4 ms apart at 2 px/ms; the pressure starts at 1.0 and drops by the given
+// step at every sample.
+void addFallingPressure(KisStrokePrediction &predictor, qreal step,
+                        int count = 6)
+{
+    for (int i = 0; i < count; ++i) {
+        const qreal time = 4.0 * i;
+        predictor.addSample(QPointF(8.0 * i, 0.0), time, 1.0 - step * i);
+    }
+}
+
 } // namespace
 
 class KisStrokePredictionContractTest : public QObject
@@ -54,6 +65,10 @@ private Q_SLOTS:
     void mildDecelerationLowersTheConfidence();
     void decelerationSettingsAreClamped();
     void maxMoveShortensThePredictedMove();
+    void constantPressureKeepsThePredictedPressure();
+    void pressureChangeFollowsTheWindowRate();
+    void predictedPressureDoesNotGoBelowZero();
+    void maxMoveShortensThePressureChange();
 };
 
 void KisStrokePredictionContractTest::constantSpeedReachesTheHorizon()
@@ -342,6 +357,75 @@ void KisStrokePredictionContractTest::maxMoveShortensThePredictedMove()
     settings.maxMovePx = 0.0;
     predictor.setSettings(settings);
     VERIFY_CLOSE(predictor.predict().moveLength, 4.0 * 16.7, 1e-9);
+}
+
+void KisStrokePredictionContractTest::constantPressureKeepsThePredictedPressure()
+{
+    KisStrokePrediction predictor;
+    addConstantLine(predictor, 2.0, 0.6);
+
+    const KisStrokePredictionResult result = predictor.predict();
+
+    QVERIFY(result.valid);
+    VERIFY_CLOSE(result.latestPressure, 0.6, 1e-9);
+    VERIFY_CLOSE(result.predictedPressure, 0.6, 1e-9);
+}
+
+void KisStrokePredictionContractTest::pressureChangeFollowsTheWindowRate()
+{
+    // 4 ms apart: the window of 12 ms starts at the third sample, so the
+    // pressure falls by 0.3 over 12 ms. The horizon of 16.7 ms at the full
+    // confidence gives a drop of 0.3 / 12 * 16.7.
+    KisStrokePrediction predictor;
+    addFallingPressure(predictor, 0.1);
+
+    const KisStrokePredictionResult result = predictor.predict();
+
+    QVERIFY(result.valid);
+    VERIFY_CLOSE(result.confidence, 1.0, 1e-9);
+    VERIFY_CLOSE(result.latestPressure, 0.5, 1e-9);
+    VERIFY_CLOSE(result.predictedPressure, 0.5 - 0.3 / 12.0 * 16.7, 1e-9);
+}
+
+void KisStrokePredictionContractTest::predictedPressureDoesNotGoBelowZero()
+{
+    // The pressure falls from 0.7 to 0.25 over the window, which predicts a
+    // drop past zero at the horizon.
+    KisStrokePrediction predictor;
+    addFallingPressure(predictor, 0.15);
+
+    const KisStrokePredictionResult result = predictor.predict();
+
+    QVERIFY(result.valid);
+    VERIFY_CLOSE(result.latestPressure, 0.25, 1e-9);
+    VERIFY_CLOSE(result.predictedPressure, 0.0, 1e-9);
+}
+
+void KisStrokePredictionContractTest::maxMoveShortensThePressureChange()
+{
+    KisStrokePrediction uncapped;
+    addFallingPressure(uncapped, 0.1);
+    const KisStrokePredictionResult uncappedResult = uncapped.predict();
+    VERIFY_CLOSE(uncappedResult.moveLength, 2.0 * 16.7, 1e-9);
+
+    KisStrokePredictionSettings settings;
+    settings.maxMovePx = 1.0;
+
+    KisStrokePrediction capped;
+    capped.setSettings(settings);
+    addFallingPressure(capped, 0.1);
+    const KisStrokePredictionResult cappedResult = capped.predict();
+
+    QVERIFY(cappedResult.valid);
+    VERIFY_CLOSE(cappedResult.moveLength, 1.0, 1e-9);
+
+    // The move shrinks from 2 * 16.7 px to 1 px, and the pressure change
+    // shrinks by the same ratio.
+    const qreal ratio = 1.0 / (2.0 * 16.7);
+    VERIFY_CLOSE(cappedResult.predictedPressure,
+                 cappedResult.latestPressure
+                     + (uncappedResult.predictedPressure - uncappedResult.latestPressure) * ratio,
+                 1e-9);
 }
 
 void KisStrokePredictionContractTest::historyIsBounded()

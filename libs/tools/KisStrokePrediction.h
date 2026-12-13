@@ -46,6 +46,8 @@ struct KisStrokePredictionResult {
     qreal speed = 0.0;                // px/ms
     qreal confidence = 0.0;           // 0 to 1
     qreal moveLength = 0.0;           // predicted move length px
+    qreal latestPressure = 0.0;       // pressure of the latest real sample
+    qreal predictedPressure = 0.0;    // pressure at the end of the prediction
     KisStrokePredictionSource source = KisStrokePredictionSource::None;
 };
 
