@@ -51,7 +51,7 @@ by direnv:
 
 ```sh
 build-incremental native build [target]
-build-incremental windows build krita
+build-incremental windows build
 run-test <target> [ctest-regex]
 verify-quick
 verify

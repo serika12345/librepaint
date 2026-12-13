@@ -1196,8 +1196,9 @@ LIBREPAINT_DEPS_PATH=/absolute/path/to/dependencies \
 ### Windows
 
 x86_64 Linuxから`x86_64-w64-mingw32`向けに構築する。
-日常の編集は`build-incremental windows build krita`で、専用ソース配置へ変更分を同期する。
-配布用の構築は次を使う。
+日常の編集は`build-incremental windows build`で、専用ソース配置へ変更分を同期し、
+実行時に読み込むプラグインまで作り直す。`krita`の対象だけを構築した場合は、
+実行時に読み込むプラグインが構築されない。配布用の構築は次を使う。
 
 ```sh
 nix build .#windows-dependencies --no-link
@@ -1209,8 +1210,8 @@ nix build .#librepaint-windows-archive
 アーカイブ出力は`result/LibrePaint-<version>-x86_64-windows.zip`。
 DLL、Qtプラグイン、QML、Python／PyQt、G'MIC、媒体処理、翻訳、フォント、`qt.conf`を同梱する。
 
-増分構築では、依存は`windows-dependencies`の構築結果を再利用し、`krita`ターゲットで
-`krita.dll`と`libkrita*.dll`だけを作り直す。
+増分構築では、依存は`windows-dependencies`の構築結果を再利用し、`krita.dll`と
+`libkrita*.dll`、実行時に読み込むプラグインをまとめて作り直す。
 
 ```sh
 nix build .#windows-dependencies --no-link
@@ -1219,7 +1220,7 @@ systemd-run --user --unit=librepaint-win-configure --collect --wait \
   bash -lc './scripts/build-incremental windows configure'
 systemd-run --user --unit=librepaint-win-build --collect --wait \
   --working-directory "$PWD" \
-  bash -lc 'CMAKE_BUILD_PARALLEL_LEVEL=5 ./scripts/build-incremental windows build krita'
+  bash -lc 'CMAKE_BUILD_PARALLEL_LEVEL=5 ./scripts/build-incremental windows build'
 ./scripts/build-incremental windows path
 ```
 
@@ -1234,7 +1235,7 @@ systemctl --user list-units "q*" "librepaint-*" "l1-*" "l2-*" "win-*" --no-legen
 構成指紋はQtの定義、CMakeフラグ、ソース準備から作られ、ソース配置とNinja木は
 `build/windows/x86_64/<構成指紋>/`に置く。コンパイラーキャッシュは
 `.cache/librepaint/ccache/windows`を共有する。初回だけ`configure`が
-ソース配置とCMake構成を作り、以後は`build krita`が変更された翻訳単位とDLLだけを更新する。
+ソース配置とCMake構成を作り、以後は`build`が変更された翻訳単位とDLLだけを更新する。
 `nix/windows`を変えたときは新しい木が作られる。
 
 端末へ構築物をコピーするときは、`./scripts/build-incremental windows build`を対象なしで実行する。
