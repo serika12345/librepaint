@@ -9,8 +9,10 @@ with the same call the waylandcheck plugin uses (document.setSelection). The
 brush tool stays active.
 
 The rectangle covers the area the trajectory draws in, so that strokes inside
-the selection paint on the canvas. Its outline stays at least 5% of the image
-away from the trajectory, so the outline does not enter the capture bands.
+the selection paint on the canvas. Its right and bottom edges are the image
+corner, so the outline can enter the capture bands. The plugin switches the
+selection outline off so that its pixels stay out of the measurements, and it
+records the result as "selection_outline_displayed".
 
 The panel check needs an image before and one after the selection, so the
 runner writes the trigger after its before image. The selection rectangle and
@@ -113,6 +115,11 @@ class PerfSelection(Extension):
         action = Krita.instance().action("enable_sap")
         if action is not None and not action.isChecked():
             action.trigger()
+        # The selection outline crosses the capture bands, so it stays hidden
+        # while the run measures the canvas.
+        outline = Krita.instance().action("toggle_display_selection")
+        if outline is not None and outline.isChecked():
+            outline.trigger()
         self.write(document, width, height, rectangle)
         self.done = True
         self.timer.stop()
@@ -130,9 +137,15 @@ class PerfSelection(Extension):
                 bounds = None
         values = {"time": time.time(), "width": width, "height": height,
                   "rectangle": list(rectangle), "selection": bounds,
-                  "has_selection": current is not None}
+                  "has_selection": current is not None,
+                  "selection_outline_displayed": self.outline_displayed()}
         with open(self.out, "w") as stream:
             json.dump(values, stream)
+
+    @staticmethod
+    def outline_displayed():
+        outline = Krita.instance().action("toggle_display_selection")
+        return bool(outline is not None and outline.isChecked())
 
 
 Krita.instance().addExtension(PerfSelection(Krita.instance()))
