@@ -459,7 +459,7 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
         scheduleFrame();
     });
 #endif
-    connect(d->surface, &KisCanvasSurfaceWindow::frameIssued, this, [this] {
+    connect(d->surface, &KisCanvasSurfaceWindow::frameIssued, this, [this, canvas] {
         d->composeTimer.start();
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, 1);
 #ifdef Q_OS_ANDROID
@@ -474,7 +474,7 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
         // of this frame.
         {
             const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimator =
-                canvas() ? canvas()->predictionHorizonEstimator() : nullptr;
+                canvas ? canvas->predictionHorizonEstimator() : nullptr;
             const qint64 inputNs = horizonEstimator ? horizonEstimator->latestInputNs() : -1;
             if (KisLatencyProbe::enabled() || inputNs >= 0) {
                 KisWaylandPresentationProbe::requestFeedback(d->surface, inputNs, horizonEstimator);
