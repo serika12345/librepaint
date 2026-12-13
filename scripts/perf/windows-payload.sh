@@ -7,9 +7,10 @@
 # the incremental build tree's file of the same name.
 #
 # The assembly stops before unpacking while the build tree still has work for
-# target all. A payload that keeps the archive's older plugin DLLs mixes
-# objects from two source states, and the tool plugin then calls a virtual
-# function through the earlier table.
+# target all, except for the outputs listed in allowed_work below. A payload
+# that keeps the archive's older plugin DLLs mixes objects from two source
+# states, and the tool plugin then calls a virtual function through the earlier
+# table.
 #
 # usage: windows-payload.sh [--tree DIR] [--zip FILE] OUT_DIR
 
@@ -24,9 +25,32 @@ usage: windows-payload.sh [--tree DIR] [--zip FILE] OUT_DIR
   --zip FILE   Windows release archive that supplies the runtime files.
 
 The script runs "build-incremental windows plan" in the tree and refuses the
-payload when target all has work left.
+payload when target all reports work that allowed_work does not list.
 EOF
     exit 2
+}
+
+# Remaining work that the assembly accepts after a full build of target all.
+# Each entry holds an output path pattern and the reason that the output
+# leaves every DLL the payload takes from the build tree unchanged. The plan
+# still reports these outputs, so the tree never reaches "no work to do".
+allowed_work=(
+    "CMakeFiles/pofiles-*|the po stamp file is never written, so the plan repeats the mo generation, and the mo files change no product DLL"
+    "CMakeFiles/tsfiles-*|the ts stamp file is never written, so the plan repeats the ts generation, and the ts files change no product DLL"
+    "bin/kritawebpexport.dll|the prepare step rewrites auxiliary/libwebpmux.dll.a on every run, so this plugin relinks from the same objects"
+)
+
+allowed_reason() {
+    local entry pattern
+    for entry in "${allowed_work[@]}"; do
+        pattern="${entry%%|*}"
+        # shellcheck disable=SC2053
+        if [[ "$1" == $pattern ]]; then
+            printf '%s\n' "${entry#*|}"
+            return 0
+        fi
+    done
+    return 1
 }
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -70,11 +94,19 @@ done
 tree="$(cd -- "$tree" && pwd -P)"
 
 plan_log="$(mktemp)"
-cleanup() { rm -f -- "$plan_log"; }
+explain_log="$(mktemp)"
+cleanup() { rm -f -- "$plan_log" "$explain_log"; }
 trap cleanup EXIT
 
 echo "tree=$tree"
 echo "zip=$zip"
+
+build_tree="$(cd "$tree" && direnv exec . ./scripts/build-incremental windows path 2>/dev/null | tail -1)"
+[[ -f "$build_tree/build.ninja" ]] || {
+    echo "windows-payload: no Ninja tree at $build_tree" >&2
+    exit 2
+}
+echo "build_tree=$build_tree"
 
 # The plan runs through the tree's direnv shell so that the Windows cross
 # compiler and the CMake cache are the ones the build uses.
@@ -84,20 +116,42 @@ if ! (cd "$tree" && direnv exec . ./scripts/build-incremental windows plan) \
     tail -20 -- "$plan_log" >&2
     exit 5
 fi
-if ! grep -q 'no work to do' -- "$plan_log"; then
-    echo "windows-payload: target all still has work; run" \
-        "build-incremental windows build before assembling the payload" >&2
-    tail -20 -- "$plan_log" >&2
-    exit 6
+if grep -q 'no work to do' -- "$plan_log"; then
+    echo "plan=no work to do"
+else
+    # The plan prints one line per edge without the output path. A dry run
+    # with the explain log names the output behind every line, so each
+    # remaining edge is matched against allowed_work by its output.
+    if ! (cd "$tree" && direnv exec . ninja -C "$build_tree" -n -d explain all) \
+        >/dev/null 2>"$explain_log"; then
+        echo "windows-payload: the build plan failed" >&2
+        tail -20 -- "$explain_log" >&2
+        exit 5
+    fi
+    mapfile -t remaining < <(
+        awk '/^ninja explain: output /{print $4}' "$explain_log" | sort -u
+    )
+    (( ${#remaining[@]} > 0 )) || {
+        echo "windows-payload: the plan reports work that the explain log" \
+            "does not name; run build-incremental windows plan" >&2
+        tail -20 -- "$plan_log" >&2
+        exit 6
+    }
+    disallowed=()
+    for output in "${remaining[@]}"; do
+        if reason="$(allowed_reason "$output")"; then
+            echo "plan=allowed $output ($reason)"
+        else
+            disallowed+=("$output")
+        fi
+    done
+    (( ${#disallowed[@]} == 0 )) || {
+        echo "windows-payload: target all still has work; run" \
+            "build-incremental windows build before assembling the payload" >&2
+        printf '  %s\n' "${disallowed[@]}" >&2
+        exit 6
+    }
 fi
-echo "plan=no work to do"
-
-build_tree="$(cd "$tree" && direnv exec . ./scripts/build-incremental windows path 2>/dev/null | tail -1)"
-[[ -f "$build_tree/build.ninja" ]] || {
-    echo "windows-payload: no Ninja tree at $build_tree" >&2
-    exit 2
-}
-echo "build_tree=$build_tree"
 
 qtdir="$(grep '^Qt6_DIR' "$build_tree/CMakeCache.txt" | cut -d= -f2)"
 qtroot="${qtdir%/lib/cmake/Qt6}"

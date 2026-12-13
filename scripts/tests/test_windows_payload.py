@@ -6,7 +6,8 @@ A Windows payload mixes the release archive's runtime files with the
 incremental build tree's DLLs. When the tree still has work, the archive's
 older tool plugins stay in place, and the tool plugin calls a virtual
 function through the earlier table. The script must therefore read the plan
-for target all and refuse the payload before it unpacks anything.
+for target all and refuse the payload before it unpacks anything, except for
+the outputs the script's allow list names with a reason.
 """
 
 from __future__ import annotations
@@ -66,6 +67,8 @@ class WindowsPayloadTest(unittest.TestCase):
             path.write_bytes(data)
         self.plan_output = self.root / "plan.txt"
         self.plan_output.write_text("ninja: no work to do.\n", encoding="utf-8")
+        self.explain_output = self.root / "explain.txt"
+        self.explain_output.write_text("", encoding="utf-8")
         self.write_tree_stub()
         self.zip = self.root / "release.zip"
         with zipfile.ZipFile(self.zip, "w") as archive:
@@ -85,6 +88,11 @@ class WindowsPayloadTest(unittest.TestCase):
         direnv = self.bin_dir / "direnv"
         direnv.write_text('#!/bin/sh\nshift 2\nexec "$@"\n', encoding="utf-8")
         direnv.chmod(0o755)
+        ninja = self.bin_dir / "ninja"
+        ninja.write_text(
+            f'#!/bin/sh\ncat {self.explain_output} >&2\nexit 0\n', encoding="utf-8"
+        )
+        ninja.chmod(0o755)
 
     def write_tree_stub(self):
         stub = self.tree / "scripts" / "build-incremental"
@@ -123,11 +131,41 @@ class WindowsPayloadTest(unittest.TestCase):
             "[2/2] Linking CXX shared library lib/libkritatools.dll\n",
             encoding="utf-8",
         )
+        self.explain_output.write_text(
+            "ninja explain: output "
+            "libs/tools/CMakeFiles/kritatools.dir/kis_tool.cc.o doesn't exist\n"
+            "ninja explain: output lib/libkritatools.dll doesn't exist\n",
+            encoding="utf-8",
+        )
         out = self.root / "out"
         result = self.run_script(out)
         self.assertEqual(result.returncode, 6, result.stderr)
         self.assertIn("target all still has work", result.stderr)
+        self.assertIn("kis_tool.cc.o", result.stderr)
         self.assertFalse(out.exists(), "the payload was assembled before the check")
+
+    def test_a_tree_with_only_the_listed_work_assembles_the_payload(self):
+        self.plan_output.write_text(
+            "ninja: Entering directory `ninja'\n"
+            "[1/3] Generating mo...\n"
+            "[2/3] Generating ts...\n"
+            "[3/3] Linking CXX shared module bin/kritawebpexport.dll\n",
+            encoding="utf-8",
+        )
+        self.explain_output.write_text(
+            "ninja explain: output CMakeFiles/pofiles-0123456789abcdef doesn't exist\n"
+            "ninja explain: output CMakeFiles/tsfiles-0123456789abcdef doesn't exist\n"
+            "ninja explain: output bin/kritawebpexport.dll older than most recent"
+            " input auxiliary/libwebpmux.dll.a\n",
+            encoding="utf-8",
+        )
+        out = self.root / "out"
+        result = self.run_script(out)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("plan=allowed CMakeFiles/pofiles-", result.stdout)
+        self.assertIn("plan=allowed CMakeFiles/tsfiles-", result.stdout)
+        self.assertIn("plan=allowed bin/kritawebpexport.dll", result.stdout)
+        self.assertTrue((out / "payload.zip").is_file())
 
     def test_a_clean_tree_replaces_the_archive_plugins(self):
         out = self.root / "out"
