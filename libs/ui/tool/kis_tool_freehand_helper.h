@@ -53,7 +53,10 @@ public:
     /// Set before initPaint(); the stroke strategy gets SupportsPrediction.
     void setStrokePredictionEnabled(bool value);
     /// Queue the latest prediction for the running stroke. Empty vectors clear it.
-    void paintPrediction(const QVector<QPointF> &points, const QVector<qreal> &dtMs);
+    /// An empty pressures keeps the pressure of the latest real point.
+    void paintPrediction(const QVector<QPointF> &points,
+                         const QVector<qreal> &dtMs,
+                         const QVector<qreal> &pressures = QVector<qreal>());
 
     void cursorMoved(const QPointF &cursorPos);
 

@@ -411,8 +411,16 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
     if (image && result.valid) {
         QVector<QPointF> points;
         QVector<qreal> dtMs;
+        QVector<qreal> pressures;
 
         const qreal horizonMs = m_predictionSettings.horizonMs;
+
+        // KisStrokePrediction interpolates the pressure of the predicted part
+        // from the latest real point to the end of the prediction. The other
+        // predictors keep the pressure of the latest real point, so they pass
+        // no list and the renderer falls back to it.
+        const bool pressurePredicted =
+            result.source == KisStrokePredictionSource::Linear;
 
         if (result.latestIndex >= 0 && result.latestIndex < result.polyline.size()) {
             QPointF previous = result.polyline.at(result.latestIndex);
@@ -423,14 +431,21 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
                 accumulatedPx += QLineF(previous, point).length();
                 previous = point;
 
+                const qreal progress = result.moveLength > 0.0
+                    ? accumulatedPx / result.moveLength
+                    : 1.0;
+
                 points.append(point);
-                dtMs.append(result.moveLength > 0.0
-                                ? accumulatedPx / result.moveLength * horizonMs
-                                : horizonMs);
+                dtMs.append(progress * horizonMs);
+
+                if (pressurePredicted) {
+                    pressures.append(result.latestPressure
+                                     + (result.predictedPressure - result.latestPressure) * progress);
+                }
             }
         }
 
-        m_helper->paintPrediction(points, dtMs);
+        m_helper->paintPrediction(points, dtMs, pressures);
         m_predictionShown = true;
 
         const QPointF tip = result.polyline.isEmpty() ? QPointF() : result.polyline.constLast();

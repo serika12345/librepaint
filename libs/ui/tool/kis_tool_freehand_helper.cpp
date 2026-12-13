@@ -331,13 +331,14 @@ void KisToolFreehandHelper::setStrokePredictionEnabled(bool value)
 }
 
 void KisToolFreehandHelper::paintPrediction(const QVector<QPointF> &points,
-                                            const QVector<qreal> &dtMs)
+                                            const QVector<qreal> &dtMs,
+                                            const QVector<qreal> &pressures)
 {
     if (!m_d->strokePredictionEnabled || !isRunning()) return;
 
     KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
-                               new FreehandStrokeStrategy::Data(0, points, dtMs));
+                               new FreehandStrokeStrategy::Data(0, points, dtMs, pressures));
 }
 
 void KisToolFreehandHelper::initPaintImpl(qreal startAngle,

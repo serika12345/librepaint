@@ -25,6 +25,7 @@
 #include <brushengine/kis_paint_information.h>
 #include <brushengine/kis_paintop_factory.h>
 #include <brushengine/kis_paintop_preset.h>
+#include <brushengine/kis_no_size_paintop_settings.h>
 #include <brushengine/kis_paintop_registry.h>
 #include <brushengine/kis_paintop_settings.h>
 #include <brushengine/kis_stroke_random_source.h>
@@ -37,6 +38,7 @@
 #include <kis_paint_layer.h>
 #include <kis_painter.h>
 #include <kis_paintop.h>
+#include <kis_spacing_information.h>
 #include <kis_pointer_utils.h>
 #include <kis_selection.h>
 #include <kis_undo_stores.h>
@@ -628,6 +630,119 @@ protected:
     }
 };
 
+/// The pressures that the recording paint op saw, one for each paintLine.
+QVector<qreal> recordedPressures;
+
+/// Records the pressure of every point the prediction passes to the brush.
+class RecordingPaintOp : public KisPaintOp
+{
+public:
+    explicit RecordingPaintOp(KisPainter *painter)
+        : KisPaintOp(painter)
+    {
+    }
+
+    void paintLine(const KisPaintInformation &pi1,
+                   const KisPaintInformation &pi2,
+                   KisDistanceInformation *currentDistance) override
+    {
+        Q_UNUSED(pi1);
+        Q_UNUSED(currentDistance);
+        recordedPressures.append(pi2.pressure());
+    }
+
+protected:
+    KisSpacingInformation paintAt(const KisPaintInformation &info) override
+    {
+        Q_UNUSED(info);
+        return KisSpacingInformation(0.0);
+    }
+
+    KisSpacingInformation updateSpacingImpl(const KisPaintInformation &info) const override
+    {
+        Q_UNUSED(info);
+        return KisSpacingInformation(0.0);
+    }
+};
+
+class RecordingPaintOpFactory final : public KisPaintOpFactory
+{
+public:
+    KisPaintOp *createOp(const KisPaintOpSettingsSP settings,
+                         KisPainter *painter,
+                         KisNodeSP node,
+                         KisImageSP image) override
+    {
+        Q_UNUSED(settings);
+        Q_UNUSED(node);
+        Q_UNUSED(image);
+        return new RecordingPaintOp(painter);
+    }
+
+    QString id() const override
+    {
+        return QStringLiteral("prediction-recorder");
+    }
+
+    QString name() const override
+    {
+        return QStringLiteral("Prediction recorder");
+    }
+
+    QString category() const override
+    {
+        return KisPaintOpFactory::categoryStable();
+    }
+
+    bool lodSizeThresholdSupported() const override
+    {
+        return true;
+    }
+
+    QList<KoResourceLoadResult> prepareLinkedResources(const KisPaintOpSettingsSP settings,
+                                                       KisResourcesInterfaceSP resourcesInterface) override
+    {
+        Q_UNUSED(settings);
+        Q_UNUSED(resourcesInterface);
+        return {};
+    }
+
+    QList<KoResourceLoadResult> prepareEmbeddedResources(const KisPaintOpSettingsSP settings,
+                                                         KisResourcesInterfaceSP resourcesInterface) override
+    {
+        Q_UNUSED(settings);
+        Q_UNUSED(resourcesInterface);
+        return {};
+    }
+
+    KisPaintOpSettingsSP createSettings(KisResourcesInterfaceSP resourcesInterface) override
+    {
+        return new KisNoSizePaintOpSettings(resourcesInterface);
+    }
+
+    KisPaintOpConfigWidget *createConfigWidget(QWidget *parent,
+                                               KisResourcesInterfaceSP resourcesInterface,
+                                               KoCanvasResourcesInterfaceSP canvasResourcesInterface) override
+    {
+        Q_UNUSED(parent);
+        Q_UNUSED(resourcesInterface);
+        Q_UNUSED(canvasResourcesInterface);
+        return nullptr;
+    }
+};
+
+KisPaintOpPresetSP createRecordingPreset()
+{
+    KisPaintOpSettingsSP settings =
+        KisPaintOpRegistry::instance()->createSettings(
+            KoID(QStringLiteral("prediction-recorder")),
+            KisGlobalResourcesInterface::instance());
+
+    KisPaintOpPresetSP preset(new KisPaintOpPreset());
+    preset->setSettings(settings);
+    return preset;
+}
+
 } // namespace
 
 class KisStrokePredictionRenderContractTest : public QObject
@@ -652,6 +767,8 @@ private Q_SLOTS:
     void predictionRebuildsPendingConfirmedDabs_data();
     void predictionRebuildsPendingConfirmedDabs();
     void strokeEndWithGroupSelectionReturnsWithinTimeout();
+    void predictionPressuresReachEachPoint();
+    void emptyPressuresKeepTheLastRealPressure();
 };
 
 void KisStrokePredictionRenderContractTest::initTestCase()
@@ -659,6 +776,9 @@ void KisStrokePredictionRenderContractTest::initTestCase()
     KisPaintOpRegistry *registry = KisPaintOpRegistry::instance();
     if (!registry->get(QStringLiteral("paintbrush"))) {
         registry->add(new PixelBrushFactory());
+    }
+    if (!registry->get(QStringLiteral("prediction-recorder"))) {
+        registry->add(new RecordingPaintOpFactory());
     }
 }
 
@@ -738,7 +858,7 @@ void KisStrokePredictionRenderContractTest::predictionMatchesLaterRealPainting()
     const QVector<QPointF> predicted{pi2.pos(), pi3.pos()};
     const QVector<qreal> dtMs{3.0, 3.0};
     const KisStrokePredictionRenderer::Result result =
-        renderer.render(pi1, distance, random, predicted, dtMs);
+        renderer.render(pi1, distance, random, predicted, dtMs, QVector<qreal>());
 
     QVERIFY(!result.rect.isEmpty());
     QVERIFY(result.device);
@@ -839,7 +959,7 @@ void KisStrokePredictionRenderContractTest::predictionWritesDabsWithoutRealPaint
 
     KisDistanceInformation distance;
     const KisStrokePredictionRenderer::Result result =
-        renderer.render(lastReal, distance, random, predicted, dtMs);
+        renderer.render(lastReal, distance, random, predicted, dtMs, QVector<qreal>());
 
     QVERIFY(!result.rect.isEmpty());
     QVERIFY(result.device);
@@ -1089,7 +1209,7 @@ void KisStrokePredictionRenderContractTest::predictionComposesWithLayerOpacityAn
     const QVector<QPointF> predicted{pi2.pos(), pi3.pos()};
     const QVector<qreal> dtMs{3.0, 3.0};
     const KisStrokePredictionRenderer::Result result =
-        renderer.render(pi1, distance, random, predicted, dtMs);
+        renderer.render(pi1, distance, random, predicted, dtMs, QVector<qreal>());
     QVERIFY(!result.rect.isEmpty());
 
     layer->setPrediction(result.device,
@@ -1280,7 +1400,8 @@ void KisStrokePredictionRenderContractTest::predictionRebuildsPendingConfirmedDa
     const QVector<QPointF> predicted{QPointF(160.0, 100.0), QPointF(190.0, 100.0)};
     const QVector<qreal> dtMs{3.0, 3.0};
     const KisStrokePredictionRenderer::Result result =
-        renderer.render(pi1, distance, random, predicted, dtMs, actualPainter.paintOp());
+        renderer.render(pi1, distance, random, predicted, dtMs, QVector<qreal>(),
+                        actualPainter.paintOp());
 
     QVERIFY(!result.rect.isEmpty());
     QVERIFY(result.device);
@@ -1308,6 +1429,85 @@ void KisStrokePredictionRenderContractTest::predictionRebuildsPendingConfirmedDa
                             .arg(resultName)
                             .arg(mismatch.x())
                             .arg(mismatch.y())));
+}
+
+void KisStrokePredictionRenderContractTest::predictionPressuresReachEachPoint()
+{
+    PredictionFixture fixture;
+    fixture.setPreset(createRecordingPreset());
+
+    KisResourcesSnapshotSP resources = fixture.resources();
+    KisStrokeRandomSource random(dabRandomSeed);
+    const KisPaintInformation lastReal = fixedPaintInformation(QPointF(40.0, 100.0), 0.4);
+
+    KisStrokePredictionRenderer renderer(resources,
+                                         fixture.layer()->paintDevice(),
+                                         nullptr,
+                                         false,
+                                         QString());
+
+    recordedPressures.clear();
+
+    const QVector<QPointF> points{
+        QPointF(50.0, 100.0),
+        QPointF(60.0, 100.0),
+        QPointF(70.0, 100.0)};
+    const QVector<qreal> dtMs{4.0, 4.0, 4.0};
+    const QVector<qreal> pressures{0.2, 0.5, 0.9};
+
+    const KisStrokePredictionRenderer::Result result =
+        renderer.render(lastReal, KisDistanceInformation(), random,
+                        points, dtMs, pressures);
+
+    QVERIFY(!result.rect.isEmpty());
+    QCOMPARE(recordedPressures.size(), points.size());
+    for (int i = 0; i < points.size(); ++i) {
+        QVERIFY2(qAbs(recordedPressures.at(i) - pressures.at(i)) <= 1e-9,
+                 qPrintable(QStringLiteral("point %1 has pressure %2, expected %3")
+                                .arg(i)
+                                .arg(recordedPressures.at(i))
+                                .arg(pressures.at(i))));
+    }
+}
+
+void KisStrokePredictionRenderContractTest::emptyPressuresKeepTheLastRealPressure()
+{
+    PredictionFixture fixture;
+    fixture.setPreset(createRecordingPreset());
+
+    const qreal lastPressure = 0.35;
+    KisResourcesSnapshotSP resources = fixture.resources();
+    KisStrokeRandomSource random(dabRandomSeed);
+    const KisPaintInformation lastReal =
+        fixedPaintInformation(QPointF(40.0, 100.0), lastPressure);
+
+    KisStrokePredictionRenderer renderer(resources,
+                                         fixture.layer()->paintDevice(),
+                                         nullptr,
+                                         false,
+                                         QString());
+
+    recordedPressures.clear();
+
+    const QVector<QPointF> points{
+        QPointF(50.0, 100.0),
+        QPointF(60.0, 100.0),
+        QPointF(70.0, 100.0)};
+    const QVector<qreal> dtMs{4.0, 4.0, 4.0};
+
+    const KisStrokePredictionRenderer::Result result =
+        renderer.render(lastReal, KisDistanceInformation(), random,
+                        points, dtMs, QVector<qreal>());
+
+    QVERIFY(!result.rect.isEmpty());
+    QCOMPARE(recordedPressures.size(), points.size());
+    for (int i = 0; i < points.size(); ++i) {
+        QVERIFY2(qAbs(recordedPressures.at(i) - lastPressure) <= 1e-9,
+                 qPrintable(QStringLiteral("point %1 has pressure %2, expected %3")
+                                .arg(i)
+                                .arg(recordedPressures.at(i))
+                                .arg(lastPressure)));
+    }
 }
 
 void KisStrokePredictionRenderContractTest::strokeEndWithGroupSelectionReturnsWithinTimeout()

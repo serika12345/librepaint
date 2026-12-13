@@ -108,6 +108,7 @@ struct FreehandStrokeStrategy::Private
 
     QVector<QPointF> predictionPoints;
     QVector<qreal> predictionDtMs;
+    QVector<qreal> predictionPressures;
     std::atomic<bool> predictionChanged {false};
 
     std::mutex predictionRenderMutex;
@@ -388,6 +389,7 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
         case Data::PREDICTION:
             m_d->predictionPoints = d->points;
             m_d->predictionDtMs = d->dtMs;
+            m_d->predictionPressures = d->pressures;
             m_d->predictionChanged = true;
             KisLatencyProbe::mark("prediction_received", 0, 0, d->points.size());
             break;
@@ -577,6 +579,7 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
 
         const QVector<QPointF> points = m_d->predictionPoints;
         const QVector<qreal> dtMs = m_d->predictionDtMs;
+        const QVector<qreal> pressures = m_d->predictionPressures;
         const KisPaintInformation lastPaintedInfo = m_d->lastPaintedInfo;
         const bool hasLastPaintedInfo = m_d->hasLastPaintedInfo;
 
@@ -594,7 +597,7 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
         m_d->predictionChanged = false;
 
         KritaUtils::addJobConcurrent(jobs,
-            [this, points, dtMs, lastPaintedInfo, hasLastPaintedInfo,
+            [this, points, dtMs, pressures, lastPaintedInfo, hasLastPaintedInfo,
              distance, indirectPrediction, randomSource, realPaintOp] () {
 
                 std::unique_lock<std::mutex> renderLock(m_d->predictionRenderMutex,
@@ -617,6 +620,7 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                                                         randomSource,
                                                         points,
                                                         dtMs,
+                                                        pressures,
                                                         realPaintOp);
                     if (!result.rect.isEmpty()) {
                         layer->setPrediction(result.device,
