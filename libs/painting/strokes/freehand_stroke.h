@@ -110,12 +110,16 @@ public:
             pen(_pen), customColor(_customColor)
         {}
 
+        /// points are the predicted positions, dtMs their times after the
+        /// latest real point and pressures their pressure. An empty pressures
+        /// keeps the pressure of the latest real point for every point.
         Data(int _strokeInfoId,
              const QVector<QPointF> &_points,
-             const QVector<qreal> &_dtMs)
+             const QVector<qreal> &_dtMs,
+             const QVector<qreal> &_pressures = QVector<qreal>())
             : KisStrokeJobData(KisStrokeJobData::UNIQUELY_CONCURRENT),
               strokeInfoId(_strokeInfoId),
-              type(PREDICTION), points(_points), dtMs(_dtMs)
+              type(PREDICTION), points(_points), dtMs(_dtMs), pressures(_pressures)
         {}
 
         KisStrokeJobData* createLodClone(int levelOfDetail) override {
@@ -171,6 +175,7 @@ public:
             case Data::PREDICTION:
                 points = t.map(rhs.points);
                 dtMs = rhs.dtMs;
+                pressures = rhs.pressures;
                 break;
             };
         }
@@ -185,6 +190,7 @@ public:
 
         vQPointF points;
         QVector<qreal> dtMs;
+        QVector<qreal> pressures;
         QRectF rect;
         QPainterPath path;
         QPen pen;

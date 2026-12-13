@@ -75,11 +75,15 @@ public:
     /// realPaintOp is the paint op that paints the confirmed part of the
     /// stroke. The dabs it has reserved but not written yet are rebuilt on the
     /// prediction device.
+    /// points are the predicted positions, dtMs their times after lastReal and
+    /// pressures their pressure. An empty pressures keeps the pressure of
+    /// lastReal for every point.
     Result render(const KisPaintInformation &lastReal,
                   const KisDistanceInformation &distance,
                   const KisStrokeRandomSource &random,
                   const QVector<QPointF> &points,
                   const QVector<qreal> &dtMs,
+                  const QVector<qreal> &pressures,
                   KisPaintOp *realPaintOp = nullptr);
 
 private:

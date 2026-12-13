@@ -99,6 +99,7 @@ protected Q_SLOTS:
 
 private:
     friend class KisToolFreehandPaintingInformationBuilder;
+    friend class KisStrokePredictionRenderContractTest;
 
     /**
      * Adjusts a coordinates according to a KisPaintingAssistant,
@@ -119,6 +120,13 @@ private:
     bool evaluatePrediction();
     void startPrediction(KoPointerEvent *event);
     void updatePrediction(KoPointerEvent *event);
+    /// Pressure of a predicted point: the raw pressure interpolated between the
+    /// latest real sample and the predicted one, passed through the pressure
+    /// curve that the renderer applies to the last real point.
+    static qreal predictedPressure(KisPaintingInformationBuilder *infoBuilder,
+                                   qreal latestPressure,
+                                   qreal predictedPressure,
+                                   qreal progress);
     void clearPrediction(int reason);
     /// Called when no pointer event arrived for the prediction's gap time: a
     /// pressed pointer that stops sends no events, so the last prediction would

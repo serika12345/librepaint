@@ -32,7 +32,7 @@ struct KisStrokePredictionPolicyInput {
 };
 
 enum class KisStrokePredictionPolicyReason {
-    Enabled, SettingOff, Smoothing, PaintOp, Opacity, Flow, Eraser, Composite, Assistant, Tool
+    Enabled, SettingOff, Smoothing, PaintOp, Assistant, Tool
 };
 
 /**
@@ -44,7 +44,7 @@ namespace KisStrokePredictionPolicy {
 /// Returns the first reason that applies, in the documented order.
 KRITATOOLS_EXPORT KisStrokePredictionPolicyReason evaluate(const KisStrokePredictionPolicyInput &input);
 /// Stable name of a reason: "enabled", "setting_off", "smoothing", "paintop",
-/// "opacity", "flow", "eraser", "composite", "assistant".
+/// "assistant", "tool".
 KRITATOOLS_EXPORT const char *reasonName(KisStrokePredictionPolicyReason reason);
 }
 

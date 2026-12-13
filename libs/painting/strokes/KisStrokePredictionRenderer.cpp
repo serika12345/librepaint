@@ -92,6 +92,7 @@ KisStrokePredictionRenderer::render(const KisPaintInformation &lastReal,
                                     const KisStrokeRandomSource &random,
                                     const QVector<QPointF> &points,
                                     const QVector<qreal> &dtMs,
+                                    const QVector<qreal> &pressures,
                                     KisPaintOp *realPaintOp)
 {
     if (points.isEmpty()) {
@@ -184,9 +185,10 @@ KisStrokePredictionRenderer::render(const KisPaintInformation &lastReal,
 
         for (int i = 0; i < points.size(); i++) {
             const qreal dt = i < dtMs.size() ? dtMs[i] : 0.0;
+            const qreal pressure = i < pressures.size() ? pressures[i] : lastReal.pressure();
 
             KisPaintInformation pi(points[i],
-                                   lastReal.pressure(),
+                                   pressure,
                                    lastReal.xTilt(),
                                    lastReal.yTilt(),
                                    lastReal.rotation(),

@@ -168,6 +168,11 @@ KisStrokePredictionResult KisStrokePrediction::predict(qreal horizonMs) const
 {
     KisStrokePredictionResult result;
 
+    if (m_d->samples.isEmpty()) return result;
+
+    result.latestPressure = m_d->samples.constLast().pressure;
+    result.predictedPressure = result.latestPressure;
+
     if (m_d->samples.size() < 2) return result;
 
     const qreal latestTime = m_d->samples.constLast().time;
@@ -215,19 +220,34 @@ KisStrokePredictionResult KisStrokePrediction::predict(qreal horizonMs) const
 
     result.confidence = speedFactor * pressureFactor * decelFactor;
 
+    // The pressure of the prediction follows the change over the same window
+    // and the same endpoints as the speed, so a stroke that fades out ends
+    // with the pressure it has reached in the confirmed line.
+    const qreal pressureRate =
+        (m_d->samples.constLast().pressure - m_d->samples[windowStart].pressure) / windowDuration;
+    const qreal predictionHorizonMs = clampValue(horizonMs, 8.0, kMaxHorizonMs);
+    qreal pressureDelta = pressureRate * predictionHorizonMs * result.confidence;
+
     QPointF moveVector =
-        result.velocity * result.confidence * clampValue(horizonMs, 8.0, kMaxHorizonMs);
+        result.velocity * result.confidence * predictionHorizonMs;
     result.moveLength = std::hypot(moveVector.x(), moveVector.y());
 
     // A stroke that stops without a last slow event (a mouse that stops sends
     // nothing) would leave the whole predicted move on the screen until the
     // prediction expires. The cap bounds how far the tip can pass the pointer.
+    // The pressure change shrinks with the move, so the shorter prediction
+    // keeps its slope.
     if (m_d->settings.maxMovePx > 0.0 && result.moveLength > m_d->settings.maxMovePx) {
-        moveVector *= m_d->settings.maxMovePx / result.moveLength;
+        const qreal capRatio = m_d->settings.maxMovePx / result.moveLength;
+        moveVector *= capRatio;
+        pressureDelta *= capRatio;
         result.moveLength = m_d->settings.maxMovePx;
     }
 
+    result.predictedPressure = clampValue(result.latestPressure + pressureDelta, 0.0, 1.0);
+
     if (result.moveLength < m_d->settings.minMovePx) {
+        result.predictedPressure = result.latestPressure;
         return result;
     }
 
