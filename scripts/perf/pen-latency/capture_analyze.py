@@ -348,10 +348,11 @@ def dwell_offsets(pass_, frames, frame_times):
     at the end of a dwell is the last frame delivered inside that dwell. The
     dwell is long enough for the drawing to catch up with the still pointer.
     A frame outside the dwell shows the pointer from before or after the still
-    interval and would shift the calibration, so a dwell whose frames all lie
-    outside it, or carry no usable detection, gives no offset and is counted
-    as skipped (2026-12-14: a dropped detection made this function read a
-    frame from the middle of the move, 1491 px off).
+    interval and would shift the calibration, so the search stays inside the
+    dwell, and a dwell whose frames all lie outside it, or whose last frame
+    carries no usable detection, gives no offset and is counted as skipped
+    (2026-12-14: a dropped detection made this function read a frame from the
+    middle of the move, 1491 px off).
     """
     offsets = []
     skipped = 0
@@ -366,10 +367,7 @@ def dwell_offsets(pass_, frames, frame_times):
             detection = frames[t].get(pass_.band)
             if detection is None:
                 continue
-            candidate = position(pass_.kind, detection)
-            if candidate is None:
-                continue
-            value = candidate
+            value = position(pass_.kind, detection)
             break
         if value is None:
             skipped += 1

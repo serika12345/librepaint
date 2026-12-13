@@ -898,6 +898,17 @@ class DwellIntervalTest(unittest.TestCase):
         self.assertEqual(offsets, [15.0])
         self.assertEqual(skipped, 1)
 
+    def test_a_dwell_ends_with_its_last_frame(self):
+        # The last frame of the dwell shows the outline only, so the dwell has
+        # no ink to calibrate with; an earlier frame of the same dwell that
+        # still showed the moving line end does not stand in for it.
+        frames = {1_101_000_000: {self.BAND: self.detection(215)},
+                  1_105_000_000: {self.BAND: self.detection(None)}}
+        offsets, skipped = capture_analyze.dwell_offsets(
+            self.pass_(), frames, sorted(frames))
+        self.assertEqual(offsets, [])
+        self.assertEqual(skipped, 2)
+
     def test_the_calibration_counts_the_skipped_dwells(self):
         with tempfile.TemporaryDirectory() as directory:
             write_ink_input_run(directory, per_input=False, last_frame_ns=1_039_000_000)
