@@ -12,6 +12,7 @@
 
 #include <cstdlib>
 
+#include <KoCanvasResourceProvider.h>
 #include <KoColor.h>
 #include <KoColorSpaceRegistry.h>
 #include <KoCompositeOpIds.h>
@@ -29,6 +30,7 @@
 #include <brushengine/kis_paintop_registry.h>
 #include <brushengine/kis_paintop_settings.h>
 #include <brushengine/kis_stroke_random_source.h>
+#include <canvas/kis_canvas_resource_provider.h>
 #include <commands/kis_set_global_selection_command.h>
 #include <kis_default_bounds.h>
 #include <kis_distance_information.h>
@@ -171,6 +173,60 @@ KisResourcesSnapshotSP createResources(KisImageSP image,
     resources->setOpacity(opacity);
     resources->setMirroring(false, false);
     return resources;
+}
+
+KisResourcesSnapshotSP createEffectiveResources(KisImageSP image,
+                                               KisPaintLayerSP layer,
+                                               KisPaintOpPresetSP preset,
+                                               KoCanvasResourceProvider *manager)
+{
+    KisCanvasResourceProvider::initializeResourceManager(manager);
+    KisCanvasResourceProvider::initializeOpacityToPresetResourceConverter(manager);
+
+    manager->setResource(KoCanvasResource::ForegroundColor,
+                         QVariant::fromValue(KoColor(Qt::black, image->colorSpace())));
+    manager->setResource(KoCanvasResource::BackgroundColor,
+                         QVariant::fromValue(KoColor(Qt::white, image->colorSpace())));
+    manager->setResource(KoCanvasResource::CurrentKritaNode,
+                         QVariant::fromValue(KisNodeSP(layer)));
+    manager->setResource(KoCanvasResource::CurrentPaintOpPreset,
+                         QVariant::fromValue(preset));
+    manager->setResource(KoCanvasResource::CurrentCompositeOp,
+                         QVariant::fromValue(COMPOSITE_OVER));
+
+    KisResourcesSnapshotSP resources =
+        new KisResourcesSnapshot(image, layer, manager->canvasResourcesInterface());
+    resources->setFGColorOverride(KoColor(Qt::black, image->colorSpace()));
+    resources->setBGColorOverride(KoColor(Qt::white, image->colorSpace()));
+    resources->setMirroring(false, false);
+    return resources;
+}
+
+int maxRgbDifference(const QImage &first, const QImage &second)
+{
+    int maximum = 0;
+    for (int y = 0; y < first.height(); y++) {
+        for (int x = 0; x < first.width(); x++) {
+            const QRgb a = first.pixel(x, y);
+            const QRgb b = second.pixel(x, y);
+            const int difference =
+                qMax(qMax(qAbs(qRed(a) - qRed(b)), qAbs(qGreen(a) - qGreen(b))),
+                     qAbs(qBlue(a) - qBlue(b)));
+            maximum = qMax(maximum, difference);
+        }
+    }
+    return maximum;
+}
+
+int maxAlphaDifference(const QImage &first, const QImage &second)
+{
+    int maximum = 0;
+    for (int y = 0; y < first.height(); y++) {
+        for (int x = 0; x < first.width(); x++) {
+            maximum = qMax(maximum, qAbs(qAlpha(first.pixel(x, y)) - qAlpha(second.pixel(x, y))));
+        }
+    }
+    return maximum;
 }
 
 void setupPredictionPainter(KisPainter *painter,
@@ -755,6 +811,7 @@ private Q_SLOTS:
     void initTestCase();
     void predictionMatchesLaterRealPainting_data();
     void predictionMatchesLaterRealPainting();
+    void indirectPredictionMergeMatchesLayerDevice();
     void predictionWritesDabsWithoutRealPainting_data();
     void predictionWritesDabsWithoutRealPainting();
     void predictionJobsDoNotChangeLayerOrUndoHistory_data();
@@ -790,15 +847,54 @@ void KisStrokePredictionRenderContractTest::predictionMatchesLaterRealPainting_d
     QTest::addColumn<QString>("presetFile");
     QTest::addColumn<bool>("indirectPainting");
     QTest::addColumn<QString>("resultName");
+    QTest::addColumn<qreal>("paintOpOpacity");
+    QTest::addColumn<qreal>("paintOpFlow");
+    QTest::addColumn<bool>("eraser");
+    QTest::addColumn<QString>("paintOpCompositeOp");
+    QTest::addColumn<bool>("prefillLayer");
 
     QTest::newRow("basic-direct")
-        << QStringLiteral("Basic_tip_default.kpp") << false << QStringLiteral("basic-direct");
+        << QStringLiteral("Basic_tip_default.kpp") << false << QStringLiteral("basic-direct")
+        << -1.0 << -1.0 << false << QString() << false;
     QTest::newRow("basic-indirect")
-        << QStringLiteral("Basic_tip_default.kpp") << true << QStringLiteral("basic-indirect");
+        << QStringLiteral("Basic_tip_default.kpp") << true << QStringLiteral("basic-indirect")
+        << -1.0 << -1.0 << false << QString() << false;
     QTest::newRow("pencil-direct")
-        << QStringLiteral("prediction_pencil_textured.kpp") << false << QStringLiteral("pencil-direct");
+        << QStringLiteral("prediction_pencil_textured.kpp") << false << QStringLiteral("pencil-direct")
+        << -1.0 << -1.0 << false << QString() << false;
     QTest::newRow("pencil-indirect")
-        << QStringLiteral("prediction_pencil_textured.kpp") << true << QStringLiteral("pencil-indirect");
+        << QStringLiteral("prediction_pencil_textured.kpp") << true << QStringLiteral("pencil-indirect")
+        << -1.0 << -1.0 << false << QString() << false;
+    QTest::newRow("opacity-direct")
+        << QStringLiteral("Basic_tip_default.kpp") << false << QStringLiteral("opacity-direct")
+        << 0.5 << 1.0 << false << COMPOSITE_OVER << false;
+    QTest::newRow("opacity-indirect")
+        << QStringLiteral("Basic_tip_default.kpp") << true << QStringLiteral("opacity-indirect")
+        << 0.5 << 1.0 << false << COMPOSITE_OVER << false;
+    QTest::newRow("flow-direct")
+        << QStringLiteral("Basic_tip_default.kpp") << false << QStringLiteral("flow-direct")
+        << 1.0 << 0.5 << false << COMPOSITE_OVER << false;
+    QTest::newRow("flow-indirect")
+        << QStringLiteral("Basic_tip_default.kpp") << true << QStringLiteral("flow-indirect")
+        << 1.0 << 0.5 << false << COMPOSITE_OVER << false;
+    QTest::newRow("opacity-flow-direct")
+        << QStringLiteral("Basic_tip_default.kpp") << false << QStringLiteral("opacity-flow-direct")
+        << 0.5 << 0.5 << false << COMPOSITE_OVER << false;
+    QTest::newRow("opacity-flow-indirect")
+        << QStringLiteral("Basic_tip_default.kpp") << true << QStringLiteral("opacity-flow-indirect")
+        << 0.5 << 0.5 << false << COMPOSITE_OVER << false;
+    QTest::newRow("eraser-direct")
+        << QStringLiteral("Basic_tip_default.kpp") << false << QStringLiteral("eraser-direct")
+        << 1.0 << 1.0 << true << COMPOSITE_OVER << true;
+    QTest::newRow("eraser-indirect")
+        << QStringLiteral("Basic_tip_default.kpp") << true << QStringLiteral("eraser-indirect")
+        << 1.0 << 1.0 << true << COMPOSITE_OVER << true;
+    QTest::newRow("multiply-direct")
+        << QStringLiteral("Basic_tip_default.kpp") << false << QStringLiteral("multiply-direct")
+        << 1.0 << 1.0 << false << COMPOSITE_MULT << true;
+    QTest::newRow("multiply-indirect")
+        << QStringLiteral("Basic_tip_default.kpp") << true << QStringLiteral("multiply-indirect")
+        << 1.0 << 1.0 << false << COMPOSITE_MULT << true;
 }
 
 void KisStrokePredictionRenderContractTest::predictionMatchesLaterRealPainting()
@@ -806,6 +902,11 @@ void KisStrokePredictionRenderContractTest::predictionMatchesLaterRealPainting()
     QFETCH(QString, presetFile);
     QFETCH(bool, indirectPainting);
     QFETCH(QString, resultName);
+    QFETCH(qreal, paintOpOpacity);
+    QFETCH(qreal, paintOpFlow);
+    QFETCH(bool, eraser);
+    QFETCH(QString, paintOpCompositeOp);
+    QFETCH(bool, prefillLayer);
 
     bool loaded = false;
     KisPaintOpPresetSP preset = loadPreset(presetFile, &loaded);
@@ -814,15 +915,52 @@ void KisStrokePredictionRenderContractTest::predictionMatchesLaterRealPainting()
         return;
     }
 
+    // A negative value and an empty composite op leave the preset's own
+    // setting in place for the rows that do not test that condition.
+    if (paintOpOpacity >= 0.0) {
+        preset->settings()->setPaintOpOpacity(paintOpOpacity);
+    }
+    if (paintOpFlow >= 0.0) {
+        preset->settings()->setPaintOpFlow(paintOpFlow);
+    }
+    preset->settings()->setEraserMode(eraser);
+    if (!paintOpCompositeOp.isEmpty()) {
+        preset->settings()->setPaintOpCompositeOp(paintOpCompositeOp);
+    }
+
     PredictionFixture fixture;
     fixture.setPreset(preset);
 
     KisImageSP image = fixture.image();
     KisPaintLayerSP layer = fixture.layer();
-    KisResourcesSnapshotSP resources = fixture.resources();
+
+    const qreal snapshotOpacity = paintOpOpacity >= 0.0 ? paintOpOpacity : 1.0;
+    const bool customComposite = !paintOpCompositeOp.isEmpty()
+                                 && paintOpCompositeOp != COMPOSITE_OVER;
+
+    QScopedPointer<KoCanvasResourceProvider> manager;
+    KisResourcesSnapshotSP resources;
+    if (eraser || customComposite) {
+        manager.reset(new KoCanvasResourceProvider());
+        resources = createEffectiveResources(image, layer, preset, manager.data());
+    } else {
+        resources = createResources(image, layer, preset, snapshotOpacity);
+    }
 
     KisPaintDeviceSP actualDevice = new KisPaintDevice(image->colorSpace());
     actualDevice->setDefaultBounds(layer->paintDevice()->defaultBounds());
+
+    const QRect fullRect(0, 0, imageWidth, imageHeight);
+    if (prefillLayer) {
+        layer->paintDevice()->fill(fullRect,
+                                   KoColor(QColor(128, 128, 128), image->colorSpace()));
+        layer->setDirty(fullRect);
+        image->waitForDone();
+        KisPainter::copyAreaOptimized(fullRect.topLeft(),
+                                      layer->paintDevice(),
+                                      actualDevice,
+                                      fullRect);
+    }
 
     const QString compositeOp = resources->indirectPaintingCompositeOp();
 
@@ -896,12 +1034,124 @@ void KisStrokePredictionRenderContractTest::predictionMatchesLaterRealPainting()
                      controlImageB);
 
     QPoint mismatch;
-    QVERIFY2(compareRegion(predictedImage,
-                           actualImage,
-                           QStringLiteral("prediction-render-%1-actual.png").arg(resultName),
-                           &mismatch),
+    const bool match = compareRegion(predictedImage,
+                                     actualImage,
+                                     QStringLiteral("prediction-render-%1-actual.png").arg(resultName),
+                                     &mismatch);
+    qDebug() << "prediction render match:" << resultName
+             << "match" << match
+             << "maxRgbDifference" << maxRgbDifference(predictedImage, actualImage)
+             << "maxAlphaDifference" << maxAlphaDifference(predictedImage, actualImage);
+    QVERIFY2(match,
              qPrintable(QStringLiteral("%1 prediction and real painting differ at %2,%3")
                             .arg(resultName)
+                            .arg(mismatch.x())
+                            .arg(mismatch.y())));
+}
+
+void KisStrokePredictionRenderContractTest::indirectPredictionMergeMatchesLayerDevice()
+{
+    bool loaded = false;
+    KisPaintOpPresetSP preset = loadPreset(QStringLiteral("Basic_tip_default.kpp"), &loaded);
+    QVERIFY2(loaded, "Basic_tip_default.kpp did not load");
+
+    preset->settings()->setPaintOpOpacity(0.5);
+
+    PredictionFixture fixture;
+    fixture.setPreset(preset);
+
+    KisImageSP image = fixture.image();
+    KisPaintLayerSP layer = fixture.layer();
+
+    QScopedPointer<KoCanvasResourceProvider> manager(new KoCanvasResourceProvider());
+    KisResourcesSnapshotSP resources =
+        createEffectiveResources(image, layer, preset, manager.data());
+    QCOMPARE(resources->opacity(), 0.5);
+
+    KisPaintDeviceSP temporary = layer->paintDevice()->createCompositionSourceDevice();
+    temporary->clear();
+    layer->setTemporaryTarget(temporary);
+    layer->setTemporaryCompositeOp(resources->compositeOpId());
+    layer->setTemporaryOpacity(resources->opacity());
+    layer->setTemporaryChannelFlags(QBitArray());
+    layer->setTemporarySelection(nullptr);
+
+    const QString indirectCompositeOp = resources->indirectPaintingCompositeOp();
+
+    KisPainter painter;
+    painter.begin(temporary, nullptr);
+    setupPredictionPainter(&painter, resources, true, indirectCompositeOp);
+
+    KisStrokeRandomSource random(dabRandomSeed);
+    KisRandomSourceSP rnd = random.source();
+    KisPerStrokeRandomSourceSP strokeRnd = random.perStrokeSource();
+
+    KisPaintInformation pi0 = fixedPaintInformation(QPointF(40.0, 100.0));
+    KisPaintInformation pi1 = fixedPaintInformation(QPointF(70.0, 100.0));
+    KisPaintInformation pi2 = fixedPaintInformation(QPointF(100.0, 104.0));
+    KisPaintInformation pi3 = fixedPaintInformation(QPointF(130.0, 100.0));
+
+    pi0.setRandomSource(rnd);
+    pi0.setPerStrokeRandomSource(strokeRnd);
+    pi1.setRandomSource(rnd);
+    pi1.setPerStrokeRandomSource(strokeRnd);
+    pi2.setRandomSource(rnd);
+    pi2.setPerStrokeRandomSource(strokeRnd);
+    pi3.setRandomSource(rnd);
+    pi3.setPerStrokeRandomSource(strokeRnd);
+
+    KisDistanceInformation distance;
+    painter.paintLine(pi0, pi1, &distance);
+    flushBrushDabs(&painter);
+
+    KisStrokePredictionRenderer renderer(resources, temporary, nullptr, true, indirectCompositeOp);
+    const QVector<QPointF> predicted{pi2.pos(), pi3.pos()};
+    const QVector<qreal> dtMs{3.0, 3.0};
+    const KisStrokePredictionRenderer::Result result =
+        renderer.render(pi1, distance, random, predicted, dtMs, QVector<qreal>());
+
+    QVERIFY(!result.rect.isEmpty());
+    QVERIFY(result.device);
+    QVERIFY(result.dabCount > 0);
+
+    layer->setPrediction(result.device,
+                         result.rect,
+                         KisIndirectPaintingSupport::PredictionMode::ReplaceTemporaryTarget);
+    layer->setDirty(QRect(0, 0, imageWidth, imageHeight));
+    image->waitForDone();
+
+    const QImage predictedProjection =
+        image->projection()->convertToQImage(nullptr, 0, 0, imageWidth, imageHeight);
+
+    painter.paintLine(pi1, pi2, &distance);
+    flushBrushDabs(&painter);
+    painter.paintLine(pi2, pi3, &distance);
+    flushBrushDabs(&painter);
+    painter.end();
+
+    layer->mergeToLayer(layer, nullptr, kundo2_noi18n("Prediction Merge"), -1);
+    layer->setDirty(QRect(0, 0, imageWidth, imageHeight));
+    image->waitForDone();
+
+    const QImage mergedLayer =
+        layer->paintDevice()->convertToQImage(nullptr, 0, 0, imageWidth, imageHeight);
+
+    QVERIFY2(hasNonTransparentPixel(predictedProjection),
+             "the indirect prediction projection is transparent");
+    QVERIFY2(hasNonTransparentPixel(mergedLayer),
+             "the merged indirect painting is transparent");
+
+    QPoint mismatch;
+    const bool match = compareRegion(predictedProjection,
+                                     mergedLayer,
+                                     QStringLiteral("indirect-prediction-merge-actual.png"),
+                                     &mismatch);
+    qDebug() << "indirect prediction merge:"
+             << "match" << match
+             << "maxRgbDifference" << maxRgbDifference(predictedProjection, mergedLayer)
+             << "maxAlphaDifference" << maxAlphaDifference(predictedProjection, mergedLayer);
+    QVERIFY2(match,
+             qPrintable(QStringLiteral("the indirect prediction projection and the merged layer differ at %1,%2")
                             .arg(mismatch.x())
                             .arg(mismatch.y())));
 }
