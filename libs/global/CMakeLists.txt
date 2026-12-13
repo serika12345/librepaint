@@ -327,6 +327,25 @@ set_target_properties(kritagloballatencyl1switches PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+# The prediction horizon follows the measured input-to-display delay.
+add_library(kritaglobalpredictionhorizonobjects OBJECT
+    KisPredictionHorizonEstimator.cpp
+)
+target_compile_definitions(kritaglobalpredictionhorizonobjects PRIVATE kritaglobal_EXPORTS)
+target_include_directories(kritaglobalpredictionhorizonobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritaglobalpredictionhorizonobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+)
+set_target_properties(kritaglobalpredictionhorizonobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
 # The canvas frame pacing asks strokes for updates (Issue #108).
 add_library(kritaglobalframepullclockobjects OBJECT
     KisFramePullClock.cpp
@@ -900,6 +919,7 @@ kis_add_library(kritaglobal SHARED
     $<TARGET_OBJECTS:kritagloballatencytrackerobjects>
     $<TARGET_OBJECTS:kritagloballatencyprobeobjects>
     $<TARGET_OBJECTS:kritagloballatencyl1switches>
+    $<TARGET_OBJECTS:kritaglobalpredictionhorizonobjects>
     $<TARGET_OBJECTS:kritaglobalframepullclockobjects>
     $<TARGET_OBJECTS:kritaglobalsignalcompressorobjects>
     $<TARGET_OBJECTS:kritaglobalthreadsafesignalcompressorobjects>
