@@ -37,10 +37,12 @@
 #include <kis_paint_device.h>
 #include <kis_paint_layer.h>
 #include <kis_painter.h>
+#include <kis_painting_information_builder.h>
 #include <kis_paintop.h>
 #include <kis_spacing_information.h>
 #include <kis_pointer_utils.h>
 #include <kis_selection.h>
+#include <kis_tool_freehand.h>
 #include <kis_undo_stores.h>
 #include <strokes/KisFreehandStrokeInfo.h>
 #include <strokes/KisStrokePredictionRenderer.h>
@@ -769,6 +771,7 @@ private Q_SLOTS:
     void strokeEndWithGroupSelectionReturnsWithinTimeout();
     void predictionPressuresReachEachPoint();
     void emptyPressuresKeepTheLastRealPressure();
+    void predictedPressuresPassThePressureCurve();
 };
 
 void KisStrokePredictionRenderContractTest::initTestCase()
@@ -1508,6 +1511,38 @@ void KisStrokePredictionRenderContractTest::emptyPressuresKeepTheLastRealPressur
                                 .arg(recordedPressures.at(i))
                                 .arg(lastPressure)));
     }
+}
+
+void KisStrokePredictionRenderContractTest::predictedPressuresPassThePressureCurve()
+{
+    // The curve lifts the pressure of 0.2 to 0.4, so a straight line in the raw
+    // pressure is not a straight line after the curve and the endpoints alone
+    // show whether the conversion happened.
+    KisPaintingInformationBuilder builder;
+    KisPaintingInformationSettings settings;
+    settings.pressureCurve = QStringLiteral("0,0;0.5,1;1,1;");
+    builder.setSettings(settings);
+    QVERIFY(qAbs(builder.pressureToCurve(0.2) - 0.2) > 1e-3);
+
+    const qreal latestPressure = 0.2;
+    const qreal predictedPressure = 0.8;
+
+    // The first predicted point starts at the last real point, which the
+    // renderer draws with the pressure of the curve.
+    const qreal start = KisToolFreehand::predictedPressure(
+        &builder, latestPressure, predictedPressure, 0.0);
+    QVERIFY2(qAbs(start - builder.pressureToCurve(latestPressure)) <= 1e-9,
+             qPrintable(QStringLiteral("start pressure %1, expected %2")
+                            .arg(start)
+                            .arg(builder.pressureToCurve(latestPressure))));
+
+    // The last predicted point ends at the predicted pressure of the curve.
+    const qreal end = KisToolFreehand::predictedPressure(
+        &builder, latestPressure, predictedPressure, 1.0);
+    QVERIFY2(qAbs(end - builder.pressureToCurve(predictedPressure)) <= 1e-9,
+             qPrintable(QStringLiteral("end pressure %1, expected %2")
+                            .arg(end)
+                            .arg(builder.pressureToCurve(predictedPressure))));
 }
 
 void KisStrokePredictionRenderContractTest::strokeEndWithGroupSelectionReturnsWithinTimeout()

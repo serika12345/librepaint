@@ -439,8 +439,13 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
                 dtMs.append(progress * horizonMs);
 
                 if (pressurePredicted) {
-                    pressures.append(result.latestPressure
-                                     + (result.predictedPressure - result.latestPressure) * progress);
+                    // The renderer draws the last real point with the pressure
+                    // the curve produced, so the predicted points pass through
+                    // the same conversion.
+                    pressures.append(predictedPressure(m_infoBuilder,
+                                                       result.latestPressure,
+                                                       result.predictedPressure,
+                                                       progress));
                 }
             }
         }
@@ -468,6 +473,16 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
     }
 
     m_predictionExpiry->start(qRound(m_predictionExpiryMs));
+}
+
+qreal KisToolFreehand::predictedPressure(KisPaintingInformationBuilder *infoBuilder,
+                                        qreal latestPressure,
+                                        qreal predictedPressure,
+                                        qreal progress)
+{
+    const qreal rawPressure = latestPressure
+        + (predictedPressure - latestPressure) * progress;
+    return infoBuilder->pressureToCurve(rawPressure);
 }
 
 void KisToolFreehand::expirePrediction()
