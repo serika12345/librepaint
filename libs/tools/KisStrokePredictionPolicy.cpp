@@ -28,22 +28,6 @@ KisStrokePredictionPolicyReason evaluate(const KisStrokePredictionPolicyInput &i
         return KisStrokePredictionPolicyReason::PaintOp;
     }
 
-    if (!qFuzzyCompare(input.opacity, 1.0)) {
-        return KisStrokePredictionPolicyReason::Opacity;
-    }
-
-    if (!qFuzzyCompare(input.flow, 1.0)) {
-        return KisStrokePredictionPolicyReason::Flow;
-    }
-
-    if (input.eraser) {
-        return KisStrokePredictionPolicyReason::Eraser;
-    }
-
-    if (!input.compositeNormal) {
-        return KisStrokePredictionPolicyReason::Composite;
-    }
-
     if (input.assistantActive) {
         return KisStrokePredictionPolicyReason::Assistant;
     }
@@ -62,14 +46,6 @@ const char *reasonName(KisStrokePredictionPolicyReason reason)
         return "smoothing";
     case KisStrokePredictionPolicyReason::PaintOp:
         return "paintop";
-    case KisStrokePredictionPolicyReason::Opacity:
-        return "opacity";
-    case KisStrokePredictionPolicyReason::Flow:
-        return "flow";
-    case KisStrokePredictionPolicyReason::Eraser:
-        return "eraser";
-    case KisStrokePredictionPolicyReason::Composite:
-        return "composite";
     case KisStrokePredictionPolicyReason::Assistant:
         return "assistant";
     case KisStrokePredictionPolicyReason::Tool:
