@@ -23,9 +23,10 @@ hover comparisons are made within a state (L1 of Issue #108).
 
 Usage: capture_analyze.py [--json OUT] [--exclude X0,Y0,X1,Y1] RUN_DIR [RUN_DIR ...]
 
---exclude drops every band detection whose dark-pixel rectangle meets the
-screen rectangle, so a selection panel or outline that overlaps a band stays
-out of the detection and the calibration. Without it the result is unchanged.
+--exclude drops a band detection when its ink tip lies inside the screen
+rectangle, so a selection panel that covers part of a band stays out of the
+detection and the calibration while the rest of the band still counts. Without
+it the result is unchanged.
 """
 
 import argparse
@@ -93,15 +94,36 @@ def detection_meets_rect(entry, rect):
     The capture tools write one row per band and frame with the screen
     rectangle of the dark pixels they counted. An excluded rectangle
     (x0, y0, x1, y1) cannot be taken out of that rectangle after the fact, so
-    a detection that meets it is dropped whole: its pixels stay out of both
-    the detection and the calibration. A row without a y range says nothing
-    about where its pixels are and does not meet any rectangle.
+    the ink coverage cuts the rectangle's x range out of the span
+    (visible_x_width). A row without a y range says nothing about where its
+    pixels are and does not meet any rectangle.
     """
     if entry.get("ymin") is None or entry.get("ymax") is None:
         return False
     x0, y0, x1, y1 = rect
     return (entry["xmin"] < x1 and entry["xmax"] + 1 > x0
             and entry["ymin"] < y1 and entry["ymax"] + 1 > y0)
+
+
+def tip_inside_rect(entry, rect, kind):
+    """Whether the ink tip of a band detection lies inside an excluded rectangle.
+
+    The analysis takes a detection's value from its ink tip (position()): the
+    right edge of the dense dark columns for a stroke and the centre of the
+    outline for the hover band. A detection whose tip lies outside the
+    rectangle keeps its value, because the pixels the panel hides move no
+    measurement that the analysis reads: the band's ink passes under the panel
+    while its leading edge stays in view. The tip can lie inside the rectangle
+    only where the band's rows meet it, so a row without a y range or without a
+    dense column has no tip to place and stays.
+    """
+    if entry.get("ymin") is None or entry.get("ymax") is None:
+        return False
+    x0, y0, x1, y1 = rect
+    if not (entry["ymin"] < y1 and entry["ymax"] + 1 > y0):
+        return False
+    tip = position(kind, entry)
+    return tip is not None and x0 <= tip < x1
 
 
 def parse_rect(text):
@@ -131,7 +153,8 @@ def read_capture(path, exclude=()):
             if r["xmin"] == "":
                 continue
             entry = capture_entry(r)
-            if any(detection_meets_rect(entry, rect) for rect in exclude):
+            kind = "hover" if r["band"] == "hover" else "ink"
+            if any(tip_inside_rect(entry, rect, kind) for rect in exclude):
                 continue
             frames[int(r["frame_ns"])][r["band"]] = entry
     return dict(sorted(frames.items()))
@@ -141,8 +164,9 @@ def excluded_detections(directory, exclude):
     """Count the band detections that the excluded rectangles drop.
 
     "ink" collects the stroke bands and "hover" the hover band. total is
-    every band detection the capture recorded and dropped is the part that
-    met an excluded rectangle. Both are 0 without an excluded rectangle.
+    every band detection the capture recorded and dropped is the part whose
+    ink tip lay inside an excluded rectangle. Both are 0 without an excluded
+    rectangle.
     """
     result = {"ink": {"dropped": 0, "total": 0}, "hover": {"dropped": 0, "total": 0}}
     path = os.path.join(directory, "capture.csv")
@@ -155,7 +179,7 @@ def excluded_detections(directory, exclude):
             entry = capture_entry(r)
             kind = "hover" if r["band"] == "hover" else "ink"
             result[kind]["total"] += 1
-            if any(detection_meets_rect(entry, rect) for rect in exclude):
+            if any(tip_inside_rect(entry, rect, kind) for rect in exclude):
                 result[kind]["dropped"] += 1
     return result
 
@@ -321,23 +345,48 @@ def dwell_offsets(pass_, frames, frame_times):
     """Displayed position minus pointer position at the end of both dwells.
 
     Capture APIs deliver a frame only when the screen changes, so the screen
-    at the end of a dwell is the last frame delivered before that time. The
+    at the end of a dwell is the last frame delivered inside that dwell. The
     dwell is long enough for the drawing to catch up with the still pointer.
+    A frame outside the dwell shows the pointer from before or after the still
+    interval and would shift the calibration, so a dwell whose frames all lie
+    outside it, or carry no usable detection, gives no offset and is counted
+    as skipped (2026-12-14: a dropped detection made this function read a
+    frame from the middle of the move, 1491 px off).
     """
     offsets = []
+    skipped = 0
     for dwell in (pass_.before, pass_.after):
         if not dwell or (pass_.kind == "ink" and not dwell[0][5]):
             continue
-        end, x = dwell[-1][0], dwell[0][3]
-        for t in reversed(frame_times[: bisect.bisect_right(frame_times, end)]):
+        begin, end, x = dwell[0][0], dwell[-1][0], dwell[0][3]
+        first = bisect.bisect_left(frame_times, begin)
+        last = bisect.bisect_right(frame_times, end)
+        value = None
+        for t in reversed(frame_times[first:last]):
             detection = frames[t].get(pass_.band)
             if detection is None:
                 continue
-            value = position(pass_.kind, detection)
-            if value is not None:
-                offsets.append(value - x)
+            candidate = position(pass_.kind, detection)
+            if candidate is None:
+                continue
+            value = candidate
             break
-    return offsets
+        if value is None:
+            skipped += 1
+            continue
+        offsets.append(value - x)
+    return offsets, skipped
+
+
+def dwell_calibration(passes_, frames, frame_times):
+    """Dwell offsets and skipped dwells per kind, from the passes of one run."""
+    offsets = {"hover": [], "ink": []}
+    skipped = {"hover": 0, "ink": 0}
+    for pass_ in passes_:
+        values, dropped = dwell_offsets(pass_, frames, frame_times)
+        offsets[pass_.kind].extend(values)
+        skipped[pass_.kind] += dropped
+    return offsets, skipped
 
 
 def frame_samples(directory, exclude=()):
@@ -362,9 +411,7 @@ def frame_samples(directory, exclude=()):
     inject_xs = [sample[3] for sample in injected]
     inject_interval_ms = median_interval_ms(inject_times)
 
-    offsets = {"hover": [], "ink": []}
-    for pass_ in all_passes:
-        offsets[pass_.kind].extend(dwell_offsets(pass_, frames, frame_times))
+    offsets, _skipped = dwell_calibration(all_passes, frames, frame_times)
     offset = {kind: statistics.median(values) if values else None for kind, values in offsets.items()}
 
     samples = []
@@ -408,9 +455,7 @@ def all_input_records(directory, exclude=()):
     frames = read_capture(os.path.join(directory, "capture.csv"), exclude)
     frame_times = list(frames)
     all_passes = passes(injected)
-    offsets = collections.defaultdict(list)
-    for pass_ in all_passes:
-        offsets[pass_.kind].extend(dwell_offsets(pass_, frames, frame_times))
+    offsets, _skipped = dwell_calibration(all_passes, frames, frame_times)
     offset = statistics.median(offsets["ink"]) if offsets["ink"] else None
     if offset is None:
         return [], sum(len(pass_.move) for pass_ in all_passes if pass_.kind == "ink")
@@ -745,8 +790,13 @@ def analyze_run(directory, exclude=()):
             "detections": excluded_detections(directory, exclude),
         }
     result["frames"] = {"n": len(frame_times), "interval": analyze.describe(intervals)}
+    _, skipped_dwells = dwell_calibration(
+        passes(read_inject(os.path.join(directory, "inject.csv"))),
+        read_capture(os.path.join(directory, "capture.csv"), exclude),
+        frame_times)
     result["calibration"] = {
-        kind: {"offset_px": offset[kind], "spread_px": (max(v) - min(v)) if v else None, "n": len(v)}
+        kind: {"offset_px": offset[kind], "spread_px": (max(v) - min(v)) if v else None,
+               "n": len(v), "skipped_dwells": skipped_dwells[kind]}
         for kind, v in offsets.items()
     }
     if ink_samples:
@@ -865,9 +915,7 @@ def l2p_settle(directory, exclude=()):
     all_passes = passes(injected)
     if not all_passes:
         return {}
-    offsets = {"hover": [], "ink": []}
-    for pass_ in all_passes:
-        offsets[pass_.kind].extend(dwell_offsets(pass_, frames, frame_times))
+    offsets, _skipped = dwell_calibration(all_passes, frames, frame_times)
     ink_offset = statistics.median(offsets["ink"]) if offsets["ink"] else None
     if ink_offset is None:
         return {}
@@ -921,9 +969,7 @@ def l2p_stop_metrics(directory, exclude=()):
     frames = read_capture(os.path.join(directory, "capture.csv"), exclude)
     frame_times = list(frames)
     all_passes = passes(injected)
-    offsets = {"hover": [], "ink": []}
-    for pass_ in all_passes:
-        offsets[pass_.kind].extend(dwell_offsets(pass_, frames, frame_times))
+    offsets, _skipped = dwell_calibration(all_passes, frames, frame_times)
     ink_offset = statistics.median(offsets["ink"]) if offsets["ink"] else None
     if ink_offset is None:
         return {}
@@ -1039,10 +1085,8 @@ def l2p_tip_samples(directory, exclude=()):
     inject_times = [sample[0] for sample in injected]
     inject_xs = [sample[3] for sample in injected]
     inject_interval_ms = median_interval_ms(inject_times)
-    offsets = []
-    for pass_ in all_passes:
-        if pass_.kind == "ink":
-            offsets.extend(dwell_offsets(pass_, frames, frame_times))
+    calibration, _skipped = dwell_calibration(all_passes, frames, frame_times)
+    offsets = calibration["ink"]
     if not offsets:
         return []
     ink_offset = statistics.median(offsets)
@@ -1246,7 +1290,7 @@ def main(argv):
     parser.add_argument("runs", nargs="+")
     parser.add_argument("--json")
     parser.add_argument("--exclude", action="append", type=parse_rect, default=None, metavar="X0,Y0,X1,Y1",
-                        help="screen rectangle whose pixels are left out of the detection and the calibration; repeatable")
+                        help="screen rectangle that drops a band detection whose ink tip lies inside it; repeatable")
     args = parser.parse_args(argv)
     results = collections.OrderedDict()
     for directory in args.runs:
@@ -1280,7 +1324,9 @@ def main(argv):
                 excluded["detections"]["hover"]["dropped"], excluded["detections"]["hover"]["total"]))
         print("   state: %s" % result["state"]["reason"])
         for kind, entry in result["calibration"].items():
-            print("   calibration %-5s offset=%s px spread=%s px n=%d" % (kind, entry["offset_px"], entry["spread_px"], entry["n"]))
+            skipped = entry.get("skipped_dwells") or 0
+            print("   calibration %-5s offset=%s px spread=%s px n=%d skipped=%d" % (
+                kind, entry["offset_px"], entry["spread_px"], entry["n"], skipped))
         for key, stat in result.items():
             if key in ("frames", "calibration", "state", "presentmon", "foreground",
                        "foreground_inject", "presentation", "excluded", "capture_exclude",

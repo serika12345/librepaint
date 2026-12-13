@@ -99,8 +99,8 @@ def crossing_frames(directory, kind="ink"):
     all_passes = capture_analyze.passes(injected)
     offsets = collections.defaultdict(list)
     for pass_ in all_passes:
-        offsets[pass_.kind].extend(
-            capture_analyze.dwell_offsets(pass_, frames, frame_times))
+        values, _skipped = capture_analyze.dwell_offsets(pass_, frames, frame_times)
+        offsets[pass_.kind].extend(values)
     offset = statistics.median(offsets[kind]) if offsets[kind] else None
     points = []
     unmatched = 0

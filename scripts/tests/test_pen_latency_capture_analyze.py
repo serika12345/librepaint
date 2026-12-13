@@ -552,6 +552,38 @@ class CaptureExcludeTest(unittest.TestCase):
                          [[100, 256, 1000, 364], [100, 136, 1000, 244]])
         self.assertGreater(result["capture_exclude"]["detections"]["hover"]["dropped"], 0)
 
+    def test_a_detection_whose_tip_lies_outside_the_rectangle_stays(self):
+        # The band's dark pixels reach into the rectangle, but the analysis
+        # reads the right edge of the dense columns, and that edge is to its
+        # right. The panel hides the middle of the band only.
+        rows = [
+            (100, 110, "stroke0", 0, 500, 200, 500, 256, 364, ""),
+            (100, 110, "hover", 335, 365, "", "", 136, 244, ""),
+        ]
+        rect = (300, 256, 500, 364)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "capture.csv")
+            write_csv(path, CAPTURE_FIELDS, rows)
+            frames = capture_analyze.read_capture(path, [rect])
+            counts = capture_analyze.excluded_detections(directory, [rect])
+        self.assertIn("stroke0", frames[100])
+        # The hover row's centre is inside the x range, and its rows are above
+        # the rectangle, so its tip cannot be inside it either.
+        self.assertIn("hover", frames[100])
+        self.assertEqual(counts["ink"], {"dropped": 0, "total": 1})
+        self.assertEqual(counts["hover"], {"dropped": 0, "total": 1})
+
+    def test_a_detection_whose_tip_lies_inside_the_rectangle_is_dropped(self):
+        rows = [(100, 110, "stroke0", 0, 500, 300, 350, 256, 364, "")]
+        rect = (300, 256, 500, 364)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "capture.csv")
+            write_csv(path, CAPTURE_FIELDS, rows)
+            frames = capture_analyze.read_capture(path, [rect])
+            counts = capture_analyze.excluded_detections(directory, [rect])
+        self.assertEqual(frames, {})
+        self.assertEqual(counts["ink"], {"dropped": 1, "total": 1})
+
 
 class PredictionMetricTest(unittest.TestCase):
     def test_hole_px_is_the_dense_gap_distribution(self):
@@ -767,6 +799,8 @@ class InkCalibrationTest(unittest.TestCase):
             result = capture_analyze.analyze_run(directory)
         self.assertFalse(result["ink_calibration_disagrees"])
         self.assertIsNone(result["excluded"])
+        self.assertEqual(result["calibration"]["ink"]["skipped_dwells"], 0)
+        self.assertGreater(result["calibration"]["ink"]["n"], 0)
 
     def test_a_line_end_left_ahead_of_the_still_pen_excludes_the_run(self):
         # A predicted segment left on screen while the pen is still puts the
@@ -775,11 +809,11 @@ class InkCalibrationTest(unittest.TestCase):
         shifted = []
 
         def one_dwell_ahead(pass_, frames, frame_times):
-            offsets = original(pass_, frames, frame_times)
+            offsets, skipped = original(pass_, frames, frame_times)
             if pass_.kind == "ink" and offsets and not shifted:
                 shifted.append(True)
                 offsets[0] += 50
-            return offsets
+            return offsets, skipped
 
         with tempfile.TemporaryDirectory() as directory:
             simulate(directory, 50_000_000)
@@ -830,6 +864,48 @@ def write_ink_input_run(directory, per_input, last_frame_ns=None):
     write_csv(os.path.join(directory, "capture.csv"), CAPTURE_FIELDS, captured)
 
 
+class DwellIntervalTest(unittest.TestCase):
+    """The calibration reads only frames delivered inside a still dwell."""
+
+    BAND = "stroke0"
+
+    def pass_(self):
+        before = [(1_000_000_000, "dwell", self.BAND, 100.0, 300.0, True),
+                  (1_010_000_000, "dwell", self.BAND, 100.0, 300.0, True)]
+        move = [(1_020_000_000, "move", self.BAND, 150.0, 300.0, True)]
+        after = [(1_100_000_000, "dwell", self.BAND, 200.0, 300.0, True),
+                 (1_110_000_000, "dwell", self.BAND, 200.0, 300.0, True)]
+        return capture_analyze.Pass(self.BAND, "ink", before, move, after)
+
+    @staticmethod
+    def detection(dense_xmax):
+        return {"xmin": 0, "xmax": dense_xmax, "dense_xmax": dense_xmax,
+                "dense_gap": None, "arrival": 0, "ymin": 256, "ymax": 364}
+
+    def test_a_frame_before_the_dwell_gives_no_offset(self):
+        # A frame from the middle of the move would pair the moving line end
+        # with the still pointer position.
+        frames = {1_050_000_000: {self.BAND: self.detection(115)}}
+        offsets, skipped = capture_analyze.dwell_offsets(
+            self.pass_(), frames, sorted(frames))
+        self.assertEqual(offsets, [])
+        self.assertEqual(skipped, 2)
+
+    def test_a_frame_inside_the_dwell_gives_the_offset(self):
+        frames = {1_105_000_000: {self.BAND: self.detection(215)}}
+        offsets, skipped = capture_analyze.dwell_offsets(
+            self.pass_(), frames, sorted(frames))
+        self.assertEqual(offsets, [15.0])
+        self.assertEqual(skipped, 1)
+
+    def test_the_calibration_counts_the_skipped_dwells(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_ink_input_run(directory, per_input=False, last_frame_ns=1_039_000_000)
+            result = capture_analyze.analyze_run(directory)
+        self.assertEqual(result["calibration"]["ink"]["skipped_dwells"], 1)
+        self.assertGreater(result["calibration"]["ink"]["n"], 0)
+
+
 class AllInkInputTest(unittest.TestCase):
     def test_a_once_per_frame_display_counts_every_input(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -859,7 +935,10 @@ class AllInkInputTest(unittest.TestCase):
             result = capture_analyze.analyze_run(directory)
         stat = result["ink.all_input_to_capture"]
         self.assertEqual(stat["n"] + stat["unmatched"], 10)
-        self.assertEqual(stat["unmatched"], 4)
+        # The frames stop before the closing dwell, so the offset comes from
+        # the opening dwell alone and the last captured frames fall short of
+        # six injected positions.
+        self.assertEqual(stat["unmatched"], 6)
 
     def test_each_record_carries_the_frame_that_first_shows_the_input(self):
         with tempfile.TemporaryDirectory() as directory:
