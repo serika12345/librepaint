@@ -91,8 +91,9 @@ private Q_SLOTS:
 
         qreal horizonMs = 0.0;
         QVERIFY(estimator.horizonMs(&horizonMs));
-        // 108 samples at 10 ms and 12 at 50 ms: index 107 still holds 10 ms.
-        QVERIFY(std::abs(horizonMs - 10.0) < 0.001);
+        // 108 samples at 10 ms and 12 at 50 ms: 0.9 of 119 steps is 107.1,
+        // between the 10 ms at index 107 and the 50 ms at index 108.
+        QVERIFY(std::abs(horizonMs - 14.0) < 0.001);
 
         estimator.addSample(0, 50000000, KisPredictionHorizonEstimator::Kind::Measured);
         QVERIFY(estimator.horizonMs(&horizonMs));
