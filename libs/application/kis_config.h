@@ -675,6 +675,9 @@ public:
     /// Hidden setting: the predictor of the stroke, "linear", "kalman" or
     /// "kalman-jerk". Every other value means "kalman".
     QString strokePredictionPredictor(bool defaultValue = false) const;
+    /// Hidden setting: the quantile of the measured input-to-display delay
+    /// that the prediction horizon uses, clamped to 0 to 1.
+    qreal strokePredictionHorizonQuantile(bool defaultValue = false) const;
 
     void setDisableVectorOptimizations(bool value);
     bool disableVectorOptimizations(bool defaultValue = false) const;

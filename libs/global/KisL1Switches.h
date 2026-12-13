@@ -92,6 +92,13 @@ KRITAGLOBAL_EXPORT bool strokeKeepAlive();
 /// the app setting, or when the prediction is always on and the check no
 /// longer needs the switch.
 KRITAGLOBAL_EXPORT bool strokePrediction();
+/// Stroke prediction horizon (LIBREPAINT_PREDICTION_HORIZON=fixed): "fixed"
+/// makes every prediction use the configured fixed horizon and skips the
+/// measured window, so one build compares the measured horizon with the fixed
+/// one. Unset keeps the measured horizon. Removal condition: remove after
+/// measurements on every OS show that the measured or estimated horizon is no
+/// worse than the fixed one.
+KRITAGLOBAL_EXPORT bool predictionHorizonFixed();
 /// Android swap experiment (LIBREPAINT_ANDROID_SWAP_INTERVAL): 0 or 1 asks the
 /// context that swaps the window surface for that interval; -1 keeps the
 /// normal setting. Removal condition: remove after the frame wait between
@@ -181,6 +188,7 @@ KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName,
                                              int switchValue);
 KRITAGLOBAL_EXPORT bool readStrokeKeepAlive();
 KRITAGLOBAL_EXPORT bool readStrokePrediction();
+KRITAGLOBAL_EXPORT bool readPredictionHorizonFixed();
 KRITAGLOBAL_EXPORT int readAndroidSwapInterval();
 KRITAGLOBAL_EXPORT int readAndroidFrameRate();
 KRITAGLOBAL_EXPORT QString readAndroidFrameTimeline();

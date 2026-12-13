@@ -4,6 +4,9 @@
  */
 
 #include "KisStrokePrediction.h"
+#include "KisStrokePredictionHorizon.h"
+
+#include <KisPredictionHorizonEstimator.h>
 
 #include <QPointF>
 #include <QTest>
@@ -54,6 +57,10 @@ private Q_SLOTS:
     void mildDecelerationLowersTheConfidence();
     void decelerationSettingsAreClamped();
     void maxMoveShortensThePredictedMove();
+    void estimatorHorizonReplacesTheFixedSetting();
+    void estimatedHorizonReplacesTheFixedSetting();
+    void fixedSettingWhileTheEstimatorHasNoValue();
+    void fixedSwitchIgnoresTheEstimator();
 };
 
 void KisStrokePredictionContractTest::constantSpeedReachesTheHorizon()
@@ -360,6 +367,63 @@ void KisStrokePredictionContractTest::historyIsBounded()
     // point.
     QVERIFY(result.polyline.size() <= 26);
     QVERIFY(result.polyline.constFirst().x() >= 199.0 - 24.0);
+}
+
+void KisStrokePredictionContractTest::estimatorHorizonReplacesTheFixedSetting()
+{
+    KisPredictionHorizonEstimator estimator;
+    for (int i = 0; i < KisPredictionHorizonEstimator::minimumSamples; ++i) {
+        estimator.addSample(0, 30000000, KisPredictionHorizonEstimator::Kind::Measured);
+    }
+
+    const KisStrokePredictionHorizon horizon =
+        resolveStrokePredictionHorizon(&estimator, false, 50.0);
+    VERIFY_CLOSE(horizon.horizonMs, 30.0, 0.001);
+    QCOMPARE(horizon.source, KisStrokePredictionHorizonSource::Measured);
+}
+
+void KisStrokePredictionContractTest::estimatedHorizonReplacesTheFixedSetting()
+{
+    KisPredictionHorizonEstimator estimator;
+    for (int i = 0; i < KisPredictionHorizonEstimator::minimumSamples; ++i) {
+        estimator.addSample(0, 40000000, KisPredictionHorizonEstimator::Kind::Estimated);
+    }
+
+    const KisStrokePredictionHorizon horizon =
+        resolveStrokePredictionHorizon(&estimator, false, 50.0);
+    VERIFY_CLOSE(horizon.horizonMs, 40.0, 0.001);
+    QCOMPARE(horizon.source, KisStrokePredictionHorizonSource::Estimated);
+}
+
+void KisStrokePredictionContractTest::fixedSettingWhileTheEstimatorHasNoValue()
+{
+    KisPredictionHorizonEstimator estimator;
+    for (int i = 0; i < KisPredictionHorizonEstimator::minimumSamples - 1; ++i) {
+        estimator.addSample(0, 30000000, KisPredictionHorizonEstimator::Kind::Measured);
+    }
+
+    const KisStrokePredictionHorizon horizon =
+        resolveStrokePredictionHorizon(&estimator, false, 50.0);
+    VERIFY_CLOSE(horizon.horizonMs, 50.0, 0.001);
+    QCOMPARE(horizon.source, KisStrokePredictionHorizonSource::Fixed);
+
+    const KisStrokePredictionHorizon withoutEstimator =
+        resolveStrokePredictionHorizon(nullptr, false, 50.0);
+    VERIFY_CLOSE(withoutEstimator.horizonMs, 50.0, 0.001);
+    QCOMPARE(withoutEstimator.source, KisStrokePredictionHorizonSource::Fixed);
+}
+
+void KisStrokePredictionContractTest::fixedSwitchIgnoresTheEstimator()
+{
+    KisPredictionHorizonEstimator estimator;
+    for (int i = 0; i < KisPredictionHorizonEstimator::minimumSamples; ++i) {
+        estimator.addSample(0, 30000000, KisPredictionHorizonEstimator::Kind::Measured);
+    }
+
+    const KisStrokePredictionHorizon horizon =
+        resolveStrokePredictionHorizon(&estimator, true, 50.0);
+    VERIFY_CLOSE(horizon.horizonMs, 50.0, 0.001);
+    QCOMPARE(horizon.source, KisStrokePredictionHorizonSource::Fixed);
 }
 
 QTEST_GUILESS_MAIN(KisStrokePredictionContractTest)

@@ -79,6 +79,8 @@ kis_add_test(
     KisStrokePredictionContractTest.cpp
     LINK_LIBRARIES
         kritatoolsstrokepredictionobjects
+        kritatoolsstrokepredictionhorizonobjects
+        kritaglobalpredictionhorizonobjects
         Qt${QT_MAJOR_VERSION}::Test
 )
 target_compile_definitions(KisStrokePredictionContractTest PRIVATE kritatools_EXPORTS)

@@ -112,6 +112,11 @@ bool readStrokePrediction()
     return flagValue("LIBREPAINT_STROKE_PREDICTION");
 }
 
+bool readPredictionHorizonFixed()
+{
+    return qgetenv("LIBREPAINT_PREDICTION_HORIZON").trimmed().toLower() == "fixed";
+}
+
 int readAndroidSwapInterval()
 {
     if (!isSet("LIBREPAINT_ANDROID_SWAP_INTERVAL")) return -1;
@@ -274,6 +279,12 @@ bool strokeKeepAlive()
 bool strokePrediction()
 {
     static const bool value = Detail::readStrokePrediction();
+    return value;
+}
+
+bool predictionHorizonFixed()
+{
+    static const bool value = Detail::readPredictionHorizonFixed();
     return value;
 }
 

@@ -6,6 +6,9 @@
  */
 
 #include <KisLatencyProbe.h>
+#include <KisPredictionHorizonEstimator.h>
+
+#include <memory>
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
 #include "opengl/KisWaylandPresentationProbe.h"
 #endif
@@ -183,7 +186,7 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     // canvas: its own window when the canvas is native, otherwise the
     // top-level window. The presentation feedback requested here belongs to
     // that commit.
-    connect(this, &QOpenGLWidget::aboutToCompose, this, [this] {
+    connect(this, &QOpenGLWidget::aboutToCompose, this, [this, canvas] {
         d->composeTimer.start();
         KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, windowHandle() ? 1 : 0);
 #ifdef Q_OS_ANDROID
@@ -191,9 +194,17 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
 #endif
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
         // No canvas keeps a pacer on Wayland, so only the latency log needs
-        // the presented time.
-        if (KisLatencyProbe::enabled()) {
-            KisWaylandPresentationProbe::requestFeedback(windowHandle() ? windowHandle() : window()->windowHandle());
+        // the presented time. The prediction horizon also pairs the reply
+        // with the newest pen input of this frame.
+        {
+            const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimator =
+                canvas ? canvas->predictionHorizonEstimator() : nullptr;
+            const qint64 inputNs = horizonEstimator ? horizonEstimator->latestInputNs() : -1;
+            if (KisLatencyProbe::enabled() || inputNs >= 0) {
+                KisWaylandPresentationProbe::requestFeedback(
+                    windowHandle() ? windowHandle() : window()->windowHandle(),
+                    inputNs, horizonEstimator);
+            }
         }
 #endif
     });

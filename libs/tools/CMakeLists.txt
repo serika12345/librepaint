@@ -49,6 +49,30 @@ set_target_properties(kritatoolsstrokepredictionobjects PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+# The prediction horizon reads the canvas estimator, so only the freehand tool
+# and its contract test link this object; the other prediction users keep the
+# plain predictor.
+add_library(kritatoolsstrokepredictionhorizonobjects OBJECT
+    KisStrokePredictionHorizon.cpp
+)
+target_compile_definitions(kritatoolsstrokepredictionhorizonobjects PRIVATE kritatools_EXPORTS)
+target_include_directories(kritatoolsstrokepredictionhorizonobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+    PRIVATE
+        $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/libs/global>
+        $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/libs/global>
+)
+target_link_libraries(kritatoolsstrokepredictionhorizonobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+)
+set_target_properties(kritatoolsstrokepredictionhorizonobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
 add_library(kritatoolspredictiondrawobjects OBJECT
     KisStrokePredictionPolicy.cpp
 )
@@ -230,6 +254,7 @@ kis_add_library(kritatools SHARED
     ${kritatools_LIB_SRCS}
     $<TARGET_OBJECTS:kritatoolsspeedsmootherobjects>
     $<TARGET_OBJECTS:kritatoolsstrokepredictionobjects>
+    $<TARGET_OBJECTS:kritatoolsstrokepredictionhorizonobjects>
     $<TARGET_OBJECTS:kritatoolspredictiondrawobjects>
     $<TARGET_OBJECTS:kritatoolsrectangleinteractionobjects>
     $<TARGET_OBJECTS:kritatoolactionmappingobjects>

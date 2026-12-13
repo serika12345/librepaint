@@ -5,6 +5,7 @@
 #include "KisWaylandPresentationProbe.h"
 
 #include <KisLatencyProbe.h>
+#include <KisPredictionHorizonEstimator.h>
 
 #include <QGuiApplication>
 #include <QWindow>
@@ -22,9 +23,11 @@
 namespace
 {
 // The listener data of one feedback object: the request number the latency
-// log uses to pair request and reply.
+// log uses to pair request and reply, and the input that the frame shows.
 struct FeedbackRequest {
     quint64 number;
+    qint64 inputNs = -1;
+    std::shared_ptr<KisPredictionHorizonEstimator> estimator;
 };
 
 class Feedback
@@ -38,12 +41,13 @@ public:
 
     bool active() const { return m_presentation; }
 
-    void request(QWindow *window)
+    void request(QWindow *window, qint64 inputNs,
+                 const std::shared_ptr<KisPredictionHorizonEstimator> &estimator)
     {
         dispatch();
         wl_surface *surface = surfaceForWindow(window);
         if (!surface) return;
-        auto *request = new FeedbackRequest{++m_requests};
+        auto *request = new FeedbackRequest{++m_requests, inputNs, estimator};
         // The feedback object is created on m_queue (the queue of m_presentation),
         // so Qt's own event dispatch never runs these listeners.
         struct wp_presentation_feedback *feedback = wp_presentation_feedback(m_presentation, surface);
@@ -125,6 +129,14 @@ private:
         KisLatencyProbe::mark("present_sequence", double(request->number), 0, sequence);
         KisLatencyProbe::mark("present_refresh", double(request->number), 0, qint64(refresh));
         KisLatencyProbe::mark("present_feedback", double(request->number), flags, time);
+        // The compositor reports when the frame reached the screen. When the
+        // canvas supplied the input of that frame, the pair also feeds the
+        // prediction horizon. Both times are CLOCK_MONOTONIC nanoseconds;
+        // present_clock records the compositor's clock id.
+        if (request->estimator && request->inputNs >= 0) {
+            request->estimator->addSample(request->inputNs, time,
+                                          KisPredictionHorizonEstimator::Kind::Measured);
+        }
         wp_presentation_feedback_destroy(feedback);
     }
     static void discarded(void *data, struct wp_presentation_feedback *feedback)
@@ -147,11 +159,12 @@ private:
 
 namespace KisWaylandPresentationProbe
 {
-void requestFeedback(QWindow *window)
+void requestFeedback(QWindow *window, qint64 inputNs,
+                     const std::shared_ptr<KisPredictionHorizonEstimator> &estimator)
 {
     if (!window) return;
     Feedback &feedback = Feedback::instance();
     if (!feedback.active()) return;
-    feedback.request(window);
+    feedback.request(window, inputNs, estimator);
 }
 } // namespace
