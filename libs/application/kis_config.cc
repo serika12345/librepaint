@@ -2407,6 +2407,17 @@ qreal KisConfig::strokePredictionHorizonMs(bool defaultValue) const
     return (defaultValue ? 50.0 : m_cfg.readEntry("strokePredictionHorizonMs", 50.0));
 }
 
+qreal KisConfig::strokePredictionHorizonQuantile(bool defaultValue) const
+{
+    // The horizon follows a low quantile of the measured delay: the
+    // prediction line overshoots on a sudden stop, so reaching a little less
+    // than the median delay helps more than reaching all of it
+    // (DECISIONS.md 2026-12-13).
+    const qreal value = defaultValue ? 0.4
+                                     : m_cfg.readEntry("strokePredictionHorizonQuantile", 0.4);
+    return qBound(0.0, value, 1.0);
+}
+
 qreal KisConfig::strokePredictionAnchorMs(bool defaultValue) const
 {
     return (defaultValue ? 24.0 : m_cfg.readEntry("strokePredictionAnchorMs", 24.0));
