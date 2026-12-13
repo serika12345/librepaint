@@ -4,14 +4,13 @@
 The pen-latency runner installs this plugin next to the waylandcheck plugin and
 enables it in kritarc. It does nothing unless LIBREPAINT_PERF_SELECTION is
 "1". It then waits for the document the runner opens and, after the trigger
-file named by LIBREPAINT_PERF_SELECTION_TRIGGER appears, selects a rectangle at
-a corner of the canvas with the same call the waylandcheck plugin uses
-(document.setSelection). The brush tool stays active.
+file named by LIBREPAINT_PERF_SELECTION_TRIGGER appears, selects a rectangle
+with the same call the waylandcheck plugin uses (document.setSelection). The
+brush tool stays active.
 
-The rectangle stays out of the area the trajectory draws in, so that the
-selection outline does not enter the capture bands and the capture tool keeps
-detecting the whole white canvas. The corners are tried from the bottom right
-in the order the trajectory leaves free.
+The rectangle covers the area the trajectory draws in, so that strokes inside
+the selection paint on the canvas. Its outline stays at least 5% of the image
+away from the trajectory, so the outline does not enter the capture bands.
 
 The panel check needs an image before and one after the selection, so the
 runner writes the trigger after its before image. The selection rectangle and
@@ -40,32 +39,25 @@ DEADLINE_SECONDS = 300
 
 # The stroke and hover positions from scripts/perf/pen-latency/trajectory.py
 # (margin 0.1, hover row 0.15, stroke rows 0.35 to 0.85) as fractions of the
-# canvas: left, top, right, bottom. The selection avoids this rectangle.
+# canvas: left, top, right, bottom. The selection contains this rectangle.
 TRAJECTORY_BOUNDS = (0.1, 0.15, 0.9, 0.85)
-CORNER_SIZE = 0.08
+# The rectangle of the selection as fractions of the canvas: left, top, right,
+# bottom. The left and top edges stay 5% of the image away from the trajectory
+# and the right and bottom edges are the image corner.
+SELECTION_BOUNDS = (0.05, 0.10, 1.0, 1.0)
 
 
-def corner_selection(width, height):
-    """Return (x, y, width, height) at the first corner outside the strokes.
-
-    The bottom right is tried first, then the bottom left, the top right and
-    the top left. None means every corner overlaps the trajectory bounds.
-    """
-    w = max(1, int(round(width * CORNER_SIZE)))
-    h = max(1, int(round(height * CORNER_SIZE)))
-    corners = (
-        (width - w, height - h),
-        (0, height - h),
-        (width - w, 0),
-        (0, 0),
-    )
-    left, top, right, bottom = TRAJECTORY_BOUNDS
-    for x, y in corners:
-        x0, y0 = x / width, y / height
-        x1, y1 = (x + w) / width, (y + h) / height
-        if x1 <= left or x0 >= right or y1 <= top or y0 >= bottom:
-            return x, y, w, h
-    return None
+def stroke_selection(width, height):
+    """Return (x, y, width, height) from the stroke area to the image corner."""
+    left, top, right, bottom = SELECTION_BOUNDS
+    x0 = max(1, int(round(width * left)))
+    y0 = max(1, int(round(height * top)))
+    x1 = min(width, int(round(width * right)))
+    y1 = min(height, int(round(height * bottom)))
+    tleft, ttop, tright, tbottom = TRAJECTORY_BOUNDS
+    assert x0 <= width * tleft and y0 <= height * ttop
+    assert x1 >= width * tright and y1 >= height * tbottom
+    return x0, y0, x1 - x0, y1 - y0
 
 
 class PerfSelection(Extension):
@@ -110,12 +102,7 @@ class PerfSelection(Extension):
                 self.timer.stop()
             return
         width, height = document.width(), document.height()
-        rectangle = corner_selection(width, height)
-        if rectangle is None:
-            self.write_error("no free corner for the selection")
-            self.done = True
-            self.timer.stop()
-            return
+        rectangle = stroke_selection(width, height)
         x, y, w, h = rectangle
         selection = Selection()
         selection.select(x, y, w, h, 255)
@@ -130,12 +117,6 @@ class PerfSelection(Extension):
         self.done = True
         self.timer.stop()
 
-    def write_error(self, message):
-        if not self.out:
-            return
-        with open(self.out, "w") as stream:
-            json.dump({"error": message}, stream)
-
     def write(self, document, width, height, rectangle):
         if not self.out:
             return
@@ -148,7 +129,7 @@ class PerfSelection(Extension):
             except Exception:  # a build without boundingRect still writes the selection flag
                 bounds = None
         values = {"time": time.time(), "width": width, "height": height,
-                  "corner": list(rectangle), "selection": bounds,
+                  "rectangle": list(rectangle), "selection": bounds,
                   "has_selection": current is not None}
         with open(self.out, "w") as stream:
             json.dump(values, stream)
