@@ -23,6 +23,8 @@
 
 #include "canvas/kis_canvas2.h"
 
+#include <KoPointerEvent.h>
+
 namespace
 {
 
@@ -110,6 +112,68 @@ public:
     QList<QPointF> positions;
 };
 
+/**
+ * Records how KoPointerEvent::spontaneous() reports each pointer event the
+ * canvas widget receives. The window has delivered the event to the widget.
+ */
+class SpontaneousRecorder : public QObject
+{
+public:
+    void reset()
+    {
+        types.clear();
+        flags.clear();
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        Q_UNUSED(watched);
+        if (!isPointerType(event->type())) {
+            return false;
+        }
+
+        KoPointerEvent pointerEvent = pointerEventFor(event);
+        types.append(event->type());
+        flags.append(pointerEvent.spontaneous());
+        return false;
+    }
+
+    static bool isPointerType(QEvent::Type type)
+    {
+        switch (type) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonRelease:
+        case QEvent::MouseButtonDblClick:
+        case QEvent::MouseMove:
+        case QEvent::TabletPress:
+        case QEvent::TabletMove:
+        case QEvent::TabletRelease:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    static KoPointerEvent pointerEventFor(QEvent *event)
+    {
+        switch (event->type()) {
+        case QEvent::TabletPress:
+        case QEvent::TabletMove:
+        case QEvent::TabletRelease: {
+            QTabletEvent *tabletEvent = static_cast<QTabletEvent *>(event);
+            return KoPointerEvent(tabletEvent, tabletEvent->position());
+        }
+        default: {
+            QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
+            return KoPointerEvent(mouseEvent, mouseEvent->position());
+        }
+        }
+    }
+
+    QList<QEvent::Type> types;
+    QList<bool> flags;
+};
+
 constexpr QPointF position(12, 7);
 
 QMouseEvent mouseEvent(QEvent::Type type)
@@ -133,6 +197,8 @@ class KisCanvasSurfaceWindowContractTest : public QObject
 
 private Q_SLOTS:
     void forwardsPointerEventsWithTheWidgetLocalPosition();
+    void keepsForwardedOSInputSpontaneous();
+    void keepsForwardedSyntheticInputNonSpontaneous();
     void doesNotForwardExposeAndResize();
     void queuesOneExtraFrameForARequestDuringPaint();
     void reportsAFrameThatTheTargetDidNotTake();
@@ -210,6 +276,59 @@ void KisCanvasSurfaceWindowContractTest::forwardsPointerEventsWithTheWidgetLocal
                                 position, position, position,
                                 0.5, QPointF(1.0, 1.0), 1);
     checkForwarded(gesture, true);
+}
+
+void KisCanvasSurfaceWindowContractTest::keepsForwardedOSInputSpontaneous()
+{
+    QWidget target;
+    SpontaneousRecorder recorder;
+    target.installEventFilter(&recorder);
+
+    KisCanvasSurfaceWindow window;
+    window.setInputTarget(&target);
+    window.resize(120, 80);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // QTest sends these events through the window system interface, so the
+    // window receives them in the spontaneous state the operating system
+    // delivers. The canvas then wraps each forwarded event in a
+    // KoPointerEvent, as the tools do.
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, QPoint(10, 12));
+    QTest::mouseMove(&window, QPoint(20, 18));
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(30, 26));
+
+    // The platform may also move the pointer into the window, so only the
+    // press, a move and the release are required.
+    QVERIFY2(recorder.types.contains(QEvent::MouseButtonPress),
+             "the press did not reach the canvas");
+    QVERIFY2(recorder.types.contains(QEvent::MouseMove),
+             "the move did not reach the canvas");
+    QVERIFY2(recorder.types.contains(QEvent::MouseButtonRelease),
+             "the release did not reach the canvas");
+    QCOMPARE(recorder.types.last(), QEvent::MouseButtonRelease);
+    for (bool spontaneous : recorder.flags) {
+        QVERIFY2(spontaneous, "the canvas saw a forwarded OS input as synthesized");
+    }
+}
+
+void KisCanvasSurfaceWindowContractTest::keepsForwardedSyntheticInputNonSpontaneous()
+{
+    QWidget target;
+    SpontaneousRecorder recorder;
+    target.installEventFilter(&recorder);
+
+    KisCanvasSurfaceWindow window;
+    window.setInputTarget(&target);
+
+    // An event that no operating system delivered stays synthesized after
+    // the transfer, so the tools still cancel a stroke for it.
+    QMouseEvent release = mouseEvent(QEvent::MouseButtonRelease);
+    QVERIFY(!release.spontaneous());
+    QCoreApplication::sendEvent(&window, &release);
+
+    QCOMPARE(recorder.types, (QList<QEvent::Type>{QEvent::MouseButtonRelease}));
+    QCOMPARE(recorder.flags, (QList<bool>{false}));
 }
 
 void KisCanvasSurfaceWindowContractTest::doesNotForwardExposeAndResize()
