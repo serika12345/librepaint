@@ -653,13 +653,41 @@ def classify_hover_state(frame_to_arrival_p50_ms, tablet_interval_p05_ms):
     return labels.pop(), "; ".join(reason for _, reason in votes)
 
 
+def visible_x_width(entry, exclude):
+    """Width of a detection's x span that stays outside the excluded rectangles.
+
+    A rectangle removes its x range only where the detection's y range meets
+    it, so a rectangle across a band's middle leaves the dark columns on both
+    sides of it.
+    """
+    spans = [(entry["xmin"], entry["xmax"] + 1)]
+    for rect in exclude:
+        if not detection_meets_rect(entry, rect):
+            continue
+        x0, _, x1, _ = rect
+        kept = []
+        for start, end in spans:
+            if end <= x0 or start >= x1:
+                kept.append((start, end))
+                continue
+            if start < x0:
+                kept.append((start, x0))
+            if end > x1:
+                kept.append((x1, end))
+        spans = kept
+    return sum(end - start for start, end in spans)
+
+
 def ink_coverage(directory, exclude=()):
     """Width of the captured stroke against the injected stroke, per band.
 
     planned_px is the x range of the pressed samples of a stroke band in
-    inject.csv. seen_px is the widest x range the capture recorded for the same
-    band. A band whose ink never reached the canvas shows only the brush
-    outline, so seen_px stays far below planned_px (2026-11-21).
+    inject.csv. seen_px is the widest x width the capture recorded for the same
+    band outside the excluded rectangles. A band whose ink never reached the
+    canvas shows only the brush outline, so seen_px stays far below planned_px
+    (2026-11-21). A band whose every detection lies inside the excluded
+    rectangles carries "excluded", so the caller reports it as out of the
+    analysis rather than missing.
     """
     inject_path = os.path.join(directory, "inject.csv")
     capture_path = os.path.join(directory, "capture.csv")
@@ -672,11 +700,15 @@ def ink_coverage(directory, exclude=()):
         low, high = planned.get(band, (x, x))
         planned[band] = (min(low, x), max(high, x))
     seen = {}
-    for frame in read_capture(capture_path, exclude).values():
-        for band, entry in frame.items():
-            width = entry["xmax"] - entry["xmin"] + 1
-            if width > seen.get(band, 0):
-                seen[band] = width
+    detected = set()
+    with open(capture_path) as handle:
+        for row in csv.DictReader(handle):
+            if row["xmin"] == "":
+                continue
+            detected.add(row["band"])
+            width = visible_x_width(capture_entry(row), exclude)
+            if width > seen.get(row["band"], 0):
+                seen[row["band"]] = width
     result = {}
     for band, (low, high) in planned.items():
         planned_px = high - low
@@ -684,7 +716,8 @@ def ink_coverage(directory, exclude=()):
             continue
         seen_px = seen.get(band, 0)
         result[band] = {"planned_px": planned_px, "seen_px": seen_px,
-                        "ratio": seen_px / planned_px}
+                        "ratio": seen_px / planned_px,
+                        "excluded": band in detected and seen_px == 0}
     return result
 
 
@@ -739,8 +772,10 @@ def analyze_run(directory, exclude=()):
     result["foreground_inject"] = inject_foreground_state(directory)
     result["presentation"] = presentation
     result["ink_coverage"] = ink_coverage(directory, exclude)
+    result["ink_excluded"] = [band for band, value in result["ink_coverage"].items()
+                              if value["excluded"]]
     ink_missing = [band for band, value in result["ink_coverage"].items()
-                   if value["ratio"] < INK_MISSING_RATIO]
+                   if value["ratio"] < INK_MISSING_RATIO and not value["excluded"]]
     result["ink_missing"] = ink_missing
     result["excluded"] = exclusion_reason(foreground, presentation)
     if result["excluded"] is None and ink_missing:
@@ -1249,7 +1284,8 @@ def main(argv):
         for key, stat in result.items():
             if key in ("frames", "calibration", "state", "presentmon", "foreground",
                        "foreground_inject", "presentation", "excluded", "capture_exclude",
-                       "ink_coverage", "ink_missing", "ink_calibration_disagrees"):
+                       "ink_coverage", "ink_missing", "ink_excluded",
+                       "ink_calibration_disagrees"):
                 continue
             if key == "ink.speed_groups":
                 print("   %-28s %s" % (key, format_speed_groups(stat)))

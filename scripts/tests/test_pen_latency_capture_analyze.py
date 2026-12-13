@@ -514,6 +514,31 @@ class CaptureExcludeTest(unittest.TestCase):
         self.assertGreater(result["calibration"]["ink"]["n"], 0)
         self.assertEqual(result["capture_exclude"]["rects"], [list(rect)])
 
+    def test_a_band_keeps_the_ink_outside_the_rectangle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            simulate(directory, 50_000_000)
+            plain = capture_analyze.analyze_run(directory)
+            rect = (500, 256, 600, 364)  # the middle of the stroke0 band
+            result = capture_analyze.analyze_run(directory, [rect])
+        plain_band = plain["ink_coverage"]["stroke0"]
+        band = result["ink_coverage"]["stroke0"]
+        self.assertEqual(band["seen_px"], plain_band["seen_px"] - 100)
+        self.assertLess(band["ratio"], plain_band["ratio"])
+        self.assertGreater(band["ratio"], capture_analyze.INK_MISSING_RATIO)
+        self.assertFalse(band["excluded"])
+        self.assertNotIn("stroke0", result["ink_missing"])
+        self.assertEqual(result["ink_excluded"], [])
+
+    def test_a_band_fully_inside_a_rectangle_is_not_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            simulate(directory, 50_000_000)
+            rect = (0, 256, 2000, 364)  # all of the stroke0 band
+            result = capture_analyze.analyze_run(directory, [rect])
+        self.assertTrue(result["ink_coverage"]["stroke0"]["excluded"])
+        self.assertEqual(result["ink_excluded"], ["stroke0"])
+        self.assertNotIn("stroke0", result["ink_missing"])
+        self.assertIsNone(result["excluded"])
+
     def test_the_cli_takes_repeated_rectangles(self):
         with tempfile.TemporaryDirectory() as directory:
             simulate(directory, 50_000_000)
