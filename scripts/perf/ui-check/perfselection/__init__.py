@@ -77,6 +77,10 @@ class PerfSelection(Extension):
         self.deadline = time.time() + DEADLINE_SECONDS
         self.done = False
 
+    def createActions(self, window):
+        # Extension's abstract method; without it startup stops on a script error.
+        pass
+
     def setup(self):
         if os.environ.get("LIBREPAINT_PERF_SELECTION") != "1":
             return
