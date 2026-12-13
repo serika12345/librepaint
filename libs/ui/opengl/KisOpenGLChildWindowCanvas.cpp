@@ -6,6 +6,9 @@
 #include "opengl/KisOpenGLChildWindowCanvas.h"
 
 #include <KisLatencyProbe.h>
+#include <KisPredictionHorizonEstimator.h>
+
+#include <memory>
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
 #include "opengl/KisWaylandPresentationProbe.h"
 #endif
@@ -466,9 +469,16 @@ KisOpenGLChildWindowCanvas::KisOpenGLChildWindowCanvas(KisCanvas2 *canvas,
 #endif
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
         // This canvas draws in the compositor frame callback and has no
-        // pacer, so only the latency log needs the presented time.
-        if (KisLatencyProbe::enabled()) {
-            KisWaylandPresentationProbe::requestFeedback(d->surface);
+        // pacer, so only the latency log needs the presented time. The
+        // prediction horizon also pairs the reply with the newest pen input
+        // of this frame.
+        {
+            const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimator =
+                canvas() ? canvas()->predictionHorizonEstimator() : nullptr;
+            const qint64 inputNs = horizonEstimator ? horizonEstimator->latestInputNs() : -1;
+            if (KisLatencyProbe::enabled() || inputNs >= 0) {
+                KisWaylandPresentationProbe::requestFeedback(d->surface, inputNs, horizonEstimator);
+            }
         }
 #endif
     });

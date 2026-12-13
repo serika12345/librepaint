@@ -47,6 +47,8 @@
 #include "application/kis_config.h"
 #include <canvas/KisAndroidPrediction.h>
 #include <KisL1Switches.h>
+#include <KisPredictionHorizonEstimator.h>
+#include <KisStrokePredictionHorizon.h>
 #include <KisStrokePredictionPolicy.h>
 #include <KoCompositeOpIds.h>
 #include "kis_assert.h"
@@ -386,12 +388,24 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
 {
     if (!m_predictor) return;
 
+    KisCanvas2 *canvas2 = dynamic_cast<KisCanvas2 *>(canvas());
+    const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimatorOwner =
+        canvas2 ? canvas2->predictionHorizonEstimator() : nullptr;
+    KisPredictionHorizonEstimator *horizonEstimator = horizonEstimatorOwner.get();
+
     KisStrokePredictionSample sample;
     sample.documentPos = event->point;
     sample.timeMs = qreal(event->time());
     sample.pressure = event->pressure();
     sample.tablet = event->isTabletEvent();
     m_predictor->addSample(sample);
+
+    // The estimator pairs the newest input with the presentation time of the
+    // frame that shows it. The canvas takes this value when it requests the
+    // presentation feedback of a frame.
+    if (horizonEstimator) {
+        horizonEstimator->recordInputNs(qint64(event->time()) * 1000000);
+    }
 
     const KisStrokePredictionMiss miss = m_predictor->lastSampleMiss();
     if (miss != KisStrokePredictionMiss::None) {
@@ -400,7 +414,12 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
 
     KisLatencyProbe::mark("prediction_update", event->point.x(), event->point.y(), qint64(event->time()));
 
-    KisStrokePredictionResult result = m_predictor->predict(m_predictionSettings.horizonMs);
+    const KisStrokePredictionHorizon horizon =
+        resolveStrokePredictionHorizon(horizonEstimator, KisL1Switches::predictionHorizonFixed(),
+                                       m_predictionSettings.horizonMs);
+    KisLatencyProbe::mark("prediction_horizon", horizon.horizonMs, 0, int(horizon.source));
+
+    KisStrokePredictionResult result = m_predictor->predict(horizon.horizonMs);
 
     KisImageWSP image = this->image();
     if (image) {
@@ -412,7 +431,7 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
         QVector<QPointF> points;
         QVector<qreal> dtMs;
 
-        const qreal horizonMs = m_predictionSettings.horizonMs;
+        const qreal horizonMs = horizon.horizonMs;
 
         if (result.latestIndex >= 0 && result.latestIndex < result.polyline.size()) {
             QPointF previous = result.polyline.at(result.latestIndex);

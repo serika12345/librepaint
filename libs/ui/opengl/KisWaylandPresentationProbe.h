@@ -4,7 +4,12 @@
 #ifndef KIS_WAYLAND_PRESENTATION_PROBE_H
 #define KIS_WAYLAND_PRESENTATION_PROBE_H
 
+#include <QtGlobal>
+
+#include <memory>
+
 class QWindow;
+class KisPredictionHorizonEstimator;
 
 /**
  * Reads when the compositor showed each commit of a window on Wayland, for the
@@ -31,7 +36,12 @@ class QWindow;
  */
 namespace KisWaylandPresentationProbe
 {
-void requestFeedback(QWindow *window);
+/// Requests feedback for the next commit of @p window. When @p estimator is
+/// set and @p inputNs is not negative, the reply also becomes one measured
+/// sample of the delay from that input to the display. @p inputNs is the
+/// newest pen input of the frame, in the clock the compositor reports.
+void requestFeedback(QWindow *window, qint64 inputNs = -1,
+                     const std::shared_ptr<KisPredictionHorizonEstimator> &estimator = {});
 }
 
 #endif

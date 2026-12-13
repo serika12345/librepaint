@@ -6,6 +6,9 @@
  */
 
 #include <KisLatencyProbe.h>
+#include <KisPredictionHorizonEstimator.h>
+
+#include <memory>
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
 #include "opengl/KisWaylandPresentationProbe.h"
 #endif
@@ -191,9 +194,17 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
 #endif
 #ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
         // No canvas keeps a pacer on Wayland, so only the latency log needs
-        // the presented time.
-        if (KisLatencyProbe::enabled()) {
-            KisWaylandPresentationProbe::requestFeedback(windowHandle() ? windowHandle() : window()->windowHandle());
+        // the presented time. The prediction horizon also pairs the reply
+        // with the newest pen input of this frame.
+        {
+            const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimator =
+                canvas() ? canvas()->predictionHorizonEstimator() : nullptr;
+            const qint64 inputNs = horizonEstimator ? horizonEstimator->latestInputNs() : -1;
+            if (KisLatencyProbe::enabled() || inputNs >= 0) {
+                KisWaylandPresentationProbe::requestFeedback(
+                    windowHandle() ? windowHandle() : window()->windowHandle(),
+                    inputNs, horizonEstimator);
+            }
         }
 #endif
     });

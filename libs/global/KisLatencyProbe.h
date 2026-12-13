@@ -60,7 +60,14 @@ class QCoreApplication;
  * canvas_outline_doc,
  * canvas_outline_wdg, canvas_paint_event, canvas_initialize_gl,
  * canvas_resize_gl, canvas_swap_interval (extra = the swap interval of the
- * child window's context), paintgl_begin, paintgl_end and frame_swapped. On Wayland,
+ * child window's context), paintgl_begin, paintgl_end and frame_swapped.
+ * prediction_policy (extra = the policy reason), prediction_source (extra =
+ * the predictor source), prediction_update, prediction_point, prediction_clear
+ * and prediction_miss mark the display-only prediction line.
+ * prediction_horizon (x = the horizon in milliseconds that the prediction
+ * used, extra = 0 for the fixed setting, 1 for a window of measured samples
+ * and 2 for a window of estimated samples) marks every prediction.
+ * On Wayland,
  * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
  * present_clock, present_request, present_feedback and present_discarded.
  * present_sequence (x = the request number, extra = the compositor's

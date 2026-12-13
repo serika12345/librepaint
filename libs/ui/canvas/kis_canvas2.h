@@ -29,6 +29,7 @@
 #include "KisWraparoundAxis.h"
 
 #include <functional>
+#include <memory>
 
 class KoToolProxy;
 class KoColorProfile;
@@ -53,6 +54,7 @@ class KisAbstractCanvasWidget;
 class KisCanvasSurfaceWindow;
 class KisPopupPalette;
 class KisMainWindow;
+class KisPredictionHorizonEstimator;
 
 
 /**
@@ -219,6 +221,10 @@ public: // KisCanvas2 methods
     KisAnimationFrameCacheSP frameCache() const;
     KisCanvasAnimationState *animationState() const;
     void refetchDataFromImage();
+
+    /// The estimator that turns this canvas's measured input-to-display delay
+    /// into the horizon of the prediction line. The canvas owns it.
+    std::shared_ptr<KisPredictionHorizonEstimator> predictionHorizonEstimator() const;
 
     /**
      * @return area of the image (in image coordinates) that is visible on the canvas

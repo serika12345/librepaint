@@ -9,6 +9,7 @@
 
 #include <KisLatencyProbe.h>
 #include <KisL1Switches.h>
+#include <KisPredictionHorizonEstimator.h>
 #include <KisScreenMigrationTracker.h>
 #include "canvas/KisAndroidPrediction.h"
 #ifdef Q_OS_ANDROID
@@ -250,6 +251,7 @@ public:
     int openGLFilterMode = 0;
     KisToolProxy toolProxy;
     KisPrescaledProjectionSP prescaledProjection;
+    std::shared_ptr<KisPredictionHorizonEstimator> predictionHorizonEstimator;
 
     KisSignalCompressor canvasUpdateCompressor;
     QRect savedCanvasProjectionUpdateRect;
@@ -384,6 +386,8 @@ void KisCanvas2::setup()
 {
     // a bit of duplication from slotConfigChanged()
     KisConfig cfg(true);
+    m_d->predictionHorizonEstimator =
+        std::make_shared<KisPredictionHorizonEstimator>(cfg.strokePredictionHorizonQuantile());
     m_d->coordinatesConverter->setVastScrolling(cfg.vastScrolling());
     m_d->lodPreferredInImage = cfg.levelOfDetailEnabled();
     m_d->regionOfInterestMargin = KisImageConfig(true).animationCacheRegionOfInterestMargin();
@@ -455,6 +459,11 @@ void KisCanvas2::initializeFpsDecoration()
     } else if (!shouldShowDebugOverlay && decoration(KisFpsDecoration::idTag)) {
         m_d->canvasWidget->removeDecoration(KisFpsDecoration::idTag);
     }
+}
+
+std::shared_ptr<KisPredictionHorizonEstimator> KisCanvas2::predictionHorizonEstimator() const
+{
+    return m_d->predictionHorizonEstimator;
 }
 
 KisCanvas2::~KisCanvas2()
