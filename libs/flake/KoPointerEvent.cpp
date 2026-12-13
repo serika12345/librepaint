@@ -12,6 +12,9 @@
 #include <QTabletEvent>
 #include <QMouseEvent>
 #include <QWheelEvent>
+#include <QCoreApplication>
+#include <QHash>
+#include <QThread>
 #include <cmath>
 #include <boost/variant2/variant.hpp>
 
@@ -27,6 +30,17 @@
 #include <qpoint.h>
 #include <qsharedpointer.h>
 #include <QtGlobal>
+
+namespace
+{
+
+QHash<const QEvent *, int> &spontaneousEventRegistrations()
+{
+    static QHash<const QEvent *, int> registrations;
+    return registrations;
+}
+
+} // namespace
 
 class KisTouchPressureSensitivityOptionContainer : public QObject
 {
@@ -481,11 +495,35 @@ bool KoPointerEvent::isAccepted() const
     return visit(Visitor(), d->eventPtr);
 }
 
+KoPointerEvent::SpontaneousEventRegistration::SpontaneousEventRegistration(const QEvent *event)
+    : m_event(event)
+{
+    Q_ASSERT(m_event);
+    Q_ASSERT(QCoreApplication::instance() &&
+             QThread::currentThread() == QCoreApplication::instance()->thread());
+
+    ++spontaneousEventRegistrations()[m_event];
+}
+
+KoPointerEvent::SpontaneousEventRegistration::~SpontaneousEventRegistration()
+{
+    auto it = spontaneousEventRegistrations().find(m_event);
+    Q_ASSERT(it != spontaneousEventRegistrations().end());
+    if (it == spontaneousEventRegistrations().end()) {
+        return;
+    }
+
+    if (--it.value() == 0) {
+        spontaneousEventRegistrations().erase(it);
+    }
+}
+
 bool KoPointerEvent::spontaneous() const
 {
     struct Visitor {
         bool operator() (const QInputEvent *event) {
-            return event->spontaneous();
+            return event->spontaneous() ||
+                spontaneousEventRegistrations().value(event) > 0;
         }
     };
 

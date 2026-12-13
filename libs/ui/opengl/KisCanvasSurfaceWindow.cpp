@@ -6,6 +6,7 @@
 #include "opengl/KisCanvasSurfaceWindow.h"
 
 #include <KisLatencyProbe.h>
+#include <KoPointerEvent.h>
 
 #include <QCoreApplication>
 #include <QExposeEvent>
@@ -14,6 +15,8 @@
 #include <QResizeEvent>
 #include <QSurfaceFormat>
 #include <QWidget>
+
+#include <optional>
 
 namespace
 {
@@ -271,6 +274,14 @@ bool KisCanvasSurfaceWindow::event(QEvent *e)
         // The window sits at (0, 0) of the canvas widget and has the same
         // size, so the local positions are already those of the widget.
         if (m_inputTarget) {
+            // The event is spontaneous when the operating system delivered
+            // it, but sendEvent() clears that flag before the canvas sees
+            // it, and the shape tools cancel a stroke for a release that is
+            // not spontaneous. Keep the flag visible for the transfer.
+            std::optional<KoPointerEvent::SpontaneousEventRegistration> registration;
+            if (e->spontaneous()) {
+                registration.emplace(e);
+            }
             return QCoreApplication::sendEvent(m_inputTarget, e);
         }
         break;
