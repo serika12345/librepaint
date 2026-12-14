@@ -67,8 +67,9 @@ class CheckUiTest(unittest.TestCase):
         self.assertEqual(failed(check_ui.judge(states(popups=[{"rect": [0, 0, 452, 552]}]), "wayland",
                                                self.samples())), ["popup"])
 
-    def test_a_popup_that_did_not_show_the_brush_presets_fails(self):
-        self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples(popup=0.0))), ["popup"])
+    def test_the_popup_check_pins_the_placement_and_ignores_the_screenshot_difference(self):
+        # judge pins the popup placement only; the screenshot comparison is in compare_controls.
+        self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples(popup=0.0))), [])
 
     def test_a_run_on_another_platform_fails(self):
         self.assertIn("platform", failed(check_ui.judge(states(platform="xcb"), "wayland", self.samples())))
@@ -98,7 +99,7 @@ class CheckUiTest(unittest.TestCase):
 
     def test_a_stroke_that_crosses_the_rectangle_fails(self):
         self.assertEqual(failed(check_ui.judge(states(), "wayland", self.samples(span=(0.1, 1.0)))),
-                         ["popup", "palette", "selection bar"])
+                         ["palette", "selection bar"])
 
 
 if __name__ == "__main__":
