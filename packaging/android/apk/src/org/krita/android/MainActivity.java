@@ -59,6 +59,7 @@ public class MainActivity extends QtActivity {
     private static final long STALL_THRESHOLD_NANOS = 4_000_000L;
     private SplashDialog mSplashDialog = null;
     private OsPrediction mOsPrediction = null;
+    private int mLoggedPredictionAvailability = -1;
     private static volatile long predictionHorizonNanos = 16_700_000L;
 
     @Override
@@ -318,6 +319,7 @@ public class MainActivity extends QtActivity {
             boolean available = false;
             if (supported) {
                 available = osPrediction().isAvailable(event);
+                logPredictionAvailability(available);
             }
             // Written before super dispatches the press to Qt, so the
             // predictor factory reads the availability of this stroke.
@@ -398,6 +400,22 @@ public class MainActivity extends QtActivity {
         // Qt's tablet path keys the event with getEventTime() in milliseconds
         // and sends only the latest point, so coalescedCount is 1.
         JNIWrappers.pushPredictedPoints(baseTime, dx, dy, dtMs);
+    }
+
+    /**
+     * Logs the OS prediction state of a stylus press when it differs from the
+     * last logged state, so a normal launch shows in logcat whether strokes
+     * use the OS predictor or the app's own predictor.
+     */
+    private void logPredictionAvailability(boolean available) {
+        final int state = available ? 1 : 0;
+        if (state == mLoggedPredictionAvailability) {
+            return;
+        }
+        mLoggedPredictionAvailability = state;
+        Log.i(TAG, available
+                ? "OS motion prediction is available for the stylus; strokes use it"
+                : "OS motion prediction is unavailable for the stylus; strokes use the app predictor");
     }
 
     @RequiresApi(api = 34)
