@@ -4,8 +4,8 @@
 # scheduled task that runs run-surface.ps1 starts this script when
 # ui-check-request.json exists next to run-surface.ps1:
 #
-#   { "app": "<path to LibrePaint.exe>", "name": "default" | "child",
-#     "child": "" | "1" }
+#   { "app": "<path to LibrePaint.exe>", "name": "default" | "off" | "child",
+#     "child": "" | "0" | "1" }
 #
 # The script installs the waylandcheck plugin into the user's data directory
 # for the run and removes it afterwards, saves and restores kritarc, starts the
@@ -232,6 +232,8 @@ try {
     # size is placed inside the work area after the main window appears.
     if ($child -eq '1') {
         $env:LIBREPAINT_CANVAS_CHILD_WINDOW = '1'
+    } elseif ($child -eq '0') {
+        $env:LIBREPAINT_CANVAS_CHILD_WINDOW = '0'
     } else {
         Remove-Item Env:LIBREPAINT_CANVAS_CHILD_WINDOW -ErrorAction SilentlyContinue
     }

@@ -10,7 +10,8 @@
 # Usage: run-ui-check-windows.sh HOST APP MODE OUT_DIR [STATES]
 #   HOST     ssh name of the Windows device
 #   APP      Windows path of the LibrePaint.exe to check
-#   MODE     default (LIBREPAINT_CANVAS_CHILD_WINDOW unset) or child (=1)
+#   MODE     default (LIBREPAINT_CANVAS_CHILD_WINDOW unset), off (=0) or
+#            child (=1)
 #   OUT_DIR  local directory that receives states.jsonl, <state>.png,
 #            pen.csv, app.log and meta.txt
 #   STATES   optional comma-separated names of the states to run after the
@@ -29,8 +30,9 @@ fi
 host=$1 app=$2 mode=$3 out=$4 steps=${5:-}
 case "$mode" in
   default) child= ;;
+  off) child=0 ;;
   child) child=1 ;;
-  *) echo "MODE is default or child" >&2; exit 2 ;;
+  *) echo "MODE is default, off or child" >&2; exit 2 ;;
 esac
 here=$(cd "$(dirname "$0")" && pwd)
 pen=$(cd "$here/../pen-latency" && pwd)
