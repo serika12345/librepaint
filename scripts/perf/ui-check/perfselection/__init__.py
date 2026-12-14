@@ -18,6 +18,9 @@ The panel check needs an image before and one after the selection, so the
 runner writes the trigger after its before image. The selection rectangle and
 the document size are written as JSON to LIBREPAINT_PERF_SELECTION_OUT, and
 the selection actions panel is switched on if the configuration has it off.
+LIBREPAINT_PERF_SELECTION_PANEL=0 switches the panel off instead, for a run
+that measures a selection without the panel window, and the state the plugin
+leaves is written as "panel_enabled".
 
 A run that leaves the trigger absent keeps the plugin polling for the document
 without ever calling document.setSelection, which separates a running plugin
@@ -110,11 +113,16 @@ class PerfSelection(Extension):
         selection.select(x, y, w, h, 255)
         document.setSelection(selection)
         # The panel is drawn only while its action is checked. The runner
-        # restores kritarc after the run, so switching it on here lasts for
-        # the run.
+        # restores kritarc after the run, so the change here lasts for the
+        # run. LIBREPAINT_PERF_SELECTION_PANEL=0 keeps the panel away from a
+        # run that measures the selection alone.
         action = Krita.instance().action("enable_sap")
-        if action is not None and not action.isChecked():
-            action.trigger()
+        panel_off = os.environ.get("LIBREPAINT_PERF_SELECTION_PANEL") == "0"
+        if action is not None:
+            if panel_off and action.isChecked():
+                action.trigger()
+            elif not panel_off and not action.isChecked():
+                action.trigger()
         # The selection outline crosses the capture bands, so it stays hidden
         # while the run measures the canvas.
         outline = Krita.instance().action("toggle_display_selection")
@@ -138,9 +146,15 @@ class PerfSelection(Extension):
         values = {"time": time.time(), "width": width, "height": height,
                   "rectangle": list(rectangle), "selection": bounds,
                   "has_selection": current is not None,
+                  "panel_enabled": self.panel_enabled(),
                   "selection_outline_displayed": self.outline_displayed()}
         with open(self.out, "w") as stream:
             json.dump(values, stream)
+
+    @staticmethod
+    def panel_enabled():
+        action = Krita.instance().action("enable_sap")
+        return bool(action is not None and action.isChecked())
 
     @staticmethod
     def outline_displayed():

@@ -795,6 +795,15 @@ class RunnerCommandTest(unittest.TestCase):
             _, env, _ = run.runner_for(host, target, scenario, root)
         self.assertEqual(json.loads(env["TARGET_ENV"]), {"LIBREPAINT_L1_SWAP_INTERVAL": "0"})
 
+    def test_a_selection_without_the_panel_passes_its_mode_to_the_runner(self):
+        scenario = {"trajectory": {}, "name": "test"}
+        host = {"name": "w", "kind": "windows", "ssh": "host", "capture_tool": "/tmp/capture"}
+        target = {"name": "T", "runner_target": "LibrePaint", "app": "C:/LibrePaint.exe",
+                  "selection": "nopanel"}
+        with tempfile.TemporaryDirectory() as root:
+            _, env, _ = run.runner_for(host, target, scenario, root)
+        self.assertEqual(env["SELECTION"], "nopanel")
+
     def test_invalid_environment_name_is_rejected(self):
         host = {"name": "w", "kind": "windows", "ssh": "host", "capture_tool": "/tmp/capture"}
         target = {"name": "T", "runner_target": "LibrePaint", "app": "C:/LibrePaint.exe",

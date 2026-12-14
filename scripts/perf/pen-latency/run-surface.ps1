@@ -1870,7 +1870,8 @@ try {
                 # window too. The mode names the accepted evidence: "window"
                 # needs the panel as its own window, "change" needs the images
                 # before and after the selection to differ inside the
-                # application window. WindowCapture refuses an image when
+                # application window, and "nopanel" needs the selection with
+                # the panel window absent. WindowCapture refuses an image when
                 # another process's window covers the application, so changed
                 # pixels lie inside the application window. No key or pen
                 # input is sent for the selection.
@@ -1921,6 +1922,24 @@ try {
                 if ($selectionMode -eq 'change') {
                     if ($changeCount -lt 1) {
                         throw "the selection change did not appear: " + $change
+                    }
+                }
+                elseif ($selectionMode -eq 'nopanel') {
+                    # A run without the panel needs the selection itself and
+                    # no panel window. The plugin writes the panel state it
+                    # left, so a missing record or field fails the run.
+                    $selectionData = $null
+                    if (Test-Path $selectionRecord) {
+                        $selectionData = Get-Content $selectionRecord -Raw | ConvertFrom-Json
+                    }
+                    $panelEnabled = $null
+                    $hasSelection = $false
+                    if ($null -ne $selectionData) {
+                        $panelEnabled = $selectionData.panel_enabled
+                        $hasSelection = [bool]$selectionData.has_selection
+                    }
+                    if ($null -eq $selectionData -or -not $hasSelection -or $panelEnabled -ne $false -or $afterCount -ne 0) {
+                        throw "the selection without the panel was not accepted: " + $selectionFacts + " windows=" + $windowsAfter
                     }
                 }
                 elseif ($afterCount -lt 1) {
