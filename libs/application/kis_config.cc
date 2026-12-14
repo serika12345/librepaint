@@ -2418,6 +2418,16 @@ qreal KisConfig::strokePredictionHorizonQuantile(bool defaultValue) const
     return qBound(0.0, value, 1.0);
 }
 
+int KisConfig::strokePredictionWindowsComposeFrames(bool defaultValue) const
+{
+    // A camera measurement corrects the count once the display of a composed
+    // frame is visible.
+    const int value = defaultValue
+        ? 1
+        : m_cfg.readEntry("strokePredictionWindowsComposeFrames", 1);
+    return qBound(0, value, 8);
+}
+
 qreal KisConfig::strokePredictionAnchorMs(bool defaultValue) const
 {
     return (defaultValue ? 24.0 : m_cfg.readEntry("strokePredictionAnchorMs", 24.0));
