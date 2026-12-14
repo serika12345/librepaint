@@ -25,6 +25,7 @@
 #include <QWidget>
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <kis_debug.h>
 #include <klocalizedstring.h>
 
@@ -251,6 +252,7 @@ bool KisInputManager::eventFilter(QObject* object, QEvent* event)
     // the device stay as Qt delivered them.
     std::unique_ptr<QTabletEvent> correctedTabletEvent;
     std::unique_ptr<QTabletEvent> retimedTabletEvent;
+    std::optional<KoPointerEvent::SpontaneousEventRegistration> transferredRegistration;
     if (event->type() == QEvent::TabletPress ||
         event->type() == QEvent::TabletMove ||
         event->type() == QEvent::TabletRelease) {
@@ -259,7 +261,12 @@ bool KisInputManager::eventFilter(QObject* object, QEvent* event)
             correctedTabletEvent = peeker->correctedTabletEvent(
                 *static_cast<QTabletEvent *>(event), QCursor::pos());
             if (correctedTabletEvent) {
+                const bool registered =
+                    KoPointerEvent::SpontaneousEventRegistration::isRegistered(event);
                 event = correctedTabletEvent.get();
+                if (registered) {
+                    transferredRegistration.emplace(event);
+                }
             }
         }
 
@@ -280,6 +287,12 @@ bool KisInputManager::eventFilter(QObject* object, QEvent* event)
                 retimedTabletEvent.reset(tabletEvent->clone());
                 if (retimedTabletEvent) {
                     retimedTabletEvent->setTimestamp(timestampMs);
+                    const bool registered =
+                        KoPointerEvent::SpontaneousEventRegistration::isRegistered(event);
+                    if (registered) {
+                        transferredRegistration.reset();
+                        transferredRegistration.emplace(retimedTabletEvent.get());
+                    }
                     event = retimedTabletEvent.get();
                     retimed = true;
                     retimedDeltaMs = qint64(timestampMs) - qint64(originalTimestamp);

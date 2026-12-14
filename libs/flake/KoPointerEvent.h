@@ -104,6 +104,11 @@ public:
         SpontaneousEventRegistration(const SpontaneousEventRegistration &) = delete;
         SpontaneousEventRegistration &operator=(const SpontaneousEventRegistration &) = delete;
 
+        /**
+         * Returns true when event has at least one active registration.
+         */
+        static bool isRegistered(const QEvent *event);
+
     private:
         const QEvent *m_event;
     };

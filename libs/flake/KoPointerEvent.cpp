@@ -495,6 +495,11 @@ bool KoPointerEvent::isAccepted() const
     return visit(Visitor(), d->eventPtr);
 }
 
+bool KoPointerEvent::SpontaneousEventRegistration::isRegistered(const QEvent *event)
+{
+    return event && spontaneousEventRegistrations().value(event) > 0;
+}
+
 KoPointerEvent::SpontaneousEventRegistration::SpontaneousEventRegistration(const QEvent *event)
     : m_event(event)
 {

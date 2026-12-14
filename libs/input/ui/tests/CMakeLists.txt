@@ -10,6 +10,12 @@ kis_add_test(
     LINK_LIBRARIES kritainputui kritatestsdk KF${KF_MAJOR}::ConfigCore
 )
 
+kis_add_test(
+    KisInputEventSpontaneityContractTest.cpp
+    TEST_NAME KisInputEventSpontaneityContractTest
+    LINK_LIBRARIES kritainputui kritatestsdk Qt${QT_MAJOR_VERSION}::Test
+)
+
 target_include_directories(KisToolProxyContractTest PRIVATE ${Qt6Gui_PRIVATE_INCLUDE_DIRS})
 
 set(tablet_test_dialog_sources
