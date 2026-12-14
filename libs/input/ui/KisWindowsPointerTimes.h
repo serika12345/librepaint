@@ -41,6 +41,15 @@ public:
     // msg.time base. Returns false when no sample matches.
     bool take(quint64 eventTimestamp, const QPointF &logicalPosition, quint64 *timestampMs);
 
+    // Returns the performance-count time of a timestamp that addSamples()
+    // built, in nanoseconds of the counter, which is the clock of the frame
+    // times on Windows. Returns false before a sample has named the offset
+    // between the counter and msg.time, or when the frequency is unknown.
+    // The value is up to one millisecond earlier than the sample's counter
+    // value, because addSamples() floors the counter time to whole
+    // milliseconds.
+    bool performanceCounterNs(quint64 eventTimestampMs, qint64 *ns) const;
+
     static KisWindowsPointerTimes *instance();   // nullptr until install()
     static void install(KisWindowsPointerTimes *times);
 

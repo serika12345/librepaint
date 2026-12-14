@@ -58,6 +58,9 @@
 #include "kis_image_config.h"
 #include "canvas/kis_canvas2.h"
 #include <kis_coordinates_converter.h>
+#ifdef Q_OS_WIN
+#include <KisWindowsPointerTimes.h>
+#endif
 #include "kis_cursor.h"
 #include <application/ui/workspace/KisViewManager.h>
 #include <canvas/kis_painting_assistants_decoration.h>
@@ -400,11 +403,24 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
     sample.tablet = event->isTabletEvent();
     m_predictor->addSample(sample);
 
-    // The estimator pairs the newest input with the presentation time of the
-    // frame that shows it. The canvas takes this value when it requests the
-    // presentation feedback of a frame.
+    // The estimator pairs the newest input with the display time of the frame
+    // that shows it. The canvas takes this value when it requests the
+    // presentation feedback of a frame or, on Windows, when it estimates the
+    // display time from the composition timing.
     if (horizonEstimator) {
+#ifdef Q_OS_WIN
+        // The event time is in the base of Windows' msg.time, which advances
+        // in whole milliseconds, and the frame times are performance-counter
+        // nanoseconds. The pointer samples know the offset between them;
+        // without a sample the input keeps no time for the estimate.
+        qint64 inputNs = -1;
+        const KisWindowsPointerTimes *times = KisWindowsPointerTimes::instance();
+        if (times && times->performanceCounterNs(event->time(), &inputNs)) {
+            horizonEstimator->recordInputNs(inputNs);
+        }
+#else
         horizonEstimator->recordInputNs(qint64(event->time()) * 1000000);
+#endif
     }
 
     const KisStrokePredictionMiss miss = m_predictor->lastSampleMiss();

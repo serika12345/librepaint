@@ -67,6 +67,10 @@ class QCoreApplication;
  * prediction_horizon (x = the horizon in milliseconds that the prediction
  * used, extra = 0 for the fixed setting, 1 for a window of measured samples
  * and 2 for a window of estimated samples) marks every prediction.
+ * On Windows, the OpenGL canvas adds dwm_estimate (x = the estimated time
+ * from the submission of a frame to its display in milliseconds, extra = the
+ * number of refreshes added to the vertical blank) for every estimated
+ * sample of the prediction horizon.
  * On Wayland,
  * KisWaylandPresentationProbe (libs/ui/opengl) adds present_available,
  * present_clock, present_request, present_feedback and present_discarded.

@@ -329,6 +329,7 @@ set_target_properties(kritagloballatencyl1switches PROPERTIES
 
 # The prediction horizon follows the measured input-to-display delay.
 add_library(kritaglobalpredictionhorizonobjects OBJECT
+    KisComposedDisplayEstimate.cpp
     KisPredictionHorizonEstimator.cpp
 )
 target_compile_definitions(kritaglobalpredictionhorizonobjects PRIVATE kritaglobal_EXPORTS)

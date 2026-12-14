@@ -678,6 +678,11 @@ public:
     /// Hidden setting: the quantile of the measured input-to-display delay
     /// that the prediction horizon uses, clamped to 0 to 1.
     qreal strokePredictionHorizonQuantile(bool defaultValue = false) const;
+    /// Hidden setting: the number of refreshes between the vertical blank
+    /// that a frame meets and the display of its composition on Windows,
+    /// clamped to 0 to 8. The default of 1 comes from the presentation mode
+    /// "Composed: Copy with GPU GDI".
+    int strokePredictionWindowsComposeFrames(bool defaultValue = false) const;
 
     void setDisableVectorOptimizations(bool value);
     bool disableVectorOptimizations(bool defaultValue = false) const;

@@ -467,6 +467,14 @@ kis_add_test(
 target_compile_definitions(KisPredictionHorizonEstimatorContractTest PRIVATE kritaglobal_EXPORTS)
 
 kis_add_test(
+    KisComposedDisplayEstimateContractTest.cpp
+    LINK_LIBRARIES
+        kritaglobalpredictionhorizonobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisComposedDisplayEstimateContractTest PRIVATE kritaglobal_EXPORTS)
+
+kis_add_test(
     KisSignalCompressorContractTest.cpp
     LINK_LIBRARIES
         kritaglobalsignalcompressorobjects

@@ -5,6 +5,7 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <KisComposedDisplayEstimate.h>
 #include <KisLatencyProbe.h>
 #include <KisPredictionHorizonEstimator.h>
 
@@ -55,6 +56,7 @@
 #include "opengl/kis_opengl_canvas_debugger.h"
 
 #include "canvas/kis_canvas2.h"
+#include "canvas/KisCanvasFramePacer.h"
 #include <kis_image.h>
 #include <canvas/kis_canvas_resource_provider.h>
 #include "application/kis_config.h"
@@ -124,6 +126,16 @@ public:
     QScopedPointer<KisOpenGLSync> previousGlSyncObject;
     /// Times the composition and swap between aboutToCompose and frameSwapped.
     QElapsedTimer composeTimer;
+#ifdef Q_OS_WIN
+    /// The composition timing and the vertical blank that the estimated
+    /// prediction horizon reads.
+    std::unique_ptr<KisDisplayTiming> predictionTiming;
+    /// The newest pen input when paintGL started, in performance-counter
+    /// nanoseconds. The swap pairs it with the frame's estimated display.
+    qint64 predictionInputNs = -1;
+    /// The refreshes from the vertical blank to the display, read once.
+    int predictionComposeFrames = -1;
+#endif
     KisRepaintDebugger repaintDbg;
 #ifdef Q_OS_IOS
     bool applicationActive {true};
@@ -162,7 +174,18 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     cfg.setCanvasState("OPENGL_STARTED");
 
     d->renderer = new KisOpenGLCanvasRenderer(new CanvasBridge(this), image, displayConfig, displayFilter);
-    connect(this, &QOpenGLWidget::frameSwapped, this, [this] {
+    connect(this, &QOpenGLWidget::frameSwapped, this, [this, canvas] {
+#ifdef Q_OS_WIN
+        // frameSwapped runs just after the buffer swap, so its time is the
+        // submission time of the frame. Windows reports the composition
+        // timing but not when a composited frame reaches the screen.
+        if (!d->predictionTiming) {
+            d->predictionTiming = KisDisplayTiming::createForPlatform();
+        }
+        const qint64 submitNs = d->predictionTiming ? d->predictionTiming->nowNs() : 0;
+        const qint64 predictionInputNs = d->predictionInputNs;
+        d->predictionInputNs = -1;
+#endif
         if (d->composeTimer.isValid()) {
             KisLatencyProbe::mark("frame_compose_time",
                                   double(d->composeTimer.nsecsElapsed()) / 1000.0);
@@ -174,6 +197,32 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
         if (frameId != 0) {
             KisLatencyProbe::mark("android_frame_id", double(frameId), 0,
                                   KisAndroidPresentationProbe::pendingFrameCount());
+        }
+#endif
+#ifdef Q_OS_WIN
+        // DWM composites the swapped frame at a vertical blank and the screen
+        // shows the composition after it. The predicted line uses the delay
+        // from the input of this frame to that display as an estimated
+        // sample.
+        {
+            qint64 vblankNs = 0;
+            qint64 periodNs = 0;
+            const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimator =
+                canvas ? canvas->predictionHorizonEstimator() : nullptr;
+            if (horizonEstimator && predictionInputNs >= 0 && d->predictionTiming
+                && d->predictionTiming->vblank(&vblankNs, &periodNs)) {
+                if (d->predictionComposeFrames < 0) {
+                    KisConfig cfg(true);
+                    d->predictionComposeFrames = cfg.strokePredictionWindowsComposeFrames();
+                }
+                const qint64 displayNs = estimateComposedDisplayNs(
+                    submitNs, vblankNs, periodNs, d->predictionComposeFrames);
+                horizonEstimator->addSample(predictionInputNs, displayNs,
+                                            KisPredictionHorizonEstimator::Kind::Estimated);
+                KisLatencyProbe::mark("dwm_estimate",
+                                      double(displayNs - submitNs) / 1000000.0, 0,
+                                      d->predictionComposeFrames);
+            }
         }
 #endif
     });
@@ -471,6 +520,15 @@ void KisOpenGLCanvas2::paintGL()
 #endif
 
     KisLatencyProbe::mark("paintgl_begin");
+#ifdef Q_OS_WIN
+    // The newest pen input when the drawing of this frame starts is the input
+    // that this frame shows; frameSwapped pairs it with the display time.
+    {
+        const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimator =
+            canvas() ? canvas()->predictionHorizonEstimator() : nullptr;
+        d->predictionInputNs = horizonEstimator ? horizonEstimator->latestInputNs() : -1;
+    }
+#endif
     struct ProbePaintEnd {
         QElapsedTimer timer;
         ProbePaintEnd() { timer.start(); }
