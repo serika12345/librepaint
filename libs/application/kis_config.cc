@@ -32,6 +32,7 @@
 #include "KoColorSpaceConstants.h"
 #include "kis_assert.h"
 #include "kis_config_notifier.h"
+#include "KisL1Switches.h"
 #include "kis_global.h"
 #include "kis_snap_config.h"
 
@@ -2384,11 +2385,17 @@ void KisConfig::setEnableBrushSpeedLogging(bool value) const
 
 bool KisConfig::useStrokePrediction(bool defaultValue) const
 {
-    // The prediction line is an experimental feature: it is off by default
-    // on every platform because a sudden stop shows an overshoot of up to the
-    // movement cap (CHARTER, prediction line, 2026-11-25).
-    if (defaultValue) return false;
-    return m_cfg.readEntry("useStrokePrediction", false);
+    // The prediction line is on by default on every platform, and the user
+    // can turn it off in the settings. This is the user's instruction of
+    // 2026-12-14 (CHARTER, prediction line).
+    if (defaultValue) return true;
+    return m_cfg.readEntry("useStrokePrediction", true);
+}
+
+bool KisConfig::strokePredictionActive() const
+{
+    return KisL1Switches::resolveStrokePrediction(
+        KisL1Switches::strokePredictionSwitch(), useStrokePrediction());
 }
 
 void KisConfig::setUseStrokePrediction(bool value) const

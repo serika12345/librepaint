@@ -334,9 +334,9 @@ public class MainActivity extends QtActivity {
 
     /**
      * Android records into the OS predictor only while stroke prediction is
-     * on. The C++ side resolves LIBREPAINT_STROKE_PREDICTION (unset values
-     * are off, and only 1/true/on/yes turn it on), so Java asks for that
-     * resolved value instead of reading the environment with another rule.
+     * on. The C++ side combines LIBREPAINT_STROKE_PREDICTION with the setting
+     * and returns the result; the environment overrides the setting, and the
+     * setting defaults to on when neither is set.
      */
     private static boolean osPredictionEnabled() {
         return JNIWrappers.strokePredictionEnabled();

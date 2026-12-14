@@ -64,6 +64,12 @@ set(kritaapplication_LIB_SRCS
     $<TARGET_OBJECTS:kritaapplicationsnapconfigobjects>
 )
 
+if(ANDROID)
+    list(APPEND kritaapplication_LIB_SRCS
+        KisAndroidStrokePredictionJni.cpp
+    )
+endif()
+
 kis_add_library(kritaapplication SHARED ${kritaapplication_LIB_SRCS})
 generate_export_header(kritaapplication BASE_NAME kritaapplication)
 

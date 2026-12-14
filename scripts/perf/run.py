@@ -680,7 +680,9 @@ def target_environment(target):
 # Root kritarc keys every target gets unless it sets them. The Windows runner
 # edits the device's own kritarc, so a key left there by an earlier experiment
 # stays in effect: useStrokePrediction=true made the 2026-12-02 Windows runs
-# measure the prediction line, which CHARTER keeps off by default.
+# measure the prediction line. The measurement default keeps the prediction
+# off because the primary metric measures the settled line alone, although
+# the application now has the prediction line on by default.
 DEFAULT_TARGET_KRITARC = {"useStrokePrediction": "false"}
 
 

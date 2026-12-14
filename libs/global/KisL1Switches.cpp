@@ -107,9 +107,16 @@ bool readFramePacingEagerStroke()
 
 }
 
-bool readStrokePrediction()
+StrokePredictionSwitch readStrokePredictionSwitch()
 {
-    return flagValue("LIBREPAINT_STROKE_PREDICTION");
+    const QByteArray value = qgetenv("LIBREPAINT_STROKE_PREDICTION").trimmed().toLower();
+    if (value == "1" || value == "true" || value == "on" || value == "yes") {
+        return StrokePredictionSwitch::On;
+    }
+    if (value == "0" || value == "false" || value == "off" || value == "no") {
+        return StrokePredictionSwitch::Off;
+    }
+    return StrokePredictionSwitch::Unset;
 }
 
 bool readPredictionHorizonFixed()
@@ -277,10 +284,17 @@ bool strokeKeepAlive()
     static const bool value = Detail::readStrokeKeepAlive();
     return value;
 }
-bool strokePrediction()
+StrokePredictionSwitch strokePredictionSwitch()
 {
-    static const bool value = Detail::readStrokePrediction();
+    static const StrokePredictionSwitch value = Detail::readStrokePredictionSwitch();
     return value;
+}
+
+bool resolveStrokePrediction(StrokePredictionSwitch value, bool setting)
+{
+    if (value == StrokePredictionSwitch::On) return true;
+    if (value == StrokePredictionSwitch::Off) return false;
+    return setting;
 }
 
 bool predictionHorizonFixed()
@@ -347,15 +361,6 @@ bool freezeWidgetsInStroke()
 
 #ifdef Q_OS_ANDROID
 #include <jni.h>
-
-// MainActivity asks for the resolved prediction setting instead of reading
-// LIBREPAINT_STROKE_PREDICTION itself, so the OS predictor and the application
-// predictor follow one rule: unset is off and only 1/true/on/yes is on.
-extern "C" JNIEXPORT jboolean JNICALL
-Java_org_krita_android_JNIWrappers_strokePredictionEnabled(JNIEnv *, jclass)
-{
-    return KisL1Switches::strokePrediction() ? JNI_TRUE : JNI_FALSE;
-}
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_krita_android_JNIWrappers_androidUnbufferedInputEnabled(JNIEnv *, jclass)

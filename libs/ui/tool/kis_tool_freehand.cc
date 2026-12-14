@@ -324,7 +324,7 @@ bool KisToolFreehand::evaluatePrediction()
     KisConfig cfg(true);
 
     KisStrokePredictionPolicyInput input;
-    input.settingEnabled = cfg.useStrokePrediction() || KisL1Switches::strokePrediction();
+    input.settingEnabled = cfg.strokePredictionActive();
     input.smoothingType = int(smoothingOptions()->smoothingType());
     input.paintOpId = currentPaintOpPreset()->paintOp().id();
     input.opacity = currentPaintOpPreset()->settings()->paintOpOpacity();

@@ -661,6 +661,9 @@ public:
 
     void setUseStrokePrediction(bool value) const;
     bool useStrokePrediction(bool defaultValue = false) const;
+    /// True when the prediction line runs, with the environment variable
+    /// LIBREPAINT_STROKE_PREDICTION overriding the stored setting.
+    bool strokePredictionActive() const;
 
     /// Hidden setting: prediction horizon in milliseconds. No setter; the
     /// range is clamped by KisStrokePrediction::setSettings().

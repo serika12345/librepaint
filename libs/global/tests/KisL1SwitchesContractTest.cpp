@@ -45,7 +45,8 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
         QCOMPARE(KisL1Switches::brushUpdateRestartOnGo(), true);
         QCOMPARE(KisL1Switches::framePacingEagerStroke(), false);
-        QCOMPARE(KisL1Switches::strokePrediction(), false);
+        QCOMPARE(static_cast<int>(KisL1Switches::strokePredictionSwitch()),
+                 static_cast<int>(KisL1Switches::StrokePredictionSwitch::Unset));
         QCOMPARE(KisL1Switches::predictionHorizonFixed(), false);
         QCOMPARE(KisL1Switches::androidFrameTimeline(), QString());
         QCOMPARE(KisL1Switches::androidLatchGate(), true);
@@ -98,11 +99,41 @@ private Q_SLOTS:
             QCOMPARE(KisL1Switches::Detail::readDisableMoveCompression(), true);
             qputenv("LIBREPAINT_L1_MAXIMIZE_WINDOW", value);
             QCOMPARE(KisL1Switches::Detail::readMaximizeWindow(), true);
-            qputenv("LIBREPAINT_STROKE_PREDICTION", value);
-            QCOMPARE(KisL1Switches::Detail::readStrokePrediction(), true);
         }
-        qputenv("LIBREPAINT_STROKE_PREDICTION", "0");
-        QCOMPARE(KisL1Switches::Detail::readStrokePrediction(), false);
+    }
+
+    void strokePredictionSwitchReadsTheDocumentedForms()
+    {
+        using Switch = KisL1Switches::StrokePredictionSwitch;
+        qunsetenv("LIBREPAINT_STROKE_PREDICTION");
+        QCOMPARE(static_cast<int>(KisL1Switches::Detail::readStrokePredictionSwitch()),
+                 static_cast<int>(Switch::Unset));
+        for (const char *value : {"1", "true", "on", "yes", "  ON  ", "Yes"}) {
+            qputenv("LIBREPAINT_STROKE_PREDICTION", value);
+            QCOMPARE(static_cast<int>(KisL1Switches::Detail::readStrokePredictionSwitch()),
+                     static_cast<int>(Switch::On));
+        }
+        for (const char *value : {"0", "false", "off", "no", " Off "}) {
+            qputenv("LIBREPAINT_STROKE_PREDICTION", value);
+            QCOMPARE(static_cast<int>(KisL1Switches::Detail::readStrokePredictionSwitch()),
+                     static_cast<int>(Switch::Off));
+        }
+        for (const char *value : {"maybe", "", "2", "enabled"}) {
+            qputenv("LIBREPAINT_STROKE_PREDICTION", value);
+            QCOMPARE(static_cast<int>(KisL1Switches::Detail::readStrokePredictionSwitch()),
+                     static_cast<int>(Switch::Unset));
+        }
+        qunsetenv("LIBREPAINT_STROKE_PREDICTION");
+    }
+
+    void resolveStrokePredictionFollowsTheSwitch()
+    {
+        using Switch = KisL1Switches::StrokePredictionSwitch;
+        for (bool setting : {false, true}) {
+            QCOMPARE(KisL1Switches::resolveStrokePrediction(Switch::On, setting), true);
+            QCOMPARE(KisL1Switches::resolveStrokePrediction(Switch::Off, setting), false);
+            QCOMPARE(KisL1Switches::resolveStrokePrediction(Switch::Unset, setting), setting);
+        }
     }
 
     void predictionHorizonTakesOnlyFixed()

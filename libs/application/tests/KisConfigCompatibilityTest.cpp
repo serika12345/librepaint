@@ -227,9 +227,9 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
     /*
      * Consumer: The freehand tool and the settings dialog reading the prediction line settings.
      * Operation: Reads the built-in defaults and saves and reloads each prediction setting.
-     * Observable result: The defaults stay off, 50.0 ms and 24.0 ms, the Kalman predictor stays the
+     * Observable result: The prediction default is on, 50.0 ms and 24.0 ms, the Kalman predictor stays the
      * default, stored values survive a restart, and an unknown predictor reads as Kalman.
-     * Failure impact: The experimental prediction line can switch itself on, or draw with an unintended horizon or anchor.
+     * Failure impact: The prediction line stays on after the user turned it off, or draws with an unintended horizon or anchor.
      */
     KConfigGroup configGroup = KSharedConfig::openConfig()->group(QString());
     ScopedConfigEntry restoreEnabled(configGroup, QStringLiteral("useStrokePrediction"));
@@ -238,8 +238,11 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
     ScopedConfigEntry restorePredictor(configGroup, QStringLiteral("strokePredictionPredictor"));
 
     {
+        configGroup.deleteEntry(QStringLiteral("useStrokePrediction"));
+        configGroup.sync();
         KisConfig config(true);
-        QVERIFY(!config.useStrokePrediction(true));
+        QCOMPARE(config.useStrokePrediction(), true);
+        QCOMPARE(config.useStrokePrediction(true), true);
         QCOMPARE(config.strokePredictionHorizonMs(true), 50.0);
         QCOMPARE(config.strokePredictionAnchorMs(true), 24.0);
         QCOMPARE(config.strokePredictionPredictor(true), QStringLiteral("kalman"));
@@ -250,6 +253,18 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
         config.setUseStrokePrediction(false);
     }
     QCOMPARE(configGroup.readEntry(QStringLiteral("useStrokePrediction"), true), false);
+
+    {
+        KisConfig storedOff(true);
+        QCOMPARE(storedOff.useStrokePrediction(), false);
+    }
+
+    configGroup.deleteEntry(QStringLiteral("useStrokePrediction"));
+    configGroup.sync();
+    {
+        KisConfig cleared(true);
+        QCOMPARE(cleared.useStrokePrediction(), true);
+    }
 
     configGroup.writeEntry(QStringLiteral("useStrokePrediction"), true);
     configGroup.writeEntry(QStringLiteral("strokePredictionHorizonMs"), 12.5);
@@ -275,8 +290,8 @@ void KisConfigCompatibilityTest::strokePredictionDefaultWithoutStoredValue()
     /*
      * Consumer: The freehand tool and the settings dialog on a profile that has no prediction preference yet.
      * Operation: Reads useStrokePrediction with the entry deleted from kritarc.
-     * Observable result: The built-in default is off in every environment.
-     * Failure impact: A platform draws the experimental prediction line without the user turning it on.
+     * Observable result: The built-in default is on in every environment.
+     * Failure impact: A platform draws the prediction line after the user turned it off.
      */
     KConfigGroup configGroup = KSharedConfig::openConfig()->group(QString());
     ScopedConfigEntry restoreEnabled(configGroup, QStringLiteral("useStrokePrediction"));
@@ -284,7 +299,22 @@ void KisConfigCompatibilityTest::strokePredictionDefaultWithoutStoredValue()
     configGroup.sync();
 
     KisConfig config(true);
-    QCOMPARE(config.useStrokePrediction(), false);
+    QCOMPARE(config.useStrokePrediction(), true);
+    QCOMPARE(config.useStrokePrediction(true), true);
+
+    configGroup.writeEntry(QStringLiteral("useStrokePrediction"), false);
+    configGroup.sync();
+    {
+        KisConfig storedOff(true);
+        QCOMPARE(storedOff.useStrokePrediction(), false);
+    }
+
+    configGroup.deleteEntry(QStringLiteral("useStrokePrediction"));
+    configGroup.sync();
+    {
+        KisConfig cleared(true);
+        QCOMPARE(cleared.useStrokePrediction(), true);
+    }
 }
 
 void KisConfigCompatibilityTest::strokePredictionExpiryDefaultsAndClamp()

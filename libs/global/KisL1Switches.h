@@ -86,13 +86,19 @@ KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName);
 /// the measurement settles whether a resting pen needs frames to keep the
 /// display path busy.
 KRITAGLOBAL_EXPORT bool strokeKeepAlive();
-/// Forces the display-only stroke prediction on for the Android integration
-/// check (LIBREPAINT_STROKE_PREDICTION). The check starts a release build
-/// whose settings cannot be edited, so it needs an environment switch.
-/// Removal condition: remove when the check can enable the prediction through
-/// the app setting, or when the prediction is always on and the check no
-/// longer needs the switch.
-KRITAGLOBAL_EXPORT bool strokePrediction();
+/// The display-only stroke prediction switch (LIBREPAINT_STROKE_PREDICTION):
+/// On draws the line, Off keeps it off, Unset follows the setting. The
+/// environment overrides the setting. The setting is on by default on every
+/// platform, so the Android measurement tools toggle the prediction through
+/// the environment while a release build cannot edit the settings.
+/// Removal condition: remove when the measurement tools can toggle the
+/// prediction by writing the setting alone.
+enum class StrokePredictionSwitch { Unset, Off, On };
+KRITAGLOBAL_EXPORT StrokePredictionSwitch strokePredictionSwitch();
+/// Resolve the switch against the setting: On returns true, Off returns
+/// false, and Unset returns setting.
+KRITAGLOBAL_EXPORT bool resolveStrokePrediction(StrokePredictionSwitch value,
+                                                bool setting);
 /// Stroke prediction horizon (LIBREPAINT_PREDICTION_HORIZON=fixed): "fixed"
 /// makes every prediction use the configured fixed horizon and skips the
 /// measured window, so one build compares the measured horizon with the fixed
@@ -188,7 +194,7 @@ KRITAGLOBAL_EXPORT int readCanvasChildWindow();
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName,
                                              int switchValue);
 KRITAGLOBAL_EXPORT bool readStrokeKeepAlive();
-KRITAGLOBAL_EXPORT bool readStrokePrediction();
+KRITAGLOBAL_EXPORT StrokePredictionSwitch readStrokePredictionSwitch();
 KRITAGLOBAL_EXPORT bool readPredictionHorizonFixed();
 KRITAGLOBAL_EXPORT int readAndroidSwapInterval();
 KRITAGLOBAL_EXPORT int readAndroidFrameRate();
