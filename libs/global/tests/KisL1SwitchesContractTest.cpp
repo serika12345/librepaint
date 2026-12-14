@@ -231,11 +231,11 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_CANVAS_CHILD_WINDOW");
     }
 
-    void canvasChildWindowIsTheWaylandAndAndroidDefault()
+    void canvasChildWindowIsTheDefaultOnWaylandAndroidAndWindows()
     {
-        // Linux Wayland and Android use the child window canvas when the
-        // switch is unset; the other platforms keep the QOpenGLWidget canvas.
-        // The switch overrides the default on every platform.
+        // Linux Wayland, Android and Windows use the child window canvas when
+        // the switch is unset; the other platforms keep the QOpenGLWidget
+        // canvas. The switch overrides the default on every platform.
         QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
                      QStringLiteral("wayland"), -1), true);
         QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
@@ -243,13 +243,17 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
                      QStringLiteral("xcb"), -1), false);
         QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
-                     QStringLiteral("windows"), -1), false);
+                     QStringLiteral("windows"), -1), true);
         QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
                      QStringLiteral("wayland"), 0), false);
         QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
                      QStringLiteral("android"), 0), false);
         QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
+                     QStringLiteral("windows"), 0), false);
+        QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
                      QStringLiteral("xcb"), 1), true);
+        QCOMPARE(KisL1Switches::Detail::canvasChildWindowFor(
+                     QStringLiteral("windows"), 1), true);
     }
 
     void brushMinUpdatePeriodAcceptsOneToHundred()

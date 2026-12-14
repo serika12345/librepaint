@@ -185,7 +185,8 @@ bool canvasChildWindowFor(const QString &platformName, int switchValue)
 {
     if (switchValue >= 0) return switchValue == 1;
     return platformName.startsWith(QLatin1String("wayland"))
-        || platformName.startsWith(QLatin1String("android"));
+        || platformName.startsWith(QLatin1String("android"))
+        || platformName.startsWith(QLatin1String("windows"));
 }
 
 bool readFreezeWidgetsInStroke()

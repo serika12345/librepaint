@@ -76,8 +76,9 @@ KRITAGLOBAL_EXPORT bool framePacingEagerStroke();
 /// QOpenGLWidget path is deleted.
 KRITAGLOBAL_EXPORT int canvasChildWindow();
 /// True when the child window canvas is selected on the named platform. The
-/// platform default is the child window canvas on Android and Linux Wayland
-/// and the QOpenGLWidget canvas elsewhere; canvasChildWindow() overrides it.
+/// platform default is the child window canvas on Android, Linux Wayland and
+/// Windows and the QOpenGLWidget canvas elsewhere; canvasChildWindow()
+/// overrides it.
 KRITAGLOBAL_EXPORT bool canvasChildWindowFor(const QString &platformName);
 /// Ink in-app delay: issue a canvas frame every refresh while a stroke is
 /// active even when no update arrived (LIBREPAINT_PACER_STROKE_KEEPALIVE);

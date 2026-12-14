@@ -824,7 +824,7 @@ void KisCanvas2::createOpenGLCanvas()
     KisOpenGLChildWindowCanvas *childCanvas = nullptr;
     // TODO(perf): Remove this switch and the QOpenGLWidget path when the
     // child window canvas is measured on Windows, macOS, iPadOS, Android and
-    // Linux Wayland; it is the default on Android and Linux Wayland.
+    // Linux Wayland; it is the default on Android, Windows and Linux Wayland.
     if (KisL1Switches::canvasChildWindowFor(QGuiApplication::platformName())) {
         childCanvas = new KisOpenGLChildWindowCanvas(this,
                                                      m_d->coordinatesConverter,
