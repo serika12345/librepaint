@@ -122,3 +122,15 @@ bool KisWindowsPointerTimes::take(quint64 eventTimestamp, const QPointF &logical
 
     return true;
 }
+
+bool KisWindowsPointerTimes::performanceCounterNs(quint64 eventTimestampMs, qint64 *ns) const
+{
+    if (!m_haveOffset || m_frequency == 0) return false;
+
+    if (ns) {
+        // addSamples() built the timestamp from floor(qpcMs) + m_offset, so
+        // this returns that whole millisecond of the counter.
+        *ns = (qint64(eventTimestampMs) - m_offset) * 1000000;
+    }
+    return true;
+}

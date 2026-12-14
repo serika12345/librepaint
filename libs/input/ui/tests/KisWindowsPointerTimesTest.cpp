@@ -37,6 +37,9 @@ private Q_SLOTS:
     void ignoresSamplesWithoutAPerformanceCount();
     void keepsTheNewestFiveHundredTwelveSamples();
     void retakesTheOffsetAfterALargeDeviation();
+    void returnsTheCounterTimeOfATimestamp();
+    void returnsTheCounterTimeAfterTheOffsetIsRetaken();
+    void hasNoCounterTimeBeforeASample();
 };
 
 void KisWindowsPointerTimesTest::mapsEachSampleOfOneMessageByPosition()
@@ -158,6 +161,64 @@ void KisWindowsPointerTimesTest::retakesTheOffsetAfterALargeDeviation()
     times.addSamples({sample(5006, 0.0, 0.0, 20005000)});
     QVERIFY(times.take(5006, QPointF(0.0, 0.0), &timestampMs));
     QCOMPARE(timestampMs, quint64(5006));
+}
+
+void KisWindowsPointerTimesTest::returnsTheCounterTimeOfATimestamp()
+{
+    KisWindowsPointerTimes times;
+    // 10 MHz: 123456789 counts are 12345.6789 ms.
+    times.setFrequency(10000000);
+    times.addSamples({sample(7000000, 0.0, 0.0, 123456789)});
+
+    quint64 timestampMs = 0;
+    QVERIFY(times.take(7000000, QPointF(0.0, 0.0), &timestampMs));
+
+    qint64 ns = 0;
+    QVERIFY(times.performanceCounterNs(timestampMs, &ns));
+
+    // One count is 100 ns at 10 MHz. The timestamp kept whole milliseconds
+    // only, so the counter time comes back less than 1 ms early.
+    const qint64 counterNs = 123456789LL * 100;
+    QVERIFY2(ns <= counterNs, "the timestamp rounds the counter time up");
+    QVERIFY2(counterNs - ns < 1000000, "the difference reaches 1 ms");
+}
+
+void KisWindowsPointerTimesTest::returnsTheCounterTimeAfterTheOffsetIsRetaken()
+{
+    KisWindowsPointerTimes times;
+    // 1 kHz: 10000000 counts are 10 s.
+    times.setFrequency(1000);
+    times.addSamples({sample(5000, 0.0, 0.0, 10000000)});
+
+    quint64 timestampMs = 0;
+    QVERIFY(times.take(5000, QPointF(0.0, 0.0), &timestampMs));
+
+    // The counter jumps 10 s while msg.time advances 1 ms, so the offset is
+    // taken again for this sample.
+    times.addSamples({sample(5001, 0.0, 0.0, 20000000)});
+    QVERIFY(times.take(5001, QPointF(0.0, 0.0), &timestampMs));
+
+    qint64 ns = 0;
+    // One count is 1 ms at 1 kHz.
+    const qint64 counterNs = 20000000LL * 1000000;
+    QVERIFY(times.performanceCounterNs(timestampMs, &ns));
+    QVERIFY2(ns <= counterNs, "the timestamp rounds the counter time up");
+    QVERIFY2(counterNs - ns < 1000000, "the difference reaches 1 ms");
+}
+
+void KisWindowsPointerTimesTest::hasNoCounterTimeBeforeASample()
+{
+    KisWindowsPointerTimes times;
+    times.setFrequency(10000000);
+
+    qint64 ns = 123;
+    QVERIFY(!times.performanceCounterNs(1000, &ns));
+    QCOMPARE(ns, qint64(123));
+
+    // A sample without a frequency names no offset either.
+    times.setFrequency(0);
+    times.addSamples({sample(1000, 0.0, 0.0, 10000000)});
+    QVERIFY(!times.performanceCounterNs(1000, &ns));
 }
 
 QTEST_GUILESS_MAIN(KisWindowsPointerTimesTest)
