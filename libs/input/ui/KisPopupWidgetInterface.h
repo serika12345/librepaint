@@ -22,7 +22,12 @@
  */
 class KRITAINPUTUI_EXPORT KisPopupWidgetInterface {
 public:
-    virtual ~KisPopupWidgetInterface() {}
+    // Defined in KisPopupWidgetInterface.cpp. The out-of-line destructor is the
+    // key function, so the type info lives only in kritainputui. With an inline
+    // destructor every library that implements the interface emitted its own
+    // weak copy, and on Android the dynamic_cast to QObject in
+    // KisInputManager::registerPopupWidget returned null across libraries.
+    virtual ~KisPopupWidgetInterface();
 
     /**
      * @brief Called when and where you want a widget to popup.

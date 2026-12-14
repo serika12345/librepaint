@@ -58,6 +58,7 @@ set_target_properties(kritainputuiextendedmodifiersmapperobjects
 set(kritainputui_LIB_SRCS
     KisInputProfileMigrator.cpp
     KisPopupWidgetAction.cpp
+    KisPopupWidgetInterface.cpp
     KisWindowsPointerEventFilter.cpp
     KisWindowsPointerTimes.cpp
     kis_abstract_input_action.cpp
