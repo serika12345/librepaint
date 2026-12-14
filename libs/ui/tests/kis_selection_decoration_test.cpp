@@ -12,6 +12,9 @@
 #include "kis_processing_applicator.h"
 #include "commands/kis_deselect_global_selection_command.h"
 #include "commands/kis_set_global_selection_command.h"
+#include "canvas/kis_selection_decoration.h"
+#include "kis_coordinates_converter.h"
+#include <QPainterPath>
 
 void KisSelectionDecorationTest::testConcurrentSelectionFetches()
 {
@@ -36,6 +39,25 @@ void KisSelectionDecorationTest::testConcurrentSelectionFetches()
     }
 
     image->waitForDone();
+}
+
+void KisSelectionDecorationTest::testAnimationRequestsOnlyTheSelectionOutline()
+{
+    KisCoordinatesConverter converter;
+    converter.setImageResolution(2.0, 2.0);
+
+    QPainterPath outline;
+    outline.addRect(QRectF(100.0, 200.0, 300.0, 150.0));
+
+    const QRectF documentRect =
+        KisSelectionDecoration::animationUpdateDocumentRect(outline, &converter);
+
+    QCOMPARE(documentRect, converter.imageToDocument(outline.boundingRect()));
+    QCOMPARE(documentRect, QRectF(50.0, 100.0, 150.0, 75.0));
+
+    QPainterPath empty;
+    QVERIFY(KisSelectionDecoration::animationUpdateDocumentRect(empty, &converter).isEmpty());
+    QVERIFY(KisSelectionDecoration::animationUpdateDocumentRect(outline, nullptr).isEmpty());
 }
 
 SIMPLE_TEST_MAIN(KisSelectionDecorationTest)
