@@ -259,6 +259,9 @@ class QCoreApplication;
 namespace KisLatencyProbe
 {
 KRITAGLOBAL_EXPORT bool enabled();
+/// Returns the nanosecond time of the clock that mark() stamps, so a record
+/// that keeps the same kind of time can be compared with the marks.
+KRITAGLOBAL_EXPORT qint64 monotonicNowNanos();
 /// Records @p event, which must be a string literal or otherwise outlive the process.
 KRITAGLOBAL_EXPORT void mark(const char *event, double x = 0.0, double y = 0.0, qint64 extra = 0);
 /// Records @p event at the current time shifted by @p offsetNanos, which places
