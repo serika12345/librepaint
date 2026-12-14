@@ -254,10 +254,12 @@ bool compareRegion(const QImage &expected,
                    QPoint *mismatch = nullptr)
 {
     QPoint localMismatch;
-    // The pencil presets give one pixel at the start of the predicted interval
-    // an opacity up to 30 levels above the confirmed line. The cause is not
-    // investigated yet. Remove this tolerance when the start-of-interval
-    // difference is fixed.
+    // The pencil presets differ from the confirmed line by up to 48 alpha
+    // levels in direct painting and 15 in indirect painting; RGB is equal.
+    // The confirmed line carries the KisBrushOp dab state of its first
+    // interval and the prediction starts a fresh KisBrushOp; a confirmed line
+    // painted by a fresh KisPainter matches with no difference. The tolerance
+    // equals the measured maximum. See docs/perf/DECISIONS.md, 2026-12-14.
     const bool equal = TestUtil::compareQImages(localMismatch, expected, actual, 0, 48, 4);
     if (!equal) {
         QDir().mkpath(QStringLiteral(FILES_OUTPUT_DIR));
