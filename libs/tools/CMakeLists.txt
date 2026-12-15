@@ -32,6 +32,7 @@ add_library(kritatoolsstrokepredictionobjects OBJECT
     KisStrokePrediction.cpp
     KisStrokePredictionCap.cpp
     KisStrokeSampleHistory.cpp
+    KisTfliteMiniModel.cpp
 )
 target_compile_definitions(kritatoolsstrokepredictionobjects PRIVATE kritatools_EXPORTS)
 target_include_directories(kritatoolsstrokepredictionobjects
