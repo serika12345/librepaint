@@ -29,47 +29,29 @@ qreal historyKeepMs(const KisStrokePredictionSettings &settings)
     return std::max(settings.velocityWindowMs, settings.decelLongWindowMs);
 }
 
-/// Feed the same samples to the history and to KisStrokePrediction, and
-/// compare the anchor polyline with the part of the prediction line from its
-/// anchor to the latest real point.
-bool anchorsMatch(const QString &caseName, const QVector<Sample> &samples,
-                  const KisStrokePredictionSettings &settings, QString *error)
+/// Feed the samples to the history and compare the anchor polyline with the
+/// positions the anchor rule expects.
+bool anchorMatches(const QString &caseName, const QVector<Sample> &samples,
+                   const KisStrokePredictionSettings &settings,
+                   const QVector<QPointF> &expected, QString *error)
 {
     KisStrokeSampleHistory history(historyKeepMs(settings), settings.anchorMs, settings.gapResetMs);
 
-    KisStrokePrediction reference;
-    reference.setSettings(settings);
+    for (const Sample &sample : samples) {
+        history.add(sample.position, sample.timeMs, sample.pressure);
+    }
 
-    for (int i = 0; i < samples.size(); ++i) {
-        const Sample &sample = samples.at(i);
-
-        const bool dropped = history.add(sample.position, sample.timeMs, sample.pressure);
-        const bool referenceDropped = reference.addSample(sample.position, sample.timeMs,
-                                                          sample.pressure);
-        if (dropped != referenceDropped) {
-            *error = QStringLiteral("%1: sample %2: dropped is %3, the reference gives %4")
-                         .arg(caseName).arg(i).arg(dropped).arg(referenceDropped);
+    const QVector<QPointF> actual = history.anchorPolyline();
+    if (actual.size() != expected.size()) {
+        *error = QStringLiteral("%1: the anchor has %2 points, the contract is %3")
+                     .arg(caseName).arg(actual.size()).arg(expected.size());
+        return false;
+    }
+    for (int point = 0; point < expected.size(); ++point) {
+        if (std::abs(actual.at(point).x() - expected.at(point).x()) > Tolerance
+            || std::abs(actual.at(point).y() - expected.at(point).y()) > Tolerance) {
+            *error = QStringLiteral("%1: point %2 differs").arg(caseName).arg(point);
             return false;
-        }
-
-        const KisStrokePredictionResult result = reference.predict();
-        if (!result.valid) continue;
-
-        const QVector<QPointF> actual = history.anchorPolyline();
-        const QVector<QPointF> expected = result.polyline.mid(0, result.latestIndex + 1);
-
-        if (actual.size() != expected.size()) {
-            *error = QStringLiteral("%1: sample %2: the anchor has %3 points, the reference gives %4")
-                         .arg(caseName).arg(i).arg(actual.size()).arg(expected.size());
-            return false;
-        }
-        for (int point = 0; point < expected.size(); ++point) {
-            if (std::abs(actual.at(point).x() - expected.at(point).x()) > Tolerance
-                || std::abs(actual.at(point).y() - expected.at(point).y()) > Tolerance) {
-                *error = QStringLiteral("%1: sample %2: point %3 differs")
-                             .arg(caseName).arg(i).arg(point);
-                return false;
-            }
         }
     }
 
@@ -85,6 +67,15 @@ QVector<Sample> constantSpeed(qreal speed, qreal intervalMs, int count)
     }
     return samples;
 }
+
+QVector<QPointF> linePositions(qreal firstX, qreal lastX, qreal step)
+{
+    QVector<QPointF> positions;
+    for (qreal x = firstX; x <= lastX + 1e-9; x += step) {
+        positions.append(QPointF(x, 0.0));
+    }
+    return positions;
+}
 } // namespace
 
 class KisStrokeSampleHistoryContractTest : public QObject
@@ -92,10 +83,10 @@ class KisStrokeSampleHistoryContractTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void anchorMatchesThePredictionForConstantSpeed();
-    void anchorMatchesThePredictionWithAShortAnchor();
-    void anchorMatchesThePredictionAfterATrim();
-    void anchorMatchesThePredictionAfterAGap();
+    void anchorKeepsTheSamplesWithinTheAnchorWindow();
+    void anchorWithAShortWindowKeepsFewerSamples();
+    void anchorStartsAfterATrim();
+    void anchorRestartsAfterAGap();
     void sameTimeReplacesThePreviousSample();
     void aGapRestartsTheHistory();
     void aTimeGoingBackwardsRestartsTheHistory();
@@ -103,36 +94,38 @@ private Q_SLOTS:
     void thePointCountIsCappedAt64();
 };
 
-void KisStrokeSampleHistoryContractTest::anchorMatchesThePredictionForConstantSpeed()
+void KisStrokeSampleHistoryContractTest::anchorKeepsTheSamplesWithinTheAnchorWindow()
 {
     const QVector<Sample> samples = constantSpeed(2.0, 4.0, 12);
 
     QString error;
-    QVERIFY2(anchorsMatch(QStringLiteral("constant speed"), samples,
-                          KisStrokePredictionSettings(), &error),
+    QVERIFY2(anchorMatches(QStringLiteral("constant speed"), samples,
+                           KisStrokePredictionSettings(),
+                           linePositions(40.0, 88.0, 8.0), &error),
              qPrintable(error));
 }
 
-void KisStrokeSampleHistoryContractTest::anchorMatchesThePredictionWithAShortAnchor()
+void KisStrokeSampleHistoryContractTest::anchorWithAShortWindowKeepsFewerSamples()
 {
     KisStrokePredictionSettings settings;
     settings.anchorMs = 10.0;
 
     QString error;
-    QVERIFY2(anchorsMatch(QStringLiteral("short anchor"), constantSpeed(2.0, 4.0, 12),
-                          settings, &error),
+    QVERIFY2(anchorMatches(QStringLiteral("short anchor"), constantSpeed(2.0, 4.0, 12),
+                           settings, linePositions(72.0, 88.0, 8.0), &error),
              qPrintable(error));
 }
 
-void KisStrokeSampleHistoryContractTest::anchorMatchesThePredictionAfterATrim()
+void KisStrokeSampleHistoryContractTest::anchorStartsAfterATrim()
 {
     QString error;
-    QVERIFY2(anchorsMatch(QStringLiteral("trim"), constantSpeed(1.0, 4.0, 40),
-                          KisStrokePredictionSettings(), &error),
+    QVERIFY2(anchorMatches(QStringLiteral("trim"), constantSpeed(1.0, 4.0, 40),
+                           KisStrokePredictionSettings(),
+                           linePositions(132.0, 156.0, 4.0), &error),
              qPrintable(error));
 }
 
-void KisStrokeSampleHistoryContractTest::anchorMatchesThePredictionAfterAGap()
+void KisStrokeSampleHistoryContractTest::anchorRestartsAfterAGap()
 {
     QVector<Sample> samples = constantSpeed(2.0, 4.0, 5);
     samples.append({QPointF(10.0, 0.0), 60.0, 1.0});
@@ -140,8 +133,9 @@ void KisStrokeSampleHistoryContractTest::anchorMatchesThePredictionAfterAGap()
     samples.append({QPointF(30.0, 0.0), 68.0, 1.0});
 
     QString error;
-    QVERIFY2(anchorsMatch(QStringLiteral("gap"), samples,
-                          KisStrokePredictionSettings(), &error),
+    QVERIFY2(anchorMatches(QStringLiteral("gap"), samples,
+                           KisStrokePredictionSettings(),
+                           linePositions(10.0, 30.0, 10.0), &error),
              qPrintable(error));
 }
 

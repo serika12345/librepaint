@@ -78,28 +78,11 @@ target_compile_definitions(KisSpeedSmootherContractTest PRIVATE kritatools_EXPOR
 kis_add_test(
     KisStrokePredictionContractTest.cpp
     LINK_LIBRARIES
-        kritatoolsstrokepredictionobjects
         kritatoolsstrokepredictionhorizonobjects
         kritaglobalpredictionhorizonobjects
         Qt${QT_MAJOR_VERSION}::Test
 )
 target_compile_definitions(KisStrokePredictionContractTest PRIVATE kritatools_EXPORTS)
-
-kis_add_test(
-    KisLinearStrokePredictorContractTest.cpp
-    LINK_LIBRARIES
-        kritatoolsstrokepredictionobjects
-        Qt${QT_MAJOR_VERSION}::Test
-)
-target_compile_definitions(KisLinearStrokePredictorContractTest PRIVATE kritatools_EXPORTS)
-
-kis_add_test(
-    KisKalmanStrokePredictorContractTest.cpp
-    LINK_LIBRARIES
-        kritatoolsstrokepredictionobjects
-        Qt${QT_MAJOR_VERSION}::Test
-)
-target_compile_definitions(KisKalmanStrokePredictorContractTest PRIVATE kritatools_EXPORTS)
 
 kis_add_test(
     KisTfliteMiniModelContractTest.cpp

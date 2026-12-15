@@ -68,6 +68,7 @@ private Q_SLOTS:
     void displayFormatNamesRoundTrip();
     void strokePredictionDefaultsAndRoundTrip();
     void strokePredictionDefaultWithoutStoredValue();
+    void strokePredictionPredictorStoredValuesReadAsAospModel();
     void strokePredictionExpiryDefaultsAndClamp();
 };
 
@@ -227,13 +228,12 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
     /*
      * Consumer: The freehand tool and the settings dialog reading the prediction line settings.
      * Operation: Reads the built-in defaults and saves and reloads each prediction setting.
-     * Observable result: The prediction default is on, 50.0 ms and 24.0 ms, the AOSP model predictor is
-     * the default, stored values survive a restart, and an unknown predictor reads as the AOSP model predictor.
+     * Observable result: The prediction default is on and 24.0 ms, the AOSP model predictor is
+     * the default, stored values survive a restart, and every stored predictor name reads as the AOSP model predictor.
      * Failure impact: The prediction line stays on after the user turned it off, or draws with an unintended horizon or anchor.
      */
     KConfigGroup configGroup = KSharedConfig::openConfig()->group(QString());
     ScopedConfigEntry restoreEnabled(configGroup, QStringLiteral("useStrokePrediction"));
-    ScopedConfigEntry restoreHorizon(configGroup, QStringLiteral("strokePredictionHorizonMs"));
     ScopedConfigEntry restoreAnchor(configGroup, QStringLiteral("strokePredictionAnchorMs"));
     ScopedConfigEntry restorePredictor(configGroup, QStringLiteral("strokePredictionPredictor"));
 
@@ -243,7 +243,6 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
         KisConfig config(true);
         QCOMPARE(config.useStrokePrediction(), true);
         QCOMPARE(config.useStrokePrediction(true), true);
-        QCOMPARE(config.strokePredictionHorizonMs(true), 50.0);
         QCOMPARE(config.strokePredictionAnchorMs(true), 24.0);
         QCOMPARE(config.strokePredictionPredictor(true), QStringLiteral("aosp-model"));
     }
@@ -267,16 +266,14 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
     }
 
     configGroup.writeEntry(QStringLiteral("useStrokePrediction"), true);
-    configGroup.writeEntry(QStringLiteral("strokePredictionHorizonMs"), 12.5);
     configGroup.writeEntry(QStringLiteral("strokePredictionAnchorMs"), 30.0);
     configGroup.writeEntry(QStringLiteral("strokePredictionPredictor"), QStringLiteral("kalman-jerk"));
     configGroup.sync();
 
     KisConfig config(true);
     QCOMPARE(config.useStrokePrediction(), true);
-    QCOMPARE(config.strokePredictionHorizonMs(), 12.5);
     QCOMPARE(config.strokePredictionAnchorMs(), 30.0);
-    QCOMPARE(config.strokePredictionPredictor(), QStringLiteral("kalman-jerk"));
+    QCOMPARE(config.strokePredictionPredictor(), QStringLiteral("aosp-model"));
 
     configGroup.writeEntry(QStringLiteral("strokePredictionPredictor"), QStringLiteral("aosp-model"));
     configGroup.sync();
@@ -289,6 +286,29 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
 
     KisConfig unknownPredictor(true);
     QCOMPARE(unknownPredictor.strokePredictionPredictor(), QStringLiteral("aosp-model"));
+}
+
+void KisConfigCompatibilityTest::strokePredictionPredictorStoredValuesReadAsAospModel()
+{
+    /*
+     * Consumer: The freehand tool reading the predictor choice saved by earlier versions.
+     * Operation: Reads strokePredictionPredictor after storing each old predictor name and an unknown value.
+     * Observable result: Every stored value reads as the AOSP model predictor.
+     * Failure impact: A profile with an old predictor name would select a removed predictor.
+     */
+    KConfigGroup configGroup = KSharedConfig::openConfig()->group(QString());
+    ScopedConfigEntry restorePredictor(configGroup, QStringLiteral("strokePredictionPredictor"));
+
+    for (const QString &stored : {QStringLiteral("kalman"),
+                                  QStringLiteral("kalman-jerk"),
+                                  QStringLiteral("linear"),
+                                  QStringLiteral("unsupported")}) {
+        configGroup.writeEntry(QStringLiteral("strokePredictionPredictor"), stored);
+        configGroup.sync();
+        KisConfig config(true);
+        QCOMPARE(config.strokePredictionPredictor(), QStringLiteral("aosp-model"));
+        QCOMPARE(config.strokePredictionPredictor(true), QStringLiteral("aosp-model"));
+    }
 }
 
 void KisConfigCompatibilityTest::strokePredictionDefaultWithoutStoredValue()

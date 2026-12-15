@@ -25,7 +25,6 @@ private Q_SLOTS:
         qunsetenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO");
         qunsetenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE");
         qunsetenv("LIBREPAINT_STROKE_PREDICTION");
-        qunsetenv("LIBREPAINT_PREDICTION_HORIZON");
         qunsetenv("LIBREPAINT_ANDROID_SWAP_INTERVAL");
         qunsetenv("LIBREPAINT_ANDROID_FRAME_RATE");
         qunsetenv("LIBREPAINT_ANDROID_FRAME_TIMELINE");
@@ -47,7 +46,6 @@ private Q_SLOTS:
         QCOMPARE(KisL1Switches::framePacingEagerStroke(), false);
         QCOMPARE(static_cast<int>(KisL1Switches::strokePredictionSwitch()),
                  static_cast<int>(KisL1Switches::StrokePredictionSwitch::Unset));
-        QCOMPARE(KisL1Switches::predictionHorizonFixed(), false);
         QCOMPARE(KisL1Switches::androidFrameTimeline(), QString());
         QCOMPARE(KisL1Switches::androidLatchGate(), true);
         QCOMPARE(KisL1Switches::androidFrontBufferProbe(), false);
@@ -71,13 +69,11 @@ private Q_SLOTS:
         qputenv("LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION", "1");
         qputenv("LIBREPAINT_L1_OPENGL_RENDERER", "desktop");
         qputenv("LIBREPAINT_ANDROID_FRAME_TIMELINE", "earliest");
-        qputenv("LIBREPAINT_PREDICTION_HORIZON", "fixed");
 
         QCOMPARE(KisL1Switches::swapInterval(), -1);
         QCOMPARE(KisL1Switches::disableMoveCompression(), false);
         QCOMPARE(KisL1Switches::openGLRenderer(), QString());
         QCOMPARE(KisL1Switches::androidFrameTimeline(), QString());
-        QCOMPARE(KisL1Switches::predictionHorizonFixed(), false);
     }
 
     void swapIntervalAcceptsZeroAndOne()
@@ -134,19 +130,6 @@ private Q_SLOTS:
             QCOMPARE(KisL1Switches::resolveStrokePrediction(Switch::Off, setting), false);
             QCOMPARE(KisL1Switches::resolveStrokePrediction(Switch::Unset, setting), setting);
         }
-    }
-
-    void predictionHorizonTakesOnlyFixed()
-    {
-        QCOMPARE(KisL1Switches::Detail::readPredictionHorizonFixed(), false);
-        for (const char *value : {"fixed", "FIXED", " fixed "}) {
-            qputenv("LIBREPAINT_PREDICTION_HORIZON", value);
-            QCOMPARE(KisL1Switches::Detail::readPredictionHorizonFixed(), true);
-        }
-        qputenv("LIBREPAINT_PREDICTION_HORIZON", "measured");
-        QCOMPARE(KisL1Switches::Detail::readPredictionHorizonFixed(), false);
-        qputenv("LIBREPAINT_PREDICTION_HORIZON", "1");
-        QCOMPARE(KisL1Switches::Detail::readPredictionHorizonFixed(), false);
     }
 
     void androidExperimentValuesAcceptTheirDocumentedRanges()

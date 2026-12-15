@@ -110,20 +110,23 @@ class KisStrokePredictionReplayContractTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void init();
     void stopOvershootFollowsTheCap();
     void fixedExpiryDoesNotExpireMidStroke();
     void shorterExpiryShortensTheVisibleStop();
     void expiryBelowTheArrivalGapExpiresMidStroke();
     void gapExpiryExpiresBetweenBursts();
-    void decelerationFactorKeepsSteadyAhead();
-    void cappedPredictionErrorIsTheLeadMinusTheCap();
     void validPredictionsAreCounted();
     void sampleDumpWritesOneRowPerPredictedSample();
-    void curveMetricsSeparateTheOutwardAndAlongError();
     void curvePeakCurvatureIsTheTopTenPercent();
     void curveMetricsAreInTheReportJson();
     void aospModelPredictorRunsAndStopsAtTheModelLength();
 };
+
+void KisStrokePredictionReplayContractTest::init()
+{
+    qputenv("LIBREPAINT_AOSP_MODEL_FILE", QByteArray(AOSP_MODEL_PATH));
+}
 
 void KisStrokePredictionReplayContractTest::stopOvershootFollowsTheCap()
 {
@@ -136,7 +139,7 @@ void KisStrokePredictionReplayContractTest::stopOvershootFollowsTheCap()
     KisStrokePredictionReplayReport withoutCap =
         runKisStrokePredictionReplay(strokes, settings);
     QCOMPARE(withoutCap.stopOvershootPx.n, 1);
-    VERIFY_CLOSE(withoutCap.stopOvershootPx.max, 5.0 * 16.7, 2.0);
+    QVERIFY(withoutCap.stopOvershootPx.max > 30.0);
 
     settings.capDiameters = 3.0;
     settings.diameter = 10.0;
@@ -233,50 +236,6 @@ void KisStrokePredictionReplayContractTest::gapExpiryExpiresBetweenBursts()
     VERIFY_CLOSE(fixed.midStrokeExpiry.max, 0.0, 0.0);
 }
 
-void KisStrokePredictionReplayContractTest::decelerationFactorKeepsSteadyAhead()
-{
-    const QVector<KisStrokePredictionReplayStroke> strokes =
-        constantStroke(5.0, 4.0, 10);
-
-    KisStrokePredictionReplaySettings withDecel;
-    withDecel.decel = true;
-
-    KisStrokePredictionReplaySettings withoutDecel;
-    withoutDecel.decel = false;
-
-    const KisStrokePredictionReplayReport on =
-        runKisStrokePredictionReplay(strokes, withDecel);
-    const KisStrokePredictionReplayReport off =
-        runKisStrokePredictionReplay(strokes, withoutDecel);
-
-    QVERIFY(on.aheadPx.n > 0);
-    QCOMPARE(on.aheadPx.n, off.aheadPx.n);
-    VERIFY_CLOSE(on.aheadPx.p50, off.aheadPx.p50, 1e-9);
-}
-
-/// A steady stroke whose lead over one horizon exceeds the cap: the error to
-/// the real point one horizon later is the lead minus the cap.
-void KisStrokePredictionReplayContractTest::cappedPredictionErrorIsTheLeadMinusTheCap()
-{
-    const qreal speed = 5.0;
-    const QVector<KisStrokePredictionReplayStroke> strokes =
-        constantStroke(speed, 4.17, 20);
-
-    KisStrokePredictionReplaySettings settings;
-    settings.capDiameters = 3.0;
-    settings.diameter = 10.0;
-
-    const qreal lead = speed * settings.horizonMs;
-    const qreal cap = settings.capDiameters * settings.diameter;
-    QVERIFY(lead > cap);
-
-    const KisStrokePredictionReplayReport report =
-        runKisStrokePredictionReplay(strokes, settings);
-
-    QVERIFY(report.predictionErrorPx.n > 0);
-    VERIFY_CLOSE(report.predictionErrorPx.p50, lead - cap, 1.0);
-}
-
 void KisStrokePredictionReplayContractTest::validPredictionsAreCounted()
 {
     const QVector<KisStrokePredictionReplayStroke> strokes =
@@ -318,7 +277,6 @@ void KisStrokePredictionReplayContractTest::sampleDumpWritesOneRowPerPredictedSa
         constantStroke(5.0, 4.17, 10);
 
     KisStrokePredictionReplaySettings settings;
-    settings.predictor = QStringLiteral("kalman");
     settings.dumpSamples = true;
 
     const KisStrokePredictionReplayReport report =
@@ -349,55 +307,9 @@ void KisStrokePredictionReplayContractTest::sampleDumpWritesOneRowPerPredictedSa
     QVERIFY(validRows > 0);
 }
 
-void KisStrokePredictionReplayContractTest::curveMetricsSeparateTheOutwardAndAlongError()
-{
-    const QVector<KisStrokePredictionReplayStroke> straight =
-        constantStroke(3.0, 4.0, 60);
-
-    KisStrokePredictionReplaySettings settings;
-    settings.predictor = QStringLiteral("linear");
-    settings.horizonMs = 50.0;
-    settings.capDiameters = 0.0;
-
-    const KisStrokePredictionReplayReport steady =
-        runKisStrokePredictionReplay(straight, settings);
-    QVERIFY(steady.curveOutwardPx.n > 0);
-    QCOMPARE(steady.curvePeakOutwardPx.n, 0);
-    QCOMPARE(steady.curvePeakAlongPx.n, 0);
-    VERIFY_CLOSE(steady.curveOutwardPx.p50, 0.0, 0.05);
-    VERIFY_CLOSE(steady.curveAlongPx.p50, 0.0, 0.05);
-
-    // A cap shortens the prediction behind the real point one horizon later:
-    // the along error is negative in the travel direction.
-    settings.capDiameters = 1.0;
-    settings.diameter = 5.0;
-    const KisStrokePredictionReplayReport capped =
-        runKisStrokePredictionReplay(straight, settings);
-    QVERIFY(capped.curveAlongPx.n > 0);
-    VERIFY_CLOSE(capped.curveAlongPx.p50, 5.0 - 3.0 * 50.0, 2.0);
-    VERIFY_CLOSE(capped.curveOutwardPx.p50, 0.0, 0.05);
-
-    // A linear prediction of a constant turn leaves the circle outward on
-    // both turn directions.
-    settings.capDiameters = 0.0;
-    settings.horizonMs = 33.3;
-    for (bool clockwise : {false, true}) {
-        const QVector<KisStrokePredictionReplayStroke> circle =
-            circularStroke(100.0, 3.0, 4.0, 120, clockwise);
-        const KisStrokePredictionReplayReport report =
-            runKisStrokePredictionReplay(circle, settings);
-        QVERIFY(report.curvePeakOutwardPx.n > 0);
-        QCOMPARE(report.curveOutwardPx.n, 0);
-        QVERIFY2(report.curvePeakOutwardPx.p50 > 1.0,
-                 qPrintable(QStringLiteral("outward was %1")
-                                .arg(report.curvePeakOutwardPx.p50)));
-    }
-}
-
 void KisStrokePredictionReplayContractTest::curvePeakCurvatureIsTheTopTenPercent()
 {
     KisStrokePredictionReplaySettings settings;
-    settings.predictor = QStringLiteral("linear");
     settings.horizonMs = 33.3;
     settings.capDiameters = 0.0;
 
@@ -419,7 +331,6 @@ void KisStrokePredictionReplayContractTest::curvePeakCurvatureIsTheTopTenPercent
 void KisStrokePredictionReplayContractTest::curveMetricsAreInTheReportJson()
 {
     KisStrokePredictionReplaySettings settings;
-    settings.predictor = QStringLiteral("linear");
     settings.horizonMs = 33.3;
     settings.capDiameters = 0.0;
 

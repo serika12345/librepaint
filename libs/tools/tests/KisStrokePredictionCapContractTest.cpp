@@ -70,13 +70,6 @@ KisStrokePredictionResult documentLine()
 constexpr qreal MapTolerance = 1e-6;
 constexpr qreal PixelScale = 300.0 / 72.0;
 
-void addFastStroke(KisStrokePrediction &predictor)
-{
-    for (int i = 0; i < 8; ++i) {
-        const qreal time = 4.0 * i;
-        predictor.addSample(QPointF(4.0 * time, 0.0), time, 1.0);
-    }
-}
 } // namespace
 
 class KisStrokePredictionCapContractTest : public QObject
@@ -84,7 +77,7 @@ class KisStrokePredictionCapContractTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void singlePredictionMatchesTheOldCap();
+    void singlePredictionIsCutAtTheCap();
     void threePredictionsAreCutAtTheCap();
     void aCapAtOrBelowZeroChangesNothing();
     void anInvalidResultChangesNothing();
@@ -93,30 +86,18 @@ private Q_SLOTS:
     void mapToPixelsBeforeTheCapCutsTheMappedMove();
 };
 
-void KisStrokePredictionCapContractTest::singlePredictionMatchesTheOldCap()
+void KisStrokePredictionCapContractTest::singlePredictionIsCutAtTheCap()
 {
-    KisStrokePredictionSettings settings;
-    settings.maxMovePx = 30.0;
+    KisStrokePredictionResult result = documentLine();
 
-    KisStrokePrediction capped;
-    capped.setSettings(settings);
-    addFastStroke(capped);
+    KisStrokePredictionCap::apply(result, 5.0);
 
-    const KisStrokePredictionResult expected = capped.predict();
-    QVERIFY(expected.valid);
-    verifyClose(expected.moveLength, 30.0);
-
-    settings.maxMovePx = 0.0;
-    KisStrokePrediction uncapped;
-    uncapped.setSettings(settings);
-    addFastStroke(uncapped);
-
-    KisStrokePredictionResult actual = uncapped.predict();
-    QVERIFY(actual.valid);
-    verifyClose(actual.moveLength, 4.0 * 16.7);
-    KisStrokePredictionCap::apply(actual, 30.0);
-
-    verifySame(actual, expected);
+    QVERIFY(result.valid);
+    QCOMPARE(result.latestIndex, 1);
+    QCOMPARE(result.polyline.size(), 3);
+    verifyClose(result.polyline.at(1).x(), 10.0);
+    verifyClose(result.polyline.at(2).x(), 15.0);
+    verifyClose(result.moveLength, 5.0);
 }
 
 void KisStrokePredictionCapContractTest::threePredictionsAreCutAtTheCap()
