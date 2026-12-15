@@ -227,8 +227,8 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
     /*
      * Consumer: The freehand tool and the settings dialog reading the prediction line settings.
      * Operation: Reads the built-in defaults and saves and reloads each prediction setting.
-     * Observable result: The prediction default is on, 50.0 ms and 24.0 ms, the Kalman predictor stays the
-     * default, stored values survive a restart, and an unknown predictor reads as Kalman.
+     * Observable result: The prediction default is on, 50.0 ms and 24.0 ms, the AOSP model predictor is
+     * the default, stored values survive a restart, and an unknown predictor reads as the AOSP model predictor.
      * Failure impact: The prediction line stays on after the user turned it off, or draws with an unintended horizon or anchor.
      */
     KConfigGroup configGroup = KSharedConfig::openConfig()->group(QString());
@@ -245,7 +245,7 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
         QCOMPARE(config.useStrokePrediction(true), true);
         QCOMPARE(config.strokePredictionHorizonMs(true), 50.0);
         QCOMPARE(config.strokePredictionAnchorMs(true), 24.0);
-        QCOMPARE(config.strokePredictionPredictor(true), QStringLiteral("kalman"));
+        QCOMPARE(config.strokePredictionPredictor(true), QStringLiteral("aosp-model"));
     }
 
     {
@@ -278,11 +278,17 @@ void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()
     QCOMPARE(config.strokePredictionAnchorMs(), 30.0);
     QCOMPARE(config.strokePredictionPredictor(), QStringLiteral("kalman-jerk"));
 
+    configGroup.writeEntry(QStringLiteral("strokePredictionPredictor"), QStringLiteral("aosp-model"));
+    configGroup.sync();
+
+    KisConfig aospPredictor(true);
+    QCOMPARE(aospPredictor.strokePredictionPredictor(), QStringLiteral("aosp-model"));
+
     configGroup.writeEntry(QStringLiteral("strokePredictionPredictor"), QStringLiteral("unsupported"));
     configGroup.sync();
 
     KisConfig unknownPredictor(true);
-    QCOMPARE(unknownPredictor.strokePredictionPredictor(), QStringLiteral("kalman"));
+    QCOMPARE(unknownPredictor.strokePredictionPredictor(), QStringLiteral("aosp-model"));
 }
 
 void KisConfigCompatibilityTest::strokePredictionDefaultWithoutStoredValue()

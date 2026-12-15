@@ -60,25 +60,43 @@ std::unique_ptr<KisStrokePredictor> KisStrokePredictorFactory::create(
             settings, platformSource, buffer, widgetToDocument);
     }
 
-    if (qEnvironmentVariable("LIBREPAINT_STROKE_PREDICTOR") == QLatin1String("aosp-model")) {
-        if (KisAospModelStrokePredictor::sharedModel()) {
-            qreal pixelScale = 1.0;
-            if (QGuiApplication *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
-                QScreen *screen = QGuiApplication::screenAt(press.globalPos());
-                if (!screen) screen = gui->primaryScreen();
-                if (screen) pixelScale = screen->devicePixelRatio();
-            }
-            return std::make_unique<KisAospModelStrokePredictor>(
-                settings, widgetToDocument, pixelScale);
+    const QString name = effectivePredictorName(predictorName);
+    if (name == QStringLiteral("aosp-model")) {
+        qreal pixelScale = 1.0;
+        if (QGuiApplication *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+            QScreen *screen = QGuiApplication::screenAt(press.globalPos());
+            if (!screen) screen = gui->primaryScreen();
+            if (screen) pixelScale = screen->devicePixelRatio();
         }
-        return std::make_unique<KisKalmanStrokePredictor>(settings);
+        return std::make_unique<KisAospModelStrokePredictor>(
+            settings, widgetToDocument, pixelScale);
     }
 
-    if (predictorName == QStringLiteral("linear")) {
+    if (name == QStringLiteral("linear")) {
         return std::make_unique<KisLinearStrokePredictor>(settings);
     }
-    if (predictorName == QStringLiteral("kalman-jerk")) {
+    if (name == QStringLiteral("kalman-jerk")) {
         return std::make_unique<KisKalmanStrokePredictor>(settings, true);
     }
     return std::make_unique<KisKalmanStrokePredictor>(settings);
+}
+
+QString KisStrokePredictorFactory::effectivePredictorName(const QString &predictorName)
+{
+    const auto isKnownName = [](const QString &name) {
+        return name == QStringLiteral("aosp-model")
+            || name == QStringLiteral("kalman")
+            || name == QStringLiteral("kalman-jerk")
+            || name == QStringLiteral("linear");
+    };
+
+    const QString environmentName = qEnvironmentVariable("LIBREPAINT_STROKE_PREDICTOR");
+    const QString selected = isKnownName(environmentName)
+        ? environmentName
+        : (isKnownName(predictorName) ? predictorName : QStringLiteral("aosp-model"));
+    if (selected == QStringLiteral("aosp-model")
+        && !KisAospModelStrokePredictor::sharedModel()) {
+        return QStringLiteral("kalman");
+    }
+    return selected;
 }

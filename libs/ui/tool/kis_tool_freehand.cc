@@ -347,15 +347,8 @@ bool KisToolFreehand::evaluatePrediction()
 #elif defined(Q_OS_ANDROID)
         predictorName = QStringLiteral("android-system");
 #else
-        if (qEnvironmentVariable("LIBREPAINT_STROKE_PREDICTOR") == QLatin1String("aosp-model")) {
-            predictorName = QString::fromLatin1("aosp-model");
-        } else {
-            const QString configured = cfg.strokePredictionPredictor();
-            predictorName = (configured == QStringLiteral("linear")
-                             || configured == QStringLiteral("kalman-jerk"))
-                ? configured
-                : QStringLiteral("kalman");
-        }
+        predictorName = KisStrokePredictorFactory::effectivePredictorName(
+            cfg.strokePredictionPredictor());
 #endif
         qInfo().noquote() << "Stroke prediction:" << KisStrokePredictionPolicy::reasonName(reason)
                           << QStringLiteral("predictor=") + predictorName;

@@ -140,6 +140,7 @@ private Q_SLOTS:
     void resamplingZeroAnd240();
     void pixelScaleAndTransform();
     void factorySwitchesToKalmanWithoutModel();
+    void factorySelectsPredictorFromEnvironmentAndSetting();
     void resourceSearchFindsModel();
 };
 
@@ -455,6 +456,56 @@ void KisAospModelStrokePredictorContractTest::factorySwitchesToKalmanWithoutMode
 
     qputenv("LIBREPAINT_AOSP_MODEL_FILE", QByteArray(AOSP_MODEL_PATH));
     qunsetenv("LIBREPAINT_STROKE_PREDICTOR");
+}
+
+void KisAospModelStrokePredictorContractTest::factorySelectsPredictorFromEnvironmentAndSetting()
+{
+    setBasePredictionEnvironment();
+    qunsetenv("LIBREPAINT_STROKE_PREDICTOR");
+
+    QMouseEvent mouseEvent(QEvent::MouseButtonPress,
+                           QPointF(10.0, 10.0),
+                           QPointF(10.0, 10.0),
+                           Qt::LeftButton,
+                           Qt::LeftButton,
+                           Qt::NoModifier);
+    KoPointerEvent press(&mouseEvent, QPointF(10.0, 10.0));
+    KisStrokePredictionSettings settings;
+
+    {
+        std::unique_ptr<KisStrokePredictor> predictor = KisStrokePredictorFactory::create(
+            press, settings, QStringLiteral("aosp-model"), QTransform());
+        QVERIFY(predictor);
+        QCOMPARE(predictor->source(), KisStrokePredictionSource::AospModel);
+    }
+
+    {
+        std::unique_ptr<KisStrokePredictor> predictor = KisStrokePredictorFactory::create(
+            press, settings, QStringLiteral("kalman"), QTransform());
+        QVERIFY(predictor);
+        QCOMPARE(predictor->source(), KisStrokePredictionSource::Kalman);
+    }
+
+    qputenv("LIBREPAINT_STROKE_PREDICTOR", "kalman");
+    {
+        std::unique_ptr<KisStrokePredictor> predictor = KisStrokePredictorFactory::create(
+            press, settings, QStringLiteral("aosp-model"), QTransform());
+        QVERIFY(predictor);
+        QCOMPARE(predictor->source(), KisStrokePredictionSource::Kalman);
+    }
+    qunsetenv("LIBREPAINT_STROKE_PREDICTOR");
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString missing = directory.path() + QStringLiteral("/missing.tflite");
+    qputenv("LIBREPAINT_AOSP_MODEL_FILE", missing.toUtf8());
+    {
+        std::unique_ptr<KisStrokePredictor> predictor = KisStrokePredictorFactory::create(
+            press, settings, QStringLiteral("aosp-model"), QTransform());
+        QVERIFY(predictor);
+        QCOMPARE(predictor->source(), KisStrokePredictionSource::Kalman);
+    }
+    qputenv("LIBREPAINT_AOSP_MODEL_FILE", QByteArray(AOSP_MODEL_PATH));
 }
 
 void KisAospModelStrokePredictorContractTest::resourceSearchFindsModel()
