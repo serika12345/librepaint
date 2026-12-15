@@ -473,7 +473,7 @@ KisStrokePredictionReplayReport runKisStrokePredictionReplay(
 
         const StrokeTimeline timeline = buildTimeline(ordered, settings);
 
-        if (settings.dumpSamples) {
+        if (settings.dumpSamples || settings.dumpPredictions) {
             for (int i = 0; i < ordered.size(); ++i) {
                 KisStrokePredictionReplaySampleRecord record;
                 record.stroke = strokeIndex;
@@ -484,6 +484,9 @@ KisStrokePredictionReplayReport runKisStrokePredictionReplay(
                 record.valid = timeline.predictionValid.at(i);
                 record.speed = timeline.speedAtSample.at(i);
                 record.confidence = timeline.confidenceAtSample.at(i);
+                if (record.valid) {
+                    record.predictedPosition = timeline.predictionAtSample.at(i);
+                }
                 samples.append(record);
             }
         }
@@ -579,6 +582,38 @@ KisStrokePredictionReplayReport runKisStrokePredictionReplay(
     report.samples = samples;
 
     return report;
+}
+
+bool writeKisStrokePredictionReplayPredictions(
+    const QString &path,
+    const QVector<KisStrokePredictionReplaySampleRecord> &samples,
+    QString *error)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        *error = QStringLiteral("cannot write %1").arg(path);
+        return false;
+    }
+
+    QTextStream stream(&file);
+    stream << QStringLiteral("stroke,index,event_ms,x,y,predicted_x,predicted_y\n");
+
+    for (const KisStrokePredictionReplaySampleRecord &sample : samples) {
+        if (!sample.valid) continue;
+        stream << sample.stroke << QLatin1Char(',') << sample.index << QLatin1Char(',')
+               << QString::number(sample.eventMs, 'g', 10) << QLatin1Char(',')
+               << QString::number(sample.position.x(), 'g', 10) << QLatin1Char(',')
+               << QString::number(sample.position.y(), 'g', 10) << QLatin1Char(',')
+               << QString::number(sample.predictedPosition.x(), 'g', 10) << QLatin1Char(',')
+               << QString::number(sample.predictedPosition.y(), 'g', 10) << QLatin1Char('\n');
+    }
+
+    if (stream.status() != QTextStream::Ok) {
+        *error = QStringLiteral("cannot write %1").arg(path);
+        return false;
+    }
+
+    return true;
 }
 
 bool writeKisStrokePredictionReplaySamples(

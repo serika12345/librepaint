@@ -9,12 +9,24 @@ output file (``libs/global/KisStrokeRecorder``). The format is the JSON that
 record and a ``rows`` array with one input event per line.
 
 Usage: stroke_record.py summary FILE
+       stroke_record.py to-replay-csv FILE OUTPUT.csv
 
 The summary counts the events by kind and reports the pressed intervals: their
 length, the event intervals of both clocks, the movement, the bounding rect,
 the maximum speed, the pressure range, the direction changes and the stops.
 Times come from ``event_ms``, the time of the input event, because the replay
 uses that time. The speed is logical pixels per second.
+
+``to-replay-csv`` splits a record into the intervals from a press to its
+release, numbers them from 0, and writes the rows that
+``KisStrokePredictionReplay`` reads:
+
+    stroke,arrival_ns,event_ms,x,y,pressure
+
+The position columns keep the widget logical coordinates of the record. The
+record's ``mono_ns`` becomes ``arrival_ns`` and its ``event_ms`` stays
+``event_ms``; the source ``device_pixel_ratio`` is display metadata and is not
+applied to the positions.
 """
 
 import argparse
@@ -341,17 +353,56 @@ def _difference(high, low):
     return high - low
 
 
+REPLAY_HEADER = "stroke,arrival_ns,event_ms,x,y,pressure"
+
+
+def replay_strokes(samples):
+    """The press-to-release intervals that become replay strokes.
+
+    A release without a press in front of it is not a stroke.
+    """
+    return [
+        interval
+        for interval in pressed_intervals(samples)
+        if interval and interval[0]["kind"] in PRESSES
+    ]
+
+
+def replay_row(stroke_index, sample):
+    return "%d,%d,%.10g,%.10g,%.10g,%.10g" % (
+        stroke_index,
+        int(sample["mono_ns"]),
+        sample["event_ms"],
+        sample["x"],
+        sample["y"],
+        sample["pressure"],
+    )
+
+
+def write_replay_csv(samples, output_path):
+    strokes = replay_strokes(samples)
+    with open(output_path, "w", encoding="ascii", newline="") as handle:
+        handle.write(REPLAY_HEADER + "\n")
+        for stroke_index, interval in enumerate(strokes):
+            for sample in interval:
+                handle.write(replay_row(stroke_index, sample) + "\n")
+    return len(strokes)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Summarize one recorded stroke (LIBREPAINT_STROKE_RECORD)."
+        description="Summarize or convert a recorded stroke (LIBREPAINT_STROKE_RECORD)."
     )
     commands = parser.add_subparsers(dest="command", required=True)
     summary = commands.add_parser("summary", help="print the summary tables")
     summary.add_argument("file", help="JSON file that KisStrokeRecorder wrote")
+    replay = commands.add_parser(
+        "to-replay-csv",
+        help="write the replay input CSV with one stroke per press-to-release interval",
+    )
+    replay.add_argument("file", help="JSON file that KisStrokeRecorder wrote")
+    replay.add_argument("output", help="CSV for KisStrokePredictionReplay")
     arguments = parser.parse_args(argv)
-
-    if arguments.command != "summary":
-        parser.error(f"unknown command {arguments.command}")
 
     try:
         info, samples = load(arguments.file)
@@ -359,8 +410,16 @@ def main(argv=None):
         print(f"error: {error}", file=sys.stderr)
         return 1
 
-    print(render(info, summarize(samples)))
-    return 0
+    if arguments.command == "summary":
+        print(render(info, summarize(samples)))
+        return 0
+
+    if arguments.command == "to-replay-csv":
+        count = write_replay_csv(samples, arguments.output)
+        print(f"wrote {count} strokes to {arguments.output}")
+        return 0
+
+    parser.error(f"unknown command {arguments.command}")
 
 
 if __name__ == "__main__":
