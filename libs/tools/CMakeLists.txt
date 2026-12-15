@@ -23,6 +23,7 @@ set_target_properties(kritatoolsspeedsmootherobjects PROPERTIES
 )
 
 add_library(kritatoolsstrokepredictionobjects OBJECT
+    KisAospModelStrokePredictor.cpp
     KisKalmanFilter.cpp
     KisKalmanStrokePredictor.cpp
     KisLinearStrokePredictor.cpp
@@ -44,6 +45,7 @@ target_link_libraries(kritatoolsstrokepredictionobjects
     PUBLIC
         Qt${QT_MAJOR_VERSION}::Core
         Qt${QT_MAJOR_VERSION}::Gui
+        kritaresources
 )
 set_target_properties(kritatoolsstrokepredictionobjects PROPERTIES
     AUTOMOC OFF

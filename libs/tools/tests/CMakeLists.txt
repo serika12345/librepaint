@@ -122,6 +122,20 @@ kis_add_test(
 target_compile_definitions(KisPlatformStrokePredictorContractTest PRIVATE kritatools_EXPORTS)
 
 kis_add_test(
+    KisAospModelStrokePredictorContractTest.cpp
+    LINK_LIBRARIES
+        kritaapplicationui
+        kritatools
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisAospModelStrokePredictorContractTest PRIVATE
+    kritatools_EXPORTS
+    AOSP_MODEL_PATH="${CMAKE_SOURCE_DIR}/krita/data/predictor/motion_predictor_model.tflite"
+    AOSP_SOURCE_DATA_DIR="${CMAKE_SOURCE_DIR}/krita/data"
+    AOSP_BUILD_DIR="${CMAKE_BINARY_DIR}"
+)
+
+kis_add_test(
     KisStrokeSampleHistoryContractTest.cpp
     LINK_LIBRARIES
         kritatoolsstrokepredictionobjects

@@ -341,7 +341,24 @@ bool KisToolFreehand::evaluatePrediction()
     static int loggedReason = -1;
     if (loggedReason != int(reason)) {
         loggedReason = int(reason);
-        qInfo() << "Stroke prediction:" << KisStrokePredictionPolicy::reasonName(reason);
+        QString predictorName;
+#if defined(Q_OS_IOS)
+        predictorName = QStringLiteral("ios-system");
+#elif defined(Q_OS_ANDROID)
+        predictorName = QStringLiteral("android-system");
+#else
+        if (qEnvironmentVariable("LIBREPAINT_STROKE_PREDICTOR") == QLatin1String("aosp-model")) {
+            predictorName = QString::fromLatin1("aosp-model");
+        } else {
+            const QString configured = cfg.strokePredictionPredictor();
+            predictorName = (configured == QStringLiteral("linear")
+                             || configured == QStringLiteral("kalman-jerk"))
+                ? configured
+                : QStringLiteral("kalman");
+        }
+#endif
+        qInfo().noquote() << "Stroke prediction:" << KisStrokePredictionPolicy::reasonName(reason)
+                          << QStringLiteral("predictor=") + predictorName;
     }
 
     KisCanvas2 *canvas2 = dynamic_cast<KisCanvas2 *>(canvas());
