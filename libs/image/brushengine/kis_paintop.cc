@@ -92,7 +92,7 @@ void KisPaintOp::splitCoordinate(qreal coordinate, qint32 *whole, qreal *fractio
 std::pair<int, bool> KisPaintOp::doAsynchronousUpdate(QVector<KisRunnableStrokeJobData *> &jobs)
 {
     Q_UNUSED(jobs);
-    return std::make_pair(40, false);
+    return std::make_pair(kDefaultUpdatePeriodMs, false);
 }
 
 QList<KisRenderedDab> KisPaintOp::renderPendingDabsForPreview(int *lastTakenSeqNo)

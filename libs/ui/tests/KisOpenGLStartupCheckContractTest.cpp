@@ -12,33 +12,23 @@
 // L2 condition 2 (docs/perf/l2-renderer-choice.md): a renderer whose first
 // frame check fails leaves a mark in kritadisplayrc, and the next launch
 // skips it and takes the next candidate. The mark disappears when the
-// renderer succeeds again. The test forces the failure with the test-only
-// environment variable, so it does not need a broken graphics driver.
+// renderer succeeds again. The test checks the failure without a current
+// context, so it does not need a broken graphics driver.
 class KisOpenGLStartupCheckContractTest : public QObject
 {
     Q_OBJECT
 
 private Q_SLOTS:
-    void init()
-    {
-        qunsetenv("LIBREPAINT_TEST_FAIL_OPENGL_FIRST_FRAME");
-    }
-
-    void forcedFailureWritesTheMarkAndSkipsTheRenderer()
+    void missingContextRecordsTheFailure()
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
 
-        qputenv("LIBREPAINT_TEST_FAIL_OPENGL_FIRST_FRAME", "1");
-        QVERIFY(KisOpenGLStartupCheck::isForcedFailureForTesting());
-
         QString failureReason;
         QVERIFY(!KisOpenGLStartupCheck::verifyFirstFrameOnCurrentContext(
             QStringLiteral("desktop"), &failureReason, configFilePath));
-        QVERIFY2(failureReason.contains(QStringLiteral("LIBREPAINT_TEST_FAIL_OPENGL_FIRST_FRAME")),
-                 qPrintable(failureReason));
-
+        QVERIFY(!failureReason.isEmpty());
         QCOMPARE(KisOpenGLStartupCheck::failedRendererNames(configFilePath),
                  QStringList{QStringLiteral("desktop")});
 
@@ -50,20 +40,6 @@ private Q_SLOTS:
                                                   true,
                                                   configFilePath);
         QCOMPARE(next, (QStringList{QStringLiteral("angle"), QStringLiteral("software")}));
-    }
-
-    void missingContextRecordsTheFailure()
-    {
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
-
-        QString failureReason;
-        QVERIFY(!KisOpenGLStartupCheck::verifyFirstFrameOnCurrentContext(
-            QStringLiteral("desktop"), &failureReason, configFilePath));
-        QVERIFY(!failureReason.isEmpty());
-        QVERIFY(KisOpenGLStartupCheck::failedRendererNames(configFilePath)
-                    .contains(QStringLiteral("desktop")));
     }
 
     void aSuccessfulCheckClearsOnlyItsOwnMark()
@@ -149,10 +125,10 @@ private Q_SLOTS:
             QVERIFY2(!KisOpenGLStartupCheck::isExplicitRendererName(name), qPrintable(name));
         }
 
-        // An absent kritadisplayrc key keeps the platform default (angle on
-        // Windows) but must not count as an explicit choice. The L1 switch
+        // An absent kritadisplayrc key keeps the platform default (desktop
+        // on Windows) but must not count as an explicit choice. The L1 switch
         // also treats "auto" like an unset value.
-        QVERIFY(!KisOpenGLStartupCheck::isUserForcedRenderer(QStringLiteral("angle"), false, QString()));
+        QVERIFY(!KisOpenGLStartupCheck::isUserForcedRenderer(QStringLiteral("desktop"), false, QString()));
         QVERIFY(!KisOpenGLStartupCheck::isUserForcedRenderer(QStringLiteral("auto"), true, QStringLiteral("auto")));
         QVERIFY(KisOpenGLStartupCheck::isUserForcedRenderer(QStringLiteral("auto"), true, QStringLiteral("desktop")));
     }

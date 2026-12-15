@@ -11,7 +11,14 @@
 
 namespace
 {
+// 1 ms on Linux Wayland: DECISIONS.md 2026-12-08 (line 284) measured the
+// ink7-lin Wayland host; 1 ms shortened the ink median by 4.53 ms and P95 by
+// 7.04 ms from 10 ms (commit 1864e6d0c5).
 constexpr int kWaylandBrushMinUpdatePeriodMs = 1;
+// 10 ms on the other platforms: DECISIONS.md 2026-12-02 (line 253) measured
+// Surface Pro 7 on Windows; 1 ms worsened the ink median by 3.3 ms (95% CI
+// +2.6 to +4.0 ms). The other platforms were not measured (2026-12-08,
+// line 284).
 constexpr int kOtherBrushMinUpdatePeriodMs = 10;
 
 bool isSet(const char *name)
@@ -68,21 +75,10 @@ int readBrushMinUpdatePeriodMs()
 
 int readBrushMinUpdatePeriodMs(const QString &platformName)
 {
-    if (isSet("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS")) {
-        const int value = integerValue("LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS", -1);
-        return value >= 1 && value <= 100 ? value : -1;
-    }
     // Wayland has no pacer, so the compositor shows an update as soon as it
     // arrives and the brush minimum period is the whole wait.
     return platformName.startsWith(QLatin1String("wayland"))
         ? kWaylandBrushMinUpdatePeriodMs : kOtherBrushMinUpdatePeriodMs;
-}
-
-bool readBrushUpdateRestartOnGo()
-{
-    if (!isSet("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO")) return true;
-    const QByteArray value = qgetenv("LIBREPAINT_L1_BRUSH_UPDATE_RESTART_ON_GO").trimmed().toLower();
-    return !(value == "0" || value == "false" || value == "off" || value == "no");
 }
 
 int readFramePacing()
@@ -100,13 +96,6 @@ int readFramePacingMarginUs()
     return value >= 0 && value <= 16000 ? value : -1;
 }
 
-bool readFramePacingEagerStroke()
-{
-    const QByteArray value = qgetenv("LIBREPAINT_FRAME_PACING_EAGER_STROKE").trimmed().toLower();
-    return value == "1";
-
-}
-
 StrokePredictionSwitch readStrokePredictionSwitch()
 {
     const QByteArray value = qgetenv("LIBREPAINT_STROKE_PREDICTION").trimmed().toLower();
@@ -119,39 +108,11 @@ StrokePredictionSwitch readStrokePredictionSwitch()
     return StrokePredictionSwitch::Unset;
 }
 
-int readAndroidSwapInterval()
-{
-    if (!isSet("LIBREPAINT_ANDROID_SWAP_INTERVAL")) return -1;
-    const int value = integerValue("LIBREPAINT_ANDROID_SWAP_INTERVAL", -1);
-    return value == 0 || value == 1 ? value : -1;
-}
-
-int readAndroidFrameRate()
-{
-    if (!isSet("LIBREPAINT_ANDROID_FRAME_RATE")) return 0;
-    const int value = integerValue("LIBREPAINT_ANDROID_FRAME_RATE", 0);
-    return value > 0 && value <= 240 ? value : 0;
-}
-
-QString readAndroidFrameTimeline()
-{
-    const QString value = QString::fromLatin1(qgetenv("LIBREPAINT_ANDROID_FRAME_TIMELINE")).trimmed().toLower();
-    if (value == "preferred" || value == "earliest") return value;
-    return QString();
-}
-
 bool readAndroidUnbufferedInput()
 {
     // The unbuffered delivery is the measurement default: unset and 1 ask for
     // it, and only 0 turns it off.
     return qgetenv("LIBREPAINT_ANDROID_UNBUFFERED_INPUT").trimmed().toLower() != "0";
-}
-
-bool readAndroidLatchGate()
-{
-    // The latch gate is the measurement default: unset and 1 hold a frame
-    // while the previous buffer is unlatched, and only 0 turns it off.
-    return qgetenv("LIBREPAINT_ANDROID_LATCH_GATE").trimmed().toLower() != "0";
 }
 
 bool readAndroidFrontBufferProbe()
@@ -167,15 +128,6 @@ bool readAndroidFrontBuffer()
     return qgetenv("LIBREPAINT_ANDROID_FRONT_BUFFER").trimmed().toLower() != "0";
 }
 
-bool readAndroidFrontBufferPartial()
-{
-    // The whole copy is the default: unset and 0 copy the whole framebuffer,
-    // and 1 copies only the changed part. The andfront8 measurement did not
-    // meet the ink criterion, so the default stays on the measured-safe path.
-    if (!isSet("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL")) return false;
-    return integerValue("LIBREPAINT_ANDROID_FRONT_BUFFER_PARTIAL", 0) == 1;
-}
-
 int readCanvasChildWindow()
 {
     if (!isSet("LIBREPAINT_CANVAS_CHILD_WINDOW")) return -1;
@@ -189,17 +141,6 @@ bool canvasChildWindowFor(const QString &platformName, int switchValue)
     return platformName.startsWith(QLatin1String("wayland"))
         || platformName.startsWith(QLatin1String("android"))
         || platformName.startsWith(QLatin1String("windows"));
-}
-
-bool readFreezeWidgetsInStroke()
-{
-    if (!isSet("LIBREPAINT_STROKE_FREEZE_WIDGETS")) return false;
-    return integerValue("LIBREPAINT_STROKE_FREEZE_WIDGETS", 0) == 1;
-}
-
-bool readStrokeKeepAlive()
-{
-    return flagValue("LIBREPAINT_PACER_STROKE_KEEPALIVE");
 }
 
 }
@@ -239,12 +180,6 @@ int brushMinUpdatePeriodMs()
     return value;
 }
 
-bool brushUpdateRestartOnGo()
-{
-    static const bool value = Detail::readBrushUpdateRestartOnGo();
-    return value;
-}
-
 int framePacing()
 {
     static const int value = Detail::readFramePacing();
@@ -254,12 +189,6 @@ int framePacing()
 int framePacingMarginUs()
 {
     static const int value = Detail::readFramePacingMarginUs();
-    return value;
-}
-
-bool framePacingEagerStroke()
-{
-    static const bool value = Detail::readFramePacingEagerStroke();
     return value;
 }
 
@@ -274,11 +203,6 @@ bool canvasChildWindowFor(const QString &platformName)
     return Detail::canvasChildWindowFor(platformName, canvasChildWindow());
 }
 
-bool strokeKeepAlive()
-{
-    static const bool value = Detail::readStrokeKeepAlive();
-    return value;
-}
 StrokePredictionSwitch strokePredictionSwitch()
 {
     static const StrokePredictionSwitch value = Detail::readStrokePredictionSwitch();
@@ -292,33 +216,9 @@ bool resolveStrokePrediction(StrokePredictionSwitch value, bool setting)
     return setting;
 }
 
-int androidSwapInterval()
-{
-    static const int value = Detail::readAndroidSwapInterval();
-    return value;
-}
-
-int androidFrameRate()
-{
-    static const int value = Detail::readAndroidFrameRate();
-    return value;
-}
-
-QString androidFrameTimeline()
-{
-    static const QString value = Detail::readAndroidFrameTimeline();
-    return value;
-}
-
 bool androidUnbufferedInput()
 {
     static const bool value = Detail::readAndroidUnbufferedInput();
-    return value;
-}
-
-bool androidLatchGate()
-{
-    static const bool value = Detail::readAndroidLatchGate();
     return value;
 }
 
@@ -331,18 +231,6 @@ bool androidFrontBufferProbe()
 bool androidFrontBuffer()
 {
     static const bool value = Detail::readAndroidFrontBuffer();
-    return value;
-}
-
-bool androidFrontBufferPartial()
-{
-    static const bool value = Detail::readAndroidFrontBufferPartial();
-    return value;
-}
-
-bool freezeWidgetsInStroke()
-{
-    static const bool value = Detail::readFreezeWidgetsInStroke();
     return value;
 }
 

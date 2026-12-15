@@ -678,7 +678,8 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
         logUsage = kritarc.value("LogUsage", true).toBool();
 
 #ifdef Q_OS_WIN
-        const QString preferredRendererString = kritarc.value("OpenGLRenderer", "angle").toString();
+        const QString preferredRendererString =
+            kritarc.value("OpenGLRenderer", KisOpenGL::defaultRendererConfig()).toString();
 #else
         const QString preferredRendererString = kritarc.value("OpenGLRenderer", "auto").toString();
 #endif

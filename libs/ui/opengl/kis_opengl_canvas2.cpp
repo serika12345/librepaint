@@ -79,6 +79,10 @@
 
 static bool OPENGL_SUCCESS = false;
 
+namespace {
+constexpr int kMaxContextRetryDelayMs = 1000;
+}
+
 class KisOpenGLCanvas2::CanvasBridge
     : public KisOpenGLCanvasRenderer::CanvasBridge
 {
@@ -723,7 +727,7 @@ void KisOpenGLCanvas2::replayIOSDeferredOpenGLWork()
             }
 
             const int retryDelayMs = d->contextRetryDelayMs;
-            d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, 1000);
+            d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, kMaxContextRetryDelayMs);
             scheduleIOSForegroundRefresh(retryDelayMs);
             return;
         }
@@ -741,7 +745,7 @@ void KisOpenGLCanvas2::replayIOSDeferredOpenGLWork()
             }
 
             const int retryDelayMs = d->contextRetryDelayMs;
-            d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, 1000);
+            d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, kMaxContextRetryDelayMs);
             scheduleIOSForegroundRefresh(retryDelayMs);
             return;
         }
@@ -752,7 +756,7 @@ void KisOpenGLCanvas2::replayIOSDeferredOpenGLWork()
         }
 
         const int retryDelayMs = d->contextRetryDelayMs;
-        d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, 1000);
+        d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, kMaxContextRetryDelayMs);
         scheduleIOSForegroundRefresh(retryDelayMs);
         return;
     }

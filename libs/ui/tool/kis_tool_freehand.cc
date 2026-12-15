@@ -386,7 +386,6 @@ void KisToolFreehand::startPrediction(KoPointerEvent *event)
     KisConfig cfg(true);
 
     KisStrokePredictionSettings settings;
-    settings.horizonMs = KisAospModelStrokePredictor::maximumHorizonMs();
     settings.anchorMs = cfg.strokePredictionAnchorMs();
     m_predictionMaxMovePx = cfg.strokePredictionMaxMoveDiameters() * currentPaintOpPreset()->settings()->paintOpSize();
     m_predictionExpiryMs = cfg.strokePredictionExpiryMs();

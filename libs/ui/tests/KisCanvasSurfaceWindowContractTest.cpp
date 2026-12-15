@@ -208,7 +208,7 @@ private Q_SLOTS:
     void drawsImmediatelyOnWaylandOnly();
     void keepsSwapIntervalZeroForImmediateDraw();
     void pacesTheAndroidChildSurfaceWithSwapIntervalZero();
-    void appliesCanvasSwapIntervalFromEnvironment();
+    void pacingFollowsPlatformSwapInterval();
     void drawsRequestDuringImmediatePaintAfterIt();
     void doesNotDeferABusyCanvasForImmediateDraw();
     void retriesAFailedFrameOnce();
@@ -503,18 +503,12 @@ void KisCanvasSurfaceWindowContractTest::pacesTheAndroidChildSurfaceWithSwapInte
         QStringLiteral("windows")));
 }
 
-void KisCanvasSurfaceWindowContractTest::appliesCanvasSwapIntervalFromEnvironment()
+void KisCanvasSurfaceWindowContractTest::pacingFollowsPlatformSwapInterval()
 {
-    // The switch is for the Windows child window, whose default interval is
-    // 1. It applies to a window that does not draw immediately, so the xcb
-    // name stands in for Windows on the offscreen platform.
-    qputenv("LIBREPAINT_CANVAS_SWAP_INTERVAL", "0");
-    KisCanvasSurfaceWindow zeroWindow(QStringLiteral("xcb"));
-    QVERIFY(!zeroWindow.drawsImmediately());
-    QCOMPARE(zeroWindow.format().swapInterval(), 0);
-    qunsetenv("LIBREPAINT_CANVAS_SWAP_INTERVAL");
-
+    // A window that does not draw immediately keeps the default swap
+    // interval, while Wayland and Android keep zero.
     KisCanvasSurfaceWindow defaultWindow(QStringLiteral("xcb"));
+    QVERIFY(!defaultWindow.drawsImmediately());
     QCOMPARE(defaultWindow.format().swapInterval(),
              QSurfaceFormat::defaultFormat().swapInterval());
 }

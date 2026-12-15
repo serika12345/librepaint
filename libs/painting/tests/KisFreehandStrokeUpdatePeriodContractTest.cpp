@@ -39,28 +39,21 @@ void KisFreehandStrokeUpdatePeriodContractTest::skippedAttemptKeepsTheOriginForT
     // attempt adds no work. The dab job finishes 0.030 ms later and asks
     // again.
     qint64 originNs = 0;
-    const auto attempt = [&originNs](qint64 nowNs, bool workAdded, bool restartOnGo) {
+    const auto attempt = [&originNs](qint64 nowNs, bool workAdded) {
         if (!KisFreehandStrokeUpdatePeriod::isUpdateDue(
                 nowNs - originNs, 1, false, false)) {
             return false;
         }
-        if (KisFreehandStrokeUpdatePeriod::restartsTimer(workAdded, restartOnGo)) {
+        if (KisFreehandStrokeUpdatePeriod::restartsTimer(workAdded)) {
             originNs = nowNs;
         }
         return workAdded;
     };
 
-    QVERIFY(!attempt(2'000'000, false, true));
+    QVERIFY(!attempt(2'000'000, false));
     QCOMPARE(originNs, qint64(0));
-    QVERIFY(attempt(2'030'000, true, true));
+    QVERIFY(attempt(2'030'000, true));
     QCOMPARE(originNs, qint64(2'030'000));
-
-    // The former behaviour restarted on the due attempt even without work,
-    // so the next attempt stayed below the 1 ms period.
-    originNs = 0;
-    QVERIFY(!attempt(2'000'000, false, false));
-    QCOMPARE(originNs, qint64(2'000'000));
-    QVERIFY(!attempt(2'030'000, true, false));
 }
 
 QTEST_GUILESS_MAIN(KisFreehandStrokeUpdatePeriodContractTest)

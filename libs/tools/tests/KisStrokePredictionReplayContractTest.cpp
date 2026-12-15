@@ -359,13 +359,7 @@ void KisStrokePredictionReplayContractTest::curveMetricsAreInTheReportJson()
 void KisStrokePredictionReplayContractTest::aospModelPredictorRunsAndStopsAtTheModelLength()
 {
     const QByteArray previousModel = qgetenv("LIBREPAINT_AOSP_MODEL_FILE");
-    const QByteArray previousPixelScale = qgetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
-    const QByteArray previousResample = qgetenv("LIBREPAINT_AOSP_RESAMPLE_HZ");
-    const QByteArray previousPruning = qgetenv("LIBREPAINT_AOSP_JERK_PRUNING");
     qputenv("LIBREPAINT_AOSP_MODEL_FILE", QByteArray(AOSP_MODEL_PATH));
-    qunsetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
-    qunsetenv("LIBREPAINT_AOSP_RESAMPLE_HZ");
-    qunsetenv("LIBREPAINT_AOSP_JERK_PRUNING");
 
     const QVector<KisStrokePredictionReplayStroke> circle =
         circularStroke(100.0, 3.0, 4.0, 120, false);
@@ -402,12 +396,6 @@ void KisStrokePredictionReplayContractTest::aospModelPredictorRunsAndStopsAtTheM
 
     if (previousModel.isEmpty()) qunsetenv("LIBREPAINT_AOSP_MODEL_FILE");
     else qputenv("LIBREPAINT_AOSP_MODEL_FILE", previousModel);
-    if (previousPixelScale.isEmpty()) qunsetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
-    else qputenv("LIBREPAINT_AOSP_PIXEL_SCALE", previousPixelScale);
-    if (previousResample.isEmpty()) qunsetenv("LIBREPAINT_AOSP_RESAMPLE_HZ");
-    else qputenv("LIBREPAINT_AOSP_RESAMPLE_HZ", previousResample);
-    if (previousPruning.isEmpty()) qunsetenv("LIBREPAINT_AOSP_JERK_PRUNING");
-    else qputenv("LIBREPAINT_AOSP_JERK_PRUNING", previousPruning);
 }
 
 QTEST_GUILESS_MAIN(KisStrokePredictionReplayContractTest)
