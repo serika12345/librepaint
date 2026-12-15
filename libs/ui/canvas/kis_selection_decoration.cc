@@ -195,6 +195,16 @@ void KisSelectionDecoration::slotCanvasResourcesChanged(int key, const QVariant 
     }
 }
 
+QRectF KisSelectionDecoration::animationUpdateDocumentRect(const QPainterPath &outlineImagePath,
+                                                           const KisCoordinatesConverter *converter)
+{
+    const QRectF outlineImageRect = outlineImagePath.boundingRect();
+    if (!converter || outlineImageRect.isEmpty()) {
+        return QRectF();
+    }
+    return converter->imageToDocument(outlineImageRect);
+}
+
 void KisSelectionDecoration::antsAttackEvent()
 {
     KisSelectionSP selection = view()->selection();
@@ -203,7 +213,11 @@ void KisSelectionDecoration::antsAttackEvent()
     if (selectionIsActive()) {
         m_offset = (m_offset + 1) % (ANT_ADVANCE_WIDTH);
         m_antsPen.setDashOffset(m_offset);
-        view()->canvasBase()->updateCanvas();
+        const QRectF outlineDocumentRect =
+            animationUpdateDocumentRect(m_outlinePath, view()->viewConverter());
+        if (!outlineDocumentRect.isEmpty()) {
+            view()->canvasBase()->updateCanvasDecorations(outlineDocumentRect);
+        }
     }
 }
 
