@@ -30,6 +30,7 @@ struct KisStrokePredictionReplaySettings {
     qreal pipelineMs = 0.0;
     qreal pixelScale = 2.0;          // pixel ratio passed to the AOSP model predictor
     bool dumpSamples = false;        // --dump-samples: record every predicted sample
+    bool dumpPredictions = false;    // --dump-predictions: record the predicted tip
 };
 
 /**
@@ -68,6 +69,8 @@ struct KisStrokePredictionReplaySampleRecord {
     bool valid = false;
     qreal speed = 0.0;
     qreal confidence = 0.0;
+    /// The predicted tip of a valid prediction.
+    QPointF predictedPosition;
 };
 
 struct KisStrokePredictionReplayReport {
@@ -129,6 +132,17 @@ QJsonObject kisStrokePredictionReplayReportJson(
  * record. Returns false and fills @p error when the file cannot be written.
  */
 bool writeKisStrokePredictionReplaySamples(
+    const QString &path,
+    const QVector<KisStrokePredictionReplaySampleRecord> &samples,
+    QString *error);
+
+/**
+ * Write the valid predictions as CSV with the header row
+ * "stroke,index,event_ms,x,y,predicted_x,predicted_y", one row per valid
+ * prediction. Returns false and fills @p error when the file cannot be
+ * written.
+ */
+bool writeKisStrokePredictionReplayPredictions(
     const QString &path,
     const QVector<KisStrokePredictionReplaySampleRecord> &samples,
     QString *error);

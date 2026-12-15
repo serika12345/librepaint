@@ -23,7 +23,7 @@ void printUsage()
                  "         [--cap-diameters 3] [--decel on|off]\n"
                  "         [--expiry fixed|gap] [--expiry-ms 20] [--gap-reset-ms 20]\n"
                  "         [--frame-ms 16.667] [--pipeline-ms 0] [--pixel-scale 2]\n"
-                 "         [--dump-samples FILE]\n");
+                 "         [--dump-samples FILE] [--dump-predictions FILE]\n");
 }
 } // namespace
 
@@ -33,6 +33,7 @@ int main(int argc, char **argv)
     QString inputPath;
     QString outputPath;
     QString samplesPath;
+    QString predictionsPath;
     bool expiryGiven = false;
 
     for (int i = 1; i < argc; ++i) {
@@ -95,6 +96,9 @@ int main(int argc, char **argv)
         } else if (argument == QStringLiteral("--dump-samples")) {
             samplesPath = value;
             settings.dumpSamples = true;
+        } else if (argument == QStringLiteral("--dump-predictions")) {
+            predictionsPath = value;
+            settings.dumpPredictions = true;
         } else {
             std::fprintf(stderr, "unknown argument %s\n", argv[i - 1]);
             printUsage();
@@ -132,6 +136,15 @@ int main(int argc, char **argv)
         QString samplesError;
         if (!writeKisStrokePredictionReplaySamples(samplesPath, report.samples, &samplesError)) {
             std::fprintf(stderr, "%s\n", qPrintable(samplesError));
+            return 1;
+        }
+    }
+
+    if (!predictionsPath.isEmpty()) {
+        QString predictionsError;
+        if (!writeKisStrokePredictionReplayPredictions(predictionsPath, report.samples,
+                                                      &predictionsError)) {
+            std::fprintf(stderr, "%s\n", qPrintable(predictionsError));
             return 1;
         }
     }
