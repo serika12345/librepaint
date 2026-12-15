@@ -8,6 +8,7 @@
 
 #include <KisLatencyProbe.h>
 #include <KisL1Switches.h>
+#include <KisStrokeRecorder.h>
 #include "kis_input_manager.h"
 #include "KisQStringListFwd.h"
 #include "KoIntegerMaths.h"
@@ -242,6 +243,75 @@ bool KisInputManager::notifyNonClientPointer(bool insideCanvas)
 bool KisInputManager::eventFilter(QObject* object, QEvent* event)
 {
     if (object != d->eventsReceiver) return false;
+
+    // Record the input events of a stroke for the replay in the prediction
+    // evaluation. The call only observes the event: the event, the return
+    // value and the order of the handling stay the same. The recorder is off
+    // unless LIBREPAINT_STROKE_RECORD names a file.
+    if (KisStrokeRecorder::enabled()) {
+        KisStrokeRecordSample sample;
+        sample.monotonicNs = KisLatencyProbe::monotonicNowNanos();
+        bool recorded = true;
+
+        switch (event->type()) {
+        case QEvent::TabletPress:
+        case QEvent::TabletMove:
+        case QEvent::TabletRelease:
+        case QEvent::TabletEnterProximity:
+        case QEvent::TabletLeaveProximity: {
+            QTabletEvent *tabletEvent = static_cast<QTabletEvent *>(event);
+            switch (event->type()) {
+            case QEvent::TabletPress: sample.kind = KisStrokeRecordKind::TabletPress; break;
+            case QEvent::TabletMove: sample.kind = KisStrokeRecordKind::TabletMove; break;
+            case QEvent::TabletRelease: sample.kind = KisStrokeRecordKind::TabletRelease; break;
+            case QEvent::TabletEnterProximity: sample.kind = KisStrokeRecordKind::TabletEnterProximity; break;
+            default: sample.kind = KisStrokeRecordKind::TabletLeaveProximity; break;
+            }
+            sample.eventMs = qint64(tabletEvent->timestamp());
+            sample.x = tabletEvent->position().x();
+            sample.y = tabletEvent->position().y();
+            sample.pressure = tabletEvent->pressure();
+            sample.xTilt = tabletEvent->xTilt();
+            sample.yTilt = tabletEvent->yTilt();
+            sample.rotation = tabletEvent->rotation();
+            sample.tangentialPressure = tabletEvent->tangentialPressure();
+            sample.buttons = int(tabletEvent->buttons());
+            sample.pointerType = int(tabletEvent->pointerType());
+            sample.deviceType = int(tabletEvent->deviceType());
+            break;
+        }
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseMove:
+        case QEvent::MouseButtonRelease: {
+            QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
+            switch (event->type()) {
+            case QEvent::MouseButtonPress: sample.kind = KisStrokeRecordKind::MousePress; break;
+            case QEvent::MouseMove: sample.kind = KisStrokeRecordKind::MouseMove; break;
+            default: sample.kind = KisStrokeRecordKind::MouseRelease; break;
+            }
+            sample.eventMs = qint64(mouseEvent->timestamp());
+            sample.x = mouseEvent->position().x();
+            sample.y = mouseEvent->position().y();
+            sample.buttons = int(mouseEvent->buttons());
+            break;
+        }
+        default:
+            recorded = false;
+            break;
+        }
+
+        if (recorded) {
+            if (QWidget *widget = qobject_cast<QWidget *>(object)) {
+                const QSize size = widget->size();
+                KisStrokeRecorder::setViewInfo(size.width(), size.height(),
+                                               widget->devicePixelRatioF());
+            }
+            // Neither the canvas zoom nor the brush size is reachable from
+            // the input manager, so the record keeps them at 0.
+            KisStrokeRecorder::setCanvasInfo(0.0, 0.0);
+            KisStrokeRecorder::record(sample);
+        }
+    }
 
     if (d->filterSuppressedEvent(event)) return false;
 

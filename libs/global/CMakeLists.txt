@@ -365,6 +365,28 @@ set_target_properties(kritaglobalframepullclockobjects PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+# One recorded stroke, replayed in the prediction evaluation
+# (scripts/perf/strokes/stroke_record.py).
+add_library(kritaglobalstrokerectordobjects OBJECT
+    KisStrokeRecordFormat.cpp
+    KisStrokeRecorder.cpp
+)
+target_compile_definitions(kritaglobalstrokerectordobjects PRIVATE kritaglobal_EXPORTS)
+target_include_directories(kritaglobalstrokerectordobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritaglobalstrokerectordobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+        kritaversion
+)
+set_target_properties(kritaglobalstrokerectordobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
 add_library(kritaglobalsignalcompressorobjects OBJECT
     kis_signal_compressor.cpp
     kis_signal_compressor_with_param.cpp
@@ -922,6 +944,7 @@ kis_add_library(kritaglobal SHARED
     $<TARGET_OBJECTS:kritagloballatencyl1switches>
     $<TARGET_OBJECTS:kritaglobalpredictionhorizonobjects>
     $<TARGET_OBJECTS:kritaglobalframepullclockobjects>
+    $<TARGET_OBJECTS:kritaglobalstrokerectordobjects>
     $<TARGET_OBJECTS:kritaglobalsignalcompressorobjects>
     $<TARGET_OBJECTS:kritaglobalthreadsafesignalcompressorobjects>
     $<TARGET_OBJECTS:kritaglobalacyclicsignalconnectorobjects>

@@ -277,6 +277,11 @@ bool enabled()
     return recorder().enabled();
 }
 
+qint64 monotonicNowNanos()
+{
+    return now();
+}
+
 void mark(const char *event, double x, double y, qint64 extra)
 {
     Recorder &instance = recorder();
