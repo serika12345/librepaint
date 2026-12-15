@@ -6,8 +6,6 @@
 #include "KisStrokePredictorFactory.h"
 
 #include <KisAospModelStrokePredictor.h>
-#include <KisKalmanStrokePredictor.h>
-#include <KisLinearStrokePredictor.h>
 #include <KisPlatformPredictionBuffer.h>
 #include <KisPlatformPredictorSelection.h>
 #include <KisPlatformStrokePredictor.h>
@@ -43,7 +41,6 @@ constexpr bool isAndroidPlatform()
 std::unique_ptr<KisStrokePredictor> KisStrokePredictorFactory::create(
     const KoPointerEvent &press,
     const KisStrokePredictionSettings &settings,
-    const QString &predictorName,
     const QTransform &widgetToDocument)
 {
     KisPlatformPredictionBuffer &buffer = KisPlatformPredictionBuffer::instance();
@@ -60,43 +57,16 @@ std::unique_ptr<KisStrokePredictor> KisStrokePredictorFactory::create(
             settings, platformSource, buffer, widgetToDocument);
     }
 
-    const QString name = effectivePredictorName(predictorName);
-    if (name == QStringLiteral("aosp-model")) {
-        qreal pixelScale = 1.0;
-        if (QGuiApplication *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
-            QScreen *screen = QGuiApplication::screenAt(press.globalPos());
-            if (!screen) screen = gui->primaryScreen();
-            if (screen) pixelScale = screen->devicePixelRatio();
-        }
-        return std::make_unique<KisAospModelStrokePredictor>(
-            settings, widgetToDocument, pixelScale);
+    if (!KisAospModelStrokePredictor::sharedModel()) {
+        return nullptr;
     }
 
-    if (name == QStringLiteral("linear")) {
-        return std::make_unique<KisLinearStrokePredictor>(settings);
+    qreal pixelScale = 1.0;
+    if (QGuiApplication *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+        QScreen *screen = QGuiApplication::screenAt(press.globalPos());
+        if (!screen) screen = gui->primaryScreen();
+        if (screen) pixelScale = screen->devicePixelRatio();
     }
-    if (name == QStringLiteral("kalman-jerk")) {
-        return std::make_unique<KisKalmanStrokePredictor>(settings, true);
-    }
-    return std::make_unique<KisKalmanStrokePredictor>(settings);
-}
-
-QString KisStrokePredictorFactory::effectivePredictorName(const QString &predictorName)
-{
-    const auto isKnownName = [](const QString &name) {
-        return name == QStringLiteral("aosp-model")
-            || name == QStringLiteral("kalman")
-            || name == QStringLiteral("kalman-jerk")
-            || name == QStringLiteral("linear");
-    };
-
-    const QString environmentName = qEnvironmentVariable("LIBREPAINT_STROKE_PREDICTOR");
-    const QString selected = isKnownName(environmentName)
-        ? environmentName
-        : (isKnownName(predictorName) ? predictorName : QStringLiteral("aosp-model"));
-    if (selected == QStringLiteral("aosp-model")
-        && !KisAospModelStrokePredictor::sharedModel()) {
-        return QStringLiteral("kalman");
-    }
-    return selected;
+    return std::make_unique<KisAospModelStrokePredictor>(
+        settings, widgetToDocument, pixelScale);
 }

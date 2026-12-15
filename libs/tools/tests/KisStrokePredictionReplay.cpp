@@ -6,8 +6,6 @@
 #include "KisStrokePredictionReplay.h"
 
 #include "KisAospModelStrokePredictor.h"
-#include "KisKalmanStrokePredictor.h"
-#include "KisLinearStrokePredictor.h"
 #include "KisStrokePrediction.h"
 #include "KisStrokePredictionCap.h"
 
@@ -85,21 +83,9 @@ StrokeTimeline buildTimeline(const QVector<KisStrokePredictionReplaySample> &ord
     KisStrokePredictionSettings predictorSettings;
     predictorSettings.horizonMs = settings.horizonMs;
     predictorSettings.anchorMs = settings.anchorMs;
-    if (!settings.decel) {
-        predictorSettings.decelRatioZero = 0.0;
-        predictorSettings.decelRatioFull = 0.01;
-    }
-    std::unique_ptr<KisStrokePredictor> predictor;
-    if (settings.predictor == QStringLiteral("aosp-model")) {
-        predictor = std::make_unique<KisAospModelStrokePredictor>(
+    std::unique_ptr<KisStrokePredictor> predictor =
+        std::make_unique<KisAospModelStrokePredictor>(
             predictorSettings, QTransform(), settings.pixelScale);
-    } else if (settings.predictor == QStringLiteral("kalman-jerk")) {
-        predictor = std::make_unique<KisKalmanStrokePredictor>(predictorSettings, true);
-    } else if (settings.predictor == QStringLiteral("kalman")) {
-        predictor = std::make_unique<KisKalmanStrokePredictor>(predictorSettings);
-    } else {
-        predictor = std::make_unique<KisLinearStrokePredictor>(predictorSettings);
-    }
     const qreal maxMovePx =
         settings.capDiameters > 0.0 ? settings.capDiameters * settings.diameter : 0.0;
 

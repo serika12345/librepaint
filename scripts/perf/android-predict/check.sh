@@ -16,7 +16,7 @@
 # The result directory (build/perf/android-predict/<UTC stamp>/) keeps the
 # signed APK, the probe record, logcat, both screenshots and the judges
 # output. The exit status is 0 only when judge.py passes; 3 means the injected
-# moves did not stay within the 20 ms gap of the Kalman history, which needs a
+# moves did not stay within the 20 ms gap of the stroke history, which needs a
 # decision about the injection method.
 set -euo pipefail
 

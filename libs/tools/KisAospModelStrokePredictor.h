@@ -27,10 +27,9 @@ class KisTfliteMiniModel;
 /**
  * The AOSP motion predictor running the trained TensorFlow Lite model.
  *
- * This is a proof of concept chosen by the environment variable
- * LIBREPAINT_STROKE_PREDICTOR=aosp-model. It ports the record state, the five
- * sample ring buffers, the jerk tracker and the prediction loop of AOSP's
- * MotionPredictor, and runs the model with KisTfliteMiniModel.
+ * This is the predictor of Windows, macOS and Linux. It ports the record
+ * state, the five sample ring buffers, the jerk tracker and the prediction
+ * loop of AOSP's MotionPredictor, and runs the model with KisTfliteMiniModel.
  *
  * Coordinates of the samples are document coordinates. The predictor maps
  * them back to widget coordinates with the inverse of the linear
@@ -47,8 +46,8 @@ class KisTfliteMiniModel;
  * The model file is taken from LIBREPAINT_AOSP_MODEL_FILE when set and
  * otherwise found through KoResourcePaths as data/predictor. The model is
  * loaded once per process and path and the result is logged once. When the
- * model is unavailable, sharedModel() returns an empty pointer so the factory
- * can switch to the Kalman predictor.
+ * model is unavailable, sharedModel() returns an empty pointer and the factory
+ * returns an empty predictor.
  */
 class KRITATOOLS_EXPORT KisAospModelStrokePredictor : public KisStrokePredictor
 {
@@ -66,6 +65,10 @@ public:
     /// Loads the model and logs the outcome once per process and path.
     /// Returns an empty pointer when the model cannot be read or rejected.
     static std::shared_ptr<KisTfliteMiniModel> sharedModel();
+
+    /// The prediction length the loaded model can reach: its output length
+    /// times 4.1667 ms. Returns 0 when the model is unavailable.
+    static qreal maximumHorizonMs();
 
 private:
     struct Private;

@@ -23,11 +23,10 @@ struct KisStrokePredictionHorizon {
 };
 
 /// The horizon for one prediction. A window with enough samples supplies a
-/// measured or estimated horizon; otherwise, and while @p fixedOnly is set,
-/// the horizon is the fixed @p fixedHorizonMs of the settings.
+/// measured or estimated horizon; otherwise the horizon is the fallback of
+/// the model's output length.
 KRITATOOLS_EXPORT KisStrokePredictionHorizon
 resolveStrokePredictionHorizon(const KisPredictionHorizonEstimator *estimator,
-                               bool fixedOnly,
-                               qreal fixedHorizonMs);
+                               qreal fallbackHorizonMs);
 
 #endif // KIS_STROKE_PREDICTION_HORIZON_H

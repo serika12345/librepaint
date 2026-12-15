@@ -119,11 +119,6 @@ StrokePredictionSwitch readStrokePredictionSwitch()
     return StrokePredictionSwitch::Unset;
 }
 
-bool readPredictionHorizonFixed()
-{
-    return qgetenv("LIBREPAINT_PREDICTION_HORIZON").trimmed().toLower() == "fixed";
-}
-
 int readAndroidSwapInterval()
 {
     if (!isSet("LIBREPAINT_ANDROID_SWAP_INTERVAL")) return -1;
@@ -295,12 +290,6 @@ bool resolveStrokePrediction(StrokePredictionSwitch value, bool setting)
     if (value == StrokePredictionSwitch::On) return true;
     if (value == StrokePredictionSwitch::Off) return false;
     return setting;
-}
-
-bool predictionHorizonFixed()
-{
-    static const bool value = Detail::readPredictionHorizonFixed();
-    return value;
 }
 
 int androidSwapInterval()

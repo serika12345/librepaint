@@ -432,6 +432,13 @@ std::shared_ptr<KisTfliteMiniModel> KisAospModelStrokePredictor::sharedModel()
     return model;
 }
 
+qreal KisAospModelStrokePredictor::maximumHorizonMs()
+{
+    const std::shared_ptr<KisTfliteMiniModel> model = sharedModel();
+    if (!model || !model->isLoaded() || model->outputLength() <= 0) return 0.0;
+    return qreal(model->outputLength()) * kPredictionIntervalMs;
+}
+
 KisAospModelStrokePredictor::KisAospModelStrokePredictor(
     const KisStrokePredictionSettings &settings,
     const QTransform &widgetToDocument,

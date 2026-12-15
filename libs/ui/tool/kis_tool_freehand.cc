@@ -10,6 +10,7 @@
  */
 
 #include "kis_tool_freehand.h"
+#include <KisAospModelStrokePredictor.h>
 #include <KisLatencyProbe.h>
 #include <KisStrokePredictionCap.h>
 #include <KisStrokePredictorFactory.h>
@@ -46,7 +47,6 @@
 
 #include "application/kis_config.h"
 #include <canvas/KisAndroidPrediction.h>
-#include <KisL1Switches.h>
 #include <KisPredictionHorizonEstimator.h>
 #include <KisStrokePredictionHorizon.h>
 #include <KisStrokePredictionPolicy.h>
@@ -336,26 +336,37 @@ bool KisToolFreehand::evaluatePrediction()
 
     const KisStrokePredictionPolicyReason reason = KisStrokePredictionPolicy::evaluate(input);
 
+    QString predictorName;
+    bool modelAvailable = true;
+#if defined(Q_OS_IOS)
+    predictorName = QStringLiteral("ios-system");
+#elif defined(Q_OS_ANDROID)
+    predictorName = QStringLiteral("android-system");
+#else
+    predictorName = QStringLiteral("aosp-model");
+    modelAvailable = KisAospModelStrokePredictor::sharedModel() != nullptr;
+#endif
+
     // A normal launch records whether strokes draw the prediction line, and
     // why not, so a device check reads the result from the application log.
-    static int loggedReason = -1;
-    if (loggedReason != int(reason)) {
-        loggedReason = int(reason);
-        QString predictorName;
-#if defined(Q_OS_IOS)
-        predictorName = QStringLiteral("ios-system");
-#elif defined(Q_OS_ANDROID)
-        predictorName = QStringLiteral("android-system");
-#else
-        predictorName = KisStrokePredictorFactory::effectivePredictorName(
-            cfg.strokePredictionPredictor());
-#endif
-        qInfo().noquote() << "Stroke prediction:" << KisStrokePredictionPolicy::reasonName(reason)
-                          << QStringLiteral("predictor=") + predictorName;
+    const QString reasonName = reason == KisStrokePredictionPolicyReason::Enabled && !modelAvailable
+        ? QStringLiteral("model_unavailable")
+        : QString::fromLatin1(KisStrokePredictionPolicy::reasonName(reason));
+    const QString logKey = reasonName + QLatin1Char('|')
+        + (modelAvailable ? predictorName : QString());
+    static QString loggedReason;
+    if (loggedReason != logKey) {
+        loggedReason = logKey;
+        if (modelAvailable) {
+            qInfo().noquote() << "Stroke prediction:" << reasonName
+                              << QStringLiteral("predictor=") + predictorName;
+        } else {
+            qInfo().noquote() << "Stroke prediction:" << reasonName;
+        }
     }
 
     KisCanvas2 *canvas2 = dynamic_cast<KisCanvas2 *>(canvas());
-    if (!canvas2 || reason != KisStrokePredictionPolicyReason::Enabled) {
+    if (!canvas2 || reason != KisStrokePredictionPolicyReason::Enabled || !modelAvailable) {
         KisLatencyProbe::mark("prediction_policy", 0, 0, int(reason));
         m_helper->setStrokePredictionEnabled(false);
         return false;
@@ -376,7 +387,7 @@ void KisToolFreehand::startPrediction(KoPointerEvent *event)
     KisConfig cfg(true);
 
     KisStrokePredictionSettings settings;
-    settings.horizonMs = cfg.strokePredictionHorizonMs();
+    settings.horizonMs = KisAospModelStrokePredictor::maximumHorizonMs();
     settings.anchorMs = cfg.strokePredictionAnchorMs();
     m_predictionMaxMovePx = cfg.strokePredictionMaxMoveDiameters() * currentPaintOpPreset()->settings()->paintOpSize();
     m_predictionExpiryMs = cfg.strokePredictionExpiryMs();
@@ -396,8 +407,11 @@ void KisToolFreehand::startPrediction(KoPointerEvent *event)
                                             0.0, 0.0);
 
     m_predictor = KisStrokePredictorFactory::create(*event, m_predictionSettings,
-                                                    cfg.strokePredictionPredictor(),
                                                     linearWidgetToDocument);
+    if (!m_predictor) {
+        m_predictionActive = false;
+        return;
+    }
     m_predictor->reset();
     KisLatencyProbe::mark("prediction_source", 0, 0, int(m_predictor->source()));
 
@@ -449,8 +463,8 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
     KisLatencyProbe::mark("prediction_update", event->point.x(), event->point.y(), qint64(event->time()));
 
     const KisStrokePredictionHorizon horizon =
-        resolveStrokePredictionHorizon(horizonEstimator, KisL1Switches::predictionHorizonFixed(),
-                                       m_predictionSettings.horizonMs);
+        resolveStrokePredictionHorizon(horizonEstimator,
+                                       KisAospModelStrokePredictor::maximumHorizonMs());
     KisLatencyProbe::mark("prediction_horizon", horizon.horizonMs, 0, int(horizon.source));
 
     KisStrokePredictionResult result = m_predictor->predict(horizon.horizonMs);
@@ -468,13 +482,6 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
 
         const qreal horizonMs = horizon.horizonMs;
 
-        // KisStrokePrediction interpolates the pressure of the predicted part
-        // from the latest real point to the end of the prediction. The other
-        // predictors keep the pressure of the latest real point, so they pass
-        // no list and the renderer falls back to it.
-        const bool pressurePredicted =
-            result.source == KisStrokePredictionSource::Linear;
-
         if (result.latestIndex >= 0 && result.latestIndex < result.polyline.size()) {
             QPointF previous = result.polyline.at(result.latestIndex);
             qreal accumulatedPx = 0.0;
@@ -490,16 +497,6 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
 
                 points.append(point);
                 dtMs.append(progress * horizonMs);
-
-                if (pressurePredicted) {
-                    // The renderer draws the last real point with the pressure
-                    // the curve produced, so the predicted points pass through
-                    // the same conversion.
-                    pressures.append(predictedPressure(m_infoBuilder,
-                                                       result.latestPressure,
-                                                       result.predictedPressure,
-                                                       progress));
-                }
             }
         }
 
@@ -526,16 +523,6 @@ void KisToolFreehand::updatePrediction(KoPointerEvent *event)
     }
 
     m_predictionExpiry->start(qRound(m_predictionExpiryMs));
-}
-
-qreal KisToolFreehand::predictedPressure(KisPaintingInformationBuilder *infoBuilder,
-                                        qreal latestPressure,
-                                        qreal predictedPressure,
-                                        qreal progress)
-{
-    const qreal rawPressure = latestPressure
-        + (predictedPressure - latestPressure) * progress;
-    return infoBuilder->pressureToCurve(rawPressure);
 }
 
 void KisToolFreehand::expirePrediction()

@@ -11,7 +11,7 @@ stroke:
 - whether the prediction was drawn (a prediction_point row);
 - whether it was cleared at the pen lift and no point was drawn after the
   pen-lift event of the stroke;
-- whether the injected move events stayed within the 20 ms gap of the Kalman
+- whether the injected move events stayed within the 20 ms gap of the stroke
   history for enough strokes;
 - that at least one stroke paused before the pen lift and its prediction
   expired during the pause;
@@ -36,7 +36,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from ios_prediction_check import read_rows  # noqa: E402
 
-OWN_SOURCES = {1, 2, 5, 6}  # Linear, Kalman, KalmanJerk, AospModel
+OWN_SOURCES = {6}  # AospModel
 ANDROID_SOURCE = 4
 POLICY_NAMES = {
     0: "enabled",

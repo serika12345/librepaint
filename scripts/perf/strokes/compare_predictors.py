@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 LibrePaint contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Compare the AOSP model and Kalman predictors on one recorded stroke file.
+"""Run the AOSP model predictor on one recorded stroke file.
 
 Usage:
     compare_predictors.py RECORD.json --horizons H [H ...] --binary PATH
@@ -9,9 +9,8 @@ Usage:
 
 The script converts the record with ``stroke_record.py to-replay-csv``, runs
 ``KisStrokePredictionReplay`` with the macOS default arguments for the AOSP
-model and Kalman at every horizon, measures both with
-``real_curve_metrics.py``, and prints one markdown table with a row per
-predictor and horizon.
+model at every horizon, measures it with ``real_curve_metrics.py``, and
+prints one markdown table with a row per predictor and horizon.
 """
 
 import argparse
@@ -83,7 +82,7 @@ def compare(record_path, horizons, binary_path, work_dir):
         env["LIBREPAINT_AOSP_MODEL_FILE"] = str(MODEL)
 
     rows = []
-    for predictor in ("aosp-model", "kalman"):
+    for predictor in ("aosp-model",):
         for horizon in horizons:
             tag = "%s_h%s" % (predictor, horizon_text(horizon))
             report_json = work / (tag + ".json")
@@ -134,7 +133,7 @@ def compare(record_path, horizons, binary_path, work_dir):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Compare AOSP model and Kalman prediction errors on a recorded stroke file."
+        description="Measure the AOSP model prediction errors on a recorded stroke file."
     )
     parser.add_argument("record", help="JSON file that KisStrokeRecorder wrote")
     parser.add_argument(

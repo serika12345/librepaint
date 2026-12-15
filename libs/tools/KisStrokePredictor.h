@@ -24,7 +24,7 @@ struct KisStrokePredictionSample {
 
 /// Which implementation produced a prediction.
 enum class KisStrokePredictionSource {
-    None = 0, Linear = 1, Kalman = 2, IosSystem = 3, AndroidSystem = 4, KalmanJerk = 5, AospModel = 6
+    None = 0, IosSystem = 3, AndroidSystem = 4, AospModel = 6
 };
 
 /// Which useful prediction of the operating system a sample lacked.

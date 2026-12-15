@@ -14,12 +14,11 @@
 /**
  * The recent samples of one stroke: position, time and pressure.
  *
- * The rules are the ones of KisStrokePrediction::addSample() and
- * KisStrokePrediction::predict(): a sample at the same time replaces the
- * previous one, a time going backwards or a gap of gapResetMs restarts the
- * history, only the samples inside the kept time span and the last 64 remain,
- * and the anchor is the oldest sample within anchorMs of the latest one, or
- * the previous sample when only the latest one is inside.
+ * The rules are: a sample at the same time replaces the previous one, a time
+ * going backwards or a gap of gapResetMs restarts the history, only the
+ * samples inside the kept time span and the last 64 remain, and the anchor is
+ * the oldest sample within anchorMs of the latest one, or the previous sample
+ * when only the latest one is inside.
  */
 class KRITATOOLS_EXPORT KisStrokeSampleHistory
 {

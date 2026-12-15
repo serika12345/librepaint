@@ -665,18 +665,14 @@ public:
     /// LIBREPAINT_STROKE_PREDICTION overriding the stored setting.
     bool strokePredictionActive() const;
 
-    /// Hidden setting: prediction horizon in milliseconds. No setter; the
-    /// range is clamped by KisStrokePrediction::setSettings().
-    qreal strokePredictionHorizonMs(bool defaultValue = false) const;
-    /// Hidden setting: anchor window in milliseconds. No setter; the range
-    /// is clamped by KisStrokePrediction::setSettings().
+    /// Hidden setting: anchor window in milliseconds.
     qreal strokePredictionAnchorMs(bool defaultValue = false) const;
     qreal strokePredictionMaxMoveDiameters(bool defaultValue = false) const;
     /// Hidden setting: how long the prediction line stays on screen after the
     /// last pointer event, clamped to [5, 100] ms.
     qreal strokePredictionExpiryMs(bool defaultValue = false) const;
-    /// Hidden setting: the predictor of the stroke, "linear", "kalman" or
-    /// "kalman-jerk". Every other value means "kalman".
+    /// Hidden setting kept for compatibility: the AOSP model predictor is the
+    /// only predictor, and every stored value reads as "aosp-model".
     QString strokePredictionPredictor(bool defaultValue = false) const;
     /// Hidden setting: the quantile of the measured input-to-display delay
     /// that the prediction horizon uses, clamped to 0 to 1.

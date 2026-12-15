@@ -7,13 +7,12 @@
 
 KisStrokePredictionHorizon
 resolveStrokePredictionHorizon(const KisPredictionHorizonEstimator *estimator,
-                               bool fixedOnly,
-                               qreal fixedHorizonMs)
+                               qreal fallbackHorizonMs)
 {
     KisStrokePredictionHorizon horizon;
-    horizon.horizonMs = fixedHorizonMs;
+    horizon.horizonMs = fallbackHorizonMs;
 
-    if (fixedOnly || !estimator) return horizon;
+    if (!estimator) return horizon;
 
     qreal value = 0.0;
     KisPredictionHorizonEstimator::Kind kind = KisPredictionHorizonEstimator::Kind::Measured;

@@ -24,13 +24,9 @@ set_target_properties(kritatoolsspeedsmootherobjects PROPERTIES
 
 add_library(kritatoolsstrokepredictionobjects OBJECT
     KisAospModelStrokePredictor.cpp
-    KisKalmanFilter.cpp
-    KisKalmanStrokePredictor.cpp
-    KisLinearStrokePredictor.cpp
     KisPlatformPredictionBuffer.cpp
     KisPlatformPredictorSelection.cpp
     KisPlatformStrokePredictor.cpp
-    KisStrokePrediction.cpp
     KisStrokePredictionCap.cpp
     KisStrokeSampleHistory.cpp
     KisTfliteMiniModel.cpp

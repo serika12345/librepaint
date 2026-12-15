@@ -17,12 +17,12 @@ class QJsonObject;
  * arguments of KisStrokePredictionReplay.
  */
 struct KisStrokePredictionReplaySettings {
-    QString predictor = QStringLiteral("linear"); // the predictor under test
+    QString predictor = QStringLiteral("aosp-model"); // the predictor under test
     qreal horizonMs = 16.7;
     qreal anchorMs = 24.0;
     qreal diameter = 10.0;
     qreal capDiameters = 3.0;        // 0 = no cap
-    bool decel = true;               // false = deceleration factor off
+    bool decel = true;               // reported as an argument
     bool gapExpiry = false;          // false = fixed expiry, true = gap expiry
     qreal gapResetMs = 20.0;         // --gap-reset-ms, reported as an argument
     qreal expiryMs = 20.0;           // deadline of the fixed expiry
