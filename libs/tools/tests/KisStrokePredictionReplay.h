@@ -28,6 +28,7 @@ struct KisStrokePredictionReplaySettings {
     qreal expiryMs = 20.0;           // deadline of the fixed expiry
     qreal frameMs = 16.667;
     qreal pipelineMs = 0.0;
+    qreal pixelScale = 2.0;          // pixel ratio passed to the AOSP model predictor
     bool dumpSamples = false;        // --dump-samples: record every predicted sample
 };
 
@@ -81,6 +82,16 @@ struct KisStrokePredictionReplayReport {
     KisStrokePredictionReplayStat aheadPx;
     KisStrokePredictionReplayStat predictionErrorPx;
     KisStrokePredictionReplayStat midStrokeExpiry;
+    /// Difference between the predicted tip and the actual position one
+    /// horizon later, split into the outward normal of the curve at the
+    /// sample and its tangent. Outward is positive away from the centre of
+    /// curvature and along is positive in the travel direction. The peak
+    /// metrics cover the samples whose absolute curvature is in the top 10%
+    /// of their stroke; the curve metrics cover the rest.
+    KisStrokePredictionReplayStat curveOutwardPx;
+    KisStrokePredictionReplayStat curveAlongPx;
+    KisStrokePredictionReplayStat curvePeakOutwardPx;
+    KisStrokePredictionReplayStat curvePeakAlongPx;
     /// Valid predictions and samples of every stroke, summed over the replay.
     int validPredictions = 0;
     int predictionSamples = 0;

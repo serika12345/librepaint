@@ -102,12 +102,38 @@ kis_add_test(
 target_compile_definitions(KisKalmanStrokePredictorContractTest PRIVATE kritatools_EXPORTS)
 
 kis_add_test(
+    KisTfliteMiniModelContractTest.cpp
+    LINK_LIBRARIES
+        kritatoolsstrokepredictionobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisTfliteMiniModelContractTest PRIVATE
+    kritatools_EXPORTS
+    AOSP_MODEL_PATH="${CMAKE_SOURCE_DIR}/krita/data/predictor/motion_predictor_model.tflite"
+    AOSP_MODEL_REFERENCE_CSV="${CMAKE_SOURCE_DIR}/libs/tools/tests/data/aosp_model_reference.csv"
+)
+
+kis_add_test(
     KisPlatformStrokePredictorContractTest.cpp
     LINK_LIBRARIES
         kritatoolsstrokepredictionobjects
         Qt${QT_MAJOR_VERSION}::Test
 )
 target_compile_definitions(KisPlatformStrokePredictorContractTest PRIVATE kritatools_EXPORTS)
+
+kis_add_test(
+    KisAospModelStrokePredictorContractTest.cpp
+    LINK_LIBRARIES
+        kritaapplicationui
+        kritatools
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisAospModelStrokePredictorContractTest PRIVATE
+    kritatools_EXPORTS
+    AOSP_MODEL_PATH="${CMAKE_SOURCE_DIR}/krita/data/predictor/motion_predictor_model.tflite"
+    AOSP_SOURCE_DATA_DIR="${CMAKE_SOURCE_DIR}/krita/data"
+    AOSP_BUILD_DIR="${CMAKE_BINARY_DIR}"
+)
 
 kis_add_test(
     KisStrokeSampleHistoryContractTest.cpp
@@ -133,7 +159,10 @@ kis_add_test(
         kritatoolsstrokepredictionobjects
         Qt${QT_MAJOR_VERSION}::Test
 )
-target_compile_definitions(KisStrokePredictionReplayContractTest PRIVATE kritatools_EXPORTS)
+target_compile_definitions(KisStrokePredictionReplayContractTest PRIVATE
+    kritatools_EXPORTS
+    AOSP_MODEL_PATH="${CMAKE_SOURCE_DIR}/krita/data/predictor/motion_predictor_model.tflite"
+)
 
 # Command line replay of the recorded strokes for the L2P measurements. It is a
 # measurement tool, so it is not registered with ctest.

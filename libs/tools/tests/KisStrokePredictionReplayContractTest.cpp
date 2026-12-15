@@ -7,10 +7,14 @@
 
 #include <QFile>
 #include <QJsonObject>
+#include <QList>
+#include <QPair>
 #include <QPointF>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <cmath>
 
 namespace
 {
@@ -58,6 +62,47 @@ QVector<KisStrokePredictionReplayStroke> burstStroke()
     }
     return {stroke};
 }
+
+QVector<KisStrokePredictionReplayStroke> circularStroke(qreal radius,
+                                                        qreal speedPerMs,
+                                                        qreal intervalMs,
+                                                        int count,
+                                                        bool clockwise)
+{
+    KisStrokePredictionReplayStroke stroke;
+    const qreal angularStep = speedPerMs * intervalMs / radius;
+    for (int i = 0; i < count; ++i) {
+        KisStrokePredictionReplaySample sample;
+        sample.arrivalMs = intervalMs * i;
+        sample.eventMs = intervalMs * i;
+        const qreal angle = (clockwise ? -1.0 : 1.0) * angularStep * i;
+        sample.position = QPointF(radius * std::cos(angle), radius * std::sin(angle));
+        sample.pressure = 1.0;
+        stroke.samples.append(sample);
+    }
+    return {stroke};
+}
+
+QVector<KisStrokePredictionReplayStroke> sineStroke(qreal amplitude,
+                                                    qreal wavelength,
+                                                    qreal xSpeedPerMs,
+                                                    qreal intervalMs,
+                                                    int count)
+{
+    KisStrokePredictionReplayStroke stroke;
+    const qreal waveNumber = 2.0 * std::acos(-1.0) / wavelength;
+    for (int i = 0; i < count; ++i) {
+        const qreal timeMs = intervalMs * i;
+        const qreal x = xSpeedPerMs * timeMs;
+        KisStrokePredictionReplaySample sample;
+        sample.arrivalMs = timeMs;
+        sample.eventMs = timeMs;
+        sample.position = QPointF(x, amplitude * std::sin(waveNumber * x));
+        sample.pressure = 1.0;
+        stroke.samples.append(sample);
+    }
+    return {stroke};
+}
 } // namespace
 
 class KisStrokePredictionReplayContractTest : public QObject
@@ -74,6 +119,10 @@ private Q_SLOTS:
     void cappedPredictionErrorIsTheLeadMinusTheCap();
     void validPredictionsAreCounted();
     void sampleDumpWritesOneRowPerPredictedSample();
+    void curveMetricsSeparateTheOutwardAndAlongError();
+    void curvePeakCurvatureIsTheTopTenPercent();
+    void curveMetricsAreInTheReportJson();
+    void aospModelPredictorRunsAndStopsAtTheModelLength();
 };
 
 void KisStrokePredictionReplayContractTest::stopOvershootFollowsTheCap()
@@ -298,6 +347,156 @@ void KisStrokePredictionReplayContractTest::sampleDumpWritesOneRowPerPredictedSa
         }
     }
     QVERIFY(validRows > 0);
+}
+
+void KisStrokePredictionReplayContractTest::curveMetricsSeparateTheOutwardAndAlongError()
+{
+    const QVector<KisStrokePredictionReplayStroke> straight =
+        constantStroke(3.0, 4.0, 60);
+
+    KisStrokePredictionReplaySettings settings;
+    settings.predictor = QStringLiteral("linear");
+    settings.horizonMs = 50.0;
+    settings.capDiameters = 0.0;
+
+    const KisStrokePredictionReplayReport steady =
+        runKisStrokePredictionReplay(straight, settings);
+    QVERIFY(steady.curveOutwardPx.n > 0);
+    QCOMPARE(steady.curvePeakOutwardPx.n, 0);
+    QCOMPARE(steady.curvePeakAlongPx.n, 0);
+    VERIFY_CLOSE(steady.curveOutwardPx.p50, 0.0, 0.05);
+    VERIFY_CLOSE(steady.curveAlongPx.p50, 0.0, 0.05);
+
+    // A cap shortens the prediction behind the real point one horizon later:
+    // the along error is negative in the travel direction.
+    settings.capDiameters = 1.0;
+    settings.diameter = 5.0;
+    const KisStrokePredictionReplayReport capped =
+        runKisStrokePredictionReplay(straight, settings);
+    QVERIFY(capped.curveAlongPx.n > 0);
+    VERIFY_CLOSE(capped.curveAlongPx.p50, 5.0 - 3.0 * 50.0, 2.0);
+    VERIFY_CLOSE(capped.curveOutwardPx.p50, 0.0, 0.05);
+
+    // A linear prediction of a constant turn leaves the circle outward on
+    // both turn directions.
+    settings.capDiameters = 0.0;
+    settings.horizonMs = 33.3;
+    for (bool clockwise : {false, true}) {
+        const QVector<KisStrokePredictionReplayStroke> circle =
+            circularStroke(100.0, 3.0, 4.0, 120, clockwise);
+        const KisStrokePredictionReplayReport report =
+            runKisStrokePredictionReplay(circle, settings);
+        QVERIFY(report.curvePeakOutwardPx.n > 0);
+        QCOMPARE(report.curveOutwardPx.n, 0);
+        QVERIFY2(report.curvePeakOutwardPx.p50 > 1.0,
+                 qPrintable(QStringLiteral("outward was %1")
+                                .arg(report.curvePeakOutwardPx.p50)));
+    }
+}
+
+void KisStrokePredictionReplayContractTest::curvePeakCurvatureIsTheTopTenPercent()
+{
+    KisStrokePredictionReplaySettings settings;
+    settings.predictor = QStringLiteral("linear");
+    settings.horizonMs = 33.3;
+    settings.capDiameters = 0.0;
+
+    const QVector<KisStrokePredictionReplayStroke> sine =
+        sineStroke(40.0, 300.0, 2.0, 4.0, 500);
+    const KisStrokePredictionReplayReport report =
+        runKisStrokePredictionReplay(sine, settings);
+
+    QVERIFY(report.curvePeakOutwardPx.n > 0);
+    QVERIFY(report.curveOutwardPx.n > 0);
+    QVERIFY(report.curvePeakOutwardPx.n < report.curveOutwardPx.n);
+    QVERIFY2(report.curvePeakOutwardPx.p50 > report.curveOutwardPx.p50,
+             qPrintable(QStringLiteral("peak %1 is not above rest %2")
+                            .arg(report.curvePeakOutwardPx.p50)
+                            .arg(report.curveOutwardPx.p50)));
+    QVERIFY(report.curvePeakOutwardPx.p50 > 0.0);
+}
+
+void KisStrokePredictionReplayContractTest::curveMetricsAreInTheReportJson()
+{
+    KisStrokePredictionReplaySettings settings;
+    settings.predictor = QStringLiteral("linear");
+    settings.horizonMs = 33.3;
+    settings.capDiameters = 0.0;
+
+    const QVector<KisStrokePredictionReplayStroke> circle =
+        circularStroke(100.0, 3.0, 4.0, 120, false);
+    const KisStrokePredictionReplayReport report =
+        runKisStrokePredictionReplay(circle, settings);
+    const QJsonObject json = kisStrokePredictionReplayReportJson(report, settings);
+
+    const QList<QPair<QString, KisStrokePredictionReplayStat>> stats = {
+        {QStringLiteral("replay.curve_outward_px"), report.curveOutwardPx},
+        {QStringLiteral("replay.curve_along_px"), report.curveAlongPx},
+        {QStringLiteral("replay.curve_peak_outward_px"), report.curvePeakOutwardPx},
+        {QStringLiteral("replay.curve_peak_along_px"), report.curvePeakAlongPx},
+    };
+    for (const auto &entry : stats) {
+        QVERIFY(json.contains(entry.first));
+        const QJsonObject object = json.value(entry.first).toObject();
+        QCOMPARE(object.value(QStringLiteral("n")).toInt(), entry.second.n);
+        QCOMPARE(object.value(QStringLiteral("p50")).toDouble(), double(entry.second.p50));
+        QCOMPARE(object.value(QStringLiteral("p95")).toDouble(), double(entry.second.p95));
+        QCOMPARE(object.value(QStringLiteral("max")).toDouble(), double(entry.second.max));
+    }
+}
+
+void KisStrokePredictionReplayContractTest::aospModelPredictorRunsAndStopsAtTheModelLength()
+{
+    const QByteArray previousModel = qgetenv("LIBREPAINT_AOSP_MODEL_FILE");
+    const QByteArray previousPixelScale = qgetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
+    const QByteArray previousResample = qgetenv("LIBREPAINT_AOSP_RESAMPLE_HZ");
+    const QByteArray previousPruning = qgetenv("LIBREPAINT_AOSP_JERK_PRUNING");
+    qputenv("LIBREPAINT_AOSP_MODEL_FILE", QByteArray(AOSP_MODEL_PATH));
+    qunsetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
+    qunsetenv("LIBREPAINT_AOSP_RESAMPLE_HZ");
+    qunsetenv("LIBREPAINT_AOSP_JERK_PRUNING");
+
+    const QVector<KisStrokePredictionReplayStroke> circle =
+        circularStroke(100.0, 3.0, 4.0, 120, false);
+
+    KisStrokePredictionReplaySettings settings;
+    settings.predictor = QStringLiteral("aosp-model");
+    settings.horizonMs = 50.0;
+    settings.capDiameters = 0.0;
+    QCOMPARE(settings.pixelScale, 2.0);
+
+    const KisStrokePredictionReplayReport longHorizon =
+        runKisStrokePredictionReplay(circle, settings);
+    QVERIFY(longHorizon.validPredictions > 0);
+    QVERIFY(longHorizon.curvePeakOutwardPx.n > 0);
+
+    settings.horizonMs = 25.0;
+    const KisStrokePredictionReplayReport cappedHorizon =
+        runKisStrokePredictionReplay(circle, settings);
+    QVERIFY(cappedHorizon.validPredictions > 0);
+    QVERIFY(cappedHorizon.curvePeakOutwardPx.n > 0);
+
+    settings.horizonMs = 16.7;
+    const KisStrokePredictionReplayReport shortHorizon =
+        runKisStrokePredictionReplay(circle, settings);
+    QVERIFY(qAbs(longHorizon.curvePeakAlongPx.p95 - shortHorizon.curvePeakAlongPx.p95) > 1e-6);
+
+    settings.horizonMs = 50.0;
+    settings.pixelScale = 1.5;
+    const QJsonObject json = kisStrokePredictionReplayReportJson(longHorizon, settings);
+    const QJsonObject arguments = json.value(QStringLiteral("arguments")).toObject();
+    QCOMPARE(arguments.value(QStringLiteral("predictor")).toString(),
+             QStringLiteral("aosp-model"));
+    QCOMPARE(arguments.value(QStringLiteral("pixel_scale")).toDouble(), 1.5);
+
+    if (previousModel.isEmpty()) qunsetenv("LIBREPAINT_AOSP_MODEL_FILE");
+    else qputenv("LIBREPAINT_AOSP_MODEL_FILE", previousModel);
+    if (previousPixelScale.isEmpty()) qunsetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
+    else qputenv("LIBREPAINT_AOSP_PIXEL_SCALE", previousPixelScale);
+    if (previousResample.isEmpty()) qunsetenv("LIBREPAINT_AOSP_RESAMPLE_HZ");
+    else qputenv("LIBREPAINT_AOSP_RESAMPLE_HZ", previousResample);
+    if (previousPruning.isEmpty()) qunsetenv("LIBREPAINT_AOSP_JERK_PRUNING");
+    else qputenv("LIBREPAINT_AOSP_JERK_PRUNING", previousPruning);
 }
 
 QTEST_GUILESS_MAIN(KisStrokePredictionReplayContractTest)

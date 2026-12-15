@@ -2455,11 +2455,14 @@ qreal KisConfig::strokePredictionExpiryMs(bool defaultValue) const
 QString KisConfig::strokePredictionPredictor(bool defaultValue) const
 {
     const QString value = defaultValue
-        ? QStringLiteral("kalman")
-        : m_cfg.readEntry("strokePredictionPredictor", "kalman");
-    return value == QStringLiteral("linear") || value == QStringLiteral("kalman-jerk")
+        ? QStringLiteral("aosp-model")
+        : m_cfg.readEntry("strokePredictionPredictor", "aosp-model");
+    return value == QStringLiteral("aosp-model")
+            || value == QStringLiteral("kalman")
+            || value == QStringLiteral("kalman-jerk")
+            || value == QStringLiteral("linear")
         ? value
-        : QStringLiteral("kalman");
+        : QStringLiteral("aosp-model");
 }
 
 void KisConfig::setDisableVectorOptimizations(bool value)

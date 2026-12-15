@@ -19,10 +19,10 @@ void printUsage()
 {
     std::fprintf(stderr,
                  "usage: KisStrokePredictionReplay --input FILE --output FILE\n"
-                 "         [--predictor linear|kalman|kalman-jerk] [--horizon-ms 16.7] [--anchor-ms 24] [--diameter 10]\n"
+                 "         [--predictor linear|kalman|kalman-jerk|aosp-model] [--horizon-ms 16.7] [--anchor-ms 24] [--diameter 10]\n"
                  "         [--cap-diameters 3] [--decel on|off]\n"
                  "         [--expiry fixed|gap] [--expiry-ms 20] [--gap-reset-ms 20]\n"
-                 "         [--frame-ms 16.667] [--pipeline-ms 0]\n"
+                 "         [--frame-ms 16.667] [--pipeline-ms 0] [--pixel-scale 2]\n"
                  "         [--dump-samples FILE]\n");
 }
 } // namespace
@@ -51,7 +51,8 @@ int main(int argc, char **argv)
             outputPath = value;
         } else if (argument == QStringLiteral("--predictor")) {
             if (value == QStringLiteral("linear") || value == QStringLiteral("kalman")
-                || value == QStringLiteral("kalman-jerk")) {
+                || value == QStringLiteral("kalman-jerk")
+                || value == QStringLiteral("aosp-model")) {
                 settings.predictor = value;
             } else {
                 ok = false;
@@ -89,6 +90,8 @@ int main(int argc, char **argv)
             settings.frameMs = value.toDouble(&ok);
         } else if (argument == QStringLiteral("--pipeline-ms")) {
             settings.pipelineMs = value.toDouble(&ok);
+        } else if (argument == QStringLiteral("--pixel-scale")) {
+            settings.pixelScale = value.toDouble(&ok);
         } else if (argument == QStringLiteral("--dump-samples")) {
             samplesPath = value;
             settings.dumpSamples = true;

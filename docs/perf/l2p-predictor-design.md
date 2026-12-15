@@ -48,7 +48,9 @@ AndroidXのコードは移さず、方式だけを参考に実装する。Androi
 | `KisStrokePredictor` | `libs/tools` | 共通インターフェースである。実点の追加、予測の長さを与えた予測、リセット、予測点の出どころの報告を定める |
 | `KisStrokeSampleHistory` | `libs/tools` | 起点から最新の実点までの履歴である。規則は「履歴の規則」の節に定める |
 | `KisLinearStrokePredictor` | `libs/tools` | 現在の1次線形の予測器`KisStrokePrediction`を共通インターフェースに合わせる適合器である。Kalmanの実装との比較が終わるまで残す |
-| `KisKalmanStrokePredictor` | `libs/tools` | 自前の予測器である。Windows、macOS、Linuxと、OSの予測の対象外の入力で使う |
+| `KisKalmanStrokePredictor` | `libs/tools` | AOSPのモデルを読み込めない場合の代替である。Windows、macOS、Linuxと、OSの予測の対象外の入力で使う |
+| `KisAospModelStrokePredictor` | `libs/tools` | AOSPのモデルを使う予測器である。Windows、macOS、Linuxの既定の予測器になる |
+| `KisTfliteMiniModel` | `libs/tools` | AOSPのモーション予測モデルの実行部である。`.tflite`のファイルを自前で読み込み、モデルが使う3演算を実行する |
 | `KisPlatformStrokePredictor` | `libs/tools` | OSへ委譲する予測器である。OSの予測点をバッファから受け取り、共通の結果に詰める。OSのコードは供給元に分け、この予測器は偽のバッファで試験できる形にする |
 | `KisPlatformPredictionBuffer` | `libs/tools` | OSの予測点を、実点の時刻をキーにして保持する環状バッファである。排他制御を持ち、複数のスレッドから使える |
 | `KisStrokePredictionCap` | `libs/tools` | 予測の移動量の上限を、すべての実装の結果に同じ規則でかける共通の後処理である |
@@ -120,6 +122,30 @@ public:
 - 予測の長さには、今の`horizonMs`と同じく8msから25msの範囲の切り詰めをかける。
 - 1次線形の実装は、再生器と計測での比較が終わるまで`KisLinearStrokePredictor`として残す。Kalmanの実装が`l2p-prediction-stop-overshoot.md`の段階3の合格条件を満たした時点で削除する。
 
+### AOSPのモデルを使う予測器
+
+Windows、macOS、Linuxの既定の予測器は、AOSPが公開するモーションモデルを実行する`KisAospModelStrokePredictor`である。iOSとAndroidでは、OSの予測を使う既存の分岐がこの選択より先に選ばれる。
+
+予測器の構成は、実行部の`KisTfliteMiniModel`、予測器の`KisAospModelStrokePredictor`、ファクトリーの`KisStrokePredictorFactory`の3つである。実行部の`KisTfliteMiniModel`は`libs/tools`にある。実行部では`.tflite`のファイルを自前で読み込み、モデルが使う`CONCATENATION`、`FULLY_CONNECTED`、`GELU`の3種類の演算を外部の依存なしで実行する。読み込みではファイル識別子、演算の種類、テンソルの型、`GELU`の近似、`FULLY_CONNECTED`の融合する活性化と重みの形式、署名の入力と出力の名前、バッファの範囲を検査する。対応しないモデルは理由付きで拒否する。実行部では`load()`で作業領域を確保し、`run()`では確保済みの作業領域を使う。
+
+予測器の`KisAospModelStrokePredictor`は`libs/tools`にあり、`KisStrokePredictor`のインターフェースを実装する。予測器ではモデルの入力を5サンプルの履歴、`r`、`phi`、筆圧、`tilt`、`orientation`から組み立て、モデルの出力の`r`と`phi`の列から予測点の列を作る。予測器が返す予測の長さの上限は、モデルの出力の長さと4.1667msの積である。モデルの出力の長さは5であるため、上限は約20.8msになる。ファクトリーの`KisStrokePredictorFactory`は`libs/ui`にあり、環境変数と設定から名前を決め、モデルの可用性を反映した実際の名前で予測器を作る。
+
+設定のキー`strokePredictionPredictor`では、`aosp-model`、`kalman`、`kalman-jerk`、`linear`の4つの名前を受け付け、既定の値と、キーが無い場合と、不明な値を`aosp-model`として扱う。予測の長さの既定値は50ms、アンカーの既定値は24ms、移動量の上限の既定値は8直径、停止後の期限の既定値は20msである。既定の設定では再サンプリングを240Hzで有効にし、躍度の間引きを有効にし、画素の比に画面の`devicePixelRatio`を使う。利用者の官能試験で使った条件を既定とするためである。
+
+環境変数`LIBREPAINT_STROKE_PREDICTOR`を指定すると設定の値より優先される。値は`aosp-model`、`kalman`、`kalman-jerk`、`linear`の4つの名前を受け付ける。`LIBREPAINT_STROKE_PREDICTOR=kalman`を指定するとKalmanの予測器へ戻せる。環境変数の値がこの4つの名前以外の場合は、設定の値を使う。調整の入口は環境変数にもある。モデルのファイルは`LIBREPAINT_AOSP_MODEL_FILE`、再サンプリングは`LIBREPAINT_AOSP_RESAMPLE_HZ`、躍度の間引きは`LIBREPAINT_AOSP_JERK_PRUNING`、画素の比は`LIBREPAINT_AOSP_PIXEL_SCALE`で指定できる。
+
+座標の単位の換算では、実点の文書座標を`widgetToDocument`の逆変換でウィジェットの座標へ写し、画素の比を掛けてモデルの座標にする。モデルの座標から作った予測点は、画素の比で割ってウィジェットの座標へ戻し、`widgetToDocument`で文書座標へ写す。`widgetToDocument`は文書からウィジェットへの変換の線形部分の逆行列である。
+
+再サンプリングが有効な既定の240Hzでは、実点の間を補間して240Hzの格子点を作り、各格子点をモデルの入力にする。`LIBREPAINT_AOSP_RESAMPLE_HZ=0`を指定すると実点をそのままモデルの入力にする。
+
+傾きと向きの制約として入力機器の傾きと向きの値は使わず、サンプルの傾きは0のままにする。モデル入力の`orientation`には、AOSPの`pushSample`の計算に従って移動の軸の向きから求めた値を渡す。共通の予測器のインターフェースが5点の履歴ごとに傾きと向きの実測値を受け取らないためである。
+
+モデルはAOSPの`frameworks/native`の`data/etc/input/motion_predictor_model.tflite`をそのまま置いたものである。著作権はThe Android Open Source Projectにあり、Apache License 2.0で提供される。ファイルのSHA-256は`66dd372bbbc7717cf64067c1257117d35d6a2c727506ea39cb1cb51b83d03bd7`である。モデルと`AOSP-NOTICE.txt`は`krita/data/predictor/`にあり、CMakeの導入規則で各OSの`share/krita/predictor`へ導入される。macOSの配布バンドルでは`Contents/Resources/share/krita/predictor`へコピーされる。モデルとNOTICEの出典とライセンスは`AOSP-NOTICE.txt`に記す。
+
+`aosp-model`が選ばれたときに、モデルが見つからない場合、モデルを開けない場合、検査でモデルが拒否された場合は、Kalmanの予測器を代替として作る。モデルの読み込みに失敗した場合は、失敗の理由を記録する。モデルを読み込めた場合は、`AOSP model: loaded sha256=<SHA-256の先頭16文字> ops=88 inputLength=5 outputLength=5 file=<パス>`をモデルのパスごとに1回記録する。読み込めなかった場合は、`AOSP model: unavailable reason=<理由>`をモデルのパスごとに1回記録する。理由には`model file not found`、`cannot open <パス>`、`rejected: <検査の理由>`が入る。
+
+ストロークの開始時に予測の有効または無効の理由と、実際に使う予測器の名前を`Stroke prediction: <理由> predictor=<名前>`の形式で記録する。名前は`aosp-model`、`kalman`、`kalman-jerk`、`linear`、`ios-system`、`android-system`のいずれかである。モデルを読み込めずにKalmanへ切り替わった場合は、`predictor=kalman`を記録する。ストロークの終わりには、`AOSP model stroke: samples=<数> resampled=<数> interval_ms_median=<値> predictions_mean=<値> pruned=<数> noise_cut=<数> infer_us_median=<値> infer_us_p95=<値> infer_us_max=<値> pixel_scale=<値> resample_hz=<値>`を`reset`で1回記録する。サンプルが1つ以上ある場合に記録する。`samples`は受け取った実サンプルの数で、同じ時刻の置き換えは数えない。`resampled`は補間で作った格子点の数で、再サンプリングを無効にしたときは0である。`interval_ms_median`は連続する実サンプルの時間間隔の中央値である。`predictions_mean`は全`predict`呼び出しで得た予測点の合計を`predict`呼び出しの数で割った平均である。`pruned`は躍度による間引きで省略した予測点の数で、`noise_cut`は距離の下限で省略した予測点の数である。`infer_us_median`、`infer_us_p95`、`infer_us_max`は`predict`ごとのモデル実行時間の中央値、最近傍順位のP95、最大値である。`pixel_scale`はモデルの座標へ掛けた比で、`resample_hz`は再サンプリングの周波数である。
+
 ### OSへ委譲する予測器と受け渡しのバッファ
 
 - 供給元はOSの予測点を、同じイベントの最後の実点からの差分と、その実点からの相対時刻`dtMs`の組の列としてバッファへ入れる。差分の単位は、供給元の中でQtの論理画素に直す。
@@ -152,7 +178,7 @@ public:
 
 1. iOSで供給元が取り付けられ、押下が`isTabletEvent()`で、つまりApple Pencilの場合は、`KisPlatformStrokePredictor`を選ぶ。画面への指のタッチは対象にしない。
 2. Androidで受け口の`isPredictionAvailable`の保存値が真の場合は、`KisPlatformStrokePredictor`を選ぶ。
-3. それ以外では自前の予測器を選ぶ。
+3. それ以外では、環境変数`LIBREPAINT_STROKE_PREDICTOR`と設定`strokePredictionPredictor`から選んだ自前の予測器を選ぶ。既定は`aosp-model`であり、モデルを読み込めない場合は`kalman`を選ぶ。
 
 ## 時刻と予測の長さ
 
@@ -220,6 +246,7 @@ public:
 - Apple, `UIEvent.predictedTouches(for:)`: https://developer.apple.com/documentation/uikit/uievent/predictedtouches(for:)
 - AndroidX, `MotionEventPredictor.java`: https://android.googlesource.com/platform/frameworks/support/+/androidx-main/input/input-motionprediction/src/main/java/androidx/input/motionprediction/MotionEventPredictor.java
 - AOSP, `MotionPredictor.cpp`: https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/libs/input/MotionPredictor.cpp
+- AOSP, `motion_predictor_model.tflite`: https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/data/etc/input/motion_predictor_model.tflite
 - Microsoft, `IDCompositionDelegatedInkTrail`: https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nn-dcomp-idcompositiondelegatedinktrail
 - Wayland, `tablet-v2`: https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/stable/tablet/tablet-v2.xml
 - X.Org, XInput2プロトコル: https://www.x.org/releases/current/doc/inputproto/XI2proto.txt

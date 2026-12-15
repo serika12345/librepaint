@@ -36,7 +36,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from ios_prediction_check import read_rows  # noqa: E402
 
-OWN_SOURCES = {1, 2, 5}  # Linear, Kalman, KalmanJerk
+OWN_SOURCES = {1, 2, 5, 6}  # Linear, Kalman, KalmanJerk, AospModel
 ANDROID_SOURCE = 4
 POLICY_NAMES = {
     0: "enabled",
