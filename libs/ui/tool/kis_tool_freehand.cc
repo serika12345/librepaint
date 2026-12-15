@@ -46,7 +46,6 @@
 #include <QTimer>
 
 #include "application/kis_config.h"
-#include <canvas/KisAndroidPrediction.h>
 #include <KisPredictionHorizonEstimator.h>
 #include <KisStrokePredictionHorizon.h>
 #include <KisStrokePredictionPolicy.h>
@@ -392,11 +391,6 @@ void KisToolFreehand::startPrediction(KoPointerEvent *event)
     m_predictionMaxMovePx = cfg.strokePredictionMaxMoveDiameters() * currentPaintOpPreset()->settings()->paintOpSize();
     m_predictionExpiryMs = cfg.strokePredictionExpiryMs();
     m_predictionSettings = settings;
-
-    // The Android supplier asks the OS predictor for a time relative to the
-    // real event. The first stroke of the process uses the supplier's default
-    // until this call reaches it.
-    KisAndroidPrediction::setHorizonMs(settings.horizonMs);
 
     const QTransform widgetToDocument =
         canvas2->coordinatesConverter()->documentToWidgetTransform().inverted();

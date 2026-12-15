@@ -22,11 +22,6 @@ class QScreen;
  */
 namespace KisAndroidPrediction
 {
-/// Passes the prediction horizon of the stroke that starts now to the Java
-/// supplier, which adds it to the event time it asks the OS predictor for.
-/// The function does nothing on the other platforms.
-KRITAUI_EXPORT void setHorizonMs(qreal horizonMs);
-
 /// Stores the device pixel ratio of the screen that holds the canvas. The
 /// Android UI thread divides the physical predicted pixels by this value, so
 /// it is read whenever the canvas is created or its screen changes. The

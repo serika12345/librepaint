@@ -60,7 +60,7 @@ public class MainActivity extends QtActivity {
     private SplashDialog mSplashDialog = null;
     private OsPrediction mOsPrediction = null;
     private int mLoggedPredictionAvailability = -1;
-    private static volatile long predictionHorizonNanos = 16_700_000L;
+    private static final long predictionHorizonNanos = 16_700_000L;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -148,17 +148,6 @@ public class MainActivity extends QtActivity {
             } catch (ErrnoException error) {
                 Log.e(TAG, "Unable to set " + name + " from the intent", error);
             }
-        }
-    }
-
-    /**
-     * Passes the horizon of the stroke that starts now to the Android
-     * prediction supplier. The C++ tool calls this through JNI.
-     */
-    @SuppressWarnings("unused")
-    public static void setPredictionHorizonMs(double horizonMs) {
-        if (horizonMs > 0.0 && !Double.isNaN(horizonMs)) {
-            predictionHorizonNanos = (long) (horizonMs * 1_000_000.0);
         }
     }
 

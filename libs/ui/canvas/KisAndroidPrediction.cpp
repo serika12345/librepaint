@@ -9,10 +9,8 @@
 
 #ifdef Q_OS_ANDROID
 
-#include <KisAndroidUtils.h>
 #include <KisLatencyProbe.h>
 
-#include <QJniObject>
 #include <QScreen>
 
 #include <atomic>
@@ -92,19 +90,6 @@ Java_org_krita_android_JNIWrappers_pushPredictedPoints(JNIEnv *env,
 
 namespace KisAndroidPrediction
 {
-void setHorizonMs(qreal horizonMs)
-{
-#ifdef Q_OS_ANDROID
-    QJniObject::callStaticMethod<void>("org/krita/android/MainActivity",
-                                       "setPredictionHorizonMs",
-                                       "(D)V",
-                                       jdouble(horizonMs));
-    KisAndroidUtils::clearJniException(QStringLiteral("setting the Android prediction horizon"));
-#else
-    Q_UNUSED(horizonMs);
-#endif
-}
-
 void setCanvasScreen(QScreen *screen)
 {
 #ifdef Q_OS_ANDROID

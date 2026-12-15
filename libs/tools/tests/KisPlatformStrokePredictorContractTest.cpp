@@ -89,14 +89,15 @@ class KisPlatformStrokePredictorContractTest : public QObject
 private Q_SLOTS:
     void thePlatformSourceFollowsThePressAndAvailability_data();
     void thePlatformSourceFollowsThePressAndAvailability();
-    void theHorizonDropsLongPointsOfTheAndroidSource();
-    void theHorizonDropsNegativePredictedTimes();
+    void smallHorizonKeepsNonNegativePoints_data();
+    void smallHorizonKeepsNonNegativePoints();
+    void negativePredictedTimesAreLeftOut_data();
+    void negativePredictedTimesAreLeftOut();
     void anEntryPredictsFromTheLatestRealPoint();
     void aCoalescedEntryChangesTheResultAtTheLastTouch();
     void aShortCoalescedEntryReportsIncompleteEvent();
     void aMissingEntryKeepsThePreviousResult();
     void theLinearTransformMapsTheDelta();
-    void theHorizonDropsLongPredictedPoints();
     void theBufferReplacesKeysAndDropsOldEntries();
     void pushingAndFindingFromTwoThreadsFinishes();
 };
@@ -144,50 +145,72 @@ void KisPlatformStrokePredictorContractTest::thePlatformSourceFollowsThePressAnd
     QCOMPARE(int(source), expected);
 }
 
-void KisPlatformStrokePredictorContractTest::theHorizonDropsLongPointsOfTheAndroidSource()
+void KisPlatformStrokePredictorContractTest::smallHorizonKeepsNonNegativePoints_data()
 {
+    QTest::addColumn<int>("source");
+
+    QTest::newRow("android") << int(KisStrokePredictionSource::AndroidSystem);
+    QTest::newRow("ios") << int(KisStrokePredictionSource::IosSystem);
+}
+
+void KisPlatformStrokePredictorContractTest::smallHorizonKeepsNonNegativePoints()
+{
+    QFETCH(int, source);
+
     KisPlatformPredictionBuffer buffer;
-    buffer.push(entryAt(1000, 1, {predictedPoint(1.0, 0.0, 5.0),
-                                  predictedPoint(2.0, 0.0, 10.0),
-                                  predictedPoint(3.0, 0.0, 30.0)}));
+    buffer.push(entryAt(1000, 1, {predictedPoint(1.0, 0.0, 0.0),
+                                  predictedPoint(2.0, 0.0, 5.0),
+                                  predictedPoint(3.0, 0.0, 10.0),
+                                  predictedPoint(4.0, 0.0, 30.0)}));
 
     KisPlatformStrokePredictor predictor(KisStrokePredictionSettings(),
-                                         KisStrokePredictionSource::AndroidSystem,
+                                         KisStrokePredictionSource(source),
                                          buffer,
                                          QTransform());
     predictor.addSample(sampleAt(QPointF(10.0, 0.0), 1000.0));
 
-    const KisStrokePredictionResult result = predictor.predict(HorizonMs);
+    const KisStrokePredictionResult result = predictor.predict(4.0);
     QVERIFY(result.valid);
-    QCOMPARE(result.source, KisStrokePredictionSource::AndroidSystem);
-    QCOMPARE(result.polyline.size(), 3);
-    QCOMPARE(result.polyline.constLast(), QPointF(12.0, 0.0));
-    QCOMPARE(result.moveLength, 2.0);
-
-    QVERIFY(!predictor.predict(4.0).valid);
+    QCOMPARE(result.source, KisStrokePredictionSource(source));
+    QCOMPARE(result.polyline.size(), 5);
+    QCOMPARE(result.polyline.constLast(), QPointF(14.0, 0.0));
+    QCOMPARE(result.velocity, QPointF(4.0 / 30.0, 0.0));
+    QCOMPARE(result.moveLength, 4.0);
 }
 
-void KisPlatformStrokePredictorContractTest::theHorizonDropsNegativePredictedTimes()
+void KisPlatformStrokePredictorContractTest::negativePredictedTimesAreLeftOut_data()
 {
+    QTest::addColumn<int>("source");
+
+    QTest::newRow("android") << int(KisStrokePredictionSource::AndroidSystem);
+    QTest::newRow("ios") << int(KisStrokePredictionSource::IosSystem);
+}
+
+void KisPlatformStrokePredictorContractTest::negativePredictedTimesAreLeftOut()
+{
+    QFETCH(int, source);
+
     KisPlatformPredictionBuffer buffer;
     buffer.push(entryAt(1000, 1, {predictedPoint(1.0, 0.0, -2.0),
                                   predictedPoint(2.0, 0.0, 5.0),
                                   predictedPoint(3.0, 0.0, -0.5)}));
 
     KisPlatformStrokePredictor predictor(KisStrokePredictionSettings(),
-                                         KisStrokePredictionSource::AndroidSystem,
+                                         KisStrokePredictionSource(source),
                                          buffer,
                                          QTransform());
     predictor.addSample(sampleAt(QPointF(10.0, 0.0), 1000.0));
 
-    const KisStrokePredictionResult result = predictor.predict(HorizonMs);
+    const KisStrokePredictionResult result = predictor.predict(4.0);
     QVERIFY(result.valid);
+    QCOMPARE(result.source, KisStrokePredictionSource(source));
     QCOMPARE(result.polyline.size(), 2);
     QCOMPARE(result.polyline.constLast(), QPointF(12.0, 0.0));
+    QCOMPARE(result.moveLength, 2.0);
 
     buffer.push(entryAt(1001, 1, {predictedPoint(1.0, 0.0, -1.0)}));
     predictor.addSample(sampleAt(QPointF(10.0, 0.0), 1001.0));
-    QVERIFY(!predictor.predict(HorizonMs).valid);
+    QVERIFY(!predictor.predict(4.0).valid);
 }
 
 void KisPlatformStrokePredictorContractTest::anEntryPredictsFromTheLatestRealPoint()
@@ -323,29 +346,6 @@ void KisPlatformStrokePredictorContractTest::theLinearTransformMapsTheDelta()
 
     QCOMPARE(rotation.map(widgetDelta), QPointF(0.0, 10.0));
     QCOMPARE(mirror.map(widgetDelta), QPointF(-10.0, 0.0));
-}
-
-void KisPlatformStrokePredictorContractTest::theHorizonDropsLongPredictedPoints()
-{
-    KisPlatformPredictionBuffer buffer;
-    buffer.push(entryAt(1000, 1, {predictedPoint(1.0, 0.0, 5.0),
-                                  predictedPoint(2.0, 0.0, 10.0),
-                                  predictedPoint(3.0, 0.0, 30.0)}));
-
-    KisPlatformStrokePredictor predictor(KisStrokePredictionSettings(),
-                                         KisStrokePredictionSource::IosSystem,
-                                         buffer,
-                                         QTransform());
-    predictor.addSample(sampleAt(QPointF(10.0, 0.0), 1000.0));
-
-    const KisStrokePredictionResult result = predictor.predict(HorizonMs);
-    QVERIFY(result.valid);
-    QCOMPARE(result.polyline.size(), 3);
-    QCOMPARE(result.polyline.constLast(), QPointF(12.0, 0.0));
-    QCOMPARE(result.velocity, QPointF(0.2, 0.0));
-    QCOMPARE(result.moveLength, 2.0);
-
-    QVERIFY(!predictor.predict(4.0).valid);
 }
 
 void KisPlatformStrokePredictorContractTest::theBufferReplacesKeysAndDropsOldEntries()

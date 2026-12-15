@@ -113,10 +113,13 @@ KisStrokePredictionResult KisPlatformStrokePredictor::predict(qreal horizonMs) c
 
     if (!d.hasSource) return result;
 
+    // The OS decides the prediction length, so the horizon of the interface is unused.
+    Q_UNUSED(horizonMs);
+
     QVector<QPointF> predicted;
     qreal lastDtMs = 0.0;
     for (const KisPlatformPredictedPoint &point : d.predictedPoints) {
-        if (point.dtMs > horizonMs || point.dtMs < 0.0) continue;
+        if (point.dtMs < 0.0) continue;
         predicted.append(d.latestPosition + d.widgetToDocument.map(point.widgetDelta));
         lastDtMs = point.dtMs;
     }
