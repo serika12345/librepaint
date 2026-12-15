@@ -44,7 +44,10 @@ class QCoreApplication;
  * held, bit 2 = every slot was running, bit 4 = the pass served the strokes
  * queue first, bits 8 and above = the stroke jobs queued),
  * stroke_dab (the stroke
- * job has painted its dab into the paint device), stroke_dirty_issued (the
+ * job has painted its dab into the paint device), stroke_drawn (the stroke
+ * job has finished painting a contact point; x/y = the point in image
+ * pixels, extra = the kernel event time in nanoseconds of the input sample
+ * the point came from), stroke_dirty_issued (the
  * stroke asks the canvas to redraw; x/y = the newest painted point in image
  * pixels, extra = its event time in ms), projection_merge_start (an update
  * merge job starts to combine the dirty nodes into the projection),

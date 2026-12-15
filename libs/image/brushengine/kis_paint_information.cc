@@ -86,6 +86,7 @@ struct KisPaintInformation::Private {
         canvasMirroredH = rhs.canvasMirroredH;
         canvasMirroredV = rhs.canvasMirroredV;
         tiltDirectionOffset = rhs.tiltDirectionOffset;
+        inputEventTimeNanos = rhs.inputEventTimeNanos;
 
         if (rhs.drawingAngleOverride) {
             drawingAngleOverride = *rhs.drawingAngleOverride;
@@ -111,6 +112,7 @@ struct KisPaintInformation::Private {
     bool canvasMirroredH {false};
     bool canvasMirroredV {false};
     qreal tiltDirectionOffset {0};    // [0.0, 360.0) degrees
+    qint64 inputEventTimeNanos {0};
 
     boost::optional<qreal> drawingAngleOverride;
     bool sanityIsRegistered = false;
@@ -495,6 +497,16 @@ qreal KisPaintInformation::currentTime() const
     return d->time;
 }
 
+qint64 KisPaintInformation::inputEventTimeNanos() const
+{
+    return d->inputEventTimeNanos;
+}
+
+void KisPaintInformation::setInputEventTimeNanos(qint64 eventTimeNanos)
+{
+    d->inputEventTimeNanos = eventTimeNanos;
+}
+
 int KisPaintInformation::currentDabSeqNo() const
 {
     if (!d->directionHistoryInfo) {
@@ -645,9 +657,12 @@ void KisPaintInformation::mixOtherImpl(const QPointF &p, qreal t, const KisPaint
         qreal perspective = (1 - t) * other.perspective() + t * this->perspective();
         qreal time = mixTime ? ((1 - t) * other.currentTime() + t * this->currentTime()) : this->currentTime();
         qreal speed = (1 - t) * other.drawingSpeed() + t * this->drawingSpeed();
+        const qint64 inputEventTime = this->d->inputEventTimeNanos != 0
+            ? this->d->inputEventTimeNanos : other.d->inputEventTimeNanos;
 
         KIS_ASSERT_RECOVER_NOOP(other.isHoveringMode() == this->isHoveringMode());
         *(this->d) = Private(p, pressure, xTilt, yTilt, rotation, tangentialPressure, perspective, time, speed, other.isHoveringMode());
+        this->d->inputEventTimeNanos = inputEventTime;
         this->d->canvasRotation = other.d->canvasRotation;
         this->d->canvasMirroredH = other.d->canvasMirroredH;
         this->d->canvasMirroredV = other.d->canvasMirroredV;

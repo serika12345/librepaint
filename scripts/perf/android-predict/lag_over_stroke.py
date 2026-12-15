@@ -90,8 +90,8 @@ def load_panel(run, panel_path):
     return panel
 
 
-def input_to_scan_samples(run, panel):
-    """Return the input_to_scan samples of every counted contact frame."""
+def scan_samples(run, panel):
+    """Return (samples, drawn_samples, spans) for every counted contact frame."""
     events = run["events"]
     times = run["times"]
     spans = analyze_latency.contact_spans(events)
@@ -100,13 +100,18 @@ def input_to_scan_samples(run, panel):
     frame_swaps = times.get("frame_swapped", [])
     vsyncs, period = front6_scan.vsync_grid(run)
     if not vsyncs or period <= 0:
-        return [], spans
+        return [], [], spans
+
+    drawn_marks = sorted(events.get("stroke_drawn", []),
+                         key=lambda entry: entry[0])
+    drawn_times = [entry[0] for entry in drawn_marks]
 
     marks = []
     for event in ("android_front_buffer_finish", "android_contact_frame"):
         for entry in events.get(event, []):
             marks.append((entry[0], entry[1], entry[2], int(entry[3]), event))
     samples = []
+    drawn_samples = []
     last_update = None
     for mark_time, x, y, kernel_ns, event in sorted(marks):
         if not analyze_latency.in_contact(spans, mark_time):
@@ -124,13 +129,12 @@ def input_to_scan_samples(run, panel):
         if update[0] == last_update:
             continue
         last_update = update[0]
-        if not 0 <= mark_time - kernel_ns <= analyze_latency.LINK_LIMIT_NS:
-            continue
 
         panel_x, panel_y = front6_scan.panel_point(panel, x, y)
         if not 0 <= panel_y <= panel["height"]:
             continue
         fraction = panel_y / panel["height"]
+        present_ns = None
         if event == "android_front_buffer_finish":
             scan_ns = front6_scan.first_scan(vsyncs, period, mark_time, fraction)
             if scan_ns is None:
@@ -143,22 +147,57 @@ def input_to_scan_samples(run, panel):
             if present is None:
                 continue
             present_ns = present["present_ns"]
-            if not 0 <= present_ns - kernel_ns <= analyze_latency.LINK_LIMIT_NS:
-                continue
             scan_ns = present_ns + fraction * period
 
         stroke = analyze_latency.stroke_index(spans, mark_time)
-        samples.append({
-            "stroke": stroke + 1,
-            "elapsed_s": (kernel_ns - spans[stroke][0]) / 1e9,
-            "latency_ms": (scan_ns - kernel_ns) / 1e6,
-            "input_ns": kernel_ns,
-            "update_ns": scan_ns,
-            "mark_time": mark_time,
-            "x": panel_x,
-            "row_fraction": fraction,
-        })
+        if (0 <= mark_time - kernel_ns <= analyze_latency.LINK_LIMIT_NS
+                and (present_ns is None
+                     or 0 <= present_ns - kernel_ns
+                     <= analyze_latency.LINK_LIMIT_NS)):
+            samples.append({
+                "stroke": stroke + 1,
+                "elapsed_s": (kernel_ns - spans[stroke][0]) / 1e9,
+                "latency_ms": (scan_ns - kernel_ns) / 1e6,
+                "input_ns": kernel_ns,
+                "update_ns": scan_ns,
+                "mark_time": mark_time,
+                "x": panel_x,
+                "row_fraction": fraction,
+            })
+
+        if drawn_times:
+            drawn_index = bisect.bisect_right(drawn_times, mark_time) - 1
+            if drawn_index >= 0:
+                drawn_time, _drawn_x, _drawn_y, drawn_input = \
+                    drawn_marks[drawn_index][:4]
+                drawn_input = int(drawn_input)
+                if (drawn_time >= spans[stroke][0]
+                        and 0 <= scan_ns - drawn_input
+                        <= analyze_latency.LINK_LIMIT_NS):
+                    drawn_samples.append({
+                        "stroke": stroke + 1,
+                        "elapsed_s": (drawn_input - spans[stroke][0]) / 1e9,
+                        "latency_ms": (scan_ns - drawn_input) / 1e6,
+                        "input_ns": drawn_input,
+                        "update_ns": scan_ns,
+                        "mark_time": mark_time,
+                        "drawn_time": drawn_time,
+                        "x": panel_x,
+                        "row_fraction": fraction,
+                    })
+    return samples, drawn_samples, spans
+
+
+def input_to_scan_samples(run, panel):
+    """Return the input_to_scan samples of every counted contact frame."""
+    samples, _drawn_samples, spans = scan_samples(run, panel)
     return samples, spans
+
+
+def drawn_point_samples(run, panel):
+    """Return the drawn point input time to scan samples of counted frames."""
+    _samples, drawn_samples, spans = scan_samples(run, panel)
+    return drawn_samples, spans
 
 
 def slope(xs, ys):
@@ -231,14 +270,20 @@ def analyze_stroke(run, span, index, stroke_samples):
 
 
 def report(run, panel):
-    samples, spans = input_to_scan_samples(run, panel)
+    samples, drawn_samples, spans = scan_samples(run, panel)
     by_stroke = collections.defaultdict(list)
     for sample in samples:
         by_stroke[sample["stroke"]].append(sample)
+    drawn_by_stroke = collections.defaultdict(list)
+    for sample in drawn_samples:
+        drawn_by_stroke[sample["stroke"]].append(sample)
     strokes = []
+    drawn_strokes = []
     for index, span in enumerate(spans):
         strokes.append(analyze_stroke(
             run, span, index, by_stroke.get(index + 1, [])))
+        drawn_strokes.append(analyze_stroke(
+            run, span, index, drawn_by_stroke.get(index + 1, [])))
     _, period = front6_scan.vsync_grid(run)
     return {
         "run": run["name"],
@@ -251,7 +296,9 @@ def report(run, panel):
             "fallback": bool(panel.get("fallback")),
         },
         "refresh_period_ms": period / 1e6 if period else None,
+        "normal_present_row": "android_present",
         "strokes": strokes,
+        "drawn_strokes": drawn_strokes,
     }
 
 
@@ -259,18 +306,28 @@ def format_value(value, digits=3):
     return "-" if value is None else ("%." + str(digits) + "f") % value
 
 
+def print_stroke(prefix, stroke):
+    print("%s: samples=%d duration=%.2fs slope=%s ms/s "
+          "first2=%s last2=%s diff=%s last_input_to_update=%s ms" % (
+              prefix, stroke["n"], stroke["duration_s"],
+              format_value(stroke["slope_ms_per_s"]),
+              format_value(stroke["first2_median_ms"]),
+              format_value(stroke["last2_median_ms"]),
+              format_value(stroke["last2_minus_first2_ms"]),
+              format_value(stroke["last_input_to_last_update_ms"])))
+
+
 def print_report(result):
-    for stroke in result["strokes"]:
-        print("stroke %d: samples=%d duration=%.2fs slope=%s ms/s "
-              "first2=%s last2=%s diff=%s last_input_to_update=%s ms" % (
-                  stroke["stroke"], stroke["n"], stroke["duration_s"],
-                  format_value(stroke["slope_ms_per_s"]),
-                  format_value(stroke["first2_median_ms"]),
-                  format_value(stroke["last2_median_ms"]),
-                  format_value(stroke["last2_minus_first2_ms"]),
-                  format_value(stroke["last_input_to_last_update_ms"])))
+    print("normal present row: %s" % result["normal_present_row"])
+    for index, stroke in enumerate(result["strokes"]):
+        print_stroke("stroke %d" % stroke["stroke"], stroke)
         for entry in stroke["bins"]:
             print("   second %d n=%d p50=%.3f p95=%.3f" % (
+                entry["second"], entry["n"], entry["p50"], entry["p95"]))
+        drawn = result["drawn_strokes"][index]
+        print_stroke("stroke %d drawn" % drawn["stroke"], drawn)
+        for entry in drawn["bins"]:
+            print("   drawn second %d n=%d p50=%.3f p95=%.3f" % (
                 entry["second"], entry["n"], entry["p50"], entry["p95"]))
 
 

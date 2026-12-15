@@ -199,6 +199,11 @@ public:
     qreal currentTime() const;
     void setCurrentTime(qreal time) const;
 
+    /// Kernel event time in nanoseconds of the input sample this
+    /// information came from, or 0 when the sample has no input event time.
+    qint64 inputEventTimeNanos() const;
+    void setInputEventTimeNanos(qint64 eventTimeNanos);
+
     /// Number of dabs painted since the beginning of the stroke
     int currentDabSeqNo() const;
 

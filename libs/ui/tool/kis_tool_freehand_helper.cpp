@@ -76,6 +76,21 @@ const qreal SPACING_UPDATE_INTERVAL = 50.0;
 // used when airbrushing.
 const qreal TIMING_UPDATE_INTERVAL = 50.0;
 
+namespace {
+void assignAndroidInkEventTime(KisPaintInformation &info)
+{
+#ifdef Q_OS_ANDROID
+    if (!KisLatencyProbe::enabled()) return;
+    KisLatencyProbe::AndroidInkContactInput input;
+    if (KisLatencyProbe::lastAndroidInkContactInput(&input)) {
+        info.setInputEventTimeNanos(input.kernelTimeNanos);
+    }
+#else
+    Q_UNUSED(info);
+#endif
+}
+}
+
 struct KisToolFreehandHelper::Private
 {
     KoCanvasResourceProvider *resourceManager;
@@ -308,6 +323,7 @@ void KisToolFreehandHelper::initPaint(KoPointerEvent *event,
     m_d->strokeTime.start();
     KisPaintInformation pi =
         m_d->infoBuilder->startStroke(event, elapsedStrokeTime(), m_d->resourceManager);
+    assignAndroidInkEventTime(pi);
     qreal startAngle = KisAlgebra2D::directionBetweenPoints(prevPoint, pixelCoords, 0.0);
 
     initPaintImpl(startAngle,
@@ -540,6 +556,7 @@ void KisToolFreehandHelper::paintEvent(KoPointerEvent *event)
     KisPaintInformation info =
             m_d->infoBuilder->continueStroke(event,
                                              elapsedStrokeTime());
+    assignAndroidInkEventTime(info);
     KisUpdateTimeMonitor::instance()->reportMouseMove(info.pos());
 
     paint(info);
@@ -887,6 +904,7 @@ KisToolFreehandHelper::getStabilizedPaintInfo(const QQueue<KisPaintInformation> 
     result.setCanvasRotation(lastPaintInfo.canvasRotation());
     result.setCanvasMirroredH(lastPaintInfo.canvasMirroredH());
     result.setCanvasMirroredV(lastPaintInfo.canvasMirroredV());
+    result.setInputEventTimeNanos(lastPaintInfo.inputEventTimeNanos());
 
     if (queue.size() > 1) {
         QQueue<KisPaintInformation>::const_iterator it = queue.constBegin();

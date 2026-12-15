@@ -6,6 +6,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDomDocument>
+#include <QFile>
 #include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -81,7 +82,8 @@ const QRect rectangularSelectionBounds(225, 225, 100, 100);
 const QByteArray maintainedRectangularSelectionDigest("4f5b7f971268c853d893a2c6c25d805cb354eef8c1d6c26fffeaac5dafa4d219");
 
 KisPaintInformation
-fixedPaintInformation(const QPointF &position, qreal pressure = inputPressure, qreal speed = inputSpeed)
+fixedPaintInformation(const QPointF &position, qreal pressure = inputPressure,
+                      qreal speed = inputSpeed, qint64 inputEventTimeNanos = 0)
 {
     KisPaintInformation info(position,
                              pressure,
@@ -97,6 +99,7 @@ fixedPaintInformation(const QPointF &position, qreal pressure = inputPressure, q
     info.setCanvasMirroredV(false);
     info.setTiltDirectionOffset(0.0);
     info.setLevelOfDetail(0);
+    info.setInputEventTimeNanos(inputEventTimeNanos);
     return info;
 }
 
@@ -256,7 +259,9 @@ public:
                    qreal endPressure = inputPressure,
                    qreal startSpeed = inputSpeed,
                    qreal endSpeed = inputSpeed,
-                   std::optional<int> dabRandomSeed = std::nullopt)
+                   std::optional<int> dabRandomSeed = std::nullopt,
+                   qint64 startEventTimeNanos = 0,
+                   qint64 endEventTimeNanos = 0)
     {
         KisResourcesSnapshotSP resources = new KisResourcesSnapshot(m_image, m_layer);
         resources->setBrush(m_preset);
@@ -275,8 +280,10 @@ public:
             : new FreehandStrokeStrategy(resources, new KisFreehandStrokeInfo(), kundo2_noi18n("Freehand Stroke"));
 
         const KisStrokeId strokeId = m_image->startStroke(stroke);
-        const KisPaintInformation start = fixedPaintInformation(QPointF(200.0, 200.0), startPressure, startSpeed);
-        const KisPaintInformation end = fixedPaintInformation(QPointF(300.0, 300.0), endPressure, endSpeed);
+        const KisPaintInformation start = fixedPaintInformation(
+            QPointF(200.0, 200.0), startPressure, startSpeed, startEventTimeNanos);
+        const KisPaintInformation end = fixedPaintInformation(
+            QPointF(300.0, 300.0), endPressure, endSpeed, endEventTimeNanos);
 
         m_image->addJob(strokeId, new FreehandStrokeStrategy::Data(0, start, end));
         m_image->addJob(strokeId, new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
@@ -353,6 +360,7 @@ private Q_SLOTS:
     void rectangularSelectionClipsStrokePixels();
     void cancelledStrokeRestoresInitialImage();
     void undoRedoRestoresBothStates();
+    void strokeDrawnMarkCarriesInputEventTime();
 };
 
 void FreehandStrokeContractTest::initTestCase()
@@ -781,8 +789,44 @@ void FreehandStrokeContractTest::undoRedoRestoresBothStates()
     QVERIFY(fixture.image()->isIdle());
 }
 
+void FreehandStrokeContractTest::strokeDrawnMarkCarriesInputEventTime()
+{
+    FreehandStrokeFixture fixture;
+    QVERIFY2(fixture.presetLoaded(), qPrintable(QStringLiteral("failed to load preset: %1").arg(fixture.presetPath())));
+
+    const qint64 startEventTimeNanos = 1234567890;
+    const qint64 endEventTimeNanos = 2234567890;
+    fixture.runStroke(false, inputPressure, inputPressure, inputSpeed, inputSpeed,
+                      std::nullopt, startEventTimeNanos, endEventTimeNanos);
+
+    const QString probePath = QFile::decodeName(qgetenv("LIBREPAINT_LATENCY_LOG"));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        [&] {
+            QFile file(probePath);
+            if (!file.open(QIODevice::ReadOnly)) return false;
+            const QStringList lines = QString::fromUtf8(file.readAll())
+                                          .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            for (const QString &line : lines) {
+                const QStringList fields = line.split(QLatin1Char(','));
+                if (fields.size() == 6
+                    && fields.value(1) == QStringLiteral("stroke_drawn")
+                    && fields.value(4) == QString::number(endEventTimeNanos)) {
+                    return true;
+                }
+            }
+            return false;
+        }(),
+        5000);
+}
+
 int main(int argc, char *argv[])
 {
+    QTemporaryDir probeDirectory;
+    if (!probeDirectory.isValid()) {
+        return 1;
+    }
+    const QString probePath = probeDirectory.filePath(QStringLiteral("latency.csv"));
+    qputenv("LIBREPAINT_LATENCY_LOG", QFile::encodeName(probePath));
     qputenv("LANGUAGE", "en");
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
     qputenv("QT_LOGGING_RULES", "");

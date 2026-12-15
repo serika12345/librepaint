@@ -51,6 +51,17 @@
 #include "kis_paint_layer.h"
 #include "kis_default_bounds.h"
 
+namespace {
+void markStrokeDrawn(const KisPaintInformation &info)
+{
+    const qint64 inputEventTimeNanos = info.inputEventTimeNanos();
+    if (inputEventTimeNanos > 0) {
+        KisLatencyProbe::mark("stroke_drawn", info.pos().x(), info.pos().y(),
+                              inputEventTimeNanos);
+    }
+}
+}
+
 struct FreehandStrokeStrategy::Private
 {
     Private(KisResourcesSnapshotSP _resources)
@@ -316,6 +327,7 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             d->pi1.setRandomSource(rnd);
             d->pi1.setPerStrokeRandomSource(strokeRnd);
             maskedPainter->paintAt(d->pi1);
+            markStrokeDrawn(d->pi1);
             m_d->lastPaintedInfo = d->pi1;
             m_d->hasLastPaintedInfo = true;
             KisLatencyProbe::mark("stroke_dab", d->pi1.pos().x(), d->pi1.pos().y());
@@ -327,6 +339,7 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             d->pi1.setPerStrokeRandomSource(strokeRnd);
             d->pi2.setPerStrokeRandomSource(strokeRnd);
             maskedPainter->paintLine(d->pi1, d->pi2);
+            markStrokeDrawn(d->pi2);
             m_d->lastPaintedInfo = d->pi2;
             m_d->hasLastPaintedInfo = true;
             KisLatencyProbe::mark("stroke_dab", d->pi2.pos().x(), d->pi2.pos().y());
@@ -341,6 +354,7 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
                                          d->control1,
                                          d->control2,
                                          d->pi2);
+            markStrokeDrawn(d->pi2);
             m_d->lastPaintedInfo = d->pi2;
             m_d->hasLastPaintedInfo = true;
             KisLatencyProbe::mark("stroke_dab", d->pi2.pos().x(), d->pi2.pos().y());
