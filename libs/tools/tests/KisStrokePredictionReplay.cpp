@@ -272,6 +272,25 @@ QVector<StopFrame> stopFrames(const QVector<KisStrokePredictionReplaySample> &or
     return frames;
 }
 
+/// Real position at @p targetMs interpolated between the two samples that
+/// bracket the time. Returns false when the time is outside the sampled span.
+bool actualPositionAt(const QVector<KisStrokePredictionReplaySample> &ordered,
+                      qreal targetMs,
+                      QPointF *actual)
+{
+    for (int j = 0; j + 1 < ordered.size(); ++j) {
+        const qreal fromMs = ordered.at(j).eventMs;
+        const qreal toMs = ordered.at(j + 1).eventMs;
+        if (toMs > fromMs && fromMs <= targetMs && targetMs <= toMs) {
+            const qreal fraction = (targetMs - fromMs) / (toMs - fromMs);
+            *actual = ordered.at(j).position
+                + fraction * (ordered.at(j + 1).position - ordered.at(j).position);
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Projection and distance of the predicted point against the real position
 /// one horizon later, for every sample whose prediction is valid and whose
 /// horizon stays inside the sampled times.
@@ -285,30 +304,71 @@ void sampleDistances(const QVector<KisStrokePredictionReplaySample> &ordered,
     for (int i = 0; i < ordered.size(); ++i) {
         if (!timeline.predictionValid.at(i)) continue;
 
-        const qreal targetMs = ordered.at(i).eventMs + horizonMs;
+        QPointF actual;
+        if (!actualPositionAt(ordered, ordered.at(i).eventMs + horizonMs, &actual)) continue;
 
-        int bracket = -1;
-        for (int j = 0; j + 1 < ordered.size(); ++j) {
-            const qreal fromMs = ordered.at(j).eventMs;
-            const qreal toMs = ordered.at(j + 1).eventMs;
-            if (toMs > fromMs && fromMs <= targetMs && targetMs <= toMs) {
-                bracket = j;
-                break;
-            }
-        }
-        if (bracket < 0) continue;
-
-        const qreal fromMs = ordered.at(bracket).eventMs;
-        const qreal toMs = ordered.at(bracket + 1).eventMs;
-        const qreal fraction = (targetMs - fromMs) / (toMs - fromMs);
-
-        const QPointF actual = ordered.at(bracket).position
-            + fraction * (ordered.at(bracket + 1).position - ordered.at(bracket).position);
         const QPointF difference = timeline.predictionAtSample.at(i) - actual;
 
         ahead->append(projectOn(difference, direction));
         error->append(std::hypot(difference.x(), difference.y()));
     }
+}
+
+/// One sample of the curve metrics: its absolute curvature and the error of
+/// the predicted tip in the outward normal and the tangent of the curve.
+struct CurveErrorSample {
+    qreal curvature = 0.0;
+    qreal outwardPx = 0.0;
+    qreal alongPx = 0.0;
+};
+
+/// Difference between the predicted tip and the actual position one horizon
+/// later, split into the outward normal and the tangent of the curve at the
+/// sample. The tangent and the curvature come from the two neighbouring real
+/// samples. A collinear sample has no outward normal, so its outward error is
+/// zero.
+QVector<CurveErrorSample> curveErrorSamples(
+    const QVector<KisStrokePredictionReplaySample> &ordered,
+    const StrokeTimeline &timeline,
+    qreal horizonMs)
+{
+    QVector<CurveErrorSample> result;
+
+    for (int i = 1; i + 1 < ordered.size(); ++i) {
+        if (!timeline.predictionValid.at(i)) continue;
+
+        QPointF actual;
+        if (!actualPositionAt(ordered, ordered.at(i).eventMs + horizonMs, &actual)) continue;
+
+        const QPointF before = ordered.at(i - 1).position;
+        const QPointF current = ordered.at(i).position;
+        const QPointF after = ordered.at(i + 1).position;
+
+        const QPointF chord = after - before;
+        const qreal chordLength = std::hypot(chord.x(), chord.y());
+        const QPointF first = current - before;
+        const QPointF second = after - current;
+        const qreal firstLength = std::hypot(first.x(), first.y());
+        const qreal secondLength = std::hypot(second.x(), second.y());
+        if (chordLength <= 0.0 || firstLength <= 0.0 || secondLength <= 0.0) continue;
+
+        const qreal cross = first.x() * second.y() - first.y() * second.x();
+        const qreal curvature =
+            2.0 * std::abs(cross) / (firstLength * secondLength * chordLength);
+
+        const QPointF tangent = chord / chordLength;
+        const QPointF left(-tangent.y(), tangent.x());
+        const QPointF outward = cross > 0.0 ? -left : left;
+
+        const QPointF difference = timeline.predictionAtSample.at(i) - actual;
+        CurveErrorSample sample;
+        sample.curvature = curvature;
+        sample.outwardPx = cross == 0.0 ? 0.0 : projectOn(difference, outward);
+        sample.alongPx = projectOn(difference, tangent);
+        result.append(sample);
+    }
+
+    return result;
 }
 } // namespace
 
@@ -387,6 +447,10 @@ KisStrokePredictionReplayReport runKisStrokePredictionReplay(
     QVector<qreal> ahead;
     QVector<qreal> error;
     QVector<qreal> midStrokeExpiry;
+    QVector<qreal> curveOutward;
+    QVector<qreal> curveAlong;
+    QVector<qreal> curvePeakOutward;
+    QVector<qreal> curvePeakAlong;
     QVector<KisStrokePredictionReplaySampleRecord> samples;
     int validPredictions = 0;
     int predictionSamples = 0;
@@ -465,6 +529,32 @@ KisStrokePredictionReplayReport runKisStrokePredictionReplay(
         }
 
         sampleDistances(ordered, timeline, direction, settings.horizonMs, &ahead, &error);
+
+        const QVector<CurveErrorSample> curveSamples =
+            curveErrorSamples(ordered, timeline, settings.horizonMs);
+        if (!curveSamples.isEmpty()) {
+            QVector<qreal> curvatures;
+            curvatures.reserve(curveSamples.size());
+            for (const CurveErrorSample &sample : curveSamples) {
+                curvatures.append(sample.curvature);
+            }
+            std::sort(curvatures.begin(), curvatures.end());
+            const int count = int(curvatures.size());
+            const qreal threshold = curvatures.at(std::min(count - 1, int(0.90 * count)));
+            for (const CurveErrorSample &sample : curveSamples) {
+                // The tolerance keeps the equal curvature of a constant turn
+                // in one group despite the rounding of the sample positions.
+                const bool peak = sample.curvature > 0.0
+                    && sample.curvature >= threshold * (1.0 - 1e-9);
+                if (peak) {
+                    curvePeakOutward.append(sample.outwardPx);
+                    curvePeakAlong.append(sample.alongPx);
+                } else {
+                    curveOutward.append(sample.outwardPx);
+                    curveAlong.append(sample.alongPx);
+                }
+            }
+        }
     }
 
     KisStrokePredictionReplayReport report;
@@ -475,6 +565,10 @@ KisStrokePredictionReplayReport runKisStrokePredictionReplay(
     report.aheadPx = summarize(ahead);
     report.predictionErrorPx = summarize(error);
     report.midStrokeExpiry = summarize(midStrokeExpiry);
+    report.curveOutwardPx = summarize(curveOutward);
+    report.curveAlongPx = summarize(curveAlong);
+    report.curvePeakOutwardPx = summarize(curvePeakOutward);
+    report.curvePeakAlongPx = summarize(curvePeakAlong);
     report.validPredictions = validPredictions;
     report.predictionSamples = predictionSamples;
     report.samples = samples;
@@ -544,6 +638,12 @@ QJsonObject kisStrokePredictionReplayReportJson(
     root.insert(QStringLiteral("replay.ahead_px"), statJson(report.aheadPx));
     root.insert(QStringLiteral("replay.pred_error_px"), statJson(report.predictionErrorPx));
     root.insert(QStringLiteral("replay.mid_stroke_expiry"), statJson(report.midStrokeExpiry));
+    root.insert(QStringLiteral("replay.curve_outward_px"), statJson(report.curveOutwardPx));
+    root.insert(QStringLiteral("replay.curve_along_px"), statJson(report.curveAlongPx));
+    root.insert(QStringLiteral("replay.curve_peak_outward_px"),
+                statJson(report.curvePeakOutwardPx));
+    root.insert(QStringLiteral("replay.curve_peak_along_px"),
+                statJson(report.curvePeakAlongPx));
 
     QJsonObject validPredictions;
     validPredictions.insert(QStringLiteral("valid"), report.validPredictions);
