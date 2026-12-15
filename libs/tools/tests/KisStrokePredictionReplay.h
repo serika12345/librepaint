@@ -28,6 +28,7 @@ struct KisStrokePredictionReplaySettings {
     qreal expiryMs = 20.0;           // deadline of the fixed expiry
     qreal frameMs = 16.667;
     qreal pipelineMs = 0.0;
+    qreal pixelScale = 2.0;          // pixel ratio passed to the AOSP model predictor
     bool dumpSamples = false;        // --dump-samples: record every predicted sample
 };
 

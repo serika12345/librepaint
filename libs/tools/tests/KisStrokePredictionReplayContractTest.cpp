@@ -122,6 +122,7 @@ private Q_SLOTS:
     void curveMetricsSeparateTheOutwardAndAlongError();
     void curvePeakCurvatureIsTheTopTenPercent();
     void curveMetricsAreInTheReportJson();
+    void aospModelPredictorRunsAndStopsAtTheModelLength();
 };
 
 void KisStrokePredictionReplayContractTest::stopOvershootFollowsTheCap()
@@ -442,6 +443,60 @@ void KisStrokePredictionReplayContractTest::curveMetricsAreInTheReportJson()
         QCOMPARE(object.value(QStringLiteral("p95")).toDouble(), double(entry.second.p95));
         QCOMPARE(object.value(QStringLiteral("max")).toDouble(), double(entry.second.max));
     }
+}
+
+void KisStrokePredictionReplayContractTest::aospModelPredictorRunsAndStopsAtTheModelLength()
+{
+    const QByteArray previousModel = qgetenv("LIBREPAINT_AOSP_MODEL_FILE");
+    const QByteArray previousPixelScale = qgetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
+    const QByteArray previousResample = qgetenv("LIBREPAINT_AOSP_RESAMPLE_HZ");
+    const QByteArray previousPruning = qgetenv("LIBREPAINT_AOSP_JERK_PRUNING");
+    qputenv("LIBREPAINT_AOSP_MODEL_FILE", QByteArray(AOSP_MODEL_PATH));
+    qunsetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
+    qunsetenv("LIBREPAINT_AOSP_RESAMPLE_HZ");
+    qunsetenv("LIBREPAINT_AOSP_JERK_PRUNING");
+
+    const QVector<KisStrokePredictionReplayStroke> circle =
+        circularStroke(100.0, 3.0, 4.0, 120, false);
+
+    KisStrokePredictionReplaySettings settings;
+    settings.predictor = QStringLiteral("aosp-model");
+    settings.horizonMs = 50.0;
+    settings.capDiameters = 0.0;
+    QCOMPARE(settings.pixelScale, 2.0);
+
+    const KisStrokePredictionReplayReport longHorizon =
+        runKisStrokePredictionReplay(circle, settings);
+    QVERIFY(longHorizon.validPredictions > 0);
+    QVERIFY(longHorizon.curvePeakOutwardPx.n > 0);
+
+    settings.horizonMs = 25.0;
+    const KisStrokePredictionReplayReport cappedHorizon =
+        runKisStrokePredictionReplay(circle, settings);
+    QVERIFY(cappedHorizon.validPredictions > 0);
+    QVERIFY(cappedHorizon.curvePeakOutwardPx.n > 0);
+
+    settings.horizonMs = 16.7;
+    const KisStrokePredictionReplayReport shortHorizon =
+        runKisStrokePredictionReplay(circle, settings);
+    QVERIFY(qAbs(longHorizon.curvePeakAlongPx.p95 - shortHorizon.curvePeakAlongPx.p95) > 1e-6);
+
+    settings.horizonMs = 50.0;
+    settings.pixelScale = 1.5;
+    const QJsonObject json = kisStrokePredictionReplayReportJson(longHorizon, settings);
+    const QJsonObject arguments = json.value(QStringLiteral("arguments")).toObject();
+    QCOMPARE(arguments.value(QStringLiteral("predictor")).toString(),
+             QStringLiteral("aosp-model"));
+    QCOMPARE(arguments.value(QStringLiteral("pixel_scale")).toDouble(), 1.5);
+
+    if (previousModel.isEmpty()) qunsetenv("LIBREPAINT_AOSP_MODEL_FILE");
+    else qputenv("LIBREPAINT_AOSP_MODEL_FILE", previousModel);
+    if (previousPixelScale.isEmpty()) qunsetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
+    else qputenv("LIBREPAINT_AOSP_PIXEL_SCALE", previousPixelScale);
+    if (previousResample.isEmpty()) qunsetenv("LIBREPAINT_AOSP_RESAMPLE_HZ");
+    else qputenv("LIBREPAINT_AOSP_RESAMPLE_HZ", previousResample);
+    if (previousPruning.isEmpty()) qunsetenv("LIBREPAINT_AOSP_JERK_PRUNING");
+    else qputenv("LIBREPAINT_AOSP_JERK_PRUNING", previousPruning);
 }
 
 QTEST_GUILESS_MAIN(KisStrokePredictionReplayContractTest)

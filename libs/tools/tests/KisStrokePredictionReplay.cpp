@@ -5,6 +5,7 @@
 
 #include "KisStrokePredictionReplay.h"
 
+#include "KisAospModelStrokePredictor.h"
 #include "KisKalmanStrokePredictor.h"
 #include "KisLinearStrokePredictor.h"
 #include "KisStrokePrediction.h"
@@ -14,6 +15,7 @@
 #include <QJsonObject>
 #include <QStringList>
 #include <QTextStream>
+#include <QTransform>
 
 #include <algorithm>
 #include <cmath>
@@ -88,7 +90,10 @@ StrokeTimeline buildTimeline(const QVector<KisStrokePredictionReplaySample> &ord
         predictorSettings.decelRatioFull = 0.01;
     }
     std::unique_ptr<KisStrokePredictor> predictor;
-    if (settings.predictor == QStringLiteral("kalman-jerk")) {
+    if (settings.predictor == QStringLiteral("aosp-model")) {
+        predictor = std::make_unique<KisAospModelStrokePredictor>(
+            predictorSettings, QTransform(), settings.pixelScale);
+    } else if (settings.predictor == QStringLiteral("kalman-jerk")) {
         predictor = std::make_unique<KisKalmanStrokePredictor>(predictorSettings, true);
     } else if (settings.predictor == QStringLiteral("kalman")) {
         predictor = std::make_unique<KisKalmanStrokePredictor>(predictorSettings);
@@ -627,6 +632,7 @@ QJsonObject kisStrokePredictionReplayReportJson(
     arguments.insert(QStringLiteral("expiry_ms"), settings.expiryMs);
     arguments.insert(QStringLiteral("frame_ms"), settings.frameMs);
     arguments.insert(QStringLiteral("pipeline_ms"), settings.pipelineMs);
+    arguments.insert(QStringLiteral("pixel_scale"), settings.pixelScale);
 
     QJsonObject root;
     root.insert(QStringLiteral("arguments"), arguments);

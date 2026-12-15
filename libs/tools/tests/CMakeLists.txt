@@ -159,7 +159,10 @@ kis_add_test(
         kritatoolsstrokepredictionobjects
         Qt${QT_MAJOR_VERSION}::Test
 )
-target_compile_definitions(KisStrokePredictionReplayContractTest PRIVATE kritatools_EXPORTS)
+target_compile_definitions(KisStrokePredictionReplayContractTest PRIVATE
+    kritatools_EXPORTS
+    AOSP_MODEL_PATH="${CMAKE_SOURCE_DIR}/krita/data/predictor/motion_predictor_model.tflite"
+)
 
 # Command line replay of the recorded strokes for the L2P measurements. It is a
 # measurement tool, so it is not registered with ctest.
