@@ -30,6 +30,14 @@ pen input and the displayed result. Before any performance work, read
 - Commit and push working branches without asking. Keep the Issue #108
   measurement and phase sections current. Before editing an Issue body, fetch
   the latest body and replace only the lines you change.
+- Close an Issue when every completion condition has recorded evidence and
+  the change is in `develop`. An Issue without a code deliverable closes on
+  the recorded evidence alone. Judge the evidence, not the checkboxes: a
+  checked box without evidence does not count. When a work item that
+  references an Issue finishes, compare the Issue's completion conditions
+  with the evidence, close the Issue if they hold, and report each closed
+  Issue with its evidence. Leave an Issue open when a condition lacks
+  evidence, and name that condition in the report.
 
 ## Communication
 
