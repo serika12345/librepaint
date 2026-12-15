@@ -857,7 +857,7 @@ Wintabの対応範囲の差し替えは、正式版Qtがパケットを常に仮
 `KisInputManager`が同じ時刻の`QTabletEvent`の位置だけを差し替える。Wintabの時刻は
 1msの分解能なので、同じ時刻のパケットは届いた順に1つずつ使う。近接の最初の押下では、
 計算した位置と`QCursor::pos()`の差を`KisWintabTrust`が求め、2pxを超えるときはその近接の
-間は差し替えない（`docs/perf/q4-wintab-prior-art.md`）。Qtを更新したときは、実物のペンで
+間は差し替えない。Qtを更新したときは、実物のペンで
 次を確かめる。
 
 1. `LIBREPAINT_LATENCY_LOG`を出力先に設定し、タブレットの設定でWintabを選んで起動する

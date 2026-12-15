@@ -222,7 +222,7 @@ def capture_gap_metrics(directory):
 
     The capture analyzer owns the mapping between a displayed frame and the
     injected pointer. Importing it here keeps one implementation of the
-    distance (docs/perf/l2p-prediction.md) and lets analyze.py report the same
+    distance and lets analyze.py report the same
     value for runs that also hold the capture columns.
     """
     if not (os.path.exists(os.path.join(directory, "capture.csv"))

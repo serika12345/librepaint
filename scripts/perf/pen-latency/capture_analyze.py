@@ -46,7 +46,7 @@ MAX_LATENCY_NS = 300_000_000
 
 # Below this speed the pen tip to line end distance stays in pixels: the
 # milliseconds conversion would divide by a near-zero speed and report a
-# meaningless time (docs/perf/l2p-prediction.md).
+# meaningless time.
 MIN_SPEED_FOR_MS = 0.2
 
 # Hover latency alternates between two states from one launch to the next
@@ -297,7 +297,7 @@ def pen_tip_at(inject_times, inject_xs, time_ns, interval_ms=None):
     frame time, so it is the pen tip when the display was captured rather
     than the older position the frame shows. The speed is measured over the
     same two samples, as the milliseconds conversion of the pen tip to line
-    end distance requires (docs/perf/l2p-prediction.md). A collapsed
+    end distance requires. A collapsed
     interval gets the speed of the nearest normal pair.
     """
     if not inject_times:

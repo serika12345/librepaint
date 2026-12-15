@@ -9,7 +9,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
-// L2 condition 2 (docs/perf/l2-renderer-choice.md): a renderer whose first
+// A renderer whose first
 // frame check fails leaves a mark in kritadisplayrc, and the next launch
 // skips it and takes the next candidate. The mark disappears when the
 // renderer succeeds again. The test forces the failure with the test-only
