@@ -33,6 +33,8 @@ QT_ROOT_FILES = {
 TOOLS = b"libkritatools from the build tree"
 DEFAULT_TOOLS = b"kritadefaulttools from the build tree"
 APPLICATION_UI = b"libkritaapplicationui from the build tree"
+PREDICTOR_MODEL = b"motion predictor model"
+AOSP_NOTICE = b"aosp predictor notice"
 
 
 @unittest.skipUnless(
@@ -46,6 +48,10 @@ class WindowsPayloadTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.tree = self.root / "tree"
         (self.tree / "scripts").mkdir(parents=True)
+        predictor = self.tree / "krita/data/predictor"
+        predictor.mkdir(parents=True)
+        (predictor / "motion_predictor_model.tflite").write_bytes(PREDICTOR_MODEL)
+        (predictor / "AOSP-NOTICE.txt").write_bytes(AOSP_NOTICE)
         self.build_tree = self.root / "ninja"
         self.build_tree.mkdir()
         (self.build_tree / "build.ninja").write_text("", encoding="utf-8")
@@ -178,6 +184,22 @@ class WindowsPayloadTest(unittest.TestCase):
         self.assertEqual(
             (payload / "lib/kritaplugins/kritadefaulttools.dll").read_bytes(),
             DEFAULT_TOOLS,
+        )
+        self.assertTrue(
+            (payload / "share/krita/predictor/motion_predictor_model.tflite").is_file()
+        )
+        self.assertEqual(
+            (
+                payload / "share/krita/predictor/motion_predictor_model.tflite"
+            ).read_bytes(),
+            PREDICTOR_MODEL,
+        )
+        self.assertTrue(
+            (payload / "share/krita/predictor/AOSP-NOTICE.txt").is_file()
+        )
+        self.assertEqual(
+            (payload / "share/krita/predictor/AOSP-NOTICE.txt").read_bytes(),
+            AOSP_NOTICE,
         )
         self.assertIn("plan=no work to do", result.stdout)
         self.assertTrue((out / "payload.zip").is_file())

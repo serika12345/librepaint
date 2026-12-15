@@ -229,5 +229,11 @@ for name in libkritatools.dll kritadefaulttools.dll; do
 done
 echo "libkritaapplicationui.dll $(sha256sum -- "$root/bin/libkritaapplicationui.dll" | cut -c1-16)"
 
+# The AOSP stroke prediction model and its notice belong in the payload at
+# the path the packaged application searches; the release archive lacks them.
+mkdir -p -- "$root/share/krita/predictor"
+cp -- "$tree/krita/data/predictor/motion_predictor_model.tflite" "$root/share/krita/predictor/"
+cp -- "$tree/krita/data/predictor/AOSP-NOTICE.txt" "$root/share/krita/predictor/"
+
 (cd "$out/payload" && zip -qr "../payload.zip" .)
 ls -la -- "$out/payload.zip"
