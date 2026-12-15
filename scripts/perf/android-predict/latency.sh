@@ -27,8 +27,8 @@ usage() {
 usage: latency.sh --serial SERIAL [--runs N] [--apk PATH] [--skip-build]
                   [--package ID] [--conditions both|on|off] [--out DIR]
                   [--env NAME=VALUE] [--alternate NAME=VALUE1,VALUE2,...]
-                  [--alternate-reverse-half] [--plan FILE] [--trace]
-                  [--trace-seconds N]
+                  [--alternate-reverse-half] [--plan FILE] [--preset NAME]
+                  [--rest-seconds N] [--trace] [--trace-seconds N]
 EOF
     exit 2
 }
@@ -59,6 +59,8 @@ alternate_name=
 alternate_values=()
 alternate_reverse_half=0
 plan=
+preset=
+rest_seconds=0
 do_trace=0
 trace_seconds=0
 
@@ -87,6 +89,14 @@ while (( $# > 0 )); do
         --plan)
             [[ $# -ge 2 ]] || usage
             plan=$2
+            shift 2 ;;
+        --preset)
+            [[ $# -ge 2 && -n "$2" ]] || usage
+            preset=$2
+            shift 2 ;;
+        --rest-seconds)
+            [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || usage
+            rest_seconds=$2
             shift 2 ;;
         --trace) do_trace=1; shift ;;
         --trace-seconds)
@@ -225,6 +235,44 @@ device_files="/sdcard/Android/data/$package/files"
 sleep 4
 "${adb_cmd[@]}" shell am force-stop "$package"
 "${adb_cmd[@]}" shell mkdir -p "$device_files" 2>/dev/null || true
+
+# The brush preset is selected through the kritarc LastPreset keys. Without
+# --preset the script leaves the app configuration and the run order alone.
+kritarc_path=
+kritarc_tmp=
+if [[ -n "$preset" ]]; then
+    kritarc_path=$("${adb_cmd[@]}" shell \
+        "run-as $package sh -c 'find . -name kritarc -type f'" 2>/dev/null \
+        | tr -d '\r' | head -n 1 || true)
+    kritarc_path=${kritarc_path#./}
+    if [[ -z "$kritarc_path" ]]; then
+        echo "error: cannot find kritarc for $package" >&2
+        exit 1
+    fi
+    echo "kritarc: $kritarc_path"
+
+    read_kritarc() {
+        "${adb_cmd[@]}" shell "run-as $package cat /data/user/0/$package/$kritarc_path" >"$1"
+    }
+    write_kritarc() {
+        "${adb_cmd[@]}" shell "run-as $package sh -c 'cat > $kritarc_path'" <"$1"
+    }
+    update_kritarc_preset() {
+        local id=$1
+        kritarc_tmp="$result/kritarc.$$.tmp"
+        local updated="$kritarc_tmp.new"
+        read_kritarc "$kritarc_tmp"
+        local args=("$here/kritarc_preset.py" "$kritarc_tmp" "$updated" --preset "$preset")
+        if [[ -n "$id" ]]; then
+            args+=(--id "$id")
+        fi
+        python3 "${args[@]}" >/dev/null
+        write_kritarc "$updated"
+        rm -f "$kritarc_tmp" "$updated"
+    }
+    # Write the preset into every LastPreset key already present.
+    update_kritarc_preset ""
+fi
 
 canvas="$result/canvas.png"
 python3 "$repo_root/scripts/perf/pen-latency/canvas.py" "$canvas"
@@ -386,24 +434,71 @@ for slot in $(seq 1 "$total"); do
         "${adb_cmd[@]}" shell am force-stop "$package"
         "${adb_cmd[@]}" shell rm -f "$device_files/latency.csv"
         "${adb_cmd[@]}" logcat -c
-
-        if ! start_app "$prediction" "$device_files/latency.csv"; then
-            "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
-            exit 1
-        fi
+        battery_temperature=$("${adb_cmd[@]}" shell dumpsys battery 2>/dev/null \
+            | awk '/temperature:/ {print $2; exit}' || true)
+        echo "   battery temperature: ${battery_temperature:-unknown}"
 
         # The blank document is on the display now. Its white rectangle gives
         # the display magnification and scroll position in display pixels, so
         # the stylus plan can stay inside the document.
-        if (( scenario_ready == 0 )); then
-            screenshot="$result/document.raw"
-            "${adb_cmd[@]}" exec-out screencap >"$screenshot"
-            python3 "$here/scenario.py" --display "$size" --screenshot "$screenshot" \
-                --out "$scenario"
-            scenario_ready=1
+        if [[ -n "$preset" ]]; then
+            # The app reads LastPreset_<device id> when the stylus input
+            # device changes. Register a short-lived uinput device to learn the
+            # Android device id sequence, write the requested preset into the
+            # key of the next device id, then start the app for this run.
+            if (( scenario_ready == 0 )); then
+                if ! start_app "$prediction" "$device_files/latency.csv"; then
+                    "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+                    exit 1
+                fi
+                screenshot="$result/document.raw"
+                "${adb_cmd[@]}" exec-out screencap >"$screenshot"
+                python3 "$here/scenario.py" --display "$size" --screenshot "$screenshot" \
+                    --out "$scenario"
+                scenario_ready=1
+                "${adb_cmd[@]}" shell am force-stop "$package"
+                "${adb_cmd[@]}" logcat -c
+            fi
+            cp "$scenario" "$run_dir/strokes.json"
+            dummy_plan="$run_dir/register-delay.json"
+            head -n 2 "$run_dir/strokes.json" >"$dummy_plan"
+            "${adb_cmd[@]}" shell uinput - <"$dummy_plan" >/dev/null 2>&1 &
+            dummy_pid=$!
+            dummy_id=
+            for _ in $(seq 1 100); do
+                dummy_id=$("${adb_cmd[@]}" shell dumpsys input 2>/dev/null \
+                    | tr -d '\r' \
+                    | awk '/^  Device [0-9]+: LibrePaint Test Stylus$/ {gsub(":", "", $2); print $2; exit}' \
+                    || true)
+                [[ -n "$dummy_id" ]] && break
+                sleep 0.1
+            done
+            wait "$dummy_pid" 2>/dev/null || true
+            if [[ -z "$dummy_id" ]]; then
+                echo "error: the stylus device did not register" >&2
+                exit 1
+            fi
+            device_id=$((dummy_id + 1))
+            update_kritarc_preset "$device_id"
+            echo "   preset: LastPreset_$device_id=$preset"
+            if ! start_app "$prediction" "$device_files/latency.csv"; then
+                "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+                exit 1
+            fi
+        else
+            if ! start_app "$prediction" "$device_files/latency.csv"; then
+                "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
+                exit 1
+            fi
+            if (( scenario_ready == 0 )); then
+                screenshot="$result/document.raw"
+                "${adb_cmd[@]}" exec-out screencap >"$screenshot"
+                python3 "$here/scenario.py" --display "$size" --screenshot "$screenshot" \
+                    --out "$scenario"
+                scenario_ready=1
+            fi
+            cp "$scenario" "$run_dir/strokes.json"
         fi
-
-        cp "$scenario" "$run_dir/strokes.json"
         if (( do_trace )) && (( warmup == 1 )) && (( traced == 0 )); then
             start_trace "$run_dir"
             traced=1
@@ -469,6 +564,7 @@ serial=$serial
 display=$size
 render_frame_rate=$refresh
 api=$api_level
+battery_temperature=$battery_temperature
 EOF
         for item in "${slot_env[@]}"; do
             printf 'env.%s=%s\n' "${item%%=*}" "${item#*=}" >>"$run_dir/meta.txt"
@@ -514,6 +610,10 @@ PY
         else
             good_off=$(( good_off + 1 ))
         fi
+    fi
+    if (( rest_seconds > 0 && slot < total )); then
+        echo "   rest ${rest_seconds}s"
+        sleep "$rest_seconds"
     fi
 done
 

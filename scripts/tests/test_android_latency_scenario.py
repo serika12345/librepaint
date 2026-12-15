@@ -98,6 +98,58 @@ class ScenarioTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             scenario.plan_point(rect, "stroke6", 0.5, 0.5, 6)
 
+    def test_long_fast_curve_has_three_closed_fast_strokes_and_gaps(self):
+        options = {
+            "strokes": 3,
+            "shape": "ellipse",
+            "speed_px_per_ms": 1.5,
+            "stroke_seconds": 10.5,
+            "gap_seconds": 5.5,
+            "rate": 240.0,
+            "margin": 0.1,
+        }
+        rect = scenario.document_rect(DOCUMENT, SCALE, SCROLL)
+        samples = scenario.curve_samples(options, rect)
+        strokes = {}
+        for time_s, band, x, y, pressed in samples:
+            strokes.setdefault(band, []).append((time_s, x, y, pressed))
+        self.assertEqual(sorted(strokes), ["stroke0", "stroke1", "stroke2"])
+        self.assertFalse(strokes["stroke0"][0][3])
+        self.assertTrue(strokes["stroke0"][-1][3] is False)
+        previous_release = None
+        for band in sorted(strokes):
+            entries = strokes[band]
+            pressed = [entry for entry in entries if entry[3]]
+            after_press = entries[entries.index(pressed[-1]) + 1:]
+            released = [entry for entry in after_press if not entry[3]]
+            self.assertEqual(len(released), 1)
+            duration = pressed[-1][0] - pressed[0][0]
+            self.assertGreaterEqual(duration, 10.0)
+            if previous_release is not None:
+                self.assertGreaterEqual(pressed[0][0] - previous_release, 5.0)
+            previous_release = released[0][0]
+            distances = []
+            for (t0, x0, y0, _), (t1, x1, y1, _) in zip(pressed, pressed[1:]):
+                distances.append(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+                                 / ((t1 - t0) * 1000.0))
+            self.assertAlmostEqual(sum(distances) / len(distances), 1.5, delta=0.01)
+            for _time, x, y, _pressed in entries:
+                self.assertTrue(scenario.contains(rect, (x, y)))
+
+    def test_figure8_curve_stays_inside_the_document(self):
+        options = {
+            "strokes": 3,
+            "shape": "figure8",
+            "speed_px_per_ms": 1.5,
+            "stroke_seconds": 10.0,
+            "gap_seconds": 5.0,
+            "rate": 240.0,
+        }
+        rect = scenario.document_rect(DOCUMENT, SCALE, SCROLL)
+        samples = scenario.curve_samples(options, rect)
+        for _time, _band, x, y, _pressed in samples:
+            self.assertTrue(scenario.contains(rect, (x, y)))
+
     def test_scale_and_scroll_come_from_a_raw_screenshot(self):
         width, height = 200, 100
         pixels = bytearray([0, 0, 0, 255] * (width * height))
