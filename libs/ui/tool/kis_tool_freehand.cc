@@ -336,6 +336,14 @@ bool KisToolFreehand::evaluatePrediction()
 
     const KisStrokePredictionPolicyReason reason = KisStrokePredictionPolicy::evaluate(input);
 
+    // A normal launch records whether strokes draw the prediction line, and
+    // why not, so a device check reads the result from the application log.
+    static int loggedReason = -1;
+    if (loggedReason != int(reason)) {
+        loggedReason = int(reason);
+        qInfo() << "Stroke prediction:" << KisStrokePredictionPolicy::reasonName(reason);
+    }
+
     KisCanvas2 *canvas2 = dynamic_cast<KisCanvas2 *>(canvas());
     if (!canvas2 || reason != KisStrokePredictionPolicyReason::Enabled) {
         KisLatencyProbe::mark("prediction_policy", 0, 0, int(reason));
