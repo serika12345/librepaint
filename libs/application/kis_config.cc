@@ -2383,6 +2383,16 @@ void KisConfig::setEnableBrushSpeedLogging(bool value) const
     m_cfg.writeEntry("enableBrushSpeedLogging", value);
 }
 
+bool KisConfig::useQuickShape(bool defaultValue) const
+{
+    return defaultValue ? true : m_cfg.readEntry("useQuickShape", true);
+}
+
+void KisConfig::setUseQuickShape(bool value) const
+{
+    m_cfg.writeEntry("useQuickShape", value);
+}
+
 bool KisConfig::useStrokePrediction(bool defaultValue) const
 {
     // The prediction line is on by default on every platform, and the user

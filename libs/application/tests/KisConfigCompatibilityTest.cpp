@@ -66,6 +66,7 @@ private Q_SLOTS:
     void persistedIntegerModesRemainCompatible();
     void canvasSurfaceModeNamesRoundTrip();
     void displayFormatNamesRoundTrip();
+    void quickShapeSettingPersists();
     void strokePredictionDefaultsAndRoundTrip();
     void strokePredictionDefaultWithoutStoredValue();
     void strokePredictionPredictorStoredValuesReadAsAospModel();
@@ -221,6 +222,23 @@ void KisConfigCompatibilityTest::displayFormatNamesRoundTrip()
         QCOMPARE(displayConfig.value(QStringLiteral("rootSurfaceFormat")).toString(), format.second);
         QCOMPARE(int(KisConfig::rootSurfaceFormat(&displayConfig)), int(format.first));
     }
+}
+
+void KisConfigCompatibilityTest::quickShapeSettingPersists()
+{
+    /*
+     * Consumer: The freehand brush and the settings dialog.
+     * Operation: Reads the default, then stores the setting as off.
+     * Observable result: Hold-to-shape is on by default and stays off once stored.
+     * Failure impact: Strokes snap to figures after the user turned the gesture off.
+     */
+    KConfigGroup configGroup = KSharedConfig::openConfig()->group(QString());
+    ScopedConfigEntry restore(configGroup, QStringLiteral("useQuickShape"));
+    configGroup.deleteEntry(QStringLiteral("useQuickShape"));
+    QCOMPARE(KisConfig(true).useQuickShape(), true);
+    KisConfig(false).setUseQuickShape(false);
+    QCOMPARE(KisConfig(true).useQuickShape(), false);
+    QCOMPARE(KisConfig(true).useQuickShape(true), true);
 }
 
 void KisConfigCompatibilityTest::strokePredictionDefaultsAndRoundTrip()

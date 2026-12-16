@@ -659,6 +659,10 @@ public:
     void setEnableBrushSpeedLogging(bool value) const;
     bool enableBrushSpeedLogging(bool defaultValue = false) const;
 
+    /// Holding the pen still at the end of a stroke snaps it to a line or an ellipse.
+    void setUseQuickShape(bool value) const;
+    bool useQuickShape(bool defaultValue = false) const;
+
     void setUseStrokePrediction(bool value) const;
     bool useStrokePrediction(bool defaultValue = false) const;
     /// True when the prediction line runs, with the environment variable

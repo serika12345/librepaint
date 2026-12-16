@@ -37,6 +37,9 @@ public:
 
     void mouseMoveEvent(KoPointerEvent* event) override;
 
+    /// One figure cannot replace the strokes of several hands.
+    bool quickShapeSupported() const override { return false; }
+
 
 protected:
     void paint(QPainter& gc, const KoViewConverter &converter) override;

@@ -1118,6 +1118,16 @@
          </property>
         </widget>
        </item>
+       <item row="4" column="1">
+        <widget class="QCheckBox" name="m_chkQuickShape">
+         <property name="toolTip">
+          <string>With the freehand brush, draw a line or a closed ellipse and hold the pen still before lifting it. Keep the pen down to adjust the shape, and tap with a finger to switch between an ellipse and a circle.</string>
+         </property>
+         <property name="text">
+          <string>Hold the pen still to turn the stroke into a line or an ellipse</string>
+         </property>
+        </widget>
+       </item>
        <item row="7" column="1">
         <widget class="QCheckBox" name="m_chkSwitchSelectionCtrlAlt">
          <property name="text">

@@ -47,6 +47,12 @@ public:
     /// Mode of the active tool (KisTool::ToolMode), or -1 without a tool.
     int activeToolMode() const;
 
+    /**
+     * Reports a touch point that arrives while the primary action is running.
+     * \p widgetPoint uses canvas widget coordinates.
+     */
+    void touchDuringStroke(const QPointF &widgetPoint);
+
     void setActiveTool(KoToolBase *tool) override;
 
     void activateToolAction(KisTool::ToolAction action);
