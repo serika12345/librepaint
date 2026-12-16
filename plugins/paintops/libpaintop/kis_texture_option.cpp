@@ -7,8 +7,6 @@
  */
 #include "kis_texture_option.h"
 
-#include <algorithm>
-
 #include <QString>
 #include <QCheckBox>
 #include <QBuffer>
@@ -44,7 +42,6 @@
 #include <qrgb.h>
 #include <strokes/KisMaskingBrushCompositeOpBase.h>
 #include <strokes/KisMaskingBrushCompositeOpFactory.h>
-#include <kis_random_accessor_ng.h>
 #include <KoCompositeOpRegistry.h>
 
 #include <KoCanvasResourcesIds.h>
@@ -307,22 +304,14 @@ void KisTextureOption::apply(KisFixedPaintDeviceSP dab, const QPoint &offset, co
         return;
     }
 
-    QRect rect = dab->bounds();
-    KisPaintDeviceSP mask = m_maskInfo->mask();
+    const QByteArray &mask = m_maskInfo->alphaMask();
+    if (mask.isEmpty()) return;
+
+    const QRect rect = dab->bounds();
     const QRect maskBounds = m_maskInfo->maskBounds();
 
-    KisCachedPaintDevice::Guard g(mask, KoColorSpaceRegistry::instance()->alpha8(), m_cachedPaintDevice);
-    KisPaintDeviceSP maskPatch = g.device();
-
-    int x = offset.x() % maskBounds.width() - effectiveOffsetX(info);
-    int y = offset.y() % maskBounds.height() - effectiveOffsetY(info);
-
-    const QRect maskPatchRect = QRect(x, y, rect.width(), rect.height());
-
-    KisFillPainter fillPainter(maskPatch);
-    fillPainter.setCompositeOpId(COMPOSITE_COPY);
-    fillPainter.fillRect(kisGrowRect(maskPatchRect, 1), mask, maskBounds);
-    fillPainter.end();
+    const int x = offset.x() % maskBounds.width() - effectiveOffsetX(info);
+    const int y = offset.y() % maskBounds.height() - effectiveOffsetY(info);
 
     // Compute final strength
     qreal strength = m_strengthOption.apply(info);
@@ -369,45 +358,34 @@ void KisTextureOption::apply(KisFixedPaintDeviceSP dab, const QPoint &offset, co
                         compositeOpId, alphaChannelType, dab->pixelSize(),
                         alphaChannelOffset, strength, m_useSoftTexturing));
 
-    // Apply the mask to the dab
-    {
-        quint8 *dabIt = nullptr;
-        KisRandomConstAccessorSP maskPatchIt = maskPatch->createRandomConstAccessorNG();
+    // Apply the mask to the dab. The pattern repeats over the plane, so the dab
+    // is split at the borders of the pattern.
+    const auto wrap = [](int value, int size) {
+        const int remainder = value % size;
+        return remainder < 0 ? remainder + size : remainder;
+    };
 
-        qint32 dabY = dab->bounds().y();
-        qint32 maskPatchY = maskPatchRect.y();
-        qint32 rowsRemaining = dab->bounds().height();
-        const qint32 dabRowStride = dab->bounds().width() * dab->pixelSize();
+    const quint8 *maskData = reinterpret_cast<const quint8*>(mask.constData());
+    const int pixelSize = dab->pixelSize();
+    const int dabRowStride = rect.width() * pixelSize;
 
-        while (rowsRemaining > 0) {
-            qint32 dabX = dab->bounds().x();
-            qint32 maskPatchX = maskPatchRect.x();
-            const qint32 numContiguousMaskPatchRows = maskPatchIt->numContiguousRows(maskPatchY);
-            const qint32 rows = std::min(rowsRemaining, numContiguousMaskPatchRows);
-            qint32 columnsRemaining = dab->bounds().width();
+    for (int dabY = 0; dabY < rect.height();) {
+        const int maskY = wrap(y + dabY, maskBounds.height());
+        const int rows = qMin(rect.height() - dabY, maskBounds.height() - maskY);
 
-            while (columnsRemaining > 0) {
-                const qint32 numContiguousMaskPatchColumns = maskPatchIt->numContiguousColumns(maskPatchX);
-                const qint32 columns = std::min(columnsRemaining, numContiguousMaskPatchColumns);
+        for (int dabX = 0; dabX < rect.width();) {
+            const int maskX = wrap(x + dabX, maskBounds.width());
+            const int columns = qMin(rect.width() - dabX, maskBounds.width() - maskX);
 
-                const qint32 maskPatchRowStride = maskPatchIt->rowStride(maskPatchX, maskPatchY);
+            compositeOp->composite(maskData + qsizetype(maskY) * maskBounds.width() + maskX,
+                                   maskBounds.width(),
+                                   dab->data() + qsizetype(dabY) * dabRowStride + dabX * pixelSize,
+                                   dabRowStride,
+                                   columns, rows);
 
-                dabIt = dab->data() + (dabY * dab->bounds().width() + dabX) * dab->pixelSize();
-                maskPatchIt->moveTo(maskPatchX, maskPatchY);
-
-                compositeOp->composite(maskPatchIt->rawDataConst(), maskPatchRowStride,
-                                       dabIt, dabRowStride,
-                                       columns, rows);
-
-                dabX += columns;
-                maskPatchX += columns;
-                columnsRemaining -= columns;
-
-            }
-
-            dabY += rows;
-            maskPatchY += rows;
-            rowsRemaining -= rows;
+            dabX += columns;
         }
+
+        dabY += rows;
     }
 }
