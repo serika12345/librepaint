@@ -40,7 +40,10 @@ package=io.github.serika12345.librepaint
 blank_activity=io.github.serika12345.librepaint.blank/.BlankActivity
 apk_default="$HOME/pen-latency/andlag2/apk-build.apk"
 adb=${ADB:-adb}
-command -v "$adb" >/dev/null || die "adb is not on PATH"
+
+require_adb() {
+    command -v "$adb" >/dev/null || die "adb is not on PATH"
+}
 
 resolve_serial() {
     local given=$1
@@ -70,6 +73,7 @@ check_unlocked() {
 }
 
 start_session() {
+    require_adb
     local out=
     local serial=
     local preset=
@@ -284,6 +288,7 @@ EOF
 }
 
 stop_session() {
+    require_adb
     (( $# == 0 )) || usage
     [[ -e "$state_file" ]] || die "no active capture session"
     # shellcheck disable=SC1090
