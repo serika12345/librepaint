@@ -191,6 +191,8 @@ UI設定は`libs/ui/tool/kis_painting_information_builder_config_p.h`から値�
 `TestToolCoreContract`と`TestToolSettingsUiContract`は操作結果と設定の保存・再読込を検査する。
 
 自由描画を500ms保持すると、`KisToolFreehand`が元のストロークを取り消して図形編集へ移る。
+対象は`quickShapeSupported()`が真のフリーハンドブラシで、エアブラシのプリセットでは元の描画を続ける。
+設定`useQuickShape`で無効にできる。移行時に予測の線を消し、楕円は等間隔に選んだ点へ当てはめる。
 直線は始点を固定し、ホールド中と解放時のペン位置を終点にする。
 楕円は中心を固定し、ホールド開始位置からの距離比で拡大縮小し、中心まわりの角度差で回転する。
 円への切替え中も楕円の縦横比と編集した角度を保持し、楕円へ戻すと復元する。
