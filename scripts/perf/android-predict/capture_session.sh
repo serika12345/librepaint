@@ -64,7 +64,7 @@ check_unlocked() {
     local serial=$1
     local state
     state=$("$adb" -s "$serial" shell dumpsys user 2>/dev/null \
-        | tr -d '\r' | awk '/State:/ {print $2; exit}')
+        | tr -d '\r' | awk '/State:/ && !seen {print $2; seen=1}')
     [[ "$state" == "RUNNING_UNLOCKED" ]] \
         || die "the tablet is not RUNNING_UNLOCKED: ${state:-unknown}"
 }
@@ -136,10 +136,10 @@ start_session() {
     local api_level size refresh
     api_level=$("${adb_cmd[@]}" shell getprop ro.build.version.sdk | tr -d '\r')
     size=$("${adb_cmd[@]}" shell wm size | tr -d '\r' \
-        | awk -F': ' '/Physical size/ {print $2; exit}')
+        | awk -F': ' '/Physical size/ && !seen {print $2; seen=1}')
     if [[ ! "$size" =~ ^[0-9]+x[0-9]+$ ]]; then
         size=$("${adb_cmd[@]}" shell wm size | tr -d '\r' \
-            | awk -F': ' '{print $2; exit}')
+            | awk -F': ' '!seen {print $2; seen=1}')
     fi
     [[ "$size" =~ ^[0-9]+x[0-9]+$ ]] \
         || die "cannot read the display size from wm size: $size"
@@ -168,8 +168,7 @@ start_session() {
     local pen_device_id
     pen_device_id=$("${adb_cmd[@]}" shell dumpsys input 2>/dev/null \
         | tr -d '\r' \
-        | awk '/^  Device [0-9]+: sec_e-pen$/ {gsub(":", "", $2); print $2; exit}' \
-        || true)
+        | awk '/^  Device [0-9]+: sec_e-pen$/ && !seen {gsub(":", "", $2); print $2; seen=1}')
     [[ -n "$pen_device_id" ]] || die "sec_e-pen is not in dumpsys input"
     echo "pen device: sec_e-pen id=$pen_device_id"
 
@@ -200,7 +199,7 @@ start_session() {
     local loaded=0
     for _attempt in $(seq 1 120); do
         if "${adb_cmd[@]}" logcat -d -s krita.MainActivity:* 2>/dev/null \
-            | grep -q "setLoaded true"; then
+            | grep "setLoaded true" >/dev/null; then
             loaded=1
             break
         fi
@@ -214,7 +213,7 @@ start_session() {
     sleep 8
     focus_is_app() {
         "${adb_cmd[@]}" shell dumpsys window 2>/dev/null \
-            | grep -q "mCurrentFocus=.*$package"
+            | grep "mCurrentFocus=.*$package" >/dev/null
     }
     if ! focus_is_app; then
         "${adb_cmd[@]}" shell cmd statusbar collapse >/dev/null 2>&1 || true
@@ -227,7 +226,7 @@ start_session() {
     local started_at temp_start
     started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     temp_start=$("${adb_cmd[@]}" shell dumpsys battery 2>/dev/null \
-        | tr -d '\r' | awk '/temperature:/ {print $2; exit}' || true)
+        | tr -d '\r' | awk '/temperature:/ && !seen {print $2; seen=1}')
     printf '%s\n' "${temp_start:-unknown}" > "$out/temperature-start.txt"
 
     "${adb_cmd[@]}" shell dumpsys SurfaceFlinger \
@@ -275,7 +274,7 @@ preset=${preset:-}
 EOF
 
     if "${adb_cmd[@]}" shell "ps -p $getevent_pid -o pid" 2>/dev/null \
-        | tr -d '\r' | grep -qw "$getevent_pid"; then
+        | tr -d '\r' | grep -w "$getevent_pid" >/dev/null; then
         echo "recording: $out"
         echo "draw now; run capture_session.sh stop when finished"
     else
@@ -296,7 +295,7 @@ stop_session() {
     "${adb_cmd[@]}" shell "kill -INT $GETEVENT_PID" >/dev/null 2>&1 || true
     for _attempt in $(seq 1 30); do
         if ! "${adb_cmd[@]}" shell "ps -p $GETEVENT_PID -o pid" 2>/dev/null \
-            | tr -d '\r' | grep -qw "$GETEVENT_PID"; then
+            | tr -d '\r' | grep -w "$GETEVENT_PID" >/dev/null; then
             break
         fi
         sleep 0.1
@@ -321,7 +320,7 @@ stop_session() {
     date -u +%Y-%m-%dT%H:%M:%SZ > "$OUT/collected-at.txt"
     local temp_stop
     temp_stop=$("${adb_cmd[@]}" shell dumpsys battery 2>/dev/null \
-        | tr -d '\r' | awk '/temperature:/ {print $2; exit}' || true)
+        | tr -d '\r' | awk '/temperature:/ && !seen {print $2; seen=1}' || true)
     printf '%s\n' "${temp_stop:-unknown}" > "$OUT/temperature.txt"
 
     local app_state_args=("--app-state" "$OUT")
