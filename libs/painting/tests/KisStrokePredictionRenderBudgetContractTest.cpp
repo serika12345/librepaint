@@ -7,42 +7,68 @@
 
 #include <QTest>
 
-// A prediction render may use a quarter of the time between two render starts,
-// so a dense brush cannot keep the real stroke points waiting. A stroke that
-// exceeds it shortens its predicted line instead of skipping renders.
+// The prediction renders of a stroke may use half of its time, so a dense
+// brush cannot keep the real stroke points waiting. A stroke that exceeds the
+// budget shortens its predicted line instead of skipping renders.
 class KisStrokePredictionRenderBudgetContractTest : public QObject
 {
     Q_OBJECT
 
 private Q_SLOTS:
-    void firstRenderOfTheStrokeHasNoLimit();
-    void lightRenderStaysWithinTheBudget();
-    void denseBrushRenderExceedsTheBudget();
+    void lightRenderIsNeverLimitedByUnevenUpdates();
+    void denseBrushRenderIsLimited();
+    void limitedRendersLeaveHalfOfTheTime();
+    void pauseDoesNotCollectMoreThanTheMaximum();
 };
 
-void KisStrokePredictionRenderBudgetContractTest::firstRenderOfTheStrokeHasNoLimit()
+void KisStrokePredictionRenderBudgetContractTest::lightRenderIsNeverLimitedByUnevenUpdates()
 {
-    const qint64 budget = KisStrokePredictionRenderBudget::budgetNs(5'000'000, -1);
-    QCOMPARE(budget, qint64(0));
-    QVERIFY(!KisStrokePredictionRenderBudget::exceeds(20'000'000, budget));
+    // 3 ms renders at the 120 Hz updates of SM-T970, where an update can
+    // follow the last one after 4 ms.
+    KisStrokePredictionRenderBudget budget;
+    qint64 now = 100'000'000;
+    for (int i = 0; i < 1000; i++) {
+        QCOMPARE(budget.start(now), qint64(0));
+        QVERIFY(!budget.finish(now + 3'000'000));
+        now += i % 2 ? 12'600'000 : 4'000'000;
+    }
 }
 
-void KisStrokePredictionRenderBudgetContractTest::lightRenderStaysWithinTheBudget()
-{
-    // One render per refresh of a 120 Hz display.
-    const qint64 start = 100'000'000;
-    const qint64 budget = KisStrokePredictionRenderBudget::budgetNs(start + 8'000'000, start);
-    QCOMPARE(budget, qint64(2'000'000));
-    QVERIFY(!KisStrokePredictionRenderBudget::exceeds(1'000'000, budget));
-    QVERIFY(!KisStrokePredictionRenderBudget::exceeds(2'000'000, budget));
-}
-
-void KisStrokePredictionRenderBudgetContractTest::denseBrushRenderExceedsTheBudget()
+void KisStrokePredictionRenderBudgetContractTest::denseBrushRenderIsLimited()
 {
     // The measured 12 ms render of c) Pencil-3 Large 4B on SM-T970.
-    const qint64 start = 100'000'000;
-    const qint64 budget = KisStrokePredictionRenderBudget::budgetNs(start + 13'000'000, start);
-    QVERIFY(KisStrokePredictionRenderBudget::exceeds(12'000'000, budget));
+    KisStrokePredictionRenderBudget budget;
+    QCOMPARE(budget.start(100'000'000), qint64(0));
+    QVERIFY(budget.finish(112'000'000));
+    QVERIFY(budget.start(113'000'000) > 0);
+    QVERIFY(!budget.finish(125'000'000));
+}
+
+void KisStrokePredictionRenderBudgetContractTest::limitedRendersLeaveHalfOfTheTime()
+{
+    KisStrokePredictionRenderBudget budget;
+    const qint64 interval = 8'000'000;
+    const int count = 1000;
+    qint64 now = 100'000'000;
+    qint64 used = 0;
+    for (int i = 0; i < count; i++) {
+        const qint64 deadline = budget.start(now);
+        // A dense brush paints until the deadline and finishes its last piece.
+        const qint64 duration = deadline ? deadline - now + 500'000 : 12'000'000;
+        budget.finish(now + duration);
+        used += duration;
+        now += qMax(interval, duration);
+    }
+    QVERIFY(used <= count * interval / 2 + 2 * KisStrokePredictionRenderBudget::maximumCreditNs);
+}
+
+void KisStrokePredictionRenderBudgetContractTest::pauseDoesNotCollectMoreThanTheMaximum()
+{
+    KisStrokePredictionRenderBudget budget;
+    budget.start(100'000'000);
+    QVERIFY(budget.finish(120'000'000));
+    const qint64 now = 5'000'000'000;
+    QCOMPARE(budget.start(now), now + KisStrokePredictionRenderBudget::maximumCreditNs);
 }
 
 QTEST_GUILESS_MAIN(KisStrokePredictionRenderBudgetContractTest)

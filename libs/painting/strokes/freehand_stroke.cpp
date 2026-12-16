@@ -133,11 +133,8 @@ struct FreehandStrokeStrategy::Private
     std::mutex predictionRenderMutex;
     QRect lastPredictionRect;
 
-    // Start of the last prediction render of this stroke, -1 before the first
-    // one, and whether a render exceeded KisStrokePredictionRenderBudget.
     // Guarded by predictionRenderMutex.
-    qint64 lastPredictionRenderStartNs = -1;
-    bool predictionRenderLimited = false;
+    KisStrokePredictionRenderBudget predictionRenderBudget;
 
     std::function<void(KisPaintDeviceSP, const QPointF &, const QPointF &)>
         predictionProjectionReaderForTest;
@@ -640,11 +637,7 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                 if (!layer || !m_d->predictionRenderer) return;
 
                 const qint64 renderStartNs = steadyNowNs();
-                const qint64 budgetNs = KisStrokePredictionRenderBudget::budgetNs(
-                    renderStartNs, m_d->lastPredictionRenderStartNs);
-                m_d->lastPredictionRenderStartNs = renderStartNs;
-                const qint64 deadlineNs =
-                    m_d->predictionRenderLimited ? renderStartNs + budgetNs : 0;
+                const qint64 deadlineNs = m_d->predictionRenderBudget.start(renderStartNs);
 
                 QRect currentRect;
 
@@ -672,13 +665,10 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                     layer->clearPrediction();
                 }
 
-                const qint64 renderDurationNs = steadyNowNs() - renderStartNs;
-                if (!m_d->predictionRenderLimited &&
-                    KisStrokePredictionRenderBudget::exceeds(renderDurationNs, budgetNs)) {
-
-                    m_d->predictionRenderLimited = true;
+                const qint64 renderEndNs = steadyNowNs();
+                if (m_d->predictionRenderBudget.finish(renderEndNs)) {
                     KisLatencyProbe::mark("prediction_render_limited", 0, 0,
-                                          renderDurationNs / 1000);
+                                          (renderEndNs - renderStartNs) / 1000);
                 }
 
                 QVector<QRect> predictionRects;

@@ -272,6 +272,13 @@ KisStrokePredictionRenderer::render(const KisPaintInformation &lastReal,
             }
         }
 
+        // How far the painted prediction reaches after the last real point, the
+        // whole prediction, and the input time of that real point.
+        KisLatencyProbe::mark("prediction_render_reach",
+                              previous.currentTime() - lastReal.currentTime(),
+                              dtMs.isEmpty() ? 0.0 : dtMs.last(),
+                              lastReal.inputEventTimeNanos());
+
         dabCount = distanceCopy.currentDabSeqNo() - startDabSeqNo;
 
         flushDabs(painter->paintOp());
