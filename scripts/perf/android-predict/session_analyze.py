@@ -9,7 +9,7 @@ pressure and tilt of the same one-second bins next to those latency bins.
 
 Usage:
   session_analyze.py SESSION_DIR [--getevent FILE] [--device NAME_OR_PATH]
-                     [--panel FILE] [--json OUT]
+                     [--panel FILE] [--register-from PLAN] [--json OUT]
   session_analyze.py --app-state SESSION_DIR [--pen-device-id ID]
                      [--preset NAME]
 """
@@ -120,16 +120,18 @@ def pen_frames(events):
     return snapshots
 
 
-def raw_to_pixels(x, y, display):
+def raw_to_pixels(x, y, display, axes=None):
+    if axes is None:
+        axes = getevent_to_plan.PEN_AXES
     width, height = display
-    x_min, x_max = getevent_to_plan.PEN_AXES[0x0]
-    y_min, y_max = getevent_to_plan.PEN_AXES[0x1]
+    x_min, x_max = axes[0x0]
+    y_min, y_max = axes[0x1]
     x_px = (x - x_min) * width / float(x_max - x_min)
     y_px = (y - y_min) * height / float(y_max - y_min)
     return x_px, y_px
 
 
-def pen_bins(snapshots, interval, span_start_ns, display):
+def pen_bins(snapshots, interval, span_start_ns, display, axes=None):
     """Return the per-second pen speed, pressure and tilt of one stroke."""
     if interval is None:
         return []
@@ -153,9 +155,9 @@ def pen_bins(snapshots, interval, span_start_ns, display):
             dt_ms = (snapshot["time_ns"] - previous["time_ns"]) / 1e6
             if dt_ms > 0:
                 x0, y0 = raw_to_pixels(
-                    previous["x"], previous["y"], display)
+                    previous["x"], previous["y"], display, axes)
                 x1, y1 = raw_to_pixels(
-                    snapshot["x"], snapshot["y"], display)
+                    snapshot["x"], snapshot["y"], display, axes)
                 distance = math.hypot(x1 - x0, y1 - y0)
                 entry["speeds"].append(distance / dt_ms)
         previous = snapshot
@@ -179,7 +181,7 @@ def pen_bins(snapshots, interval, span_start_ns, display):
 
 
 def analyze_session(session_dir, getevent_path=None, device="sec_e-pen",
-                    panel_path=None):
+                    panel_path=None, register_from=None):
     if getevent_path is None:
         candidate = os.path.join(session_dir, "getevent.txt")
         if os.path.exists(candidate):
@@ -189,8 +191,13 @@ def analyze_session(session_dir, getevent_path=None, device="sec_e-pen",
     result = lag_over_stroke.report(run, panel)
     spans = analyze_latency.contact_spans(run["events"])
     display = display_size(run, panel)
+    axes = getevent_to_plan.PEN_AXES
+    if register_from is not None:
+        register = getevent_to_plan.register_from_plan(register_from)
+        axes = getevent_to_plan.axes_from_register(register)
 
     pen = {"getevent": getevent_path, "device": device,
+           "register_from": register_from,
            "strokes": len(spans), "matched_strokes": 0, "error": None}
     matched = [None] * len(spans)
     if getevent_path is not None and os.path.exists(getevent_path):
@@ -209,8 +216,8 @@ def analyze_session(session_dir, getevent_path=None, device="sec_e-pen",
         pen["error"] = "getevent recording is not present"
 
     for index in range(len(result["strokes"])):
-        bins = pen_bins(snapshots, matched[index], spans[index][0], display) \
-            if matched[index] is not None else []
+        bins = pen_bins(snapshots, matched[index], spans[index][0], display,
+                        axes) if matched[index] is not None else []
         result["strokes"][index]["pen_bins"] = bins
         result["drawn_strokes"][index]["pen_bins"] = bins
     result["pen"] = pen
@@ -226,9 +233,12 @@ def print_report(result):
     print("run: %s" % result["run"])
     print("normal present row: %s" % result["normal_present_row"])
     pen = result["pen"]
-    print("getevent: %s device=%s matched_strokes=%d/%d error=%s" % (
-        pen["getevent"] or "-", pen["device"],
-        pen["matched_strokes"], pen["strokes"], pen["error"] or "-"))
+    print("getevent: %s device=%s register_from=%s matched_strokes=%d/%d "
+          "error=%s" % (
+              pen["getevent"] or "-", pen["device"],
+              pen.get("register_from") or "sec_e-pen",
+              pen["matched_strokes"], pen["strokes"],
+              pen["error"] or "-"))
     for index, stroke in enumerate(result["strokes"]):
         drawn = result["drawn_strokes"][index]
         for label, entry in (("stroke %d" % stroke["stroke"], stroke),
@@ -345,6 +355,8 @@ def main(argv):
     parser.add_argument("--getevent")
     parser.add_argument("--device", default="sec_e-pen")
     parser.add_argument("--panel")
+    parser.add_argument("--register-from",
+                        help="plan file whose register axes map coordinates")
     parser.add_argument("--json")
     parser.add_argument("--app-state", action="store_true")
     parser.add_argument("--pen-device-id")
@@ -367,7 +379,8 @@ def main(argv):
         return 2
     try:
         result = analyze_session(args.session_dir, args.getevent,
-                                 args.device, args.panel)
+                                 args.device, args.panel,
+                                 args.register_from)
     except (OSError, ValueError) as error:
         print("error: %s" % error, file=sys.stderr)
         return 1

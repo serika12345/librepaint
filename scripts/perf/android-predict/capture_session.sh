@@ -16,6 +16,7 @@
 #   capture_session.sh start [--out DIR] [--serial SERIAL] [--preset NAME]
 #   capture_session.sh stop
 #   capture_session.sh analyze DIR [--device NAME_OR_PATH] [--panel FILE]
+#                                    [--register-from PLAN]
 
 set -euo pipefail
 
@@ -24,6 +25,7 @@ usage() {
 usage: capture_session.sh start [--out DIR] [--serial SERIAL] [--preset NAME]
        capture_session.sh stop
        capture_session.sh analyze DIR [--device NAME_OR_PATH] [--panel FILE]
+                                      [--register-from PLAN]
 EOF
     exit 2
 }
@@ -348,7 +350,7 @@ analyze_session() {
     local extra=()
     while (( $# > 0 )); do
         case "$1" in
-            --device|--panel)
+            --device|--panel|--register-from)
                 [[ $# -ge 2 ]] || usage
                 extra+=("$1" "$2")
                 shift 2 ;;

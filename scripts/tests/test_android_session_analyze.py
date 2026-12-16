@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Unit tests for scripts/perf/android-predict/session_analyze.py."""
 
+import json
 import os
 import subprocess
 import sys
@@ -100,6 +101,62 @@ class SessionAnalyzeTest(unittest.TestCase):
             header = [line for line in text.splitlines()
                       if "pen_n speed_px_per_ms" in line]
             self.assertEqual(len(header), 1)
+
+    def test_speed_uses_register_from_plan_axes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(directory)
+            write_getevent(os.path.join(directory, "getevent.txt"),
+                           START_NS // 1000)
+            register = {
+                "id": "1",
+                "command": "register",
+                "name": "LibrePaint Test Stylus",
+                "abs_info": [
+                    {"code": "0x0",
+                     "info": {"minimum": "0", "maximum": "1752"}},
+                    {"code": "0x1",
+                     "info": {"minimum": "0", "maximum": "2800"}},
+                ],
+            }
+            plan = os.path.join(directory, "plan.json")
+            with open(plan, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(register) + "\n")
+            result = session_analyze.analyze_session(
+                directory, register_from=plan)
+            self.assertEqual(result["pen"]["register_from"], plan)
+            entry = result["strokes"][0]["pen_bins"][0]
+            self.assertAlmostEqual(entry["speed_px_per_ms"], 0.9703, delta=0.02)
+
+    def test_cli_analyze_accepts_register_from(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(directory)
+            write_getevent(os.path.join(directory, "getevent.txt"),
+                           START_NS // 1000)
+            register = {
+                "id": "1",
+                "command": "register",
+                "name": "LibrePaint Test Stylus",
+                "abs_info": [
+                    {"code": "0x0",
+                     "info": {"minimum": "0", "maximum": "1752"}},
+                    {"code": "0x1",
+                     "info": {"minimum": "0", "maximum": "2800"}},
+                ],
+            }
+            plan = os.path.join(directory, "plan.json")
+            with open(plan, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(register) + "\n")
+            output = os.path.join(directory, "out.json")
+            completed = subprocess.run(
+                [sys.executable,
+                 os.path.join(ANDROID_PREDICT, "session_analyze.py"),
+                 directory, "--register-from", plan, "--json", output],
+                check=True, capture_output=True, text=True)
+            self.assertIn("register_from=" + plan, completed.stdout)
+            with open(output, encoding="utf-8") as handle:
+                data = json.load(handle)
+            entry = data["strokes"][0]["pen_bins"][0]
+            self.assertAlmostEqual(entry["speed_px_per_ms"], 0.9703, delta=0.02)
 
     def test_analyze_without_getevent_keeps_latency(self):
         with tempfile.TemporaryDirectory() as directory:
