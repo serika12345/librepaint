@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Unit tests for scripts/perf/android-predict/getevent_to_plan.py."""
 
+import copy
 import json
 import os
 import subprocess
@@ -162,6 +163,58 @@ class GeteventToPlanTest(unittest.TestCase):
         self.assertEqual(result["max_frame_time_difference_ms"], 1)
         self.assertEqual(result["max_interval_difference_ms"], 1)
         self.assertEqual(result["mean_interval_difference_ms"], 1)
+
+    def test_register_from_plan_copies_axes_ranges_and_events(self):
+        register = copy.deepcopy(getevent_to_plan.PEN_REGISTER)
+        register["name"] = "LibrePaint Test Stylus"
+        for entry in register["abs_info"]:
+            if entry["code"] == "0x0":
+                entry["info"]["maximum"] = "1752"
+            elif entry["code"] == "0x1":
+                entry["info"]["maximum"] = "2800"
+        lines = getevent_to_plan.build_plan(
+            getevent_to_plan.group_events(
+                getevent_to_plan.extract_device_events(RECORDING, "sec_e-pen")),
+            register=register)
+        self.assertEqual(json.loads(lines[0]), register)
+        self.assertEqual(getevent_to_plan.axes_from_register(register)[0x0],
+                         (0, 1752))
+        self.assertEqual(getevent_to_plan.axes_from_register(register)[0x1],
+                         (0, 2800))
+
+    def test_plan_without_register_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "plan.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(
+                    {"command": "delay", "id": "1", "duration": "10"}) + "\n")
+            with self.assertRaises(ValueError):
+                getevent_to_plan.register_from_plan(path)
+
+    def test_cli_register_from_plan_writes_its_register(self):
+        with tempfile.TemporaryDirectory() as directory:
+            recording = os.path.join(directory, "getevent.txt")
+            with open(recording, "w", encoding="utf-8") as handle:
+                handle.write(RECORDING)
+            register = copy.deepcopy(getevent_to_plan.PEN_REGISTER)
+            register["name"] = "LibrePaint Test Stylus"
+            for entry in register["abs_info"]:
+                if entry["code"] == "0x0":
+                    entry["info"]["maximum"] = "1752"
+                elif entry["code"] == "0x1":
+                    entry["info"]["maximum"] = "2800"
+            original = os.path.join(directory, "original.json")
+            with open(original, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(register) + "\n")
+            output = os.path.join(directory, "plan.json")
+            completed = subprocess.run(
+                [sys.executable,
+                 os.path.join(ANDROID_PREDICT, "getevent_to_plan.py"),
+                 recording, "--out", output, "--register-from", original],
+                check=True, capture_output=True, text=True)
+            self.assertIn("frames=4", completed.stdout)
+            with open(output, encoding="utf-8") as handle:
+                self.assertEqual(json.loads(handle.readline()), register)
 
     def test_cli_writes_plan_and_compare_output(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Convert a getevent -lt recording into the --plan format of latency.sh.
 
-The register command describes the sec_e-pen device read by
+By default, the register command describes the sec_e-pen device read by
 `getevent -lp`: the same axes, ranges, fuzz and event types, so a recorded
-stroke replays through the same input mapping in the app. The delay of every
+stroke replays through the same input mapping in the app. --register-from
+copies the register command of an original plan instead, for recordings made
+through another uinput device. The delay of every
 group is the kernel timestamp difference of the recorded SYN_REPORT frames.
 A fixed 1000 ms delay starts the plan so the uinput device is registered
 before the first event, and a fixed 500 ms delay ends it so the last events
@@ -12,6 +14,7 @@ reach the app before the uinput process exits.
 
 Usage:
   getevent_to_plan.py INPUT --out OUTPUT [--device NAME_OR_PATH]
+                     [--register-from PLAN]
   getevent_to_plan.py INPUT --out OUTPUT --compare ORIGINAL_PLAN
 """
 
@@ -74,6 +77,16 @@ PEN_AXES = {
     0x1a: (-63, 63),
     0x1b: (-63, 63),
 }
+
+def axes_from_register(register):
+    """Return {code: (minimum, maximum)} of a register command."""
+    axes = {}
+    for entry in register.get("abs_info", []):
+        info = entry["info"]
+        axes[int(entry["code"], 16)] = (
+            int(info["minimum"]), int(info["maximum"]))
+    return axes
+
 
 EV_SYN = 0x0
 EV_KEY = 0x1
@@ -370,9 +383,11 @@ def round_ms(seconds):
     return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def build_plan(groups):
+def build_plan(groups, register=None):
     """Return the --plan command list for the grouped pen events."""
-    lines = [json.dumps(copy.deepcopy(PEN_REGISTER))]
+    if register is None:
+        register = PEN_REGISTER
+    lines = [json.dumps(copy.deepcopy(register))]
 
     def command(fields):
         lines.append(json.dumps({
@@ -415,6 +430,14 @@ def read_plan(path):
             if line:
                 commands.append(json.loads(line))
     return commands
+
+
+def register_from_plan(path):
+    """Return the register command of an existing plan file."""
+    for command in read_plan(path):
+        if command.get("command") == "register":
+            return copy.deepcopy(command)
+    raise ValueError("no register command in plan: %s" % path)
 
 
 def _event_triples(events):
@@ -511,6 +534,8 @@ def main(argv):
     parser.add_argument("--out", required=True, help="output plan file")
     parser.add_argument("--device", default="sec_e-pen",
                         help="input device name or /dev/input path")
+    parser.add_argument("--register-from",
+                        help="plan file whose register command is copied")
     parser.add_argument("--compare",
                         help="original plan file to compare with the result")
     args = parser.parse_args(argv[1:])
@@ -518,11 +543,14 @@ def main(argv):
     try:
         with open(args.input, encoding="utf-8") as handle:
             text = handle.read()
+        register = None
+        if args.register_from:
+            register = register_from_plan(args.register_from)
         events = extract_device_events(text, args.device)
         groups = group_events(events)
-        lines = build_plan(groups)
+        lines = build_plan(groups, register=register)
         write_plan(args.out, lines)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, KeyError) as error:
         print("error: %s" % error, file=sys.stderr)
         return 1
     print("events=%d frames=%d out=%s" % (len(events), len(groups), args.out))
