@@ -77,10 +77,12 @@ class GeteventToPlanTest(unittest.TestCase):
         configuration = {entry["type"]: entry["data"]
                          for entry in register["configuration"]}
         self.assertEqual(configuration["UI_SET_EVBIT"],
-                         ["0x1", "0x3", "0x0", "0x5"])
+                         ["0x1", "0x3", "0x0"])
         self.assertEqual(configuration["UI_SET_ABSBIT"],
                          ["0x0", "0x1", "0x18", "0x19", "0x1a", "0x1b"])
-        self.assertEqual(configuration["UI_SET_SWBIT"], ["0x0", "0xf"])
+        self.assertNotIn("UI_SET_SWBIT", configuration)
+        # The replay device is a touch screen like sec_e-pen through its idc.
+        self.assertEqual(configuration["UI_SET_PROPBIT"], ["0x1"])
         self.assertIn("0x140", configuration["UI_SET_KEYBIT"])
         self.assertIn("0x14a", configuration["UI_SET_KEYBIT"])
         axes = {entry["code"]: entry["info"]
@@ -104,8 +106,9 @@ class GeteventToPlanTest(unittest.TestCase):
         self.assertEqual(len(injects), 4)
         first = event_triples(injects[0])
         self.assertEqual(first[0], (0x1, 0x140, 1))
-        self.assertEqual(first[1], (0x5, 0xf, 1))
-        self.assertEqual(first[2], (0x3, 0x0, 0x1000))
+        # SW_PEN_INSERTED is not declared by the replay device and is dropped.
+        self.assertNotIn((0x5, 0xf, 1), first)
+        self.assertEqual(first[1], (0x3, 0x0, 0x1000))
         self.assertIn((0x3, 0x1a, -10), first)
         self.assertEqual(first[-1], (0x0, 0x0, 0))
         second = event_triples(injects[1])
@@ -216,6 +219,66 @@ class GeteventToPlanTest(unittest.TestCase):
             with open(output, encoding="utf-8") as handle:
                 self.assertEqual(json.loads(handle.readline()), register)
 
+    def test_match_latency_keeps_only_drawn_strokes_with_proximity(self):
+        recording = (
+            "add device 4: /dev/input/event5\n"
+            "  name:     \"sec_e-pen\"\n"
+            "[ 1.000000] /dev/input/event5: EV_KEY BTN_DIGI DOWN\n"
+            "[ 1.000000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 1.100000] /dev/input/event5: EV_ABS ABS_X 00000100\n"
+            "[ 1.100000] /dev/input/event5: EV_KEY BTN_TOUCH DOWN\n"
+            "[ 1.100000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 1.200000] /dev/input/event5: EV_KEY BTN_TOUCH UP\n"
+            "[ 1.200000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 1.300000] /dev/input/event5: EV_KEY BTN_DIGI UP\n"
+            "[ 1.300000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 2.000000] /dev/input/event5: EV_KEY BTN_DIGI DOWN\n"
+            "[ 2.000000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 2.050000] /dev/input/event5: EV_KEY BTN_TOUCH DOWN\n"
+            "[ 2.050000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 2.080000] /dev/input/event5: EV_KEY BTN_TOUCH UP\n"
+            "[ 2.080000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 2.100000] /dev/input/event5: EV_KEY BTN_DIGI UP\n"
+            "[ 2.100000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 3.000000] /dev/input/event5: EV_KEY BTN_DIGI DOWN\n"
+            "[ 3.000000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 3.100000] /dev/input/event5: EV_ABS ABS_X 00000200\n"
+            "[ 3.100000] /dev/input/event5: EV_KEY BTN_TOUCH DOWN\n"
+            "[ 3.100000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 3.200000] /dev/input/event5: EV_KEY BTN_TOUCH UP\n"
+            "[ 3.200000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+            "[ 3.300000] /dev/input/event5: EV_KEY BTN_DIGI UP\n"
+            "[ 3.300000] /dev/input/event5: EV_SYN SYN_REPORT 00000000\n"
+        )
+        groups = getevent_to_plan.group_events(
+            getevent_to_plan.extract_device_events(recording, "sec_e-pen"))
+        self.assertEqual(len(groups), 12)
+        selected, summary = getevent_to_plan.select_latency_strokes(
+            groups, [1_100_000_000, 3_100_000_000])
+        self.assertEqual(summary["matched_strokes"], 2)
+        self.assertEqual(summary["excluded_touches"], 1)
+        self.assertEqual(summary["contact_intervals"], 3)
+        self.assertEqual(len(selected), 8)
+        plan = getevent_to_plan.build_plan(selected)
+        touches = [command for command in map(json.loads, plan)
+                   if command.get("command") == "inject"
+                   and any(command["events"][index:index + 3]
+                           == ["0x1", "0x14a", "1"]
+                           for index in range(0, len(command["events"]), 3))]
+        self.assertEqual(len(touches), 2)
+
+    def test_latency_stroke_starts_reads_probe_clock_marks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "latency.csv")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("# frequency=1000000000\n")
+                handle.write("time,event,x,y,extra,thread\n")
+                handle.write("100,stroke_begin,0.00,0.00,0,1\n")
+                handle.write("200,qt_event,4.00,0.00,0,1\n")
+                handle.write("300,stroke_begin,0.00,0.00,0,1\n")
+            self.assertEqual(
+                getevent_to_plan.latency_stroke_starts(path), [100, 300])
+
     def test_cli_writes_plan_and_compare_output(self):
         with tempfile.TemporaryDirectory() as directory:
             recording = os.path.join(directory, "getevent.txt")
@@ -229,7 +292,7 @@ class GeteventToPlanTest(unittest.TestCase):
                         getevent_to_plan.PEN_REGISTER,
                         {"command": "delay", "id": "1", "duration": "1000"},
                         {"command": "inject", "id": "1", "events": [
-                            "0x1", "0x140", "1", "0x5", "0xf", "1",
+                            "0x1", "0x140", "1",
                             "0x3", "0x0", "4096", "0x3", "0x1", "8192",
                             "0x3", "0x1a", "-10", "0x3", "0x1b", "20",
                             "0x1", "0x14a", "1", "0x0", "0x0", "0"]},

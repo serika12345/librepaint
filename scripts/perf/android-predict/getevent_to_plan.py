@@ -34,17 +34,21 @@ PEN_REGISTER = {
     "pid": "0x2c43",
     "bus": "usb",
     "configuration": [
-        # EV_KEY, EV_ABS, EV_SYN, EV_SW
-        {"type": "UI_SET_EVBIT", "data": ["0x1", "0x3", "0x0", "0x5"]},
-        # KEY_BACK, KEY_HOMEPAGE, 0xfd, BTN_DIGI, BTN_TOOL_RUBBER,
-        # BTN_TOUCH, BTN_STYLUS
+        # EV_KEY, EV_ABS, EV_SYN. The pen's switches (SW_LID,
+        # SW_PEN_INSERTED) and its keys KEY_HOMEPAGE and 0xfd stay out of
+        # the replay device so that it cannot change the lid or pen state.
+        {"type": "UI_SET_EVBIT", "data": ["0x1", "0x3", "0x0"]},
+        # BTN_DIGI, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS
         {"type": "UI_SET_KEYBIT",
-         "data": ["0xac", "0xfd", "0x140", "0x141", "0x14a", "0x14b"]},
+         "data": ["0x140", "0x141", "0x14a", "0x14b"]},
         # ABS_X, ABS_Y, ABS_PRESSURE, ABS_DISTANCE, ABS_TILT_X, ABS_TILT_Y
         {"type": "UI_SET_ABSBIT",
          "data": ["0x0", "0x1", "0x18", "0x19", "0x1a", "0x1b"]},
-        # SW_LID, SW_PEN_INSERTED
-        {"type": "UI_SET_SWBIT", "data": ["0x0", "0xf"]},
+        # INPUT_PROP_DIRECT. sec_e-pen is a touch screen through
+        # /vendor/usr/idc/sec_e-pen.idc (touch.deviceType = touchScreen),
+        # which does not apply to the replay device; without this property
+        # Android treats the replay device as a pointer and no stroke starts.
+        {"type": "UI_SET_PROPBIT", "data": ["0x1"]},
     ],
     "abs_info": [
         {"code": "0x0",
@@ -93,6 +97,7 @@ EV_KEY = 0x1
 EV_ABS = 0x3
 EV_SW = 0x5
 BTN_TOUCH = 0x14a
+BTN_DIGI = 0x140
 SYN_REPORT = 0x0
 SYN_DROPPED = 0x3
 
@@ -383,11 +388,39 @@ def round_ms(seconds):
     return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
+def registered_filter(register):
+    """Return a predicate that keeps the events the register declares.
+
+    uinput rejects nothing at injection, so an event whose type or code the
+    replay device does not declare would reach the kernel unchecked; the
+    predicate drops such events, for example the pen's switch events.
+    """
+    types = set()
+    codes = {}
+    bit_types = {"UI_SET_KEYBIT": EV_KEY, "UI_SET_ABSBIT": EV_ABS,
+                 "UI_SET_SWBIT": EV_SW}
+    for item in register.get("configuration", []):
+        values = {int(str(value), 0) for value in item.get("data", [])}
+        if item.get("type") == "UI_SET_EVBIT":
+            types |= values
+        elif item.get("type") in bit_types:
+            codes.setdefault(bit_types[item["type"]], set()).update(values)
+
+    def keep(event):
+        if event.type_code not in types:
+            return False
+        allowed = codes.get(event.type_code)
+        return allowed is None or event.code in allowed
+
+    return keep
+
+
 def build_plan(groups, register=None):
     """Return the --plan command list for the grouped pen events."""
     if register is None:
         register = PEN_REGISTER
     lines = [json.dumps(copy.deepcopy(register))]
+    registered = registered_filter(register)
 
     def command(fields):
         lines.append(json.dumps({
@@ -409,6 +442,8 @@ def build_plan(groups, register=None):
         previous_ms = now_ms
         packed = []
         for event in events:
+            if not registered(event):
+                continue
             packed.extend(["0x%x" % event.type_code,
                            "0x%x" % event.code,
                            str(event.value)])
@@ -420,6 +455,128 @@ def build_plan(groups, register=None):
 def write_plan(path, lines):
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")
+
+
+def latency_stroke_starts(path):
+    """Return the stroke_begin times in nanoseconds of a latency.csv.
+
+    The times are in the probe clock, the same clock as the marks in the
+    file. The recording's stroke_begin marks come from the application and
+    let select_latency_strokes keep only the contact strokes that reached the
+    canvas instead of UI taps or other touches.
+    """
+    starts = []
+    with open(path, encoding="utf-8-sig") as handle:
+        header = False
+        for line in handle:
+            if not line.strip() or line.startswith("#"):
+                continue
+            if not header:
+                header = True
+                continue
+            if ",stroke_begin," in line:
+                starts.append(int(line.split(",", 1)[0]))
+    starts.sort()
+    return starts
+
+
+def contact_groups(groups):
+    """Return [(start_ns, end_ns, first_group, last_group)] of BTN_TOUCH."""
+    intervals = []
+    start_ns = None
+    start_index = None
+    last_ns = None
+    last_index = None
+    for index, (group_time, events) in enumerate(groups):
+        for event in events:
+            event_ns = int(event.time * 1_000_000_000)
+            last_ns = event_ns
+            last_index = index
+            if event.type_code != EV_KEY or event.code != BTN_TOUCH:
+                continue
+            if event.value and start_ns is None:
+                start_ns = event_ns
+                start_index = index
+            elif not event.value and start_ns is not None:
+                intervals.append((start_ns, event_ns, start_index, index))
+                start_ns = None
+                start_index = None
+    if start_ns is not None and last_ns is not None:
+        intervals.append((start_ns, last_ns + 1_000_000_000,
+                          start_index, last_index))
+    return intervals
+
+
+def proximity_segments(groups):
+    """Return [(first_group, last_group)] between BTN_DIGI down and up."""
+    segments = []
+    active = False
+    start_index = None
+    had_proximity = False
+    for index, (_group_time, events) in enumerate(groups):
+        for event in events:
+            if event.type_code != EV_KEY or event.code != BTN_DIGI:
+                continue
+            had_proximity = True
+            if event.value and not active:
+                active = True
+                start_index = index
+            elif not event.value and active:
+                segments.append((start_index, index))
+                active = False
+                start_index = None
+    if active and start_index is not None:
+        segments.append((start_index, len(groups) - 1))
+    return segments if had_proximity else []
+
+
+def select_latency_strokes(groups, stroke_starts,
+                           tolerance_ns=200_000_000):
+    """Keep the groups of the recorded contact strokes that were drawn.
+
+    A contact interval is matched to one stroke_begin mark by nearest start,
+    as session_analyze.match_intervals does. For every matched contact the
+    surrounding pen-proximity segment is kept, including the hover events and
+    the BTN_DIGI down/up edges, so the replay starts and ends each stroke with
+    the same stylus state. Unmatched touches, such as the taps that choose a
+    brush preset, stay out of the returned groups.
+    """
+    intervals = contact_groups(groups)
+    matched = [None] * len(stroke_starts)
+    used = set()
+    for stroke_index, stroke_start in enumerate(stroke_starts):
+        best_index = None
+        best_distance = None
+        for index, interval in enumerate(intervals):
+            if index in used:
+                continue
+            distance = abs(interval[0] - stroke_start)
+            if best_distance is None or distance < best_distance:
+                best_index = index
+                best_distance = distance
+        if best_index is not None and best_distance <= tolerance_ns:
+            matched[stroke_index] = best_index
+            used.add(best_index)
+    segments = proximity_segments(groups)
+    selected = set()
+    for index in used:
+        _start_ns, _end_ns, first, last = intervals[index]
+        containing = [segment for segment in segments
+                      if segment[0] <= first and last <= segment[1]]
+        if containing:
+            selected.update(range(containing[0][0], containing[0][1] + 1))
+        else:
+            selected.update(range(first, last + 1))
+    selected_groups = [group for index, group in enumerate(groups)
+                       if index in selected]
+    summary = {
+        "latency_strokes": len(stroke_starts),
+        "contact_intervals": len(intervals),
+        "matched_strokes": sum(1 for item in matched if item is not None),
+        "excluded_touches": len(intervals) - len(used),
+        "selected_frames": len(selected_groups),
+    }
+    return selected_groups, summary
 
 
 def read_plan(path):
@@ -538,6 +695,9 @@ def main(argv):
                         help="plan file whose register command is copied")
     parser.add_argument("--compare",
                         help="original plan file to compare with the result")
+    parser.add_argument("--match-latency",
+                        help="latency.csv whose stroke_begin marks select the "
+                             "drawn contact strokes to keep")
     args = parser.parse_args(argv[1:])
 
     try:
@@ -548,12 +708,24 @@ def main(argv):
             register = register_from_plan(args.register_from)
         events = extract_device_events(text, args.device)
         groups = group_events(events)
+        selection = None
+        if args.match_latency:
+            starts = latency_stroke_starts(args.match_latency)
+            groups, selection = select_latency_strokes(groups, starts)
+            if selection["matched_strokes"] == 0:
+                raise ValueError("no recorded stroke matches latency stroke_begin")
         lines = build_plan(groups, register=register)
         write_plan(args.out, lines)
     except (OSError, ValueError, KeyError) as error:
         print("error: %s" % error, file=sys.stderr)
         return 1
     print("events=%d frames=%d out=%s" % (len(events), len(groups), args.out))
+    if selection is not None:
+        print("matched_strokes=%d excluded_touches=%d "
+              "contact_intervals=%d selected_frames=%d latency_strokes=%d" % (
+                  selection["matched_strokes"], selection["excluded_touches"],
+                  selection["contact_intervals"], selection["selected_frames"],
+                  selection["latency_strokes"]))
     if args.compare:
         try:
             original = read_plan(args.compare)

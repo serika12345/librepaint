@@ -98,6 +98,7 @@
 #include "KisResourceLoader.h"
 #include "KisResourceLoaderRegistry.h"
 #include "kis_acyclic_signal_connector.h"
+#include <KisLatencyProbe.h>
 #include "application/ui/workspace/KisMainWindow.h"
 #include "widgets/KisCompositeOpListConnectionHelper.h"
 
@@ -685,6 +686,8 @@ void KisPaintopBox::setCurrentPaintop(KisPaintOpPresetSP preset)
     }
     Q_ASSERT(preset);
     const KoID& paintop = preset->paintOp();
+    // The measurement scripts confirm the selected brush by its size.
+    KisLatencyProbe::mark("preset_selected", preset->settings()->paintOpSize());
     m_presetConnections.clear();
 
     if (m_resourceProvider->currentPreset()) {
@@ -940,6 +943,13 @@ void KisPaintopBox::slotInputDeviceChanged(const KoInputDevice& inputDevice)
     m_brushSelectPresetAction->setChecked(inputDevice.pointer() == KoInputDevice::Pointer::Pen);
 
     m_currTabletToolID = TabletToolID(inputDevice);
+
+    // The brush of a new input device comes from LastPreset_<unique id>; the
+    // measurement scripts read the id here to select a brush for their
+    // virtual pen.
+    KisLatencyProbe::mark("input_device_changed", int(inputDevice.pointer()),
+                          toolData == m_tabletToolMap.end() ? 1 : 0,
+                          inputDevice.uniqueTabletId());
 
     if (toolData == m_tabletToolMap.end()) {
         KisConfig cfg(true);

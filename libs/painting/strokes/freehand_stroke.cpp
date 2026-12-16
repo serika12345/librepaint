@@ -7,6 +7,7 @@
 #include "freehand_stroke.h"
 
 #include <QElapsedTimer>
+#include <chrono>
 #include <KisL1Switches.h>
 #include <KisLatencyProbe.h>
 #include <KisFramePullClock.h>
@@ -42,6 +43,7 @@
 #include <strokes/KisFreehandStrokeInfo.h>
 #include <strokes/KisFreehandStrokeUpdatePeriod.h>
 #include <strokes/KisMaskedFreehandStrokePainter.h>
+#include <strokes/KisStrokePredictionRenderBudget.h>
 #include <strokes/KisStrokePredictionRenderer.h>
 #include <tuple>
 
@@ -52,6 +54,12 @@
 #include "kis_default_bounds.h"
 
 namespace {
+qint64 steadyNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 void markStrokeDrawn(const KisPaintInformation &info)
 {
     const qint64 inputEventTimeNanos = info.inputEventTimeNanos();
@@ -124,6 +132,19 @@ struct FreehandStrokeStrategy::Private
 
     std::mutex predictionRenderMutex;
     QRect lastPredictionRect;
+
+    // Start and duration of the last prediction render of this stroke, for
+    // KisStrokePredictionRenderBudget. The start is -1 before the first one.
+    std::atomic<qint64> lastPredictionRenderStartNs {-1};
+    std::atomic<qint64> lastPredictionRenderDurationNs {0};
+
+    bool predictionRenderMayStart() const
+    {
+        return KisStrokePredictionRenderBudget::mayStart(
+            steadyNowNs(),
+            lastPredictionRenderStartNs.load(),
+            lastPredictionRenderDurationNs.load());
+    }
 
     std::function<void(KisPaintDeviceSP, const QPointF &, const QPointF &)>
         predictionProjectionReaderForTest;
@@ -539,7 +560,8 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
     // them into the layer before the prediction is rendered.
     if (m_d->predictionRenderer &&
         m_d->predictionChanged &&
-        !m_d->predictionPoints.isEmpty()) {
+        !m_d->predictionPoints.isEmpty() &&
+        m_d->predictionRenderMayStart()) {
 
         KisLatencyProbe::mark("prediction_real_flush_begin");
 
@@ -591,6 +613,15 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
 
         if (!m_d->predictionRenderer || !m_d->predictionChanged) return;
 
+        // The render job delays the next real point; within the budget the
+        // prediction keeps its last image and predictionChanged stays set, so
+        // a later update renders the newest prediction.
+        if (!m_d->predictionRenderMayStart()) {
+            KisLatencyProbe::mark("prediction_render_budget_skip", 0, 0,
+                                  m_d->lastPredictionRenderDurationNs.load() / 1000);
+            return;
+        }
+
         const QVector<QPointF> points = m_d->predictionPoints;
         const QVector<qreal> dtMs = m_d->predictionDtMs;
         const QVector<qreal> pressures = m_d->predictionPressures;
@@ -625,6 +656,9 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                 KisPaintLayer *layer = dynamic_cast<KisPaintLayer*>(targetNode().data());
                 if (!layer || !m_d->predictionRenderer) return;
 
+                const qint64 renderStartNs = steadyNowNs();
+                m_d->lastPredictionRenderStartNs = renderStartNs;
+
                 QRect currentRect;
 
                 if (!points.isEmpty() && hasLastPaintedInfo) {
@@ -649,6 +683,8 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                 } else {
                     layer->clearPrediction();
                 }
+
+                m_d->lastPredictionRenderDurationNs = steadyNowNs() - renderStartNs;
 
                 QVector<QRect> predictionRects;
                 if (!m_d->lastPredictionRect.isEmpty()) {

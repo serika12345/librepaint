@@ -480,7 +480,12 @@ for slot in $(seq 1 "$total"); do
             fi
             device_id=$((dummy_id + 1))
             update_kritarc_preset "$device_id"
-            echo "   preset: LastPreset_$device_id=$preset"
+            # The app selects the startup brush from LastPreset_-1, the key of
+            # the mouse device (KoInputDevice uniqueTabletId -1). The replay
+            # stylus does not always switch the paintop box to its own key, so
+            # the startup key carries the requested preset as well.
+            update_kritarc_preset "-1"
+            echo "   preset: LastPreset_$device_id=$preset LastPreset_-1=$preset"
             if ! start_app "$prediction" "$device_files/latency.csv"; then
                 "${adb_cmd[@]}" logcat -d >"$run_dir/logcat.txt" || true
                 exit 1
