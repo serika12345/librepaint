@@ -7,44 +7,42 @@
 
 #include <QTest>
 
-// FreehandStrokeStrategy starts a prediction render only when the previous
-// render used at most a quarter of the time since it started, so a long render
-// of a dense brush cannot keep the real stroke points waiting.
+// A prediction render may use a quarter of the time between two render starts,
+// so a dense brush cannot keep the real stroke points waiting. A stroke that
+// exceeds it shortens its predicted line instead of skipping renders.
 class KisStrokePredictionRenderBudgetContractTest : public QObject
 {
     Q_OBJECT
 
 private Q_SLOTS:
-    void firstRenderOfTheStrokeStartsAtOnce();
-    void lightRenderKeepsEveryRefresh();
-    void longRenderWaitsThreeTimesItsDuration();
+    void firstRenderOfTheStrokeHasNoLimit();
+    void lightRenderStaysWithinTheBudget();
+    void denseBrushRenderExceedsTheBudget();
 };
 
-void KisStrokePredictionRenderBudgetContractTest::firstRenderOfTheStrokeStartsAtOnce()
+void KisStrokePredictionRenderBudgetContractTest::firstRenderOfTheStrokeHasNoLimit()
 {
-    QVERIFY(KisStrokePredictionRenderBudget::mayStart(0, -1, 0));
-    QVERIFY(KisStrokePredictionRenderBudget::mayStart(5'000'000, -1, 20'000'000));
+    const qint64 budget = KisStrokePredictionRenderBudget::budgetNs(5'000'000, -1);
+    QCOMPARE(budget, qint64(0));
+    QVERIFY(!KisStrokePredictionRenderBudget::exceeds(20'000'000, budget));
 }
 
-void KisStrokePredictionRenderBudgetContractTest::lightRenderKeepsEveryRefresh()
+void KisStrokePredictionRenderBudgetContractTest::lightRenderStaysWithinTheBudget()
 {
-    // A 1 ms render allows the next render 4 ms after its start, earlier than
-    // the next refresh of a 120 Hz display (8.3 ms).
+    // One render per refresh of a 120 Hz display.
     const qint64 start = 100'000'000;
-    QVERIFY(!KisStrokePredictionRenderBudget::mayStart(start + 3'999'999, start, 1'000'000));
-    QVERIFY(KisStrokePredictionRenderBudget::mayStart(start + 4'000'000, start, 1'000'000));
-    QVERIFY(KisStrokePredictionRenderBudget::mayStart(start + 8'333'333, start, 1'000'000));
+    const qint64 budget = KisStrokePredictionRenderBudget::budgetNs(start + 8'000'000, start);
+    QCOMPARE(budget, qint64(2'000'000));
+    QVERIFY(!KisStrokePredictionRenderBudget::exceeds(1'000'000, budget));
+    QVERIFY(!KisStrokePredictionRenderBudget::exceeds(2'000'000, budget));
 }
 
-void KisStrokePredictionRenderBudgetContractTest::longRenderWaitsThreeTimesItsDuration()
+void KisStrokePredictionRenderBudgetContractTest::denseBrushRenderExceedsTheBudget()
 {
-    // The measured 12 ms render of c) Pencil-3 Large 4B on SM-T970: the next
-    // render waits until 48 ms after the start, 36 ms after the end.
+    // The measured 12 ms render of c) Pencil-3 Large 4B on SM-T970.
     const qint64 start = 100'000'000;
-    const qint64 duration = 12'000'000;
-    QVERIFY(!KisStrokePredictionRenderBudget::mayStart(start + duration, start, duration));
-    QVERIFY(!KisStrokePredictionRenderBudget::mayStart(start + 47'999'999, start, duration));
-    QVERIFY(KisStrokePredictionRenderBudget::mayStart(start + 48'000'000, start, duration));
+    const qint64 budget = KisStrokePredictionRenderBudget::budgetNs(start + 13'000'000, start);
+    QVERIFY(KisStrokePredictionRenderBudget::exceeds(12'000'000, budget));
 }
 
 QTEST_GUILESS_MAIN(KisStrokePredictionRenderBudgetContractTest)

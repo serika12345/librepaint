@@ -78,13 +78,16 @@ public:
     /// points are the predicted positions, dtMs their times after lastReal and
     /// pressures their pressure. An empty pressures keeps the pressure of
     /// lastReal for every point.
+    /// deadlineNs is a std::chrono::steady_clock time after which the render
+    /// stops extending the predicted line; 0 paints all points.
     Result render(const KisPaintInformation &lastReal,
                   const KisDistanceInformation &distance,
                   const KisStrokeRandomSource &random,
                   const QVector<QPointF> &points,
                   const QVector<qreal> &dtMs,
                   const QVector<qreal> &pressures,
-                  KisPaintOp *realPaintOp = nullptr);
+                  KisPaintOp *realPaintOp = nullptr,
+                  qint64 deadlineNs = 0);
 
 private:
     struct Private;

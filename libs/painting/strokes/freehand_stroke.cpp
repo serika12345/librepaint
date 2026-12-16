@@ -133,18 +133,11 @@ struct FreehandStrokeStrategy::Private
     std::mutex predictionRenderMutex;
     QRect lastPredictionRect;
 
-    // Start and duration of the last prediction render of this stroke, for
-    // KisStrokePredictionRenderBudget. The start is -1 before the first one.
-    std::atomic<qint64> lastPredictionRenderStartNs {-1};
-    std::atomic<qint64> lastPredictionRenderDurationNs {0};
-
-    bool predictionRenderMayStart() const
-    {
-        return KisStrokePredictionRenderBudget::mayStart(
-            steadyNowNs(),
-            lastPredictionRenderStartNs.load(),
-            lastPredictionRenderDurationNs.load());
-    }
+    // Start of the last prediction render of this stroke, -1 before the first
+    // one, and whether a render exceeded KisStrokePredictionRenderBudget.
+    // Guarded by predictionRenderMutex.
+    qint64 lastPredictionRenderStartNs = -1;
+    bool predictionRenderLimited = false;
 
     std::function<void(KisPaintDeviceSP, const QPointF &, const QPointF &)>
         predictionProjectionReaderForTest;
@@ -560,8 +553,7 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
     // them into the layer before the prediction is rendered.
     if (m_d->predictionRenderer &&
         m_d->predictionChanged &&
-        !m_d->predictionPoints.isEmpty() &&
-        m_d->predictionRenderMayStart()) {
+        !m_d->predictionPoints.isEmpty()) {
 
         KisLatencyProbe::mark("prediction_real_flush_begin");
 
@@ -613,15 +605,6 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
 
         if (!m_d->predictionRenderer || !m_d->predictionChanged) return;
 
-        // The render job delays the next real point; within the budget the
-        // prediction keeps its last image and predictionChanged stays set, so
-        // a later update renders the newest prediction.
-        if (!m_d->predictionRenderMayStart()) {
-            KisLatencyProbe::mark("prediction_render_budget_skip", 0, 0,
-                                  m_d->lastPredictionRenderDurationNs.load() / 1000);
-            return;
-        }
-
         const QVector<QPointF> points = m_d->predictionPoints;
         const QVector<qreal> dtMs = m_d->predictionDtMs;
         const QVector<qreal> pressures = m_d->predictionPressures;
@@ -657,7 +640,11 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                 if (!layer || !m_d->predictionRenderer) return;
 
                 const qint64 renderStartNs = steadyNowNs();
+                const qint64 budgetNs = KisStrokePredictionRenderBudget::budgetNs(
+                    renderStartNs, m_d->lastPredictionRenderStartNs);
                 m_d->lastPredictionRenderStartNs = renderStartNs;
+                const qint64 deadlineNs =
+                    m_d->predictionRenderLimited ? renderStartNs + budgetNs : 0;
 
                 QRect currentRect;
 
@@ -669,7 +656,8 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                                                         points,
                                                         dtMs,
                                                         pressures,
-                                                        realPaintOp);
+                                                        realPaintOp,
+                                                        deadlineNs);
                     if (!result.rect.isEmpty()) {
                         layer->setPrediction(result.device,
                                              result.rect,
@@ -684,7 +672,14 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                     layer->clearPrediction();
                 }
 
-                m_d->lastPredictionRenderDurationNs = steadyNowNs() - renderStartNs;
+                const qint64 renderDurationNs = steadyNowNs() - renderStartNs;
+                if (!m_d->predictionRenderLimited &&
+                    KisStrokePredictionRenderBudget::exceeds(renderDurationNs, budgetNs)) {
+
+                    m_d->predictionRenderLimited = true;
+                    KisLatencyProbe::mark("prediction_render_limited", 0, 0,
+                                          renderDurationNs / 1000);
+                }
 
                 QVector<QRect> predictionRects;
                 if (!m_d->lastPredictionRect.isEmpty()) {

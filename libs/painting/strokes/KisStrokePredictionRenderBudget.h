@@ -19,29 +19,37 @@
  * them, and the drawn point lag grew to 57 to 101 ms within one second of a
  * stroke (prediction off: 10 to 13 ms, Issue #108, 2026-12-16).
  *
- * A render may therefore start only after the previous render's share of the
- * time since its start has dropped to 1 / renderIntervalFactor. A render of
- * 1 ms allows a new render every 4 ms, which is shorter than a display
- * refresh, so a light brush renders the prediction as before; a render of
- * 12 ms waits 48 ms, and the real points keep three quarters of the time.
+ * The prediction image replaces the layer in its whole rectangle, so every
+ * update has to render it again: an old image hides the real dabs that were
+ * written inside the rectangle since. The budget therefore shortens the
+ * predicted line and never skips a render. Once a render of the stroke took
+ * more than 1 / renderTimeShare of the time between two render starts, the
+ * later renders of that stroke paint the prediction in limitedSteps pieces
+ * and stop at a deadline. A stroke that stays within the budget paints the
+ * predicted points unchanged.
  *
  * The functions are pure so the contract test can check the decision without
  * a stroke, an image or a thread.
  */
 namespace KisStrokePredictionRenderBudget
 {
-/// The previous render may use at most 1 / renderIntervalFactor of the time
-/// from its start to the start of the next render.
-constexpr qint64 renderIntervalFactor = 4;
+/// A render may use 1 / renderTimeShare of the time between render starts.
+constexpr qint64 renderTimeShare = 4;
 
-/// Whether a prediction render may start at nowNs. lastStartNs is negative
-/// before the first render of the stroke.
-inline bool mayStart(qint64 nowNs, qint64 lastStartNs, qint64 lastDurationNs)
+/// Number of pieces of a prediction that is painted against a deadline.
+constexpr int limitedSteps = 8;
+
+/// The time a render that starts at startNs may use. previousStartNs is
+/// negative before the first render of the stroke, which has no limit (0).
+inline qint64 budgetNs(qint64 startNs, qint64 previousStartNs)
 {
-    if (lastStartNs < 0) {
-        return true;
-    }
-    return nowNs - lastStartNs >= renderIntervalFactor * lastDurationNs;
+    return previousStartNs < 0 ? 0 : (startNs - previousStartNs) / renderTimeShare;
+}
+
+/// Whether a finished render used more than its budget.
+inline bool exceeds(qint64 durationNs, qint64 budgetNs)
+{
+    return budgetNs > 0 && durationNs > budgetNs;
 }
 }
 

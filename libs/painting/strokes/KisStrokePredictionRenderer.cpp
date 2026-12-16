@@ -7,6 +7,8 @@
 
 #include <QBitArray>
 
+#include <chrono>
+
 #include <KisLatencyProbe.h>
 
 #include "kis_distance_information.h"
@@ -18,8 +20,38 @@
 #include "kis_paintop_preset.h"
 #include "kis_paintop_settings.h"
 #include "KisRunnableStrokeJobData.h"
+#include "KisStrokePredictionRenderBudget.h"
 #include "kis_resources_snapshot.h"
 #include "kis_stroke_random_source.h"
+
+namespace {
+// The pixel brush writes its dabs only in the jobs of doAsynchronousUpdate.
+void flushDabs(KisPaintOp *paintOp)
+{
+    if (!paintOp) return;
+
+    int flushCount = 0;
+
+    while (true) {
+        QVector<KisRunnableStrokeJobData*> jobs;
+        const bool needsMoreUpdates = paintOp->doAsynchronousUpdate(jobs).second;
+
+        for (KisRunnableStrokeJobData *job : jobs) {
+            job->run();
+            delete job;
+        }
+
+        if (jobs.isEmpty() && !needsMoreUpdates) {
+            break;
+        }
+
+        if (++flushCount >= 64) {
+            KisLatencyProbe::mark("prediction_render_flush_limit", 0, 0, 64);
+            break;
+        }
+    }
+}
+}
 
 struct Q_DECL_HIDDEN KisStrokePredictionRenderer::Private
 {
@@ -93,7 +125,8 @@ KisStrokePredictionRenderer::render(const KisPaintInformation &lastReal,
                                     const QVector<QPointF> &points,
                                     const QVector<qreal> &dtMs,
                                     const QVector<qreal> &pressures,
-                                    KisPaintOp *realPaintOp)
+                                    KisPaintOp *realPaintOp,
+                                    qint64 deadlineNs)
 {
     if (points.isEmpty()) {
         return Result();
@@ -144,6 +177,14 @@ KisStrokePredictionRenderer::render(const KisPaintInformation &lastReal,
     int dabCount = 0;
     int redrawCount = 0;
 
+    // A limited render splits every predicted segment, writes the dabs piece
+    // by piece and stops at the deadline. The first piece is always painted.
+    // A redraw paints as many pieces as the first pass.
+    const bool limited = deadlineNs > 0;
+    const int stepsPerSegment = !limited ? 1 :
+        qMax(1, (KisStrokePredictionRenderBudget::limitedSteps + int(points.size()) - 1) / int(points.size()));
+    int maxSteps = stepsPerSegment * points.size();
+
     while (true) {
         KisPainter::copyAreaOptimized(rect.topLeft(), source, device, rect);
 
@@ -183,7 +224,9 @@ KisStrokePredictionRenderer::render(const KisPaintInformation &lastReal,
         previous.setRandomSource(rnd);
         previous.setPerStrokeRandomSource(strokeRnd);
 
-        for (int i = 0; i < points.size(); i++) {
+        int paintedSteps = 0;
+
+        for (int i = 0; i < points.size() && paintedSteps < maxSteps; i++) {
             const qreal dt = i < dtMs.size() ? dtMs[i] : 0.0;
             const qreal pressure = i < pressures.size() ? pressures[i] : lastReal.pressure();
 
@@ -204,35 +247,34 @@ KisStrokePredictionRenderer::render(const KisPaintInformation &lastReal,
             pi.setRandomSource(rnd);
             pi.setPerStrokeRandomSource(strokeRnd);
 
-            painter->paintLine(previous, pi, &distanceCopy);
-            previous = pi;
+            const KisPaintInformation segmentStart = previous;
+
+            for (int step = 1; step <= stepsPerSegment && paintedSteps < maxSteps; step++) {
+                const KisPaintInformation stepEnd = step == stepsPerSegment ? pi :
+                    KisPaintInformation::mix(qreal(step) / stepsPerSegment, segmentStart, pi);
+
+                painter->paintLine(previous, stepEnd, &distanceCopy);
+                previous = stepEnd;
+                paintedSteps++;
+
+                if (limited) {
+                    flushDabs(painter->paintOp());
+
+                    const qint64 nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch()).count();
+                    if (redrawCount == 0 && nowNs >= deadlineNs && paintedSteps < maxSteps) {
+                        maxSteps = paintedSteps;
+                        KisLatencyProbe::mark("prediction_render_shortened",
+                                              previous.pos().x(), previous.pos().y(),
+                                              paintedSteps);
+                    }
+                }
+            }
         }
 
         dabCount = distanceCopy.currentDabSeqNo() - startDabSeqNo;
 
-        if (painter->paintOp()) {
-            int flushCount = 0;
-
-            while (true) {
-                QVector<KisRunnableStrokeJobData*> jobs;
-                const bool needsMoreUpdates =
-                    painter->paintOp()->doAsynchronousUpdate(jobs).second;
-
-                for (KisRunnableStrokeJobData *job : jobs) {
-                    job->run();
-                    delete job;
-                }
-
-                if (jobs.isEmpty() && !needsMoreUpdates) {
-                    break;
-                }
-
-                if (++flushCount >= 64) {
-                    KisLatencyProbe::mark("prediction_render_flush_limit", 0, 0, 64);
-                    break;
-                }
-            }
-        }
+        flushDabs(painter->paintOp());
 
         const QVector<QRect> dirtyRects = painter->takeDirtyRegion();
         QRect dirtyBounds;
