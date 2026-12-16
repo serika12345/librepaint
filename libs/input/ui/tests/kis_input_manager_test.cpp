@@ -768,6 +768,20 @@ void KisInputManagerTest::testWintabTrustRejectsCorrection()
 }
 
 
+void KisInputManagerTest::testTabletMoveAcceptance()
+{
+    using KisInputManagerDetail::leavesTabletMoveUnaccepted;
+
+    // Only a move of a pressed pen on Android differs from the other Linux
+    // platforms: its synthesized mouse move would be discarded anyway.
+    QVERIFY(!leavesTabletMoveUnaccepted(true, true, true));
+    QVERIFY(leavesTabletMoveUnaccepted(true, true, false));
+    QVERIFY(leavesTabletMoveUnaccepted(true, false, true));
+    QVERIFY(leavesTabletMoveUnaccepted(true, false, false));
+    QVERIFY(!leavesTabletMoveUnaccepted(false, false, true));
+    QVERIFY(!leavesTabletMoveUnaccepted(false, false, false));
+}
+
 void KisInputManagerTest::testCanvasLeaveGuard()
 {
     using KisInputManagerDetail::CanvasLeaveAction;

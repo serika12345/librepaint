@@ -64,6 +64,7 @@
 #include <kis_signal_compressor.h>
 
 #include "kis_extended_modifiers_mapper.h"
+#include "kis_canvas_enter_leave_guard.h"
 #include "kis_input_manager_p.h"
 #include "kis_algebra_2d.h"
 
@@ -985,7 +986,13 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 #if defined Q_OS_LINUX
         // remove this hack when this patch is integrated:
         // https://codereview.qt-project.org/#/c/255384/
-        event->setAccepted(false);
+#if defined Q_OS_ANDROID
+        const bool isAndroid = true;
+#else
+        const bool isAndroid = false;
+#endif
+        event->setAccepted(!KisInputManagerDetail::leavesTabletMoveUnaccepted(
+            true, isAndroid, d->tabletPressed));
 #endif
 
         break;
