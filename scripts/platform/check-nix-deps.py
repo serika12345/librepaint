@@ -15,23 +15,25 @@ rest of the module works on plain dictionaries.
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "nix" / "dependency-policy.json"
 
-PLATFORMS = ("linux", "macos", "windows", "android", "ios")
+PLATFORMS = ("linux", "macos", "windows", "android", "ios", "wasm")
 CACHE_PREFIX = "https://cache.nixos.org"
 CACHE_WORKERS = 16
 CACHE_TIMEOUT = 30
@@ -79,7 +81,7 @@ def drv_basename(path: str) -> str:
 def display_name(drv: str) -> str:
     """Return the derivation name without the hash prefix and .drv."""
 
-    name = drv[: -len(".drv")] if drv.endswith(".drv") else drv
+    name = drv.removesuffix(".drv")
     return HASH_PREFIX.sub("", name, count=1)
 
 
@@ -310,15 +312,9 @@ def validate_policy(policy: Mapping[str, Any]) -> None:
             raise ConfigError("local_build_limits が辞書ではありません")
         for platform, kinds in limits.items():
             if not isinstance(kinds, dict):
-                raise ConfigError(
-                    f"local_build_limits.{platform} が辞書ではありません"
-                )
+                raise ConfigError(f"local_build_limits.{platform} が辞書ではありません")
             for kind, value in kinds.items():
-                if (
-                    not isinstance(value, int)
-                    or isinstance(value, bool)
-                    or value < 0
-                ):
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                     raise ConfigError(
                         f"local_build_limits.{platform}.{kind} が"
                         "非負の整数ではありません"
@@ -368,9 +364,7 @@ class PlatformView:
             targets[platform].get("target_patterns") or [],
             f"targets.{platform}.target_patterns",
         )
-        self.suffixes = target_suffixes(
-            targets[platform].get("target_patterns") or []
-        )
+        self.suffixes = target_suffixes(targets[platform].get("target_patterns") or [])
         self._cache: dict[str, DerivationInfo] = {}
 
     def matches_target(self, name: str) -> bool:
@@ -396,9 +390,7 @@ class PlatformView:
             pname=pname,
             version=version,
             version_tuple=version_tuple(version),
-            cls="target"
-            if self.matches_target(name.lower())
-            else "host",
+            cls="target" if self.matches_target(name.lower()) else "host",
         )
         self._cache[drv] = info
         return info
@@ -472,9 +464,7 @@ def make_query(
     return query
 
 
-def requested_outputs(
-    graph: Mapping[str, Mapping[str, Any]]
-) -> dict[str, set[str]]:
+def requested_outputs(graph: Mapping[str, Mapping[str, Any]]) -> dict[str, set[str]]:
     requested: dict[str, set[str]] = defaultdict(set)
     for entry in graph.values():
         for source, outputs in entry["inputs"].items():
@@ -591,12 +581,8 @@ def classify(
     small_patterns = compile_patterns(
         policy.get("small_patterns") or [], "small_patterns"
     )
-    allow_entries = list(
-        (policy.get("host_local_allow") or {}).get(platform) or []
-    )
-    allow_patterns = [
-        re.compile(entry.get("match", "")) for entry in allow_entries
-    ]
+    allow_entries = list((policy.get("host_local_allow") or {}).get(platform) or [])
+    allow_patterns = [re.compile(entry.get("match", "")) for entry in allow_entries]
     used = [0] * len(allow_entries)
 
     counts = {"own": 0, "small": 0, "target": 0, "host": 0}
@@ -748,9 +734,7 @@ def version_rules(
             if len(selected) < 2:
                 continue
             width = max(len(info.version_tuple or ()) for info in selected)
-            keys = {
-                padded(info.version_tuple or (), width) for info in selected
-            }
+            keys = {padded(info.version_tuple or (), width) for info in selected}
             if len(keys) > 1:
                 violation(name, f"{cls}: {describe(selected)} の版がそろっていません")
 
@@ -766,9 +750,7 @@ def version_rules(
         ]
         minors = {major_minor(info.version_tuple) for info in qtbases}  # type: ignore[arg-type]
         if len(minors) > 1:
-            formatted = "、".join(
-                f"{major}.{minor}" for major, minor in sorted(minors)
-            )
+            formatted = "、".join(f"{major}.{minor}" for major, minor in sorted(minors))
             violation(
                 "cross_qt_minor_match",
                 f"qtbase の major.minor が複数あります: {formatted}（{describe(qtbases)}）",
@@ -793,9 +775,7 @@ def version_rules(
                     return False
                 return cls is None or other.cls == cls
 
-            candidates = at_minimum_depth(
-                depths, lambda drv: is_qtbase(drv, info.cls)
-            )
+            candidates = at_minimum_depth(depths, partial(is_qtbase, cls=info.cls))
             if not candidates:
                 candidates = at_minimum_depth(depths, is_qtbase)
                 if not candidates:
@@ -828,8 +808,7 @@ def version_rules(
         relevant = [
             info
             for info in triggers
-            if info.version_tuple is not None
-            and info.version.startswith(prefix)
+            if info.version_tuple is not None and info.version.startswith(prefix)
         ]
         for info in triggers:
             if info.version_tuple is None:
@@ -843,7 +822,9 @@ def version_rules(
             required_pname = str(requirement.get("pname", ""))
             minimum = version_tuple(str(requirement.get("min", "")))
             if minimum is None:
-                raise ConfigError(f"min_versions の min {requirement.get('min')!r} が不正です")
+                raise ConfigError(
+                    f"min_versions の min {requirement.get('min')!r} が不正です"
+                )
             present = [info for info in items if info.pname == required_pname]
             if not present:
                 violation(
@@ -880,17 +861,19 @@ def version_rules(
             major, minor = major_minor(info.version_tuple)
             key = f"{major}.{minor}"
             if key not in allowed:
-                warn(name, f"{info.name} {info.version} の版 {key} が許可の表にありません")
+                warn(
+                    name,
+                    f"{info.name} {info.version} の版 {key} が許可の表にありません",
+                )
                 continue
             permitted = {str(value) for value in allowed[key]}
             depths = depth_map(graph, info.drv)
 
-            def is_dependency(drv: str) -> bool:
+            def is_dependency(
+                drv: str, pname: str = dependency, cls: str = info.cls
+            ) -> bool:
                 other = infos.get(drv) or view.info(drv)
-                return (
-                    other.pname == dependency
-                    and other.cls == info.cls
-                )
+                return other.pname == pname and other.cls == cls
 
             candidates = at_minimum_depth(depths, is_dependency)
             if not candidates:
@@ -925,7 +908,14 @@ def version_rules(
 def error_result(platform: str, message: str) -> dict[str, Any]:
     return {
         "platform": platform,
-        "counts": {"own": 0, "small": 0, "target": 0, "host": 0, "cached": 0, "sources": 0},
+        "counts": {
+            "own": 0,
+            "small": 0,
+            "target": 0,
+            "host": 0,
+            "cached": 0,
+            "sources": 0,
+        },
         "host_violations": [],
         "limit_exceeded": [],
         "allow_warnings": [],
@@ -974,9 +964,7 @@ def evaluate(
     classification = classify(view, policy, platform, walked["local"])
     inspected = list(walked["local"]) + list(walked["cached"])
     inspection_set = set(inspected)
-    version_violations, version_warnings = version_rules(
-        view, policy, inspected
-    )
+    version_violations, version_warnings = version_rules(view, policy, inspected)
 
     target_count = sum(1 for drv in inspection_set if view.info(drv).cls == "target")
     target_patterns = (policy.get("targets") or {}).get(platform, {}).get(
@@ -1096,10 +1084,7 @@ def result_lines(result: Mapping[str, Any]) -> list[str]:
     )
     section(
         "未使用の許可",
-        [
-            f"{entry['match']}（{entry['reason']}）"
-            for entry in result["unused_allow"]
-        ],
+        [f"{entry['match']}（{entry['reason']}）" for entry in result["unused_allow"]],
     )
     section(
         "判定不能",
@@ -1237,9 +1222,7 @@ def load_platform(
 
 
 def parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Nix の依存と版を構築せずに検査する"
-    )
+    parser = argparse.ArgumentParser(description="Nix の依存と版を構築せずに検査する")
     parser.add_argument(
         "--platform",
         choices=(*PLATFORMS, "all"),
@@ -1282,14 +1265,12 @@ def main(
         if not isinstance(raw_snapshot, dict):
             print("エラー: キャッシュの記録が辞書ではありません", file=sys.stderr)
             return 2
-        snapshot_table = {
-            str(key): bool(value) for key, value in raw_snapshot.items()
-        }
+        snapshot_table = {str(key): bool(value) for key, value in raw_snapshot.items()}
         cache_lookup = snapshot_lookup(snapshot_table)
     else:
         cache_lookup = network_lookup
 
-    platforms = list(PLATFORMS) if args.platform == "all" else [args.platform]
+    platforms = list(policy["targets"]) if args.platform == "all" else [args.platform]
     results: dict[str, dict[str, Any]] = {}
     reported_snapshot: dict[str, bool] = {}
     overall = 0

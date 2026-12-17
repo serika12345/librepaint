@@ -2,7 +2,7 @@
 
 ## 目的と読み方
 
-この文書は、ソースから構築する対象側（Windows の MinGW 向け、Android 向け、iOS 向け）の依存について、LibrePaint がそれを必要とする根拠を記録する。根拠のない依存は構築しない。構築機側（Linux の構築機で動く道具）は対象としない。構築機側はバイナリキャッシュの標準版をそのまま使う方針で、手元で構築してよい部品は `nix/dependency-policy.json` の許可一覧が定める（`docs/perf/DECISIONS.md` の 2026-11-13 の行）。
+この文書は、ソースから構築する対象側（Windows の MinGW 向け、Android 向け、iOS 向け、WASM 向け）の依存について、LibrePaint がそれを必要とする根拠を記録する。根拠のない依存は構築しない。構築機側（Linux の構築機で動く道具）は対象としない。構築機側はバイナリキャッシュの標準版をそのまま使う方針で、手元で構築してよい部品は `nix/dependency-policy.json` の許可一覧が定める（`docs/perf/DECISIONS.md` の 2026-11-13 の行）。
 
 読む人は、依存を足す人、nixpkgs を更新する人、構築の時間や配布サイズを調べる人を想定する。表の「根拠」は、LibrePaint のソースにある参照の場所である。行番号は 2026-11-13 の `CMakeLists.txt` のもので、ずれた場合は検索語で探す。
 
@@ -77,7 +77,7 @@
 python3 scripts/platform/report-build-sizes.py
 ```
 
-`--platform` で 1 つのプラットフォームを選び、`--top` で大きく表示する件数を変える。`--graph-dir` と `--cache-snapshot` は `scripts/platform/check-nix-deps.py` と同じ意味で、保存したグラフとキャッシュの照会結果を使う。macOS と iOS は macOS 上で、Linux と Windows と Android は Linux 上で実行する。サイズは、それぞれの実行環境のストアに出力があるときだけ分かる。
+`--platform` で 1 つのプラットフォームを選び、`--top` で大きく表示する件数を変える。`--graph-dir` と `--cache-snapshot` は `scripts/platform/check-nix-deps.py` と同じ意味で、保存したグラフとキャッシュの照会結果を使う。macOS と iOS は macOS 上で、Linux と Windows と Android と WASM は Linux 上で実行する。サイズは、それぞれの実行環境のストアに出力があるときだけ分かる。
 
 集計の定義は、キャッシュにない派生物の出力の NAR のサイズの合計である。分類は検査と同じ own、small、target、host を使い、own（LibrePaint 自身）は依存の合計に含めず、別の行に示す。依存の合計は small、target、host の合計である。まだ構築されていない出力はサイズ不明として件数だけを数え、サイズを推定して補わない。
 
@@ -90,6 +90,42 @@ python3 scripts/platform/report-build-sizes.py
 python3 scripts/platform/report-build-sizes.py --platform windows --paths-file windows-paths.txt
 ```
 
-プラットフォームごとの `dependencies` のような集約出力は設けない。macOS と iOS の依存を集約出力の入力にたどると、手元で構築する 112 件のうち 41 件（macOS 向けの KDE Frameworks、iOS の生成ソースなど）が漏れた。パスの一覧は、検査と同じ派生物のグラフから作るため、検査と構成が食い違わない。
+キャッシュへ載せる依存の抽出には、プラットフォームごとの集約出力の参照一覧を使わない。macOS と iOS の依存を集約出力の入力にたどると、手元で構築する 112 件のうち 41 件（macOS 向けの KDE Frameworks、iOS の生成ソースなど）が漏れた。パスの一覧は、検査と同じ派生物のグラフから作るため、検査と構成が食い違わない。
 
 バイナリキャッシュ形式のストアは、参照先も同じバケットに要求する。`nix copy` は参照先を含むクロージャーを送るため、cache.nixos.org にあるパスも一緒に保存される。圧縮（zstd）後の量は、5 プラットフォームで約 4.1 GiB（2026-11-15 の測定）である。Linux ホストの出力は、Mac から `nix copy --from ssh-ng://<ホスト>` で中継して送る。
+
+## WASM SDK
+
+対象は x86_64 Linux で構築する `packages.x86_64-linux.wasm-dependencies`。対象側の名前は `^.+-wasm(-|$)` に一致し、手元構築の上限は対象側 15 件、構築機側 1 件とする。対象側のパッケージとその入力は `nix/wasm/default.nix` で定義する。
+
+| 対象側パッケージ | SDK に必要な理由 |
+| --- | --- |
+| qtbase | Qt Core・Gui・Widgets とブラウザーのウィンドウ・入力処理を提供する。 |
+| qtsvg | LibrePaint の Svg・SvgWidgets と Qt Quick の SVG 読み込みに使う。 |
+| qtshadertools | qtdeclarative の静的ビルドでシェーダーを扱う。生成に使う構築機側の Qt ツールは nixpkgs の標準版を使う。 |
+| qtdeclarative | LibrePaint の Quick・QuickWidgets と SDK の QML モジュールに使う。 |
+| qt5compat | LibrePaint が要求する Core5Compat を提供する。 |
+| kconfig | 設定の読み書きと kcompletion・kcolorscheme の入力に使う。 |
+| kcoreaddons | LibrePaint が要求する KF6::CoreAddons を提供する。 |
+| kwidgetsaddons | LibrePaint と kcompletion が使うウィジェットを提供する。 |
+| kcodecs | kcompletion が要求する文字エンコーディング処理を提供する。 |
+| kcompletion | LibrePaint が要求する入力補完ウィジェットを提供する。 |
+| kitemviews | LibrePaint が要求するリスト・ツリービューの拡張を提供する。 |
+| kguiaddons | LibrePaint と kcolorscheme が使う GUI 補助機能を提供する。 |
+| ki18n | 翻訳の検索・複数形・実行中の言語切り替えを提供する。 |
+| libintl | KI18n が言語の切り替えに使う GNU gettext のキャッシュカウンターを提供する。 |
+| kcolorscheme | `libs/widgetutils/CMakeLists.txt` などがリンクする KF6::ColorScheme を提供する。 |
+
+構築機側で手元構築するのは extra-cmake-modules (ECM) のみ。標準版は `wasm-ld` が受け付けない ELF 用の `--enable-new-dtags` を追加する。固定した ECM が Emscripten でこのフラグを付けなくなったら、パッチと許可を外す。`emsdk-layout` は標準の Emscripten に Qt が期待するパスと設定ファイルを加えるだけの small に分類する。
+
+SDK を[手元で構築](DEVELOPMENT.md#webassembly-の-qt-と-kde-frameworks)した後、他のプラットフォームと同じく依存のグラフからパスを抽出し、開発者自身の S3 互換キャッシュにコピーできる。`CACHE_URL` には自身が設定したバケットの Nix ストア URL を指定する。例えば `s3://my-nix-cache?endpoint=objects.example.org&region=auto` のように指定し、認証情報は手元の AWS プロファイルで設定する。書き込み用 URL の `secret-key` に署名用の鍵ファイルを指定する。[Nix の S3 ストア設定](https://nix.dev/manual/nix/2.34/store/types/s3-binary-cache-store.html)
+
+```sh
+python3 scripts/platform/check-nix-deps.py --platform wasm
+python3 scripts/platform/report-build-sizes.py --platform wasm --paths-file wasm-paths.txt
+xargs -r nix copy --to "$CACHE_URL" < wasm-paths.txt
+```
+
+別のマシンで再利用するには、読み取り用の `CACHE_URL` と `trusted-public-keys` に登録した公開鍵を使い、パス一覧を使って `xargs -r nix copy --from "$CACHE_URL" < wasm-paths.txt` を実行する。続いて `nix build .#wasm-dependencies` で SDK を組み立てる。
+
+KI18n の地理データは [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) によるもので、[Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) に従う。

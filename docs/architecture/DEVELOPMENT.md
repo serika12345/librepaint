@@ -1834,9 +1834,7 @@ result-wasm-probes/bin/test-browser-probe result-wasm-probes/smoke-i18n --expect
 
 SDK を使う CMake プロジェクトは、書き込み可能なビルド領域を用意し、`result-wasm-sdk/bin/wasm-qt-cmake -S <ソース> -B <ビルド先>` で構成する。`EM_CACHE` はディスク上の書き込み可能なディレクトリーに設定する。構成後は `cmake --build <ビルド先>` でリンクする。
 
-GitHub Actions の `CI` は PR、`develop`・`master`・`main` への push、手動実行で起動する。`ci.yml` で workflow の lint と WASM 用 Nix 式の書式を確認した後、`ci-wasm.yml` が Ubuntu 上で SDK と探針を構築する。`wasm-build.log` は Firefox の実行前にアップロードされ、ビルド失敗時にも取得できる。各探針の結果は同じジョブの Firefox ステップで確認する。
-
-WASM ジョブは SDK の Nix 出力パスのハッシュをキーに、GitHub Actions Cache からビルド済みの依存物を復元する。キーが変わった場合も、同じプラットフォームの以前のキャッシュから一致する Nix オブジェクトを利用する。`cache.nixos.org` の署名がある依存物は公式キャッシュから取得し、探針が成功した SDK の自前のオブジェクトを Actions Cache に保存する。
+GitHub Actions の CI では actionlint と WASM 用 Nix 式の書式を確認する。SDK の構築と Firefox での検証は上記のコマンドを手元で実行する。依存の検査と個人用バイナリキャッシュへのコピーは [DEPENDENCIES.md](DEPENDENCIES.md#wasm-sdk) を参照。
 
 ## 保守
 

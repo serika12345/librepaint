@@ -29,8 +29,3 @@ jobs:
 
       - name: Check WASM Nix formatting
         run: nix fmt -- --check nix/wasm/default.nix
-
-  wasm:
-    name: WASM
-    needs: lint
-    uses: ./.github/workflows/ci-wasm.yml
