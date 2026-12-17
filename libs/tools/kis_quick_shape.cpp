@@ -415,6 +415,41 @@ QPainterPath KisQuickShape::path() const
     return result;
 }
 
+std::optional<QTransform> KisQuickShape::similarity(const QPainterPath &from, const QPainterPath &to)
+{
+    const int count = from.elementCount();
+    if (count > 0 && from == to) return QTransform();
+    if (count < 2 || to.elementCount() != count) return std::nullopt;
+
+    const QPointF start = from.elementAt(0);
+    int far = 0;
+    qreal farthest = 0.0;
+    for (int i = 1; i < count; ++i) {
+        const QPointF v = QPointF(from.elementAt(i)) - start;
+        if (dotProduct(v, v) > farthest) {
+            farthest = dotProduct(v, v);
+            far = i;
+        }
+    }
+    const QPointF v = QPointF(from.elementAt(far)) - start;
+    const QPointF w = QPointF(to.elementAt(far)) - QPointF(to.elementAt(0));
+    if (farthest < 1.0 || dotProduct(w, w) < 1e-6) return std::nullopt;
+
+    const qreal a = dotProduct(v, w) / farthest;
+    const qreal b = (v.x() * w.y() - v.y() * w.x()) / farthest;
+    QTransform result(a, b, -b, a, 0, 0);
+    const QPointF offset = QPointF(to.elementAt(0)) - result.map(start);
+    result = QTransform(a, b, -b, a, offset.x(), offset.y());
+
+    const qreal tolerance = 0.25;
+    for (int i = 0; i < count; ++i) {
+        if (from.elementAt(i).type != to.elementAt(i).type) return std::nullopt;
+        const QPointF d = result.map(QPointF(from.elementAt(i))) - QPointF(to.elementAt(i));
+        if (std::hypot(d.x(), d.y()) > tolerance) return std::nullopt;
+    }
+    return result;
+}
+
 QPointF KisQuickShape::lineStart() const
 {
     return m_start;

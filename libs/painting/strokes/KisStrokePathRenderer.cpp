@@ -6,12 +6,15 @@
 
 #include <QThread>
 #include <QThreadPool>
+#include <QtConcurrent>
 #include <condition_variable>
 #include <deque>
 
 #include <KisRunnableStrokeJobData.h>
 #include <KisRunnableStrokeJobsInterface.h>
+#include <KoColorSpace.h>
 #include <KoCompositeOpIds.h>
+#include <KoMixColorsOp.h>
 #include <brushengine/kis_paintop_preset.h>
 #include <brushengine/kis_paintop_settings.h>
 #include <brushengine/kis_stroke_random_source.h>
@@ -107,6 +110,80 @@ private:
     const int m_levelOfDetail;
 };
 
+}
+
+KisRenderedStrokePath KisRenderedStrokePath::transformed(const QTransform &transform, int levelOfDetail) const
+{
+    if (transform.isIdentity() || !device) return *this;
+
+    const qreal lodScale = KisLodTransform::lodToScale(levelOfDetail);
+    const QTransform forward = QTransform::fromScale(1 / lodScale, 1 / lodScale)
+        * transform * QTransform::fromScale(lodScale, lodScale);
+    const QTransform backward = forward.inverted();
+
+    QVector<QRect> areas;
+    QRect total;
+    for (const QRect &rect : rects) {
+        areas << forward.mapRect(QRectF(rect)).toAlignedRect().adjusted(-1, -1, 1, 1);
+        total |= areas.last();
+    }
+
+    KisRenderedStrokePath result;
+    result.device = new KisPaintDevice(device->colorSpace());
+    result.device->setDefaultBounds(device->defaultBounds());
+    result.rects = KisPaintOpUtils::splitAndFilterDabRect(total, areas, 64);
+
+    // Interpolate between four pixels like the preview on the screen. An
+    // outline of half the size or less averages several such positions for
+    // each pixel.
+    const int samples = qMax(1, qFloor(std::hypot(backward.m11(), backward.m12()) + 1e-6));
+    const int one = 1 << 12;
+    const KoColorSpace *colorSpace = device->colorSpace();
+    const int pixelSize = colorSpace->pixelSize();
+    KisPaintDeviceSP sourceDevice = device;
+    KisPaintDevice *source = sourceDevice.data();
+    KisPaintDevice *target = result.device.data();
+    QtConcurrent::blockingMap(result.rects, [=] (const QRect &rect) {
+        const QRect area = backward.mapRect(QRectF(rect)).toAlignedRect().adjusted(-2, -2, 2, 2);
+        QVector<quint8> from(area.width() * area.height() * pixelSize);
+        QVector<quint8> to(rect.width() * rect.height() * pixelSize);
+        source->readBytes(from.data(), area);
+
+        QVector<const quint8 *> colors(samples * samples * 4);
+        QVector<qint16> weights(samples * samples * 4);
+        quint8 *pixel = to.data();
+        for (int y = rect.top(); y <= rect.bottom(); ++y) {
+            for (int x = rect.left(); x <= rect.right(); ++x, pixel += pixelSize) {
+                int n = 0;
+                for (int sy = 0; sy < samples; ++sy) {
+                    for (int sx = 0; sx < samples; ++sx) {
+                        const QPointF p = backward.map(QPointF(x + (sx + 0.5) / samples,
+                                                               y + (sy + 0.5) / samples))
+                            - QPointF(0.5, 0.5);
+                        const int left = qFloor(p.x());
+                        const int top = qFloor(p.y());
+                        const int right = qRound((p.x() - left) * 64);
+                        const int lower = qRound((p.y() - top) * 64);
+                        const quint8 *corner = from.constData()
+                            + ((top - area.top()) * area.width() + left - area.left()) * pixelSize;
+                        const int line = area.width() * pixelSize;
+                        colors[n] = corner;
+                        weights[n++] = qint16((64 - right) * (64 - lower));
+                        colors[n] = corner + pixelSize;
+                        weights[n++] = qint16(right * (64 - lower));
+                        colors[n] = corner + line;
+                        weights[n++] = qint16((64 - right) * lower);
+                        colors[n] = corner + line + pixelSize;
+                        weights[n++] = qint16(right * lower);
+                    }
+                }
+                colorSpace->mixColorsOp()->mixColors(colors.constData(), weights.constData(), n,
+                                                     pixel, one * samples * samples);
+            }
+        }
+        target->writeBytes(to.constData(), rect);
+    });
+    return result;
 }
 
 KisStrokePathRenderer::KisStrokePathRenderer(const KisResourcesSnapshot &resources,

@@ -396,6 +396,7 @@ private Q_SLOTS:
     void renderedPathCommitsTheShownPixels_data();
     void renderedPathCommitsTheShownPixels();
     void renderedPathIsCompleteWithManyThreads();
+    void transformedPathKeepsTheStroke();
 };
 
 void FreehandStrokeContractTest::initTestCase()
@@ -1224,6 +1225,65 @@ void FreehandStrokeContractTest::renderedPathIsCompleteWithManyThreads()
         QVERIFY2(fixture.layer()->paintDevice()->convertToQImage(nullptr, expected).convertToFormat(QImage::Format_ARGB32_Premultiplied) == want, qPrintable(where + " layer pixels"));
         QVERIFY2(fixture.image()->projection()->convertToQImage(nullptr, expected).convertToFormat(QImage::Format_ARGB32_Premultiplied) == want, qPrintable(where + " projection pixels"));
         fixture.undo();
+    }
+}
+
+void FreehandStrokeContractTest::transformedPathKeepsTheStroke()
+{
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    fixture.preset()->settings()->setPaintOpSize(24);
+    KisResourcesSnapshot resources(fixture.image(), fixture.layer());
+    resources.setBrush(fixture.preset());
+    resources.setFGColorOverride(KoColor(QColor(200, 40, 90), fixture.image()->colorSpace()));
+    QPainterPath path;
+    path.addEllipse(QRectF(150, 180, 200, 120));
+    KisStrokePathRenderer renderer(resources, fixedPaintInformation(QPointF(300, 300), 0.7), 17);
+    const KisRenderedStrokePath shown = renderer.render(path);
+    const QRect area(0, 0, 600, 600);
+    const auto pixels = [&] (const KisRenderedStrokePath &stroke) {
+        return stroke.device->convertToQImage(nullptr, area).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    };
+    const auto difference = [&] (const QImage &a, const QImage &b) {
+        int result = 0;
+        for (int y = 0; y < a.height(); ++y) {
+            for (int x = 0; x < a.width(); ++x) {
+                const QRgb p = reinterpret_cast<const QRgb *>(a.constScanLine(y))[x];
+                const QRgb q = reinterpret_cast<const QRgb *>(b.constScanLine(y))[x];
+                result = qMax(result, qMax(qMax(qAbs(qRed(p) - qRed(q)), qAbs(qGreen(p) - qGreen(q))),
+                                           qMax(qAbs(qBlue(p) - qBlue(q)), qAbs(qAlpha(p) - qAlpha(q)))));
+            }
+        }
+        return result;
+    };
+
+    QCOMPARE(shown.transformed(QTransform()).device, shown.device);
+    const KisRenderedStrokePath moved = shown.transformed(QTransform::fromTranslate(70, 33));
+    QVERIFY(difference(pixels(moved), pixels(shown).copy(area.translated(-70, -33))) <= 1);
+
+    // The document gets what the preview shows.
+    for (const qreal scale : {0.8, 1.25}) {
+        QTransform edit;
+        edit.translate(250, 240);
+        edit.rotate(20);
+        edit.scale(scale, scale);
+        edit.translate(-250, -240);
+        const KisRenderedStrokePath turned = shown.transformed(edit);
+        for (int i = 0; i < turned.rects.size(); ++i) {
+            for (int j = i + 1; j < turned.rects.size(); ++j) {
+                QVERIFY(!turned.rects[i].intersects(turned.rects[j]));
+            }
+        }
+        QImage preview(area.size(), QImage::Format_ARGB32_Premultiplied);
+        preview.fill(Qt::transparent);
+        QPainter painter(&preview);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setTransform(edit);
+        painter.drawImage(0, 0, pixels(shown));
+        painter.end();
+        const int largest = difference(pixels(turned), preview);
+        qInfo() << "scale" << scale << "largest channel difference" << largest;
+        QVERIFY(largest <= 12);
     }
 }
 

@@ -109,6 +109,7 @@ target_link_libraries(kritapainting
         kritaimage
         kritapaintingundo
         KF${KF_MAJOR}::I18n
+        Qt${QT_MAJOR_VERSION}::Concurrent
         Qt${QT_MAJOR_VERSION}::Core
         Boost::boost
 )

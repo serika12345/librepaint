@@ -7,6 +7,7 @@
 
 #include <QPainterPath>
 #include <QRect>
+#include <QTransform>
 #include <QVector>
 #include <memory>
 #include <mutex>
@@ -20,12 +21,19 @@
 struct KisRenderedStrokePath {
     KisPaintDeviceSP device;
     QVector<QRect> rects;
+
+    /**
+     * The pixels moved, turned and evenly scaled by a transform between
+     * positions of the full-size image. Works on all processor cores.
+     */
+    KRITAPAINTING_EXPORT KisRenderedStrokePath transformed(const QTransform &transform,
+                                                          int levelOfDetail = 0) const;
 };
 
 /**
  * Draws an outline with the brush of a stroke on a device of its own, without
- * document jobs or Undo. The random seed is fixed, so that the brush texture
- * stays in place while the outline changes.
+ * document jobs or Undo. The random seed is fixed, so that a repeated outline
+ * gets the same texture.
  *
  * render() may be called from any thread. Calls run one after another and the
  * latest result is kept, so that the released stroke can take the pixels that

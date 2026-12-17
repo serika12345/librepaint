@@ -8,7 +8,9 @@
 
 #include <QPainterPath>
 #include <QPointF>
+#include <QTransform>
 #include <QVector>
+#include <optional>
 
 #include <kritatools_export.h>
 
@@ -51,6 +53,12 @@ public:
 
     /** Outline in its current form, scale and rotation. */
     QPainterPath path() const;
+
+    /**
+     * The even scaling, rotation and move that turns one outline into the
+     * other, or nothing when the outlines differ in more than that.
+     */
+    static std::optional<QTransform> similarity(const QPainterPath &from, const QPainterPath &to);
 
     /** Corners of a polygon or polyline, including both ends of a polyline. */
     QVector<QPointF> corners() const;

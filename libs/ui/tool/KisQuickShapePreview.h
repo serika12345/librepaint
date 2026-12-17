@@ -25,13 +25,13 @@ public:
     QRectF clear();
 
     /**
-     * Shows pixels of the outline drawn with the brush instead of the sample.
-     * imageRect is the area of the image that the pixels cover. While the
-     * outline moves on, the pixels of the previous outline stay, unless
-     * sampleWhileMoving asks for the faster sample until they match again.
+     * Shows pixels of an outline drawn with the brush instead of the sample.
+     * imageRect is the area of the image that the pixels cover before the
+     * transform moves them to the edited outline.
      */
-    QRectF setBrushPixels(const QImage &pixels, const QRect &imageRect,
-                          const QPainterPath &path, bool sampleWhileMoving);
+    QRectF setBrushPixels(const QImage &pixels, const QRect &imageRect, const QTransform &transform);
+    /** Follows the edited outline without drawing the brush again. */
+    QRectF setBrushTransform(const QTransform &transform);
     /** Removes the brush pixels where the canvas already shows the released stroke. */
     QRectF eraseBrushPixels(const QRect &imageRect);
     bool showsBrushPixels() const;
@@ -57,8 +57,7 @@ private:
     bool m_closed {false};
     QImage m_brushPixels;
     QRect m_brushPixelsRect;
-    QPainterPath m_brushPixelsPath;
-    bool m_sampleWhileMoving {false};
+    QTransform m_brushTransform;
     mutable QImage m_frame;
     mutable QRect m_frameBounds;
     mutable QTransform m_frameTransform;

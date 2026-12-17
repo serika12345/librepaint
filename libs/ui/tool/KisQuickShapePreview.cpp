@@ -50,45 +50,51 @@ QRectF KisQuickShapePreview::clear()
     m_halfWidth = 0;
     m_brushPixels = QImage();
     m_brushPixelsRect = QRect();
-    m_brushPixelsPath = QPainterPath();
+    m_brushTransform = QTransform();
     return previous;
 }
 
 QRectF KisQuickShapePreview::setBrushPixels(const QImage &pixels, const QRect &imageRect,
-                                            const QPainterPath &path, bool sampleWhileMoving)
+                                            const QTransform &transform)
 {
     const QRectF previous = bounds();
     m_brushPixels = pixels;
     m_brushPixelsRect = imageRect;
-    m_brushPixelsPath = path;
-    m_sampleWhileMoving = sampleWhileMoving;
+    m_brushTransform = transform;
+    return previous.united(bounds());
+}
+
+QRectF KisQuickShapePreview::setBrushTransform(const QTransform &transform)
+{
+    const QRectF previous = bounds();
+    m_brushTransform = transform;
     return previous.united(bounds());
 }
 
 QRectF KisQuickShapePreview::eraseBrushPixels(const QRect &imageRect)
 {
-    const QRect rect = imageRect & m_brushPixelsRect;
+    const QRectF rect = QRectF(imageRect) & bounds();
     if (m_brushPixels.isNull() || rect.isEmpty()) return QRectF();
-    const qreal scaleX = qreal(m_brushPixels.width()) / m_brushPixelsRect.width();
-    const qreal scaleY = qreal(m_brushPixels.height()) / m_brushPixelsRect.height();
-    const QRectF local = QRectF(rect.translated(-m_brushPixelsRect.topLeft()));
     QPainter painter(&m_brushPixels);
     painter.setCompositionMode(QPainter::CompositionMode_Clear);
-    painter.fillRect(QRectF(local.x() * scaleX, local.y() * scaleY,
-                            local.width() * scaleX, local.height() * scaleY), Qt::transparent);
+    painter.scale(qreal(m_brushPixels.width()) / m_brushPixelsRect.width(),
+                  qreal(m_brushPixels.height()) / m_brushPixelsRect.height());
+    painter.translate(-m_brushPixelsRect.topLeft());
+    painter.setTransform(m_brushTransform.inverted(), true);
+    painter.fillRect(rect, Qt::transparent);
     return rect;
 }
 
 bool KisQuickShapePreview::showsBrushPixels() const
 {
-    return !m_brushPixels.isNull()
-        && (!m_sampleWhileMoving || m_body.isNull() || m_brushPixelsPath == m_path);
+    return !m_brushPixels.isNull();
 }
 
 QRectF KisQuickShapePreview::bounds() const
 {
-    if (m_path.elementCount() == 0 || m_body.isNull()) return m_brushPixelsRect;
-    return QRectF(m_brushPixelsRect) | m_path.boundingRect().adjusted(-m_halfWidth, -m_halfWidth, m_halfWidth, m_halfWidth);
+    const QRectF brush = m_brushTransform.mapRect(QRectF(m_brushPixelsRect));
+    if (m_path.elementCount() == 0 || m_body.isNull()) return brush;
+    return brush | m_path.boundingRect().adjusted(-m_halfWidth, -m_halfWidth, m_halfWidth, m_halfWidth);
 }
 
 const QPainterPath &KisQuickShapePreview::path() const { return m_path; }
@@ -250,7 +256,9 @@ void KisQuickShapePreview::paint(QPainter &painter, const QTransform &transform,
         painter.setTransform(transform, true);
         // The canvas shows separate pixels from 200 % on.
         painter.setRenderHint(QPainter::SmoothPixmapTransform,
-                              std::hypot(transform.m11(), transform.m12()) < 2.0);
+                              !m_brushTransform.isIdentity()
+                                  || std::hypot(transform.m11(), transform.m12()) < 2.0);
+        painter.setTransform(m_brushTransform, true);
         painter.drawImage(QRectF(m_brushPixelsRect), m_brushPixels, QRectF(m_brushPixels.rect()));
         painter.restore();
         return;

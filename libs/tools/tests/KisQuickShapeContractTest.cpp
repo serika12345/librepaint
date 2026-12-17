@@ -152,6 +152,7 @@ private Q_SLOTS:
     void regularLineAndPolylineFollowAngleSteps();
     void trackerMovesOpenShapesAboutTheirStart();
     void trackerScalesPolygonAboutItsCenter();
+    void similarityFollowsEditsOnly();
     void rejectsShortGesture();
     void trackerRestartsHoldAfterMovement();
     void trackerRecognizesHeldGesture();
@@ -518,6 +519,35 @@ void KisQuickShapeContractTest::trackerScalesPolygonAboutItsCenter()
     }
     QVERIFY(tracker.adjustTo(pivot + (points.last() - pivot) * 0.0001));
     QVERIFY(tracker.shape().path().boundingRect().width() > 3.0);
+}
+
+void KisQuickShapeContractTest::similarityFollowsEditsOnly()
+{
+    QPainterPath ellipse;
+    ellipse.addEllipse(QPointF(300, 200), 120, 70);
+    QTransform edit;
+    edit.translate(300, 200);
+    edit.rotate(37);
+    edit.scale(1.7, 1.7);
+    edit.translate(-300, -200);
+    const auto found = KisQuickShape::similarity(ellipse, edit.map(ellipse));
+    QVERIFY(found);
+    for (const QPointF &point : {QPointF(0, 0), QPointF(420, 200), QPointF(300, 900)}) {
+        QVERIFY(QLineF(found->map(point), edit.map(point)).length() < 1e-6);
+    }
+
+    QPainterPath circle;
+    circle.addEllipse(QPointF(300, 200), 120, 120);
+    QVERIFY(!KisQuickShape::similarity(ellipse, circle));
+    QVERIFY(!KisQuickShape::similarity(QPainterPath(), circle));
+
+    QPainterPath line(QPointF(10, 10));
+    line.lineTo(110, 10);
+    QPainterPath moved(QPointF(10, 10));
+    moved.lineTo(10, 60);
+    const auto turned = KisQuickShape::similarity(line, moved);
+    QVERIFY(turned);
+    QVERIFY(QLineF(turned->map(QPointF(60, 10)), QPointF(10, 35)).length() < 1e-6);
 }
 
 void KisQuickShapeContractTest::rejectsShortGesture()
