@@ -41,7 +41,7 @@
 #include <qobjectdefs.h>
 #include <qpair.h>
 #include <type_traits>
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
 #include <KoInputDevice.h>
 #endif
 
@@ -901,11 +901,13 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
             //Make sure the input actions know we are active.
             KisAbstractInputAction::setInputManager(this);
 
-#ifdef Q_OS_IOS
-            // Apple Pencil can press without a preceding hover/enter event.
-            // Switch to its CanvasData before the matcher starts a stroke;
-            // switching from the mouse tool during begin() would cancel that
-            // first stroke through the tool-change signals.
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
+            // Apple Pencil can press without a preceding hover/enter event, and
+            // on Android the hover does not reach a canvas whose window lost the
+            // focus to a control window. Switch to its CanvasData before the
+            // matcher starts a stroke; switching from the mouse tool during
+            // begin() would cancel that first stroke through the tool-change
+            // signals.
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
             const qint64 uniqueId = tabletEvent->uniqueId();
 #else

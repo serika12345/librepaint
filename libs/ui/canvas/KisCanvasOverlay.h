@@ -72,6 +72,10 @@ public:
     /// Parents the content to this canvas and sets the attributes of the mode.
     void attach(QWidget *canvasWidget);
 
+    /// Gives the content back to \p owner when the canvas goes away. Without
+    /// an owner the content goes away with the canvas.
+    void setContentOwner(QWidget *owner);
+
     /// Moves the content to a position in the canvas coordinates.
     void move(const QPoint &canvasPos);
 
@@ -106,6 +110,7 @@ private:
 private:
     QPointer<QWidget> m_content;
     QPointer<QWidget> m_canvasWidget;
+    QPointer<QWidget> m_contentOwner;
     QPointer<QWidget> m_ownerWindow;
     QPointer<QWindow> m_surfaceWindow;
     QGraphicsOpacityEffect *m_opacity = nullptr;

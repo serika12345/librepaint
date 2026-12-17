@@ -2513,7 +2513,7 @@ void DisplaySettingsTab::slotPreferredSurfaceFormatChanged(int index)
 }
 
 //---------------------------------------------------------------------------------------------------
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
 namespace {
 const QString iosTouchUICanvasOnlyStartupModeKey = QStringLiteral("iostouchui/canvasOnlyStartupMode");
 const QString iosTouchUIRememberLastMode = QStringLiteral("remember-last");
@@ -2533,9 +2533,9 @@ FullscreenSettingsTab::FullscreenSettingsTab(QWidget* parent) : WdgFullscreenSet
     chkTitlebar->setChecked(cfg.hideTitlebarFullscreen());
     chkToolbar->setChecked(cfg.hideToolbarFullscreen());
 
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
     cmbIOSTouchUIOnCanvasOnly->addItem(i18n("Restore previous state"), iosTouchUIRememberLastMode);
-    cmbIOSTouchUIOnCanvasOnly->addItem(i18n("Always show iPad drawing controls"), iosTouchUIShowControlsMode);
+    cmbIOSTouchUIOnCanvasOnly->addItem(i18n("Always show drawing controls"), iosTouchUIShowControlsMode);
     cmbIOSTouchUIOnCanvasOnly->addItem(i18n("Always show clean canvas"), iosTouchUIHideControlsMode);
 
     const QString startupMode = cfg.readEntry(iosTouchUICanvasOnlyStartupModeKey,
@@ -2560,7 +2560,7 @@ void FullscreenSettingsTab::setDefault()
     chkTitlebar->setChecked(cfg.hideTitlebarFullscreen(true));
     chkToolbar->setChecked(cfg.hideToolbarFullscreen(true));
 
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
     cmbIOSTouchUIOnCanvasOnly->setCurrentIndex(
         cmbIOSTouchUIOnCanvasOnly->findData(iosTouchUIShowControlsMode));
 #endif
@@ -3287,7 +3287,7 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setHideStatusbarFullscreen(m_fullscreenSettings->chkStatusbar->checkState());
         cfg.setHideTitlebarFullscreen(m_fullscreenSettings->chkTitlebar->checkState());
         cfg.setHideToolbarFullscreen(m_fullscreenSettings->chkToolbar->checkState());
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
         cfg.writeEntry(iosTouchUICanvasOnlyStartupModeKey,
                        m_fullscreenSettings->cmbIOSTouchUIOnCanvasOnly->currentData().toString());
 #endif

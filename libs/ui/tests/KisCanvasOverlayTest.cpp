@@ -5,6 +5,7 @@
 
 #include <QtTest>
 #include <QPlatformSurfaceEvent>
+#include <QPointer>
 #include <QRegion>
 #include <QWidget>
 #include <QWindow>
@@ -29,6 +30,7 @@ private Q_SLOTS:
     void toolWindowIsOwnedWindowInGlobalCoordinates();
     void toolWindowKeepsCanvasParentWhenCanvasChanges();
     void toolWindowFollowsCanvasGeometryAndVisibility();
+    void ownedContentOutlivesTheCanvas();
 };
 
 void KisCanvasOverlayTest::mode_data()
@@ -411,6 +413,30 @@ void KisCanvasOverlayTest::toolWindowFollowsCanvasGeometryAndVisibility()
     canvas.hide();
     canvas.show();
     QVERIFY(!content.isVisible());
+}
+
+void KisCanvasOverlayTest::ownedContentOutlivesTheCanvas()
+{
+    for (const KisCanvasOverlayMode mode :
+         {KisCanvasOverlayMode::ChildWidget, KisCanvasOverlayMode::ToolWindow}) {
+        QWidget owner;
+        auto *canvas = new QWidget(&owner);
+        QPointer<QWidget> content = new QWidget(&owner);
+        KisCanvasOverlay overlay(content, nullptr);
+        overlay.setContentOwner(&owner);
+        overlay.attach(canvas);
+        overlay.applyMode(mode);
+        QCOMPARE(content->parentWidget(), canvas);
+
+        delete canvas;
+        QVERIFY(content);
+        QCOMPARE(content->parentWidget(), &owner);
+        QVERIFY(!content->isVisible());
+
+        QWidget next(&owner);
+        overlay.attach(&next);
+        QCOMPARE(content->parentWidget(), &next);
+    }
 }
 
 int main(int argc, char *argv[])

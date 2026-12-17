@@ -67,6 +67,11 @@ KisCanvasOverlay::~KisCanvasOverlay()
     detachCanvas();
 }
 
+void KisCanvasOverlay::setContentOwner(QWidget *owner)
+{
+    m_contentOwner = owner;
+}
+
 void KisCanvasOverlay::attach(QWidget *canvasWidget)
 {
     if (!canvasWidget || !m_content) {
@@ -99,6 +104,18 @@ void KisCanvasOverlay::attach(QWidget *canvasWidget)
                     window->setParent(nullptr);
                 }
             }
+        }
+    });
+
+    // QWidget deletes its children after destroyed().
+    connect(canvasWidget, &QObject::destroyed, this, [this](QObject *object) {
+        if (!m_contentOwner || !m_content || m_content->parent() != object) {
+            return;
+        }
+        m_content->hide();
+        m_content->setParent(m_contentOwner, Qt::Widget);
+        if (m_canvasWidget && m_canvasWidget != object) {
+            attach(m_canvasWidget);
         }
     });
 

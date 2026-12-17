@@ -1196,7 +1196,7 @@ void KisViewManager::switchCanvasOnly(bool toggled)
     d->inCanvasOnlyMode = toggled;
     updateCanvasOnlyActionState();
 
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
     main->setDocumentTabBarHiddenForCanvasOnly(toggled);
     QPointer<KisMainWindow> guardedMain(main);
     QTimer::singleShot(0, main, [guardedMain, toggled] {

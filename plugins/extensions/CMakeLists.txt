@@ -23,4 +23,5 @@ endif()
 
 if (ANDROID)
     add_subdirectory( spensettings )
+    add_subdirectory( iostouchui )
 endif()
