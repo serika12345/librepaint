@@ -36,6 +36,11 @@ namespace KisQuickShapeTouchSource
 bool start(QObject *receiver, std::function<void(const KisTouchContact &)> handler);
 void stop();
 
+/// False when the platform reports no finger while the stylus touches: Android
+/// before release 15. A button switches the finished shape there.
+/// LIBREPAINT_QUICK_SHAPE_BUTTON=1 checks the button on other platforms.
+bool fingersReachShape();
+
 /// Largest contact of a finger at its touch, in the unit of the contacts that
 /// this platform reports.
 qreal maxFingerSize();

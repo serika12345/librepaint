@@ -7,9 +7,10 @@
 
 #include <KisFingerHoldDetector.h>
 
+#include <QCoreApplication>
+
 #ifdef Q_OS_ANDROID
 
-#include <QCoreApplication>
 #include <QJniObject>
 #include <QPointer>
 
@@ -53,7 +54,21 @@ Java_org_krita_android_JNIWrappers_quickShapeContact(JNIEnv *env,
 
 #endif // Q_OS_ANDROID
 
-// KisQuickShapeTouchSource.mm implements the functions for iOS.
+bool KisQuickShapeTouchSource::fingersReachShape()
+{
+    static const bool result = [] {
+        if (qgetenv("LIBREPAINT_QUICK_SHAPE_BUTTON") == "1") return false;
+#ifdef Q_OS_ANDROID
+        // MainActivity.showQuickShapeTouchOverlay() has the same limit.
+        return QNativeInterface::QAndroidApplication::sdkVersion() >= 35;
+#else
+        return true;
+#endif
+    }();
+    return result;
+}
+
+// KisQuickShapeTouchSource.mm implements the other functions for iOS.
 #ifndef Q_OS_IOS
 namespace KisQuickShapeTouchSource
 {

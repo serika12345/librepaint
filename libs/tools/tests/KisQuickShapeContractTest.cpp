@@ -160,6 +160,7 @@ private Q_SLOTS:
     void trackerScalesEllipseAboutItsCenter();
     void trackerRotatesAndScalesEllipse_data();
     void trackerRotatesAndScalesEllipse();
+    void trackerSwitchesAFinishedShape();
 };
 
 void KisQuickShapeContractTest::recognizesStraightLines()
@@ -708,6 +709,26 @@ void KisQuickShapeContractTest::trackerRotatesAndScalesEllipse()
         QVERIFY(qAbs(shape.rotation() - original.rotation()) < 0.001);
         QVERIFY(qAbs(shape.radiusX() - original.radiusX()) < 0.001);
     }
+}
+
+void KisQuickShapeContractTest::trackerSwitchesAFinishedShape()
+{
+    KisQuickShapeTracker tracker = heldTracker(
+        ellipseSamples(QPointF(300, 220), 120, 70, 0.4, 80));
+    QVERIFY(tracker.shape().isValid());
+    const KisQuickShape finished = tracker.shape();
+    tracker.reset();
+
+    tracker.restore(finished);
+    QVERIFY(!tracker.isTracking());
+    QCOMPARE(tracker.shape().path(), finished.path());
+    QVERIFY(tracker.setRegular(true));
+    QCOMPARE(tracker.shape().radiusX(), tracker.shape().radiusY());
+    const KisQuickShape regular = tracker.shape();
+
+    tracker.restore(regular);
+    QVERIFY(tracker.setRegular(false));
+    QCOMPARE(tracker.shape().path(), finished.path());
 }
 
 QTEST_MAIN(KisQuickShapeContractTest)

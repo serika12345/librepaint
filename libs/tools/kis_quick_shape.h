@@ -151,6 +151,9 @@ public:
 
     const KisQuickShape &shape() const;
 
+    /** Takes a finished shape back, so that its form can be switched. */
+    void restore(const KisQuickShape &shape);
+
     /**
      * Switches the recognized shape between its fitted and its regular form.
      * Returns true when a recognized shape changed.

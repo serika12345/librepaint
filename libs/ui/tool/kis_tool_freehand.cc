@@ -75,10 +75,14 @@
 #include "canvas/kis_display_color_converter.h"
 #include "canvas/KisQuickShapeTouchSource.h"
 #include "KisQuickShapePreview.h"
+#include "KisQuickShapeSwitchButton.h"
+#include <document/KisDocument.h>
+#include <kundo2stack.h>
 #include <cstring>
 #include <chrono>
 #include <QtConcurrentMap>
 #include "kis_cursor.h"
+#include <application/ui/workspace/KisView.h>
 #include <application/ui/workspace/KisViewManager.h>
 #include <canvas/kis_painting_assistants_decoration.h>
 #include <qcursor.h>
@@ -162,6 +166,7 @@ KisToolFreehand::KisToolFreehand(KoCanvasBase * canvas, const QCursor & cursor,
 
 KisToolFreehand::~KisToolFreehand()
 {
+    dropQuickShapeSwitch();
     resetQuickShapeTracking();
     delete m_helper;
     delete m_infoBuilder;
@@ -257,11 +262,16 @@ void KisToolFreehand::deactivate()
         }
         setMode(KisTool::HOVER_MODE);
     }
+    dropQuickShapeSwitch();
+    if (m_quickShapeSwitching) {
+        resetQuickShapeTracking();
+    }
     KisToolPaint::deactivate();
 }
 
 void KisToolFreehand::initStroke(KoPointerEvent *event)
 {
+    dropQuickShapeSwitch();
     resetQuickShapeTracking();
 
     const QPointF pixelCoords = convertToPixelCoord(event);
@@ -958,6 +968,16 @@ void KisToolFreehand::dropQuickShapeSourceStroke()
 {
     if (!m_quickShapeSourceStrokeShown) return;
     m_quickShapeSourceStrokeShown = false;
+    if (m_quickShapeSwitching) {
+        // The preview of the other form covers the canvas by now. Undoing the
+        // shape before the new one is drawn keeps one step in the history.
+        if (lastUndoCommand() == m_quickShapeReplacedCommand) {
+            quickShapeUndoStack()->undo();
+        } else {
+            m_quickShapeSwitching = false;
+        }
+        return;
+    }
     /**
      * Drop the freehand stroke so that the snapped shape replaces it instead
      * of being painted over it. The prediction line belongs to that stroke.
@@ -1057,6 +1077,10 @@ void KisToolFreehand::finishQuickShapePreviewPreparation()
     const auto sample = m_quickShapeSampleWatcher.result();
     updateQuickShapeCanvas(m_quickShapePreview->setStrokeSample(std::get<0>(sample), std::get<1>(sample),
                                                                std::get<2>(sample)));
+    if (m_quickShapeSwitching) {
+        dropQuickShapeSourceStroke();
+        finishQuickShapeSwitch(m_quickShapeGeneration, false);
+    }
 }
 
 QTransform KisToolFreehand::quickShapeDabPlacement(const QPainterPath &path)
@@ -1171,6 +1195,10 @@ void KisToolFreehand::finishQuickShapeBrushRender()
     // outline in microseconds
     KisLatencyProbe::mark("quick_shape_brush_swap", m_quickShapeShownScale, 0,
                           (quickShapeNowNs() - frame.shapeTimeNs) / 1000);
+    if (m_quickShapeReplacedCommand) {
+        finishQuickShapeSwitch(m_quickShapeGeneration, false);
+        return;
+    }
     if (m_quickShapeRedraw && !transform->isIdentity()) startQuickShapeBrushRender();
 }
 
@@ -1189,6 +1217,20 @@ void KisToolFreehand::commitQuickShape()
     const QPainterPath path = m_quickShapePreview->path();
     leaveQuickShape();
     m_quickShapeHoldTimer.stop();
+    m_quickShapeSwitching = false;
+    m_quickShapeReplacedCommand = nullptr;
+
+    KisQuickShape otherForm = m_quickShapeTracker->shape();
+    otherForm.setRegular(!otherForm.isRegular());
+    const auto difference = KisQuickShape::similarity(path, otherForm.path());
+    if (!KisQuickShapeTouchSource::fingersReachShape() && !path.isEmpty()
+        && !(difference && difference->isIdentity())) {
+        m_quickShapeSwitch = QuickShapeSwitch {m_quickShapeTracker->shape(), m_quickShapePaintInformation,
+                                              m_quickShapeResources, m_quickShapeRenderer,
+                                              m_quickShapeRandomSeed, lastUndoCommand(), nullptr};
+        const quint64 generation = m_quickShapeGeneration;
+        QTimer::singleShot(16, this, [this, generation] { offerQuickShapeSwitch(generation); });
+    }
 
     if (!path.isEmpty()) {
         KisFigurePaintingStroke stroke(kundo2_i18n("Draw Shape"), *m_quickShapeResources, m_quickShapeRandomSeed);
@@ -1249,8 +1291,136 @@ void KisToolFreehand::abortQuickShape()
     resetQuickShapeTracking();
 }
 
+KUndo2Stack *KisToolFreehand::quickShapeUndoStack() const
+{
+    const auto view = static_cast<KisCanvas2 *>(canvas())->imageView();
+    return view && view->document() ? view->document()->undoStack() : nullptr;
+}
+
+const KUndo2Command *KisToolFreehand::lastUndoCommand() const
+{
+    const KUndo2Stack *stack = quickShapeUndoStack();
+    return stack && stack->index() > 0 ? stack->command(stack->index() - 1) : nullptr;
+}
+
+void KisToolFreehand::offerQuickShapeSwitch(quint64 generation)
+{
+    if (!m_quickShapeSwitch || generation != m_quickShapeGeneration || m_quickShapeActive) return;
+    if (!image()->isIdle()) {
+        QTimer::singleShot(16, this, [this, generation] { offerQuickShapeSwitch(generation); });
+        return;
+    }
+    m_quickShapeSwitch->command = lastUndoCommand();
+    if (!m_quickShapeSwitch->command || m_quickShapeSwitch->command == m_quickShapeSwitch->before) {
+        dropQuickShapeSwitch();
+        return;
+    }
+    // Any other change of the document ends the offer.
+    m_quickShapeUndoConnection = connect(quickShapeUndoStack(), &KUndo2QStack::indexChanged,
+                                         this, [this] { dropQuickShapeSwitch(); });
+
+    auto *canvas2 = static_cast<KisCanvas2 *>(canvas());
+    if (!m_quickShapeSwitchButton) {
+        m_quickShapeSwitchButton = std::make_unique<KisQuickShapeSwitchButton>(canvas2->canvasWidget());
+        connect(m_quickShapeSwitchButton.get(), &KisQuickShapeSwitchButton::clicked,
+                this, &KisToolFreehand::switchQuickShape);
+    }
+    QString text = i18nc("button that returns a snapped shape to the drawn form", "As Drawn");
+    if (!m_quickShapeSwitch->shape.isRegular()) {
+        switch (m_quickShapeSwitch->shape.type()) {
+        case KisQuickShape::Ellipse:
+            text = i18nc("button that turns an ellipse into a circle", "Circle");
+            break;
+        case KisQuickShape::Triangle:
+            text = i18nc("button that evens out a triangle", "Equilateral Triangle");
+            break;
+        case KisQuickShape::Quadrilateral:
+            text = i18nc("button that evens out a quadrilateral", "Square");
+            break;
+        case KisQuickShape::Polygon:
+            text = i18nc("button that evens out a polygon", "Regular Polygon");
+            break;
+        default:
+            text = i18nc("button that aligns a line or an arc with angle steps", "Snap Angle");
+            break;
+        }
+    }
+    const QRectF shapeRect = canvas2->coordinatesConverter()->imageToWidgetTransform()
+                                 .mapRect(m_quickShapeSwitch->shape.path().boundingRect());
+    m_quickShapeSwitchButton->offer(text, shapeRect.toAlignedRect());
+}
+
+void KisToolFreehand::dropQuickShapeSwitch()
+{
+    disconnect(m_quickShapeUndoConnection);
+    m_quickShapeSwitch.reset();
+    if (m_quickShapeSwitchButton) m_quickShapeSwitchButton->hide();
+}
+
+void KisToolFreehand::switchQuickShape()
+{
+    if (!m_quickShapeSwitch) return;
+    const QuickShapeSwitch last = *m_quickShapeSwitch;
+    dropQuickShapeSwitch();
+    if (m_quickShapeActive || m_helper->isRunning() || !image()->isIdle()
+        || lastUndoCommand() != last.command) {
+        return;
+    }
+
+    resetQuickShapeTracking();
+    m_quickShapeActive = true;
+    m_quickShapeSwitching = true;
+    m_quickShapeReplacedCommand = last.command;
+    m_quickShapeSourceStrokeShown = true;
+    m_quickShapePaintInformation = last.information;
+    m_quickShapeResources = last.resources;
+    m_quickShapeRenderer = last.renderer;
+    m_quickShapeRandomSeed = last.randomSeed;
+    m_quickShapeBrushPath = QPainterPath();
+    m_quickShapeDabPath = QPainterPath();
+    m_quickShapeRedraw = KisConfig(true).quickShapeBrushRedraw();
+    m_quickShapeTracker->restore(last.shape);
+    m_quickShapeTracker->setRegular(!last.shape.isRegular());
+    updateQuickShapePreview();
+    if (!m_quickShapeRenderer) {
+        prepareQuickShapePreview();
+    }
+}
+
+void KisToolFreehand::finishQuickShapeSwitch(quint64 generation, bool settled)
+{
+    if (generation != m_quickShapeGeneration || !m_quickShapeActive || !m_quickShapeReplacedCommand) return;
+    if (!m_quickShapeSwitching) {
+        // The history changed before the other form was ready.
+        resetQuickShapeTracking();
+        return;
+    }
+    // The canvas shows the undone area before the new stroke starts to take
+    // the preview away area by area.
+    const bool idle = image()->isIdle();
+    if (!idle || !settled) {
+        QTimer::singleShot(idle ? 34 : 16, this, [this, generation, idle] {
+            finishQuickShapeSwitch(generation, idle);
+        });
+        return;
+    }
+    commitQuickShape();
+}
+
 void KisToolFreehand::resetQuickShapeTracking()
 {
+    if (m_quickShapeSwitching) {
+        if (m_quickShapeSourceStrokeShown) {
+            // The document still has the first form; keep it.
+            m_quickShapeSourceStrokeShown = false;
+        } else {
+            // The first form is undone, so the other one has to follow.
+            commitQuickShape();
+            dropQuickShapeSwitch();
+        }
+    }
+    m_quickShapeSwitching = false;
+    m_quickShapeReplacedCommand = nullptr;
     leaveQuickShape();
     m_quickShapeHoldTimer.stop();
     ++m_quickShapeGeneration;

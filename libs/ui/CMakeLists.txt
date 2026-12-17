@@ -1892,6 +1892,7 @@ set(kritaui_LIB_SRCS
     canvas/kis_canvas_widget_base.cpp
     canvas/KisAndroidPrediction.cpp
     canvas/KisQuickShapeTouchSource.cpp
+    tool/KisQuickShapeSwitchButton.cpp
     canvas/kis_canvas2.cpp
     canvas/KisCanvasOverlay.cpp
     canvas/KisCanvasFramePacer.cpp

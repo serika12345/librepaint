@@ -608,6 +608,12 @@ const KisQuickShape &KisQuickShapeTracker::shape() const
     return m_shape;
 }
 
+void KisQuickShapeTracker::restore(const KisQuickShape &shape)
+{
+    reset();
+    m_shape = shape;
+}
+
 bool KisQuickShapeTracker::setRegular(bool regular)
 {
     if (!m_shape.isValid() || m_shape.isRegular() == regular) {

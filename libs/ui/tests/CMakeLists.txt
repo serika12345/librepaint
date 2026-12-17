@@ -188,6 +188,12 @@ target_link_libraries(KisStrokePredictionRenderContractTest
     )
 
 kis_add_test(
+    KisQuickShapeSwitchButtonTest.cpp
+    TEST_NAME KisQuickShapeSwitchButtonTest
+    LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
+    )
+
+kis_add_test(
     KisCanvasOverlayTest.cpp
     TEST_NAME KisCanvasOverlayTest
     LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test

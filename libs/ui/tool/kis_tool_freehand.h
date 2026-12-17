@@ -26,6 +26,7 @@
 #include <QImage>
 
 #include "kis_types.h"
+#include "kis_quick_shape.h"
 #include "kis_tool_paint.h"
 #include "kis_smoothing_options.h"
 #include "kis_signal_compressor_with_param.h"
@@ -47,6 +48,9 @@ class KisToolFreehandHelper;
 class QTimer;
 class KisQuickShapeTracker;
 class KisQuickShapePreview;
+class KisQuickShapeSwitchButton;
+class KUndo2Command;
+class KUndo2Stack;
 
 
 class KRITAUI_EXPORT KisToolFreehand : public KisToolPaint
@@ -167,6 +171,14 @@ private:
     QTransform quickShapeDabPlacement(const QPainterPath &path);
     void finishQuickShapeBrushRender();
     void dropQuickShapeSourceStroke();
+    KUndo2Stack *quickShapeUndoStack() const;
+    const KUndo2Command *lastUndoCommand() const;
+    /// Shows the button for the other form once the document has the shape.
+    void offerQuickShapeSwitch(quint64 generation);
+    void dropQuickShapeSwitch();
+    /// Draws the other form of the last shape and replaces the shape with it.
+    void switchQuickShape();
+    void finishQuickShapeSwitch(quint64 generation, bool settled);
     qreal canvasZoom() const;
 
 private Q_SLOTS:
@@ -250,6 +262,23 @@ private:
     /// Scale of the brush pixels on the screen, for the latency log.
     qreal m_quickShapeShownScale {1.0};
     bool m_quickShapeSourceStrokeShown {false};
+
+    /// The last shape in the document, kept where a button switches its form.
+    struct QuickShapeSwitch {
+        KisQuickShape shape;
+        KisPaintInformation information;
+        KisResourcesSnapshotSP resources;
+        KisStrokePathRendererSP renderer;
+        int randomSeed {0};
+        const KUndo2Command *before {nullptr};
+        const KUndo2Command *command {nullptr};
+    };
+    std::optional<QuickShapeSwitch> m_quickShapeSwitch;
+    std::unique_ptr<KisQuickShapeSwitchButton> m_quickShapeSwitchButton;
+    QMetaObject::Connection m_quickShapeUndoConnection;
+    /// The other form replaces the shape of this command.
+    bool m_quickShapeSwitching {false};
+    const KUndo2Command *m_quickShapeReplacedCommand {nullptr};
 };
 
 
