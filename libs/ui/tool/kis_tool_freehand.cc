@@ -53,6 +53,7 @@
 // Krita/ui
 #include "KisPerStrokeRandomSource.h"
 #include "canvas/kis_abstract_perspective_grid.h"
+#include <QKeyEvent>
 #include <QLineF>
 #include <QTimer>
 
@@ -72,7 +73,7 @@
 #include <KisWindowsPointerTimes.h>
 #endif
 #include "canvas/kis_display_color_converter.h"
-#include "canvas/KisAndroidTouchOverlay.h"
+#include "canvas/KisQuickShapeTouchSource.h"
 #include "KisQuickShapePreview.h"
 #include "kis_cursor.h"
 #include <application/ui/workspace/KisViewManager.h>
@@ -347,7 +348,7 @@ void KisToolFreehand::continuePrimaryAction(KoPointerEvent *event)
         /**
          * The recognized shape has replaced the freehand stroke. The pointer
          * stays pressed so that the user can move the line endpoint or resize
-         * and rotate the ellipse, request a circle with a second touch point, and release to
+         * and rotate the ellipse, hold a finger or Shift for a circle, and release to
          * commit the shape.
          */
         if (m_quickShapeTracker->adjustTo(convertToPixelCoord(event))) {
@@ -847,18 +848,48 @@ bool KisToolFreehand::touchDuringStroke(const KisTouchContact &contact)
         return false;
     }
 
-    KisLatencyProbe::mark("quick_shape_contact", contact.majorAxis, qreal(contact.id), contact.phase);
-    if (m_quickShapeTracker->setCircle(m_quickShapeFinger.feed(contact))) {
-        KisLatencyProbe::mark("quick_shape_circle", 0, 0, m_quickShapeTracker->shape().isSnappedToCircle() ? 1 : 0);
-        updateQuickShapePreview();
+    if (!m_quickShapeTouchSourceActive) {
+        quickShapeContact(contact);
     }
     return true;
+}
+
+void KisToolFreehand::quickShapeContact(const KisTouchContact &contact)
+{
+    KisLatencyProbe::mark("quick_shape_contact", contact.majorAxis, qreal(contact.id), contact.phase);
+    m_quickShapeFingerHeld = m_quickShapeFinger.feed(contact);
+    updateQuickShapeCircle();
+}
+
+void KisToolFreehand::updateQuickShapeCircle()
+{
+    const bool circle = m_quickShapeFingerHeld || m_quickShapeShiftHeld;
+    if (m_quickShapeTracker->setCircle(circle)) {
+        KisLatencyProbe::mark("quick_shape_circle", 0, 0, circle ? 1 : 0);
+        updateQuickShapePreview();
+    }
+}
+
+bool KisToolFreehand::eventFilter(QObject *watched, QEvent *event)
+{
+    // Installed on the application while an ellipse is edited, because the
+    // keyboard focus may be in a docker while the pointer is on the canvas.
+    if (m_quickShapeActive
+        && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        const auto *keyEvent = static_cast<QKeyEvent *>(event);
+        if (keyEvent->key() == Qt::Key_Shift && !keyEvent->isAutoRepeat()) {
+            m_quickShapeShiftHeld = event->type() == QEvent::KeyPress;
+            updateQuickShapeCircle();
+        }
+    }
+    return KisToolPaint::eventFilter(watched, event);
 }
 
 void KisToolFreehand::leaveQuickShape()
 {
     if (m_quickShapeActive) {
-        KisAndroidTouchOverlay::hide();
+        qApp->removeEventFilter(this);
+        KisQuickShapeTouchSource::stop();
     }
     m_quickShapeActive = false;
 }
@@ -889,10 +920,16 @@ void KisToolFreehand::slotQuickShapeHoldTimeout()
     prepareQuickShapePreview();
 
     if (m_quickShapeTracker->shape().type() == KisQuickShape::Ellipse) {
-        m_quickShapeFinger.reset();
-        KisAndroidTouchOverlay::show(this, [this](const KisTouchContact &contact) {
-            touchDuringStroke(contact);
-        });
+        m_quickShapeFinger.reset(KisQuickShapeTouchSource::maxFingerSize());
+        m_quickShapeFingerHeld = false;
+        m_quickShapeTouchSourceActive =
+            KisQuickShapeTouchSource::start(this, [this](const KisTouchContact &contact) {
+                quickShapeContact(contact);
+            });
+
+        m_quickShapeShiftHeld = QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier);
+        qApp->installEventFilter(this);
+        updateQuickShapeCircle();
     }
 }
 

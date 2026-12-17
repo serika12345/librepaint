@@ -59,6 +59,8 @@ public:
 
     bool touchDuringStroke(const KisTouchContact &contact) override;
 
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 public Q_SLOTS:
     void activate(const QSet<KoShape*> &shapes) override;
     void deactivate() override;
@@ -147,6 +149,9 @@ private:
     void abortQuickShape();
     /// Ends the editing state and stops receiving fingers for it.
     void leaveQuickShape();
+    void quickShapeContact(const KisTouchContact &contact);
+    /// The ellipse is a circle while a finger or the Shift key is held.
+    void updateQuickShapeCircle();
     void commitQuickShape();
     void resetQuickShapeTracking();
     void prepareQuickShapePreview();
@@ -196,6 +201,9 @@ private:
     std::unique_ptr<KisQuickShapeTracker> m_quickShapeTracker;
     std::unique_ptr<KisQuickShapePreview> m_quickShapePreview;
     KisFingerHoldDetector m_quickShapeFinger;
+    bool m_quickShapeFingerHeld {false};
+    bool m_quickShapeShiftHeld {false};
+    bool m_quickShapeTouchSourceActive {false};
     KisPaintInformation m_quickShapePaintInformation;
     KisResourcesSnapshotSP m_quickShapeResources;
     QFutureWatcher<std::tuple<QImage, QLineF, qreal>> m_quickShapeSampleWatcher;

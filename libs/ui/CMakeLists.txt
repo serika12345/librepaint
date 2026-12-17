@@ -1891,7 +1891,7 @@ set(kritaui_LIB_SRCS
 
     canvas/kis_canvas_widget_base.cpp
     canvas/KisAndroidPrediction.cpp
-    canvas/KisAndroidTouchOverlay.cpp
+    canvas/KisQuickShapeTouchSource.cpp
     canvas/kis_canvas2.cpp
     canvas/KisCanvasOverlay.cpp
     canvas/KisCanvasFramePacer.cpp
@@ -2444,6 +2444,7 @@ if(APPLE)
     find_library(QUARTZCORE_LIBRARY QuartzCore)
     target_link_libraries(kritaapplicationui PRIVATE ${QUARTZCORE_LIBRARY})
     if(IOS)
+        target_sources(kritaapplicationui PRIVATE canvas/KisQuickShapeTouchSource.mm)
         find_library(UIKIT_LIBRARY UIKit)
         target_link_libraries(kritaapplicationui PRIVATE ${UIKIT_LIBRARY})
     endif()

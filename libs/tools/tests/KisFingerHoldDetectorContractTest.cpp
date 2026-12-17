@@ -61,6 +61,14 @@ private Q_SLOTS:
         QVERIFY(detector.feed(contact(Contact::Press, 1, 0.0)));
     }
 
+    void resetSetsTheFingerSize()
+    {
+        KisFingerHoldDetector detector;
+        detector.reset(40.0);
+        QVERIFY(!detector.feed(contact(Contact::Press, 1, 41.0)));
+        QVERIFY(detector.feed(contact(Contact::Press, 2, 40.0)));
+    }
+
     void resetForgetsTheFinger()
     {
         KisFingerHoldDetector detector;

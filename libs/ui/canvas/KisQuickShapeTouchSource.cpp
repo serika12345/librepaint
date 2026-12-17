@@ -3,13 +3,11 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include "canvas/KisAndroidTouchOverlay.h"
-
-#include <QtGlobal>
-
-#ifdef Q_OS_ANDROID
+#include "canvas/KisQuickShapeTouchSource.h"
 
 #include <KisFingerHoldDetector.h>
+
+#ifdef Q_OS_ANDROID
 
 #include <QCoreApplication>
 #include <QJniObject>
@@ -55,9 +53,11 @@ Java_org_krita_android_JNIWrappers_quickShapeContact(JNIEnv *env,
 
 #endif // Q_OS_ANDROID
 
-namespace KisAndroidTouchOverlay
+// KisQuickShapeTouchSource.mm implements the functions for iOS.
+#ifndef Q_OS_IOS
+namespace KisQuickShapeTouchSource
 {
-void show(QObject *receiver, std::function<void(const KisTouchContact &)> handler)
+bool start(QObject *receiver, std::function<void(const KisTouchContact &)> handler)
 {
 #ifdef Q_OS_ANDROID
     g_receiver = receiver;
@@ -65,13 +65,15 @@ void show(QObject *receiver, std::function<void(const KisTouchContact &)> handle
     ++g_serial;
     QJniObject::callStaticMethod<void>("org/krita/android/MainActivity",
                                        "showQuickShapeTouchOverlay", "(I)V", jint(g_serial));
+    return true;
 #else
     Q_UNUSED(receiver);
     Q_UNUSED(handler);
+    return false;
 #endif
 }
 
-void hide()
+void stop()
 {
 #ifdef Q_OS_ANDROID
     ++g_serial;
@@ -81,4 +83,10 @@ void hide()
                                        "hideQuickShapeTouchOverlay", "()V");
 #endif
 }
+
+qreal maxFingerSize()
+{
+    return KisFingerHoldDetector::MaxFingerSize;
 }
+}
+#endif // Q_OS_IOS

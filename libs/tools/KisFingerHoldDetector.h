@@ -45,13 +45,15 @@ public:
     /// at 9 and palms at 10 or more device-independent pixels.
     static constexpr qreal MaxFingerSize = 9.5;
 
-    void reset();
+    /// Forgets the finger and accepts contacts up to \p maxFingerSize.
+    void reset(qreal maxFingerSize = MaxFingerSize);
 
     /** Returns true while a finger is held, with \p contact applied. */
     bool feed(const KisTouchContact &contact);
 
 private:
     std::optional<int> m_finger;
+    qreal m_maxFingerSize {MaxFingerSize};
 };
 
 #endif // KISFINGERHOLDDETECTOR_H
