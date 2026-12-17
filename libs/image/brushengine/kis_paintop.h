@@ -11,6 +11,7 @@
 #ifndef KIS_PAINTOP_H_
 #define KIS_PAINTOP_H_
 
+#include <QTransform>
 #include <QList>
 #include <QVector>
 
@@ -40,6 +41,7 @@ struct KisRenderedDab;
 class KRITAIMAGE_EXPORT KisPaintOp : public KisShared
 {
     struct Private;
+    struct PlacedDabs;
 public:
 
     KisPaintOp(KisPainter * painter);
@@ -95,6 +97,17 @@ public:
                                   const KisPaintInformation &pi2,
                                   KisDistanceInformation *currentDistance
                                   );
+
+    /**
+     * Places the dabs of the following lines and curves by an even scaling, a
+     * rotation and a move. The line itself decides about the number of dabs,
+     * their order and their random values; the dabs keep the size of the brush.
+     * The same line thus gets the same grain at every place and scale. Every
+     * dab gets random values of its own, because the threads that render the
+     * dabs would take the values of a common source in a changing order.
+     */
+    void setDabPlacement(const QTransform &placement);
+    const QTransform &dabPlacement() const;
 
     /**
     * Whether this paintop can paint. Can be false in case that some setting isn't read correctly.

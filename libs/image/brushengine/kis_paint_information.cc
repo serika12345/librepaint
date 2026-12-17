@@ -80,6 +80,7 @@ struct KisPaintInformation::Private {
         isHoveringMode = rhs.isHoveringMode;
         randomSource = rhs.randomSource;
         perStrokeRandomSource = rhs.perStrokeRandomSource;
+        dabPlacement = rhs.dabPlacement;
         sanityIsRegistered = false; // HINT: we do not copy registration mark!
         directionHistoryInfo = rhs.directionHistoryInfo;
         canvasRotation = rhs.canvasRotation;
@@ -108,6 +109,7 @@ struct KisPaintInformation::Private {
     bool isHoveringMode;
     KisRandomSourceSP randomSource;
     KisPerStrokeRandomSourceSP perStrokeRandomSource;
+    QTransform dabPlacement;
     qreal canvasRotation {0};
     bool canvasMirroredH {false};
     bool canvasMirroredV {false};
@@ -525,6 +527,16 @@ qreal KisPaintInformation::totalStrokeLength() const
     }
 
     return d->directionHistoryInfo->totalStrokeLength;
+}
+
+void KisPaintInformation::setDabPlacement(const QTransform &placement)
+{
+    d->dabPlacement = placement;
+}
+
+const QTransform &KisPaintInformation::dabPlacement() const
+{
+    return d->dabPlacement;
 }
 
 KisRandomSourceSP KisPaintInformation::randomSource() const

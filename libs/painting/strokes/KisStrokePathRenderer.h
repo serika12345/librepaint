@@ -53,10 +53,17 @@ public:
      */
     static bool canRender(const KisResourcesSnapshot &resources);
 
-    KisRenderedStrokePath render(const QPainterPath &path, int levelOfDetail = 0);
+    /**
+     * The placement moves, turns and evenly scales the dabs of the path. It
+     * keeps their number and their random values, so that the grain stays at
+     * the same place of the outline. The dabs keep the size of the brush.
+     */
+    KisRenderedStrokePath render(const QPainterPath &path, int levelOfDetail = 0,
+                                 const QTransform &placement = QTransform());
 
 private:
-    KisRenderedStrokePath paint(const QPainterPath &path, int levelOfDetail);
+    KisRenderedStrokePath paint(const QPainterPath &path, int levelOfDetail,
+                                const QTransform &placement);
 
 private:
     std::mutex m_mutex;
@@ -65,6 +72,7 @@ private:
     const int m_randomSeed;
     QPainterPath m_path;
     int m_levelOfDetail {-1};
+    QTransform m_placement;
     KisRenderedStrokePath m_result;
 };
 

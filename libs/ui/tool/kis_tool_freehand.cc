@@ -923,6 +923,7 @@ void KisToolFreehand::slotQuickShapeHoldTimeout()
     m_quickShapeResources = m_helper->currentResourcesSnapshot();
     m_quickShapeRandomSeed = int(QRandomGenerator::global()->generate());
     m_quickShapeBrushPath = QPainterPath();
+    m_quickShapeDabPath = QPainterPath();
     m_quickShapeRedraw = KisConfig(true).quickShapeBrushRedraw();
 
     m_quickShapeSourceStrokeShown = true;
@@ -1058,6 +1059,20 @@ void KisToolFreehand::finishQuickShapePreviewPreparation()
                                                                std::get<2>(sample)));
 }
 
+QTransform KisToolFreehand::quickShapeDabPlacement(const QPainterPath &path)
+{
+    // The distance between the dabs grows and shrinks with the outline. Beyond
+    // this scale the stroke would look too light or too dark.
+    const qreal maxScale = 1.5;
+    const auto placement = KisQuickShape::similarity(m_quickShapeDabPath, path);
+    if (placement) {
+        const qreal scale = std::hypot(placement->m11(), placement->m12());
+        if (scale < maxScale && scale > 1 / maxScale) return *placement;
+    }
+    m_quickShapeDabPath = path;
+    return QTransform();
+}
+
 void KisToolFreehand::startQuickShapeBrushRender()
 {
     // One render at a time; a shape that changes meanwhile is drawn next.
@@ -1077,12 +1092,14 @@ void KisToolFreehand::startQuickShapeBrushRender()
     QuickShapeBrushFrame frame;
     frame.path = m_quickShapePreview->path();
     frame.shapeTimeNs = m_quickShapeShapeTimeNs;
+    const QTransform placement = quickShapeDabPlacement(frame.path);
+    const QPainterPath dabPath = m_quickShapeDabPath;
     frame.generation = m_quickShapeGeneration;
     const KisStrokePathRendererSP renderer = m_quickShapeRenderer;
     const auto displayConfig = canvas2->displayColorConverter()->multiSurfaceDisplayConfig();
     m_quickShapeBrushWatcher.setFuture(QtConcurrent::run([=] () mutable {
         const qint64 startNs = quickShapeNowNs();
-        const KisRenderedStrokePath rendered = renderer->render(frame.path);
+        const KisRenderedStrokePath rendered = renderer->render(dabPath, 0, placement);
         const qint64 renderedNs = quickShapeNowNs();
 
         // The parts outside the view are kept: an edit may bring them in.
@@ -1193,11 +1210,16 @@ void KisToolFreehand::commitQuickShape()
                         });
             const auto shown = m_quickShapeRedraw
                 ? std::nullopt : KisQuickShape::similarity(m_quickShapeBrushPath, path);
-            const QPainterPath drawn = shown ? m_quickShapeBrushPath : path;
             const QTransform transform = shown.value_or(QTransform());
-            stroke.paintRenderedPath([renderer, released, drawn, transform] (int levelOfDetail) {
+            QPainterPath drawn = m_quickShapeBrushPath;
+            QTransform placement;
+            if (!shown) {
+                placement = quickShapeDabPlacement(path);
+                drawn = m_quickShapeDabPath;
+            }
+            stroke.paintRenderedPath([renderer, released, drawn, placement, transform] (int levelOfDetail) {
                 const KisRenderedStrokePath rendered =
-                    renderer->render(drawn, levelOfDetail).transformed(transform, levelOfDetail);
+                    renderer->render(drawn, levelOfDetail, placement).transformed(transform, levelOfDetail);
                 *released = true;
                 return rendered;
             });

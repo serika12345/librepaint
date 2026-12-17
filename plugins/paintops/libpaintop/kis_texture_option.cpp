@@ -290,6 +290,47 @@ void KisTextureOption::applyGradient(KisFixedPaintDeviceSP dab, const QPoint& of
     }
 }
 
+namespace {
+
+/// Takes the pixels of a repeating pattern at transformed places.
+QByteArray placedPattern(const QByteArray &pattern, const QSize &patternSize, const QSize &size, const QTransform &transform)
+{
+    QByteArray result(qsizetype(size.width()) * size.height(), Qt::Uninitialized);
+    const auto *source = reinterpret_cast<const quint8 *>(pattern.constData());
+    auto *target = reinterpret_cast<quint8 *>(result.data());
+    const int width = patternSize.width();
+    const int height = patternSize.height();
+    const auto wrap = [](int value, int bound) {
+        const int remainder = value % bound;
+        return remainder < 0 ? remainder + bound : remainder;
+    };
+    // 16 bits behind the point, 8 of them weigh the neighbours.
+    const qint64 stepX = qRound64(transform.m11() * 65536);
+    const qint64 stepY = qRound64(transform.m12() * 65536);
+
+    for (int row = 0; row < size.height(); ++row) {
+        const QPointF start = transform.map(QPointF(0.5, row + 0.5)) - QPointF(0.5, 0.5);
+        qint64 fx = qRound64(start.x() * 65536);
+        qint64 fy = qRound64(start.y() * 65536);
+        for (int column = 0; column < size.width(); ++column, fx += stepX, fy += stepY) {
+            const int x0 = wrap(int(fx >> 16), width);
+            const int y0 = wrap(int(fy >> 16), height);
+            const int x1 = x0 + 1 == width ? 0 : x0 + 1;
+            const int y1 = y0 + 1 == height ? 0 : y0 + 1;
+            const int wx = int(fx >> 8) & 255;
+            const int wy = int(fy >> 8) & 255;
+            const quint8 *upper = source + qsizetype(y0) * width;
+            const quint8 *lower = source + qsizetype(y1) * width;
+            const int top = upper[x0] * (256 - wx) + upper[x1] * wx;
+            const int bottom = lower[x0] * (256 - wx) + lower[x1] * wx;
+            *target++ = quint8((top * (256 - wy) + bottom * wy + 32768) >> 16);
+        }
+    }
+    return result;
+}
+
+}
+
 void KisTextureOption::apply(KisFixedPaintDeviceSP dab, const QPoint &offset, const KisPaintInformation & info)
 {
     if (!m_enabled) return;
@@ -308,10 +349,21 @@ void KisTextureOption::apply(KisFixedPaintDeviceSP dab, const QPoint &offset, co
     if (mask.isEmpty()) return;
 
     const QRect rect = dab->bounds();
-    const QRect maskBounds = m_maskInfo->maskBounds();
+    QRect maskBounds = m_maskInfo->maskBounds();
 
-    const int x = offset.x() % maskBounds.width() - effectiveOffsetX(info);
-    const int y = offset.y() % maskBounds.height() - effectiveOffsetY(info);
+    int x = offset.x() % maskBounds.width() - effectiveOffsetX(info);
+    int y = offset.y() % maskBounds.height() - effectiveOffsetY(info);
+
+    QByteArray placedMask;
+    if (!info.dabPlacement().isIdentity()) {
+        placedMask = placedPattern(mask, maskBounds.size(), rect.size(),
+                                   QTransform::fromTranslate(offset.x(), offset.y())
+                                   * info.dabPlacement().inverted()
+                                   * QTransform::fromTranslate(-effectiveOffsetX(info), -effectiveOffsetY(info)));
+        maskBounds = QRect(QPoint(), rect.size());
+        x = 0;
+        y = 0;
+    }
 
     // Compute final strength
     qreal strength = m_strengthOption.apply(info);
@@ -365,7 +417,7 @@ void KisTextureOption::apply(KisFixedPaintDeviceSP dab, const QPoint &offset, co
         return remainder < 0 ? remainder + size : remainder;
     };
 
-    const quint8 *maskData = reinterpret_cast<const quint8*>(mask.constData());
+    const quint8 *maskData = reinterpret_cast<const quint8*>((placedMask.isEmpty() ? mask : placedMask).constData());
     const int pixelSize = dab->pixelSize();
     const int dabRowStride = rect.width() * pixelSize;
 

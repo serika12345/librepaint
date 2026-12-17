@@ -7,6 +7,7 @@
 #ifndef _KIS_PAINT_INFORMATION_
 #define _KIS_PAINT_INFORMATION_
 
+#include <QTransform>
 #include <kis_debug.h>
 #include <QTime>
 
@@ -223,6 +224,12 @@ public:
     // the stroke should initialize per stroke random source of all the used
     // paint info objects, otherwise it shows a warning
     void setPerStrokeRandomSource(KisPerStrokeRandomSourceSP value);
+
+    /// Places the dab of a movable outline. The position and the angles of
+    /// this object belong to the outline before its placement. The dab and the
+    /// patterns of the brush follow the placement.
+    void setDabPlacement(const QTransform &placement);
+    const QTransform &dabPlacement() const;
 
     // set level of detail which info object has been generated for
     void setLevelOfDetail(int levelOfDetail);

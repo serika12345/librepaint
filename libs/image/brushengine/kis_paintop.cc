@@ -34,6 +34,8 @@
 #define BEZIER_FLATNESS_THRESHOLD 0.5
 #include <kis_distance_information.h>
 
+#include <QHashFunctions>
+#include <kis_random_source.h>
 #include <qnumeric.h>
 
 struct Q_DECL_HIDDEN KisPaintOp::Private {
@@ -47,6 +49,46 @@ struct Q_DECL_HIDDEN KisPaintOp::Private {
 
     bool fanCornersEnabled {false};
     qreal fanCornersStep {1.0};
+
+    bool placesDabs {false};
+    QTransform placement;
+    quint32 placedSeed {0};
+    int placedCount {0};
+};
+
+/**
+ * Paints the dabs of a line at their place. The sensors still see the line
+ * itself, and the dab is moved and turned when its pixels are laid out.
+ */
+struct Q_DECL_HIDDEN KisPaintOp::PlacedDabs {
+    KisPaintOp &op;
+    Private &d;
+
+    KisSpacingInformation paintAt(const KisPaintInformation &info)
+    {
+        KisPaintInformation placed(info);
+        placed.setDabPlacement(d.placement);
+        if (d.placedCount == 0) {
+            d.placedSeed = quint32(info.randomSource()->generate());
+        }
+        placed.setRandomSource(new KisRandomSource(int(qHashMulti(0, d.placedSeed, d.placedCount++))));
+        return op.paintAt(placed);
+    }
+
+    KisTimingInformation updateTimingImpl(const KisPaintInformation &info) const
+    {
+        return op.updateTimingImpl(info);
+    }
+
+    void updateSpacing(const KisPaintInformation &info, KisDistanceInformation &distance) const
+    {
+        op.updateSpacing(info, distance);
+    }
+
+    void updateTiming(const KisPaintInformation &info, KisDistanceInformation &distance) const
+    {
+        op.updateTiming(info, distance);
+    }
 };
 
 
@@ -149,9 +191,28 @@ void KisPaintOp::paintLine(const KisPaintInformation &pi1,
                            const KisPaintInformation &pi2,
                            KisDistanceInformation *currentDistance)
 {
+    if (d->placesDabs) {
+        PlacedDabs placedDabs {*this, *d};
+        KisPaintOpUtils::paintLine(placedDabs, pi1, pi2, currentDistance,
+                                   d->fanCornersEnabled,
+                                   d->fanCornersStep);
+        return;
+    }
     KisPaintOpUtils::paintLine(*this, pi1, pi2, currentDistance,
                                d->fanCornersEnabled,
                                d->fanCornersStep);
+}
+
+void KisPaintOp::setDabPlacement(const QTransform &placement)
+{
+    d->placesDabs = true;
+    d->placement = placement;
+    d->placedCount = 0;
+}
+
+const QTransform &KisPaintOp::dabPlacement() const
+{
+    return d->placement;
 }
 
 void KisPaintOp::paintAt(const KisPaintInformation& info, KisDistanceInformation *currentDistance)

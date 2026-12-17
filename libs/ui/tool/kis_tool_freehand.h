@@ -164,6 +164,7 @@ private:
     void retireQuickShapePreview(quint64 generation);
     void updateQuickShapePreview();
     void startQuickShapeBrushRender();
+    QTransform quickShapeDabPlacement(const QPainterPath &path);
     void finishQuickShapeBrushRender();
     void dropQuickShapeSourceStroke();
     qreal canvasZoom() const;
@@ -243,6 +244,9 @@ private:
     /// the width and the grain return to the brush settings, see
     /// KisConfig::quickShapeBrushRedraw().
     bool m_quickShapeRedraw {false};
+    /// Outline that decides about the dabs while redrawing. The dabs move with
+    /// the edited outline, so that the grain does not jump at every drawing.
+    QPainterPath m_quickShapeDabPath;
     /// Scale of the brush pixels on the screen, for the latency log.
     qreal m_quickShapeShownScale {1.0};
     bool m_quickShapeSourceStrokeShown {false};

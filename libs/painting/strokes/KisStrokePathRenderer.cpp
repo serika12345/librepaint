@@ -15,6 +15,7 @@
 #include <KoColorSpace.h>
 #include <KoCompositeOpIds.h>
 #include <KoMixColorsOp.h>
+#include <brushengine/kis_paintop.h>
 #include <brushengine/kis_paintop_preset.h>
 #include <brushengine/kis_paintop_settings.h>
 #include <brushengine/kis_stroke_random_source.h>
@@ -102,6 +103,12 @@ private:
     bool m_exclusiveRunning {false};
 };
 
+QTransform scaledToLevel(const QTransform &transform, int levelOfDetail)
+{
+    const qreal scale = KisLodTransform::lodToScale(levelOfDetail);
+    return QTransform::fromScale(1 / scale, 1 / scale) * transform * QTransform::fromScale(scale, scale);
+}
+
 class ScaledBounds : public KisDefaultBounds
 {
 public:
@@ -118,9 +125,7 @@ KisRenderedStrokePath KisRenderedStrokePath::transformed(const QTransform &trans
 {
     if (transform.isIdentity() || !device) return *this;
 
-    const qreal lodScale = KisLodTransform::lodToScale(levelOfDetail);
-    const QTransform forward = QTransform::fromScale(1 / lodScale, 1 / lodScale)
-        * transform * QTransform::fromScale(lodScale, lodScale);
+    const QTransform forward = scaledToLevel(transform, levelOfDetail);
     const QTransform backward = forward.inverted();
 
     QVector<QRect> areas;
@@ -207,18 +212,21 @@ bool KisStrokePathRenderer::canRender(const KisResourcesSnapshot &resources)
         && resources.compositeOpId() == COMPOSITE_OVER;
 }
 
-KisRenderedStrokePath KisStrokePathRenderer::render(const QPainterPath &path, int levelOfDetail)
+KisRenderedStrokePath KisStrokePathRenderer::render(const QPainterPath &path, int levelOfDetail,
+                                                    const QTransform &placement)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_levelOfDetail != levelOfDetail || m_path != path) {
-        m_result = paint(path, levelOfDetail);
+    if (m_levelOfDetail != levelOfDetail || m_path != path || m_placement != placement) {
+        m_result = paint(path, levelOfDetail, placement);
+        m_placement = placement;
         m_path = path;
         m_levelOfDetail = levelOfDetail;
     }
     return m_result;
 }
 
-KisRenderedStrokePath KisStrokePathRenderer::paint(const QPainterPath &path, int levelOfDetail)
+KisRenderedStrokePath KisStrokePathRenderer::paint(const QPainterPath &path, int levelOfDetail,
+                                                   const QTransform &placement)
 {
     KisPaintDeviceSP device =
         new KisPaintDevice(m_resources.currentNode()->paintDevice()->colorSpace());
@@ -253,6 +261,11 @@ KisRenderedStrokePath KisStrokePathRenderer::paint(const QPainterPath &path, int
             maskInfo.painter->begin(masking->maskDevice());
             maskInfo.painter->setRunnableStrokeJobsInterface(&executor);
             m_resources.setupMaskingBrushPainter(maskInfo.painter);
+        }
+        const QTransform dabPlacement = scaledToLevel(placement, levelOfDetail);
+        strokeInfo.painter->paintOp()->setDabPlacement(dabPlacement);
+        if (masking) {
+            maskInfo.painter->paintOp()->setDabPlacement(dabPlacement);
         }
         KisMaskedFreehandStrokePainter painter(&strokeInfo, masking ? &maskInfo : nullptr);
 

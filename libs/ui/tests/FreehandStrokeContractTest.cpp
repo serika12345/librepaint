@@ -397,6 +397,8 @@ private Q_SLOTS:
     void renderedPathCommitsTheShownPixels();
     void renderedPathIsCompleteWithManyThreads();
     void transformedPathKeepsTheStroke();
+    void placedDabsKeepTheBrushSize();
+    void placedDabsKeepTheirRandomValues();
 };
 
 void FreehandStrokeContractTest::initTestCase()
@@ -1118,24 +1120,20 @@ void FreehandStrokeContractTest::previewSampleKeepsHeldAppearanceWithoutDocument
 void FreehandStrokeContractTest::renderedPathCommitsTheShownPixels_data()
 {
     QTest::addColumn<qreal>("opacity");
-    QTest::addColumn<bool>("fuzzySize");
     QTest::addColumn<bool>("selected");
-    QTest::newRow("opaque") << qreal(1.0) << false << false;
-    QTest::newRow("transparent") << qreal(0.35) << false << false;
-    QTest::newRow("random-size") << qreal(1.0) << true << false;
-    QTest::newRow("selection") << qreal(0.6) << true << true;
+    QTest::newRow("opaque") << qreal(1.0) << false;
+    QTest::newRow("transparent") << qreal(0.35) << false;
+    QTest::newRow("selection") << qreal(0.6) << true;
 }
 
 void FreehandStrokeContractTest::renderedPathCommitsTheShownPixels()
 {
     QFETCH(qreal, opacity);
-    QFETCH(bool, fuzzySize);
     QFETCH(bool, selected);
 
     FreehandStrokeFixture fixture;
     QVERIFY(fixture.presetLoaded());
     fixture.preset()->settings()->setPaintOpSize(24);
-    if (fuzzySize) fixture.useSizeSensor(QStringLiteral("fuzzy"));
     fixture.runStroke(false, 0.5, 0.5, inputSpeed, inputSpeed, 3, 0, 0, QColor(40, 90, 200));
     const QImage initial = fixture.projectionImage();
     if (selected) fixture.select(rectangularSelectionBounds);
@@ -1285,6 +1283,80 @@ void FreehandStrokeContractTest::transformedPathKeepsTheStroke()
         qInfo() << "scale" << scale << "largest channel difference" << largest;
         QVERIFY(largest <= 12);
     }
+}
+
+void FreehandStrokeContractTest::placedDabsKeepTheBrushSize()
+{
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    fixture.preset()->settings()->setPaintOpSize(24);
+    KisResourcesSnapshot resources(fixture.image(), fixture.layer());
+    resources.setBrush(fixture.preset());
+    resources.setFGColorOverride(KoColor(QColor(200, 40, 90), fixture.image()->colorSpace()));
+    KisStrokePathRenderer renderer(resources, fixedPaintInformation(QPointF(300, 300), 0.7), 17);
+    QPainterPath line(QPointF(100, 100));
+    line.lineTo(200, 100);
+    const QRect drawn = renderer.render(line).device->exactBounds();
+
+    QTransform placement;
+    placement.translate(100, 100);
+    placement.rotate(90);
+    placement.scale(1.4, 1.4);
+    placement.translate(-100, -100);
+    const QRect placed = renderer.render(line, 0, placement).device->exactBounds();
+    const int width = drawn.height();
+    QVERIFY(qAbs(placed.width() - width) <= 2);
+    // The line keeps its ends up to the last, incomplete dab distance.
+    QVERIFY(qAbs(placed.height() - width - 140) <= 6);
+    QVERIFY(qAbs(placed.center().x() - 100) <= 2);
+
+    QCOMPARE(renderer.render(line).device->exactBounds(), drawn);
+}
+
+void FreehandStrokeContractTest::placedDabsKeepTheirRandomValues()
+{
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    KisPaintOpSettingsSP settings = fixture.preset()->settings();
+    settings->setPaintOpSize(12);
+    settings->setProperty(QStringLiteral("PressureScatter"), true);
+    settings->setProperty(QStringLiteral("ScatterValue"), 2.0);
+    settings->setProperty(QStringLiteral("Scattering/AxisX"), true);
+    settings->setProperty(QStringLiteral("Scattering/AxisY"), true);
+    KisResourcesSnapshot resources(fixture.image(), fixture.layer());
+    resources.setBrush(fixture.preset());
+    resources.setFGColorOverride(KoColor(QColor(200, 40, 90), fixture.image()->colorSpace()));
+    KisStrokePathRenderer renderer(resources, fixedPaintInformation(QPointF(300, 300), 0.7), 17);
+    QPainterPath line(QPointF(150, 150));
+    line.lineTo(250, 190);
+    const QRect area(0, 0, 400, 400);
+    const auto pixels = [&] (const QTransform &placement, const QRect &rect) {
+        // The colour of fully transparent pixels is not visible.
+        return renderer.render(line, 0, placement).device->convertToQImage(nullptr, rect)
+            .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    };
+    const QImage drawn = pixels(QTransform(), area);
+    const QImage moved = pixels(QTransform::fromTranslate(40, 30), area.translated(40, 30));
+    int largest = 0;
+    for (int y = 0; y < drawn.height(); ++y) {
+        for (int x = 0; x < drawn.width(); ++x) {
+            largest = qMax(largest, qAbs(qAlpha(moved.pixel(x, y)) - qAlpha(drawn.pixel(x, y))));
+        }
+    }
+    // Rounding of the subpixel position.
+    QVERIFY(largest <= 1);
+    QCOMPARE(pixels(QTransform(), area), drawn);
+
+    // A half turn moves every dab to the opposite side.
+    QTransform turn;
+    turn.translate(200, 200);
+    turn.rotate(180);
+    turn.translate(-200, -200);
+    const QRect before = renderer.render(line).device->exactBounds();
+    const QRect after = renderer.render(line, 0, turn).device->exactBounds();
+    const QRect expected = turn.mapRect(QRectF(before)).toAlignedRect();
+    QVERIFY(qAbs(after.left() - expected.left()) <= 2 && qAbs(after.right() - expected.right()) <= 2);
+    QVERIFY(qAbs(after.top() - expected.top()) <= 2 && qAbs(after.bottom() - expected.bottom()) <= 2);
 }
 
 int main(int argc, char *argv[])

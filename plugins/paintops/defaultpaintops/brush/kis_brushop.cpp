@@ -430,7 +430,7 @@ void KisBrushOp::paintLine(const KisPaintInformation& pi1, const KisPaintInforma
 
         KisPainter p(m_lineCacheDevice);
         p.setPaintColor(painter()->paintColor());
-        p.drawDDALine(pi1.pos(), pi2.pos());
+        p.drawDDALine(dabPlacement().map(pi1.pos()), dabPlacement().map(pi2.pos()));
 
         QRect rc = m_lineCacheDevice->extent();
         painter()->bitBlt(rc.x(), rc.y(), m_lineCacheDevice, rc.x(), rc.y(), rc.width(), rc.height());
