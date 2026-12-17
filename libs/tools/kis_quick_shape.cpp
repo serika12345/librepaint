@@ -371,13 +371,14 @@ const KisQuickShape &KisQuickShapeTracker::shape() const
     return m_shape;
 }
 
-bool KisQuickShapeTracker::toggleCircle()
+bool KisQuickShapeTracker::setCircle(bool circle)
 {
-    if (!m_shape.isValid() || m_shape.type() != KisQuickShape::Ellipse) {
+    if (!m_shape.isValid() || m_shape.type() != KisQuickShape::Ellipse
+        || m_shape.isSnappedToCircle() == circle) {
         return false;
     }
 
-    m_shape.setSnappedToCircle(!m_shape.isSnappedToCircle());
+    m_shape.setSnappedToCircle(circle);
     return true;
 }
 

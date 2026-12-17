@@ -28,7 +28,7 @@
 #include "KoPointerEvent.h"
 #include <KisStrokePrediction.h>
 #include <KisStrokePredictor.h>
-#include <KisTapDetector.h>
+#include <KisFingerHoldDetector.h>
 
 #include "kritaui_export.h"
 
@@ -195,7 +195,7 @@ private:
     QTimer m_quickShapeHoldTimer;
     std::unique_ptr<KisQuickShapeTracker> m_quickShapeTracker;
     std::unique_ptr<KisQuickShapePreview> m_quickShapePreview;
-    KisTapDetector m_quickShapeTap;
+    KisFingerHoldDetector m_quickShapeFinger;
     KisPaintInformation m_quickShapePaintInformation;
     KisResourcesSnapshotSP m_quickShapeResources;
     QFutureWatcher<std::tuple<QImage, QLineF, qreal>> m_quickShapeSampleWatcher;

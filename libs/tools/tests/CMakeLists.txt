@@ -202,12 +202,12 @@ kis_add_test(
 target_compile_definitions(KisQuickShapeContractTest PRIVATE kritatools_EXPORTS)
 
 kis_add_test(
-    KisTapDetectorContractTest.cpp
+    KisFingerHoldDetectorContractTest.cpp
     LINK_LIBRARIES
         kritatoolsquickshapeobjects
         Qt${QT_MAJOR_VERSION}::Test
 )
-target_compile_definitions(KisTapDetectorContractTest PRIVATE kritatools_EXPORTS)
+target_compile_definitions(KisFingerHoldDetectorContractTest PRIVATE kritatools_EXPORTS)
 
 kis_add_test(
     KisSmoothingOptionsRemainderContractTest.cpp

@@ -848,7 +848,7 @@ bool KisToolFreehand::touchDuringStroke(const KisTouchContact &contact)
     }
 
     KisLatencyProbe::mark("quick_shape_contact", contact.majorAxis, qreal(contact.id), contact.phase);
-    if (m_quickShapeTap.feed(contact) && m_quickShapeTracker->toggleCircle()) {
+    if (m_quickShapeTracker->setCircle(m_quickShapeFinger.feed(contact))) {
         KisLatencyProbe::mark("quick_shape_circle", 0, 0, m_quickShapeTracker->shape().isSnappedToCircle() ? 1 : 0);
         updateQuickShapePreview();
     }
@@ -889,7 +889,7 @@ void KisToolFreehand::slotQuickShapeHoldTimeout()
     prepareQuickShapePreview();
 
     if (m_quickShapeTracker->shape().type() == KisQuickShape::Ellipse) {
-        m_quickShapeTap.reset();
+        m_quickShapeFinger.reset();
         KisAndroidTouchOverlay::show(this, [this](const KisTouchContact &contact) {
             touchDuringStroke(contact);
         });

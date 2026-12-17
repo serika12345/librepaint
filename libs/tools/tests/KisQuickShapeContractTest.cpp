@@ -213,7 +213,7 @@ void KisQuickShapeContractTest::trackerRecognizesHeldGesture()
     QCOMPARE(tracker.shape().type(), KisQuickShape::Line);
     QVERIFY(!tracker.recognize());
 
-    QVERIFY(!tracker.toggleCircle());
+    QVERIFY(!tracker.setCircle(true));
 }
 
 void KisQuickShapeContractTest::trackerMovesLineEndpointWithThePointer()
@@ -325,9 +325,10 @@ void KisQuickShapeContractTest::trackerRotatesAndScalesEllipse()
 
         // A circle round trip retains the edited ellipse orientation and size.
         const qreal rotation = shape.rotation();
-        QVERIFY(tracker.toggleCircle());
+        QVERIFY(tracker.setCircle(true));
+        QVERIFY(!tracker.setCircle(true));
         QCOMPARE(shape.radiusX(), shape.radiusY());
-        QVERIFY(tracker.toggleCircle());
+        QVERIFY(tracker.setCircle(false));
         QCOMPARE(shape.rotation(), rotation);
         QVERIFY(qAbs(shape.radiusY() - original.radiusY() * scale) < 0.001);
 

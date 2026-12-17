@@ -110,7 +110,7 @@ set_target_properties(kritatoolsrectangleinteractionobjects PROPERTIES
 )
 
 add_library(kritatoolsquickshapeobjects OBJECT
-    KisTapDetector.cpp
+    KisFingerHoldDetector.cpp
     kis_quick_shape.cpp
 )
 target_compile_definitions(kritatoolsquickshapeobjects PRIVATE kritatools_EXPORTS)

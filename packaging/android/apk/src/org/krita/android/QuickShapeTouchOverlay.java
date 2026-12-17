@@ -5,7 +5,6 @@
 
 package org.krita.android;
 
-import android.app.Activity;
 import android.graphics.PixelFormat;
 import android.os.IBinder;
 import android.util.Log;
@@ -16,7 +15,7 @@ import android.view.WindowManager;
 /**
  * Transparent window that receives fingers while the stylus edits an ellipse.
  *
- * Android drops the touches of the window that the stylus is using, so a tap
+ * Android drops the touches of the window that the stylus is using, so a finger
  * only reaches the app through another window. Finger contacts go to
  * JNIWrappers.quickShapeContact. All methods run on the Android UI thread.
  */
@@ -33,7 +32,7 @@ final class QuickShapeTouchOverlay extends View {
     // stylus that lands in between on to the canvas.
     private static final long REMOVE_DELAY_MS = 200;
 
-    private final Activity mActivity;
+    private final MainActivity mActivity;
     private final float mDensity;
     private final Runnable mRemove = this::remove;
     private WindowManager.LayoutParams mParams = null;
@@ -41,7 +40,7 @@ final class QuickShapeTouchOverlay extends View {
     private boolean mAdded = false;
     private boolean mForwardingStylus = false;
 
-    QuickShapeTouchOverlay(Activity activity) {
+    QuickShapeTouchOverlay(MainActivity activity) {
         super(activity);
         mActivity = activity;
         mDensity = activity.getResources().getDisplayMetrics().density;
@@ -119,7 +118,7 @@ final class QuickShapeTouchOverlay extends View {
         mActivity.getWindow().getDecorView().getLocationOnScreen(there);
         final MotionEvent copy = MotionEvent.obtain(event);
         copy.offsetLocation(here[0] - there[0], here[1] - there[1]);
-        mActivity.dispatchTouchEvent(copy);
+        mActivity.dispatchForwardedStylus(copy);
         copy.recycle();
         if (mForwardingStylus
                 && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {

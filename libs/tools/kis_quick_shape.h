@@ -113,7 +113,7 @@ public:
      * Switches the recognized ellipse between the fitted radii and a circle.
      * Returns true when a recognized ellipse changed.
      */
-    bool toggleCircle();
+    bool setCircle(bool circle);
 
     /**
      * Applies the pointer position to the recognized shape: a line keeps its

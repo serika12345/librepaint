@@ -9,7 +9,7 @@
 
 #ifdef Q_OS_ANDROID
 
-#include <KisTapDetector.h>
+#include <KisFingerHoldDetector.h>
 
 #include <QCoreApplication>
 #include <QJniObject>

@@ -61,6 +61,7 @@ public class MainActivity extends QtActivity {
     private OsPrediction mOsPrediction = null;
     private QuickShapeTouchOverlay mQuickShapeTouchOverlay = null;
     private boolean mStylusDown = false;
+    private boolean mForwardedStylus = false;
     private int mLoggedPredictionAvailability = -1;
     private static final long predictionHorizonNanos = 16_700_000L;
 
@@ -183,6 +184,16 @@ public class MainActivity extends QtActivity {
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             mStylusDown = false;
             hideOverlay();
+        }
+    }
+
+    /** Handles a stylus event that landed in the quick shape touch overlay. */
+    void dispatchForwardedStylus(MotionEvent event) {
+        mForwardedStylus = true;
+        try {
+            dispatchTouchEvent(event);
+        } finally {
+            mForwardedStylus = false;
         }
     }
 
@@ -347,7 +358,10 @@ public class MainActivity extends QtActivity {
     private void recordPrediction(MotionEvent event) {
         final boolean stylus = event.getPointerCount() > 0
                 && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
-        final boolean supported = stylus && Build.VERSION.SDK_INT >= 34;
+        // The overlay window receives resampled events, whose times make the
+        // metrics code of the OS predictor abort the process. A forwarded
+        // stroke uses the app's own predictor instead.
+        final boolean supported = stylus && Build.VERSION.SDK_INT >= 34 && !mForwardedStylus;
 
         // The OS predictor records metrics for every recorded event, and its
         // metrics code has aborted in libinput on this device (LineageOS

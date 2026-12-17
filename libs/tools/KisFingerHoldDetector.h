@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#ifndef KISTAPDETECTOR_H
-#define KISTAPDETECTOR_H
+#ifndef KISFINGERHOLDDETECTOR_H
+#define KISFINGERHOLDDETECTOR_H
 
 #include <QPointF>
-#include <QVector>
 
 #include <kritatools_export.h>
+
+#include <optional>
 
 /** One change of a finger that touches the canvas while a stroke is running. */
 struct KisTouchContact {
@@ -31,29 +32,26 @@ struct KisTouchContact {
 };
 
 /**
- * Tells a short finger tap from a palm that rests on the screen.
+ * Tells whether a finger is held on the screen, apart from a palm.
  *
- * A tap is a single contact that starts after reset(), stays in place, and
- * lifts soon. A second contact rejects the whole group until every contact has
- * lifted. Contacts whose press was never reported are ignored, so a palm that
- * rested before the detection started does not block a tap.
+ * A finger is held from its touch to its lift. A palm is told by the size of
+ * its contact; it is ignored and does not block a finger. While a finger is
+ * held, further contacts are ignored.
  */
-class KRITATOOLS_EXPORT KisTapDetector
+class KRITATOOLS_EXPORT KisFingerHoldDetector
 {
 public:
-    static constexpr qint64 MaxDurationMs = 250;
-    static constexpr qreal MaxTravel = 12.0;
+    /// Largest contact of a finger at its touch. On an SM-T970 fingers begin
+    /// at 9 and palms at 10 or more device-independent pixels.
+    static constexpr qreal MaxFingerSize = 9.5;
 
     void reset();
 
-    /** Returns true when \p contact completes a tap. */
+    /** Returns true while a finger is held, with \p contact applied. */
     bool feed(const KisTouchContact &contact);
 
 private:
-    QVector<int> m_contacts;
-    QPointF m_pressPosition;
-    qint64 m_pressTimeMs {0};
-    bool m_rejected {false};
+    std::optional<int> m_finger;
 };
 
-#endif // KISTAPDETECTOR_H
+#endif // KISFINGERHOLDDETECTOR_H

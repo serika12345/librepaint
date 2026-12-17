@@ -15,7 +15,7 @@
 
 #include "wintab/KisWintabPacketPeeker.h"
 
-#include <KisTapDetector.h>
+#include <KisFingerHoldDetector.h>
 #include <QMap>
 #include <QApplication>
 #include <QScopedPointer>
