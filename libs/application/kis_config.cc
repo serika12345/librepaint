@@ -2388,6 +2388,16 @@ bool KisConfig::useQuickShape(bool defaultValue) const
     return defaultValue ? true : m_cfg.readEntry("useQuickShape", true);
 }
 
+bool KisConfig::quickShapeBrushPreview(bool defaultValue) const
+{
+    return defaultValue ? true : m_cfg.readEntry("quickShapeBrushPreview", true);
+}
+
+void KisConfig::setQuickShapeBrushPreview(bool value) const
+{
+    m_cfg.writeEntry("quickShapeBrushPreview", value);
+}
+
 void KisConfig::setUseQuickShape(bool value) const
 {
     m_cfg.writeEntry("useQuickShape", value);

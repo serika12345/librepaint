@@ -316,6 +316,7 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
     m_chkSeparateEraserCursor->setChecked(cfg.separateEraserCursor());
     m_chkStrokePrediction->setChecked(cfg.useStrokePrediction());
     m_chkQuickShape->setChecked(cfg.useQuickShape());
+    m_chkQuickShapeBrushPreview->setChecked(cfg.quickShapeBrushPreview());
 
     m_cmbEraserCursorShape->addItems(cursorItems);
     m_cmbEraserCursorShape->addItem(i18n("Eraser"));
@@ -760,6 +761,7 @@ void GeneralTab::setDefault()
     m_chkSeparateEraserCursor->setChecked(cfg.readEntry<bool>("separateEraserCursor", false));
     m_chkStrokePrediction->setChecked(cfg.useStrokePrediction(true));
     m_chkQuickShape->setChecked(cfg.useQuickShape(true));
+    m_chkQuickShapeBrushPreview->setChecked(cfg.quickShapeBrushPreview(true));
     m_cmbEraserCursorShape->setCurrentIndex(cfg.eraserCursorStyle(true));
     m_cmbEraserOutlineShape->setCurrentIndex(cfg.eraserOutlineStyle(true));
     setColorSamplerPreviewStyleIndexByValue(m_cmbColorSamplerPreviewStyle, cfg.colorSamplerPreviewStyle(true));
@@ -3073,6 +3075,7 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setSeparateEraserCursor(m_general->m_chkSeparateEraserCursor->isChecked());
         cfg.setUseStrokePrediction(m_general->m_chkStrokePrediction->isChecked());
         cfg.setUseQuickShape(m_general->m_chkQuickShape->isChecked());
+        cfg.setQuickShapeBrushPreview(m_general->m_chkQuickShapeBrushPreview->isChecked());
         cfg.setEraserCursorStyle(m_general->eraserCursorStyle());
         cfg.setEraserOutlineStyle(m_general->eraserOutlineStyle());
         cfg.setColorSamplerPreviewStyle(m_general->colorSamplerPreviewStyle());

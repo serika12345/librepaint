@@ -418,6 +418,9 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             m_d->predictionChanged = true;
             KisLatencyProbe::mark("prediction_received", 0, 0, d->points.size());
             break;
+        case Data::RENDERED_PATH:
+            copyRenderedPath(d->renderPath(d->renderLevelOfDetail));
+            break;
         };
 
         tryDoUpdateOnNewData();
@@ -431,6 +434,23 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             tryDoUpdateOnNewData();
         }
     }
+}
+
+void FreehandStrokeStrategy::copyRenderedPath(const KisRenderedStrokePath &rendered)
+{
+    // With indirect painting the layer applies the selection and the channel
+    // locks when it merges the temporary target.
+    KisPaintDeviceSP device = targetDevice();
+    const bool direct = device == targetNode()->paintDevice();
+    KisPainter painter(device, direct ? activeSelection() : nullptr);
+    if (direct) {
+        painter.setChannelFlags(m_d->resources->channelLockFlags());
+    }
+    for (const QRect &rect : rendered.rects) {
+        painter.bitBlt(rect.topLeft(), rendered.device, rect);
+    }
+    painter.end();
+    targetNode()->setDirty(rendered.rects);
 }
 
 void FreehandStrokeStrategy::tryDoUpdateOnNewData()

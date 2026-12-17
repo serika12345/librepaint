@@ -75,6 +75,9 @@
 #include "canvas/kis_display_color_converter.h"
 #include "canvas/KisQuickShapeTouchSource.h"
 #include "KisQuickShapePreview.h"
+#include <cstring>
+#include <chrono>
+#include <QtConcurrentMap>
 #include "kis_cursor.h"
 #include <application/ui/workspace/KisViewManager.h>
 #include <canvas/kis_painting_assistants_decoration.h>
@@ -104,6 +107,15 @@ namespace {
 // How long the pointer must stay inside the hold slop before the gesture is
 // treated as a request for a snapped shape.
 const int kQuickShapeHoldDelayMs = 500;
+/// A brush render above this time lets the sample overlay follow the pen until
+/// the pen rests.
+const qint64 kQuickShapeSlowRenderNs = 100 * 1000 * 1000;
+const int kQuickShapeRetireDelayMs = 100;
+qint64 quickShapeNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 // Pointer movement that restarts the hold delay, measured in canvas widget
 // pixels and converted to image pixels for the current zoom.
@@ -126,6 +138,8 @@ KisToolFreehand::KisToolFreehand(KoCanvasBase * canvas, const QCursor & cursor,
     connect(&m_quickShapeHoldTimer, SIGNAL(timeout()), SLOT(slotQuickShapeHoldTimeout()));
     connect(&m_quickShapeSampleWatcher, &QFutureWatcher<std::tuple<QImage, QLineF, qreal>>::finished,
             this, &KisToolFreehand::finishQuickShapePreviewPreparation);
+    connect(&m_quickShapeBrushWatcher, &QFutureWatcher<QuickShapeBrushFrame>::finished,
+            this, &KisToolFreehand::finishQuickShapeBrushRender);
 
     updateMaskSyntheticEventsFromTouch();
     connect(KisConfigNotifier::instance(), SIGNAL(touchPaintingChanged()),
@@ -890,6 +904,7 @@ void KisToolFreehand::leaveQuickShape()
     if (m_quickShapeActive) {
         qApp->removeEventFilter(this);
         KisQuickShapeTouchSource::stop();
+        dropQuickShapeSourceStroke();
     }
     m_quickShapeActive = false;
 }
@@ -909,15 +924,21 @@ void KisToolFreehand::slotQuickShapeHoldTimeout()
     m_quickShapeResources = m_helper->currentResourcesSnapshot();
     m_quickShapeRandomSeed = int(QRandomGenerator::global()->generate());
 
-    /**
-     * Drop the freehand stroke so that the snapped shape replaces it instead
-     * of being painted over it. The prediction line belongs to that stroke.
-     */
-    clearPrediction(5);
-    m_helper->cancelPaint();
-
-    updateQuickShapePreview();
-    prepareQuickShapePreview();
+    m_quickShapeSourceStrokeShown = true;
+    disconnect(m_quickShapeUploadConnection);
+    if (KisConfig(true).quickShapeBrushPreview()
+        && KisStrokePathRenderer::canRender(*m_quickShapeResources)) {
+        // The freehand stroke stays visible until the first brush render of
+        // the shape can replace it.
+        m_quickShapeRenderer = std::make_shared<KisStrokePathRenderer>(
+            *m_quickShapeResources, m_quickShapePaintInformation, m_quickShapeRandomSeed);
+        updateQuickShapePreview();
+    } else {
+        m_quickShapeRenderer.reset();
+        dropQuickShapeSourceStroke();
+        updateQuickShapePreview();
+        prepareQuickShapePreview();
+    }
 
     m_quickShapeFinger.reset(KisQuickShapeTouchSource::maxFingerSize());
     m_quickShapeFingerHeld = false;
@@ -931,6 +952,18 @@ void KisToolFreehand::slotQuickShapeHoldTimeout()
     updateQuickShapeRegular();
 }
 
+void KisToolFreehand::dropQuickShapeSourceStroke()
+{
+    if (!m_quickShapeSourceStrokeShown) return;
+    m_quickShapeSourceStrokeShown = false;
+    /**
+     * Drop the freehand stroke so that the snapped shape replaces it instead
+     * of being painted over it. The prediction line belongs to that stroke.
+     */
+    clearPrediction(5);
+    m_helper->cancelPaint();
+}
+
 void KisToolFreehand::paint(QPainter &gc, const KoViewConverter &converter)
 {
     const auto *canvas2 = static_cast<KisCanvas2 *>(canvas());
@@ -939,6 +972,12 @@ void KisToolFreehand::paint(QPainter &gc, const KoViewConverter &converter)
     m_quickShapePreview->paint(gc, canvas2->coordinatesConverter()->imageToWidgetTransform(),
                                canvas2->canvasWidget()->rect());
     gc.restore();
+    if (m_quickShapeUnpaintedTimeNs > 0) {
+        // extra = the time in microseconds from the shape change to this paint
+        KisLatencyProbe::mark("quick_shape_painted", m_quickShapePreview->showsBrushPixels(), 0,
+                              (quickShapeNowNs() - m_quickShapeUnpaintedTimeNs) / 1000);
+        m_quickShapeUnpaintedTimeNs = 0;
+    }
 
     KisToolPaint::paint(gc, converter);
 }
@@ -946,7 +985,15 @@ void KisToolFreehand::paint(QPainter &gc, const KoViewConverter &converter)
 void KisToolFreehand::updateQuickShapePreview()
 {
     if (m_quickShapeActive) {
-        updateQuickShapeCanvas(m_quickShapePreview->update(m_quickShapeTracker->shape()));
+        m_quickShapeShapeTimeNs = quickShapeNowNs();
+        const QRectF dirty = m_quickShapePreview->update(m_quickShapeTracker->shape());
+        if (m_quickShapeRenderer) {
+            startQuickShapeBrushRender();
+        }
+        if (!m_quickShapeRenderer || !m_quickShapePreview->showsBrushPixels()) {
+            m_quickShapeUnpaintedTimeNs = m_quickShapeShapeTimeNs;
+            updateQuickShapeCanvas(dirty);
+        }
     } else {
         updateQuickShapeCanvas(m_quickShapePreview->clear());
     }
@@ -1002,6 +1049,97 @@ void KisToolFreehand::finishQuickShapePreviewPreparation()
                                                                std::get<2>(sample)));
 }
 
+void KisToolFreehand::startQuickShapeBrushRender()
+{
+    // One render at a time; a shape that changes meanwhile is drawn next.
+    if (m_quickShapeBrushRunning) return;
+    m_quickShapeBrushRunning = true;
+
+    const auto *canvas2 = static_cast<KisCanvas2 *>(canvas());
+    const QTransform imageToWidget = canvas2->coordinatesConverter()->imageToWidgetTransform();
+    const qreal zoom = std::hypot(imageToWidget.m11(), imageToWidget.m12())
+        * canvas2->canvasWidget()->devicePixelRatioF();
+    // Halve the pixels like the canvas mipmaps when the view is zoomed out.
+    int reduction = 1;
+    while (reduction < 16 && zoom * reduction <= 0.5) {
+        reduction *= 2;
+    }
+    const QRect visible = imageToWidget.inverted().mapRect(QRectF(canvas2->canvasWidget()->rect()))
+                              .toAlignedRect().adjusted(-16, -16, 16, 16);
+
+    QuickShapeBrushFrame frame;
+    frame.path = m_quickShapePreview->path();
+    frame.shapeTimeNs = m_quickShapeShapeTimeNs;
+    frame.generation = m_quickShapeGeneration;
+    const KisStrokePathRendererSP renderer = m_quickShapeRenderer;
+    const auto displayConfig = canvas2->displayColorConverter()->multiSurfaceDisplayConfig();
+    m_quickShapeBrushWatcher.setFuture(QtConcurrent::run([=] () mutable {
+        const qint64 startNs = quickShapeNowNs();
+        const KisRenderedStrokePath rendered = renderer->render(frame.path);
+        const qint64 renderedNs = quickShapeNowNs();
+
+        QVector<QRect> rects;
+        QRect total;
+        for (const QRect &rect : rendered.rects) {
+            const QRect part = rect & visible;
+            if (part.isEmpty()) continue;
+            rects << part;
+            total |= part;
+        }
+        if (!total.isEmpty()) {
+            const auto down = [reduction] (int value) { return qFloor(qreal(value) / reduction) * reduction; };
+            total = QRect(QPoint(down(total.left()), down(total.top())),
+                          QPoint(down(total.right()) + reduction - 1, down(total.bottom()) + reduction - 1));
+            QImage image(total.size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            uchar *bits = image.bits();
+            const qsizetype stride = image.bytesPerLine();
+            QtConcurrent::blockingMap(rects, [&] (const QRect &rect) {
+                KisDisplayColorTransform transform;
+                transform.setInputColorSpace(rendered.device->colorSpace());
+                transform.setDisplayConfiguration(displayConfig.uiProfile, displayConfig.canvasProfile,
+                                                  displayConfig.intent, displayConfig.conversionFlags);
+                const QImage part = transform.convertImageToDisplayColorSpace(rendered.device, rect)
+                                        .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                const QPoint offset = rect.topLeft() - total.topLeft();
+                for (int y = 0; y < part.height(); ++y) {
+                    memcpy(bits + (offset.y() + y) * stride + offset.x() * 4,
+                           part.constScanLine(y), size_t(part.width()) * 4);
+                }
+            });
+            for (int step = 1; step < reduction; step *= 2) {
+                image = image.scaled(image.size() / 2, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            }
+            frame.pixels = image;
+            frame.imageRect = total;
+        }
+        frame.renderNs = quickShapeNowNs() - startNs;
+        // x/y = the size of the pixels in the image, extra = microseconds
+        KisLatencyProbe::mark("quick_shape_brush_render", total.width(), total.height(),
+                              (renderedNs - startNs) / 1000);
+        KisLatencyProbe::mark("quick_shape_brush_frame", total.width(), total.height(),
+                              frame.renderNs / 1000);
+        return frame;
+    }));
+}
+
+void KisToolFreehand::finishQuickShapeBrushRender()
+{
+    m_quickShapeBrushRunning = false;
+    if (!m_quickShapeActive || !m_quickShapeRenderer) return;
+    const QuickShapeBrushFrame frame = m_quickShapeBrushWatcher.result();
+    if (frame.generation == m_quickShapeGeneration) {
+        const bool slow = frame.renderNs > kQuickShapeSlowRenderNs;
+        updateQuickShapeCanvas(m_quickShapePreview->setBrushPixels(frame.pixels, frame.imageRect,
+                                                                  frame.path, slow));
+        m_quickShapeUnpaintedTimeNs = frame.shapeTimeNs;
+        dropQuickShapeSourceStroke();
+        if (slow) prepareQuickShapePreview();
+        if (frame.path == m_quickShapePreview->path()) return;
+    }
+    startQuickShapeBrushRender();
+}
+
 void KisToolFreehand::retireQuickShapePreview(quint64 generation)
 {
     if (generation != m_quickShapeGeneration || m_quickShapeActive) return;
@@ -1020,12 +1158,43 @@ void KisToolFreehand::commitQuickShape()
 
     if (!path.isEmpty()) {
         KisFigurePaintingStroke stroke(kundo2_i18n("Draw Shape"), *m_quickShapeResources, m_quickShapeRandomSeed);
-        stroke.paintStrokePath(path, m_quickShapePaintInformation);
+        if (m_quickShapeRenderer) {
+            // The document takes the pixels that the preview shows. The canvas
+            // then replaces the preview area by area, so that no area shows
+            // both of them.
+            const KisStrokePathRendererSP renderer = m_quickShapeRenderer;
+            const auto released = std::make_shared<std::atomic_bool>(false);
+            m_quickShapeReleased = released;
+            m_quickShapeUploadConnection =
+                connect(static_cast<KisCanvas2 *>(canvas()), &KisCanvas2::sigProjectionRectsUploaded,
+                        this, [this, released] (const QVector<QRect> &imageRects) {
+                            if (!*released || released != m_quickShapeReleased) return;
+                            for (const QRect &rect : imageRects) {
+                                updateQuickShapeCanvas(m_quickShapePreview->eraseBrushPixels(rect));
+                            }
+                        });
+            stroke.paintRenderedPath([renderer, released, path] (int levelOfDetail) {
+                const KisRenderedStrokePath rendered = renderer->render(path, levelOfDetail);
+                *released = true;
+                return rendered;
+            });
+        } else {
+            stroke.paintStrokePath(path, m_quickShapePaintInformation);
+        }
     }
 
     m_quickShapeTracker->reset();
     m_quickShapeResources.clear();
-    retireQuickShapePreview(m_quickShapeGeneration);
+    if (m_quickShapeRenderer) {
+        m_quickShapeRenderer.reset();
+        // The last canvas upload may follow the end of the stroke by a frame.
+        const quint64 generation = m_quickShapeGeneration;
+        QTimer::singleShot(kQuickShapeRetireDelayMs, this, [this, generation] {
+            retireQuickShapePreview(generation);
+        });
+    } else {
+        retireQuickShapePreview(m_quickShapeGeneration);
+    }
 }
 
 void KisToolFreehand::abortQuickShape()
@@ -1041,6 +1210,9 @@ void KisToolFreehand::resetQuickShapeTracking()
     m_quickShapeHoldTimer.stop();
     ++m_quickShapeGeneration;
     updateQuickShapeCanvas(m_quickShapePreview->clear());
+    disconnect(m_quickShapeUploadConnection);
+    m_quickShapeReleased.reset();
+    m_quickShapeRenderer.reset();
     m_quickShapeTracker->reset();
     m_quickShapeResources.clear();
     m_quickShapePaintInformation = KisPaintInformation();

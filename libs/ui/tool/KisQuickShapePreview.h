@@ -23,6 +23,18 @@ public:
     QRectF update(const KisQuickShape &shape);
     QRectF setStrokeSample(const QImage &image, const QLineF &sampleLine, qreal imageUnitsPerSamplePixel);
     QRectF clear();
+
+    /**
+     * Shows pixels of the outline drawn with the brush instead of the sample.
+     * imageRect is the area of the image that the pixels cover. While the
+     * outline moves on, the pixels of the previous outline stay, unless
+     * sampleWhileMoving asks for the faster sample until they match again.
+     */
+    QRectF setBrushPixels(const QImage &pixels, const QRect &imageRect,
+                          const QPainterPath &path, bool sampleWhileMoving);
+    /** Removes the brush pixels where the canvas already shows the released stroke. */
+    QRectF eraseBrushPixels(const QRect &imageRect);
+    bool showsBrushPixels() const;
     const QPainterPath &path() const;
     QRectF bounds() const;
     void paint(QPainter &painter, const QTransform &imageToView, const QRect &viewport) const;
@@ -43,6 +55,10 @@ private:
     qreal m_sampleScale {1.0};
     qreal m_halfWidth {0.0};
     bool m_closed {false};
+    QImage m_brushPixels;
+    QRect m_brushPixelsRect;
+    QPainterPath m_brushPixelsPath;
+    bool m_sampleWhileMoving {false};
     mutable QImage m_frame;
     mutable QRect m_frameBounds;
     mutable QTransform m_frameTransform;

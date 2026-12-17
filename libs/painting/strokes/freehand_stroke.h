@@ -8,6 +8,8 @@
 #define __FREEHAND_STROKE_H
 
 
+#include <functional>
+#include "KisStrokePathRenderer.h"
 #include <QPen>
 #include <functional>
 #include "kritapainting_export.h"
@@ -47,7 +49,8 @@ public:
             PAINTER_PATH,
             QPAINTER_PATH,
             QPAINTER_PATH_FILL,
-            PREDICTION
+            PREDICTION,
+            RENDERED_PATH
         };
 
         Data(int _strokeInfoId,
@@ -122,6 +125,14 @@ public:
               type(PREDICTION), points(_points), dtMs(_dtMs), pressures(_pressures)
         {}
 
+        /// Copies pixels that renderPath returns for the level of detail of the
+        /// stroke. The painters of the stroke draw nothing.
+        explicit Data(std::function<KisRenderedStrokePath(int)> _renderPath)
+            : KisStrokeJobData(KisStrokeJobData::UNIQUELY_CONCURRENT),
+              strokeInfoId(0),
+              type(RENDERED_PATH), renderPath(std::move(_renderPath))
+        {}
+
         KisStrokeJobData* createLodClone(int levelOfDetail) override {
             return new Data(*this, levelOfDetail);
         }
@@ -177,6 +188,10 @@ public:
                 dtMs = rhs.dtMs;
                 pressures = rhs.pressures;
                 break;
+            case Data::RENDERED_PATH:
+                renderPath = rhs.renderPath;
+                renderLevelOfDetail = levelOfDetail;
+                break;
             };
         }
     public:
@@ -195,6 +210,8 @@ public:
         QPainterPath path;
         QPen pen;
         KoColor customColor;
+        std::function<KisRenderedStrokePath(int)> renderPath;
+        int renderLevelOfDetail {0};
     };
 
 public:
@@ -252,6 +269,7 @@ private:
 
     void tryDoUpdate(bool forceEnd = false, bool framePull = false);
     void tryDoUpdateOnNewData();
+    void copyRenderedPath(const KisRenderedStrokePath &rendered);
     void issueSetDirtySignals();
     void clearLayerPrediction();
 

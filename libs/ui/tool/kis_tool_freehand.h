@@ -7,6 +7,10 @@
 #ifndef KIS_TOOL_FREEHAND_H_
 #define KIS_TOOL_FREEHAND_H_
 
+#include <atomic>
+#include <memory>
+#include <QPainterPath>
+#include <strokes/KisStrokePathRenderer.h>
 #include <brushengine/kis_paint_information.h>
 #include <brushengine/kis_paintop_settings.h>
 #include <kis_distance_information.h>
@@ -159,6 +163,9 @@ private:
     void updateQuickShapeCanvas(const QRectF &dirty);
     void retireQuickShapePreview(quint64 generation);
     void updateQuickShapePreview();
+    void startQuickShapeBrushRender();
+    void finishQuickShapeBrushRender();
+    void dropQuickShapeSourceStroke();
     qreal canvasZoom() const;
 
 private Q_SLOTS:
@@ -212,6 +219,25 @@ private:
     int m_quickShapeRandomSeed {0};
     bool m_quickShapeSamplePending {false};
     bool m_quickShapeActive {false};
+
+    struct QuickShapeBrushFrame {
+        QImage pixels;
+        QRect imageRect;
+        QPainterPath path;
+        qint64 shapeTimeNs {0};
+        qint64 renderNs {0};
+        quint64 generation {0};
+    };
+    /// Draws the edited outline with the brush; null while the sample overlay
+    /// is used, see KisConfig::quickShapeBrushPreview().
+    KisStrokePathRendererSP m_quickShapeRenderer;
+    QFutureWatcher<QuickShapeBrushFrame> m_quickShapeBrushWatcher;
+    std::shared_ptr<std::atomic_bool> m_quickShapeReleased;
+    QMetaObject::Connection m_quickShapeUploadConnection;
+    qint64 m_quickShapeShapeTimeNs {0};
+    qint64 m_quickShapeUnpaintedTimeNs {0};
+    bool m_quickShapeBrushRunning {false};
+    bool m_quickShapeSourceStrokeShown {false};
 };
 
 

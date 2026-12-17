@@ -245,28 +245,20 @@ void KisFigurePaintingStroke::paintPainterPath(const QPainterPath &path)
 
 void KisFigurePaintingStroke::paintStrokePath(const QPainterPath &path, const KisPaintInformation &information)
 {
-    KisPaintInformation previous = information;
-    for (int i = 0; i < path.elementCount(); ++i) {
-        const QPainterPath::Element element = path.elementAt(i);
-        if (element.type == QPainterPath::MoveToElement) {
-            previous.setPos(QPointF(element.x, element.y));
-        } else if (element.type == QPainterPath::LineToElement) {
-            KisPaintInformation next = information;
-            next.setPos(QPointF(element.x, element.y));
-            paintLine(previous, next);
-            previous = next;
-        } else if (element.type == QPainterPath::CurveToElement) {
-            const QPainterPath::Element control2 = path.elementAt(i + 1);
-            const QPainterPath::Element end = path.elementAt(i + 2);
-            KisPaintInformation next = information;
-            next.setPos(QPointF(end.x, end.y));
+    forEachStrokePathSegment(path, information,
+        [this] (const KisPaintInformation &from, const KisPaintInformation &to) {
+            paintLine(from, to);
+        },
+        [this] (const KisPaintInformation &from, const QPointF &control1,
+                const QPointF &control2, const KisPaintInformation &to) {
             m_strokesFacade->addJob(m_strokeId,
-                new FreehandStrokeStrategy::Data(0, previous,
-                    QPointF(element.x, element.y), QPointF(control2.x, control2.y), next));
-            previous = next;
-            i += 2;
-        }
-    }
+                new FreehandStrokeStrategy::Data(0, from, control1, control2, to));
+        });
+}
+
+void KisFigurePaintingStroke::paintRenderedPath(std::function<KisRenderedStrokePath(int)> renderPath)
+{
+    m_strokesFacade->addJob(m_strokeId, new FreehandStrokeStrategy::Data(std::move(renderPath)));
 }
 
 void KisFigurePaintingStroke::setFGColorOverride(const KoColor &color)

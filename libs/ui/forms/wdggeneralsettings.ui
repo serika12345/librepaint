@@ -1128,6 +1128,16 @@
          </property>
         </widget>
        </item>
+       <item row="5" column="1">
+        <widget class="QCheckBox" name="m_chkQuickShapeBrushPreview">
+         <property name="toolTip">
+          <string>Draws the held shape with the brush itself, so that it looks the same before and after lifting the pen. When off, a sample of the brush follows the outline.</string>
+         </property>
+         <property name="text">
+          <string>Draw the held shape with the brush texture</string>
+         </property>
+        </widget>
+       </item>
        <item row="7" column="1">
         <widget class="QCheckBox" name="m_chkSwitchSelectionCtrlAlt">
          <property name="text">

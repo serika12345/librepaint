@@ -660,6 +660,11 @@ public:
     bool enableBrushSpeedLogging(bool defaultValue = false) const;
 
     /// Holding the pen still at the end of a stroke snaps it to a line or an ellipse.
+    /// Draw the edited quick shape with the brush itself; off keeps the
+    /// overlay that repeats one brush sample along the outline.
+    bool quickShapeBrushPreview(bool defaultValue = false) const;
+    void setQuickShapeBrushPreview(bool value) const;
+
     void setUseQuickShape(bool value) const;
     bool useQuickShape(bool defaultValue = false) const;
 

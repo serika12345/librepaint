@@ -13,7 +13,9 @@
 #include <optional>
 #include <QLineF>
 
+#include <functional>
 #include <KisFigurePaintingOptions.h>
+#include <strokes/KisStrokePathRenderer.h>
 #include <brushengine/kis_paint_information.h>
 #include <kis_resources_snapshot.h>
 #include <kis_paint_device.h>
@@ -61,6 +63,11 @@ public:
     void paintPainterPath(const QPainterPath &path);
     /** Queues brush segments with the supplied input held constant along the path. */
     void paintStrokePath(const QPainterPath &path, const KisPaintInformation &information);
+    /**
+     * Queues a copy of pixels that were drawn outside the document. renderPath
+     * runs in the stroke, with the level of detail of the copy.
+     */
+    void paintRenderedPath(std::function<KisRenderedStrokePath(int)> renderPath);
     struct PreviewSample {
         KisPaintDeviceSP device;
         QRect bounds;
