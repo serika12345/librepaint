@@ -607,9 +607,9 @@ void TestInputShortcutMatcher::aTapCountsFingersThatLandAndLiftOneByOne()
     }
     matcher.enterEvent();
 
-    // Recorded from a hand: one finger slides by 19 units and one lifts before
-    // the last one lands. The events hold at most three fingers.
-    const QPointF starts[] = {{376, 483}, {510, 373}, {620, 360}, {685, 367}};
+    // One finger slides by 19 units and one lifts before the last one lands,
+    // so the events hold at most three fingers.
+    const QPointF starts[] = {{100, 483}, {300, 373}, {500, 360}, {700, 367}};
     const auto point = [&](int finger, QEventPoint::State state, const QPointF &offset = QPointF()) {
         QEventPoint result(finger, state, starts[finger] + offset, starts[finger] + offset);
         QMutableEventPoint::setPosition(result, starts[finger] + offset);
