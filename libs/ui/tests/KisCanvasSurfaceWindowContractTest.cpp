@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <QMenu>
 #include <QApplication>
 #include <QEnterEvent>
 #include <QEvent>
@@ -200,6 +201,7 @@ private Q_SLOTS:
     void forwardsPointerEventsWithTheWidgetLocalPosition();
     void keepsForwardedOSInputSpontaneous();
     void keepsForwardedSyntheticInputNonSpontaneous();
+    void aPressClosesAnOpenPopup();
     void doesNotForwardExposeAndResize();
     void queuesOneExtraFrameForARequestDuringPaint();
     void reportsAFrameThatTheTargetDidNotTake();
@@ -279,6 +281,48 @@ void KisCanvasSurfaceWindowContractTest::forwardsPointerEventsWithTheWidgetLocal
                                 position, position, position,
                                 0.5, QPointF(1.0, 1.0), 1);
     checkForwarded(gesture, true);
+}
+
+void KisCanvasSurfaceWindowContractTest::aPressClosesAnOpenPopup()
+{
+    QWidget target;
+    EventRecorder recorder;
+    target.installEventFilter(&recorder);
+
+    KisCanvasSurfaceWindow window;
+    window.setInputTarget(&target);
+
+    QMenu menu;
+    menu.addAction(QStringLiteral("action"));
+    menu.popup(QPoint());
+    QCOMPARE(QApplication::activePopupWidget(), &menu);
+
+    recorder.reset();
+    for (QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseMove, QEvent::MouseButtonRelease}) {
+        QMouseEvent event = mouseEvent(type);
+        QCoreApplication::sendEvent(&window, &event);
+    }
+    QVERIFY(!menu.isVisible());
+    QVERIFY(recorder.types.isEmpty());
+
+    QMouseEvent press = mouseEvent(QEvent::MouseButtonPress);
+    QCoreApplication::sendEvent(&window, &press);
+    QCOMPARE(recorder.types.size(), 1);
+
+    // The mouse events that Qt makes from a touch do not end its sequence.
+    const QPointingDevice device(QStringLiteral("test finger"), 1,
+                                 QInputDevice::DeviceType::TouchScreen,
+                                 QPointingDevice::PointerType::Finger,
+                                 QInputDevice::Capability::Position, 1, 1);
+    menu.popup(QPoint());
+    recorder.reset();
+    QTouchEvent begin(QEvent::TouchBegin, &device);
+    QCoreApplication::sendEvent(&window, &begin);
+    QCoreApplication::sendEvent(&window, &press);
+    QTouchEvent end(QEvent::TouchEnd, &device);
+    QCoreApplication::sendEvent(&window, &end);
+    QVERIFY(!menu.isVisible());
+    QVERIFY(recorder.types.isEmpty());
 }
 
 void KisCanvasSurfaceWindowContractTest::keepsForwardedOSInputSpontaneous()

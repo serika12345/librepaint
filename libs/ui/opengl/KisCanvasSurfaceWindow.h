@@ -124,6 +124,7 @@ protected:
     void resizeEvent(QResizeEvent *e) override;
 
 private:
+    bool takeEventForPopup(QEvent *e);
     bool beginFrame();
     void endFrame();
     void drawFrame();
@@ -144,6 +145,9 @@ private:
     bool m_frameScheduled = false;
     bool m_retryingFrame = false;
     bool m_drawing = false;
+    /// The press that is down closed a popup and is not for the canvas.
+    enum class PopupClosingPress { None, Mouse, Tablet, Touch };
+    PopupClosingPress m_popupClosingPress {PopupClosingPress::None};
     bool m_pending = false;
 };
 
