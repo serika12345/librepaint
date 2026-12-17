@@ -8,6 +8,7 @@
 #include <QNativeGestureEvent>
 #include <QPointingDevice>
 #include <QTest>
+#include <QtGui/private/qeventpoint_p.h>
 #include <QTouchEvent>
 
 #include <KisInputAction.h>
@@ -115,6 +116,8 @@ private Q_SLOTS:
     void toolActivationReevaluatesSuppressionAndMaskGatesRunning();
     void replaysTouchHoldLifecycle();
     void cancelsTouchHoldLifecycle();
+    void multiFingerHoldReplacesTheTap();
+    void strokesFireWhenTheFingersLift();
     void replaysNativeGestureLifecycle();
 };
 
@@ -555,6 +558,101 @@ void TestInputShortcutMatcher::cancelsTouchHoldLifecycle()
     QVERIFY(!matcher.hasRunningShortcut());
     QCOMPARE(action.events.count(QStringLiteral("end")), 1);
     QCOMPARE(action.events.count(QStringLiteral("deactivate:22")), 1);
+}
+
+void TestInputShortcutMatcher::multiFingerHoldReplacesTheTap()
+{
+    RecordingInputAction tapAction;
+    RecordingInputAction holdAction;
+    KisShortcutMatcher matcher;
+    auto *tap = new KisTouchShortcut(&tapAction, 1, KisTouchGestureType::Tap);
+    tap->setMinimumTouchPoints(2);
+    tap->setMaximumTouchPoints(2);
+    matcher.addShortcut(tap);
+    auto *hold = new KisTouchShortcut(&holdAction, 2, KisTouchGestureType::Hold);
+    hold->setMinimumTouchPoints(2);
+    hold->setMaximumTouchPoints(2);
+    matcher.addShortcut(hold);
+    matcher.enterEvent();
+
+    QVERIFY(!matcher.hasTouchHoldShortcut());
+    QVERIFY(matcher.hasTouchHoldShortcut(2));
+    QVERIFY(!matcher.hasTouchHoldShortcut(3));
+
+    QTouchEvent begin = touchEvent(QEvent::TouchBegin, 2);
+    QTouchEvent end = touchEvent(QEvent::TouchEnd, 2);
+    QVERIFY(matcher.touchBeginEvent(&begin));
+    QVERIFY(matcher.touchHoldBeginEvent(&begin));
+    QVERIFY(matcher.touchEndEvent(&end));
+    QCOMPARE(holdAction.events.count(QStringLiteral("begin:2")), 1);
+    QCOMPARE(holdAction.events.count(QStringLiteral("end")), 1);
+    QCOMPARE(tapAction.events, QStringList());
+
+    QVERIFY(matcher.touchBeginEvent(&begin));
+    matcher.touchEndEvent(&end);
+    QCOMPARE(tapAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(holdAction.events.count(QStringLiteral("begin:2")), 1);
+}
+
+void TestInputShortcutMatcher::strokesFireWhenTheFingersLift()
+{
+    RecordingInputAction scrubAction;
+    RecordingInputAction swipeAction;
+    RecordingInputAction tapAction;
+    KisShortcutMatcher matcher;
+    const auto add = [&matcher](RecordingInputAction *action, KisTouchGestureType type) {
+        auto *shortcut = new KisTouchShortcut(action, 1, type);
+        shortcut->setMinimumTouchPoints(3);
+        shortcut->setMaximumTouchPoints(3);
+        matcher.addShortcut(shortcut);
+    };
+    add(&scrubAction, KisTouchGestureType::Scrub);
+    add(&swipeAction, KisTouchGestureType::SwipeDown);
+    add(&tapAction, KisTouchGestureType::Tap);
+    matcher.enterEvent();
+
+    int eventsBefore = 0;
+    const auto send = [&](const QVector<QPointF> &path) {
+        for (int step = 0; step <= path.size(); ++step) {
+            const bool last = step == path.size();
+            const QPointF offset = path[qMin(step, path.size() - 1)];
+            QList<QEventPoint> points;
+            for (int i = 0; i < 3; ++i) {
+                const QPointF start(100 + 80 * i, 300);
+                QEventPoint point(i,
+                                  last ? QEventPoint::Released : step ? QEventPoint::Updated : QEventPoint::Pressed,
+                                  start + offset,
+                                  start + offset);
+                QMutableEventPoint::setPosition(point, start + offset);
+                QMutableEventPoint::setGlobalPressPosition(point, start);
+                points.append(point);
+            }
+            QTouchEvent event(last ? QEvent::TouchEnd : step ? QEvent::TouchUpdate : QEvent::TouchBegin,
+                              nullptr, Qt::NoModifier, points);
+            if (last) {
+                matcher.touchEndEvent(&event);
+            } else if (step) {
+                matcher.touchUpdateEvent(&event);
+                QCOMPARE(scrubAction.events.size() + swipeAction.events.size(), eventsBefore);
+            } else {
+                eventsBefore = scrubAction.events.size() + swipeAction.events.size();
+                matcher.touchBeginEvent(&event);
+            }
+        }
+    };
+
+    send({{0, 0}, {40, 0}, {80, 0}, {40, 0}, {0, 0}, {40, 0}, {80, 0}});
+    QCOMPARE(scrubAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(swipeAction.events, QStringList());
+
+    send({{0, 0}, {0, 40}, {0, 80}, {0, 120}});
+    QCOMPARE(scrubAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(swipeAction.events.count(QStringLiteral("begin:1")), 1);
+
+    send({{0, 0}, {40, 40}, {80, 80}});
+    QCOMPARE(scrubAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(swipeAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(tapAction.events, QStringList());
 }
 
 void TestInputShortcutMatcher::replaysNativeGestureLifecycle()

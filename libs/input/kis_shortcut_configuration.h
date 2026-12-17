@@ -60,6 +60,11 @@ public:
         FourFingerDrag,
         FiveFingerDrag,
         OneFingerHold,
+        // The profiles store the numbers, so new gestures go to the end.
+        ThreeFingerScrub,
+        ThreeFingerSwipeDown,
+        TwoFingerHold,
+        ThreeFingerHold,
 #endif
         MaxGesture,
     };

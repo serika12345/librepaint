@@ -171,6 +171,22 @@ void KisInputManager::slotTouchHoldTriggered()
 }
 
 
+void KisInputManager::slotMultiTouchHoldTriggered()
+{
+    auto *touchEvent = static_cast<QTouchEvent *>(d->multiTouchHoldEvent.data());
+    KIS_SAFE_ASSERT_RECOVER_RETURN(touchEvent);
+
+    // A palm that rests beside the pen is no gesture.
+    if (d->tabletInProximity || d->touchStrokeStarted || d->matcher.hasRunningShortcut()) {
+        return;
+    }
+
+    KisAbstractInputAction::setInputManager(this);
+    if (d->matcher.touchHoldBeginEvent(touchEvent)) {
+        d->touchHasBlockedPressEvents = true;
+    }
+}
+
 void KisInputManager::toggleTabletLogger()
 {
     KisTabletDebugger::instance()->toggleDebugging();
@@ -1048,6 +1064,8 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
             d->startingPos = touchEvent->touchPoints().at(0).pos();
             d->previousPos = d->startingPos;
             d->touchStrokeBlocked = d->lastPointCount > 1;
+            d->cancelMultiTouchHold();
+            d->updateMultiTouchHold(touchEvent);
             // we don't want to lose this event
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
             KoPointerEvent::copyQtPointerEvent(touchEvent, d->originatingTouchBeginEvent);
@@ -1089,6 +1107,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 
         int eventPointCount = touchEvent->touchPoints().size();
         d->lastPointCount = eventPointCount;
+        d->updateMultiTouchHold(touchEvent);
         if (!d->touchStrokeStarted && !d->touchStrokeBlocked) {
             d->touchStrokeBlocked = d->lastPointCount > 1;
         }
@@ -1127,6 +1146,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     case QEvent::TouchEnd:
     {
         d->cancelTouchHoldTimer();
+        d->cancelMultiTouchHold();
         d->flushBufferedTouchEvents();
 
         if (d->popupWasActive) {
@@ -1186,6 +1206,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 #endif
 
         d->cancelTouchHoldTimer();
+        d->cancelMultiTouchHold();
         if (ignoreCancel) {
             d->flushBufferedTouchEvents();
         } else {

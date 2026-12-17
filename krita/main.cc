@@ -44,6 +44,9 @@
 #include <KoConfig.h>
 #include <KoResourcePaths.h>
 #include <application/kis_config.h>
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+#include <input/ui/kis_input_profile_manager.h>
+#endif
 #include <kis_debug.h>
 #include <KisQpaPlatformChoice.h>
 #include <kis_image_config.h>
@@ -81,6 +84,7 @@
 #include "KisIOSLifecycleHandler.h"
 #include "KisIOSMemoryWarningHandler.h"
 #include "KisIOSPencilInteraction.h"
+#include "KisIOSEditingGestures.h"
 #include "KisIOSPredictedTouches.h"
 #endif
 
@@ -610,6 +614,10 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
 
     const QDir configPath(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
     QSettings kritarc(configPath.absoluteFilePath("kritadisplayrc"), QSettings::IniFormat);
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    // Checked before anything writes the configuration of this run.
+    const bool isNewInstallation = !QFile::exists(configPath.absoluteFilePath("kritarc"));
+#endif
 
     // KFI18N is broken on Android. See kswitchlanguagedialog_p.cpp for details.
     // If/when removing this, also remove the matching logic from there!
@@ -1170,6 +1178,12 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
             .arg(KisSupportedArchitectures::supportedInstructionSets()));
     KisUsageLogger::writeSysInfo("");
 
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    if (isNewInstallation) {
+        KisConfig(false).setCurrentInputProfile(KisInputProfileManager::defaultProfileName());
+    }
+#endif
+
     KisConfig(true).logImportantSettings();
 
     KisApplication::setFont(KisUiFont::normalFont());
@@ -1185,6 +1199,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     void *nativeView = window ? reinterpret_cast<void *>(window->winId()) : nullptr;
     installKisIOSPencilInteraction(nativeView, handleKisIOSPencilTap);
     installKisIOSPredictedTouches(nativeView);
+    disableKisIOSEditingGestures(nativeView);
     installKisIOSCaptureHeartbeat(nativeView);
 #endif
 

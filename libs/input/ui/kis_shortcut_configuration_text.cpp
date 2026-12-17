@@ -208,6 +208,14 @@ QString KisShortcutConfigurationText::gestureToText(KisShortcutConfiguration::Ge
         return i18n("Five Finger Drag");
     case KisShortcutConfiguration::OneFingerHold:
         return i18n("One Finger Hold");
+    case KisShortcutConfiguration::ThreeFingerScrub:
+        return i18n("Three Finger Scrub");
+    case KisShortcutConfiguration::ThreeFingerSwipeDown:
+        return i18n("Three Finger Swipe Down");
+    case KisShortcutConfiguration::TwoFingerHold:
+        return i18n("Two Finger Hold");
+    case KisShortcutConfiguration::ThreeFingerHold:
+        return i18n("Three Finger Hold");
 #endif
     default:
         return i18n("No Gesture");

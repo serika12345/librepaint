@@ -21,6 +21,7 @@
 #include "kis_single_action_shortcut.h"
 #include "kis_stroke_shortcut.h"
 #include "kis_touch_shortcut.h"
+#include "KisTouchStrokeRecognizer.h"
 #include "kis_native_gesture_shortcut.h"
 #include <KoPointerEvent.h>
 #include <qalgorithms.h>
@@ -102,6 +103,19 @@ public:
     bool isTouchHeld {false};
     QScopedPointer<QEvent> bestCandidateTouchEvent;
 
+    KisTouchStrokeRecognizer strokeRecognizer;
+
+    void updateStrokeRecognizer(QTouchEvent *event)
+    {
+        QMap<int, QPointF> contacts;
+        for (const QTouchEvent::TouchPoint &point : event->touchPoints()) {
+            if (point.state() != Qt::TouchPointReleased) {
+                contacts.insert(point.id(), point.pos());
+            }
+        }
+        strokeRecognizer.update(contacts);
+    }
+
     std::function<KisInputActionGroupsMask()> actionGroupMask;
     bool suppressAllActions;
     bool suppressAllKeyboardActions;
@@ -179,10 +193,12 @@ bool KisShortcutMatcher::hasRunningShortcut() const
     return m_d->runningShortcut || m_d->touchShortcut || m_d->nativeGestureShortcut;
 }
 
-bool KisShortcutMatcher::hasTouchHoldShortcut() const
+bool KisShortcutMatcher::hasTouchHoldShortcut(int touchPointCount) const
 {
     for (const KisTouchShortcut *shortcut : m_d->touchShortcuts) {
-        if (shortcut->isHoldType() && shortcut->isAvailable(m_d->actionGroupMask())) {
+        if (shortcut->isHoldType()
+                && shortcut->acceptsTouchPointCount(touchPointCount)
+                && shortcut->isAvailable(m_d->actionGroupMask())) {
             return true;
         }
     }
@@ -431,6 +447,8 @@ bool KisShortcutMatcher::touchBeginEvent( QTouchEvent* event )
     m_d->matchingIteration = 1;
     m_d->isTouchDragDetected = false;
     m_d->isTouchHeld = false;
+    m_d->strokeRecognizer.begin();
+    m_d->updateStrokeRecognizer(event);
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
     KoPointerEvent::copyQtPointerEvent(event, m_d->bestCandidateTouchEvent);
 #else
@@ -449,6 +467,8 @@ bool KisShortcutMatcher::touchUpdateEvent(QTouchEvent *event)
         m_d->touchShortcut->action()->inputEvent(event);
         return true;
     }
+
+    m_d->updateStrokeRecognizer(event);
 
     bool retval = false;
 
@@ -526,6 +546,8 @@ bool KisShortcutMatcher::touchEndEvent(QTouchEvent *event)
 
     if (!m_d->isTouchDragDetected && m_d->bestCandidateTouchEvent && !hasRunningShortcut()) {
         fireReadyTouchShortcut(static_cast<QTouchEvent *>(m_d->bestCandidateTouchEvent.data()));
+    } else if (m_d->isTouchDragDetected && !hasRunningShortcut()) {
+        fireTouchStrokeShortcut(event);
     }
 
     DEBUG_TOUCH_ACTION("ending", event)
@@ -1061,6 +1083,27 @@ void KisShortcutMatcher::fireReadyTouchShortcut(QTouchEvent *event)
 
         goodCandidate->action()->end(event);
         goodCandidate->action()->deactivate(goodCandidate->shortcutIndex());
+    }
+}
+
+void KisShortcutMatcher::fireTouchStrokeShortcut(QTouchEvent *event)
+{
+    const KisTouchGestureType type = m_d->strokeRecognizer.type();
+    if (type == KisTouchGestureType::Unsupported || m_d->actionsSuppressedIgnoreFocus()) {
+        return;
+    }
+
+    for (KisTouchShortcut *shortcut : std::as_const(m_d->touchShortcuts)) {
+        if (shortcut->isAvailable(m_d->actionGroupMask())
+                && shortcut->matchStrokeType(type, m_d->strokeRecognizer.fingerCount())) {
+            KisInputAction *action = shortcut->action();
+            const int index = shortcut->shortcutIndex();
+            action->activate(index);
+            action->begin(index, event);
+            action->end(event);
+            action->deactivate(index);
+            return;
+        }
     }
 }
 

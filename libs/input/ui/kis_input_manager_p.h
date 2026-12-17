@@ -93,6 +93,11 @@ public:
     KisPopupWidgetInterface *popupWidget;
 
     QTimer *touchHoldTimer;
+    /// The hold of two and more fingers. Their events are not buffered: the
+    /// matcher drops a tap when the hold starts first.
+    QTimer *multiTouchHoldTimer;
+    int multiTouchHoldCount = 0;
+    QScopedPointer<QEvent> multiTouchHoldEvent;
     QVector<QTouchEvent *> bufferedTouchEvents;
 
     void blockMouseEvents();
@@ -104,6 +109,8 @@ public:
     void stopBlockingTouch();
     void restartTouchHoldTimer();
     void cancelTouchHoldTimer();
+    void updateMultiTouchHold(QTouchEvent *touchEvent);
+    void cancelMultiTouchHold();
     bool isPendingTouchHold() const;
     bool isWithinTouchHoldSlopRange(const QPointF &currentPos) const;
     void bufferTouchEvent(QTouchEvent *event);

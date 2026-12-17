@@ -107,7 +107,17 @@ bool KisTouchShortcut::matchTouchPoint(QTouchEvent *event)
     const int touchPointCount = event->touchPoints().count();
 #endif
 
+    return acceptsTouchPointCount(touchPointCount);
+}
+
+bool KisTouchShortcut::matchStrokeType(KisTouchGestureType type, int touchPointCount)
+{
+    return d->type == type && acceptsTouchPointCount(touchPointCount);
+}
+
+bool KisTouchShortcut::acceptsTouchPointCount(int count) const
+{
     return (!d->disabledWhenTouchPaintingActive || !d->touchPaintingActive())
-        && touchPointCount >= d->minTouchPoints
-        && touchPointCount <= d->maxTouchPoints;
+        && count >= d->minTouchPoints
+        && count <= d->maxTouchPoints;
 }
