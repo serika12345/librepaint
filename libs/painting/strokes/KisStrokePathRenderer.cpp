@@ -63,7 +63,9 @@ private:
     {
         static QThreadPool *instance = [] {
             QThreadPool *pool = new QThreadPool();
-            pool->setMaxThreadCount(qMax(1, QThread::idealThreadCount()));
+            // The screen follows the pen while the brush draws: leave cores for it.
+            const int cores = QThread::idealThreadCount();
+            pool->setMaxThreadCount(cores > 4 ? cores - 2 : qMax(1, cores - 1));
             return pool;
         }();
         return instance;

@@ -664,6 +664,8 @@ public:
     /// overlay that repeats one brush sample along the outline.
     bool quickShapeBrushPreview(bool defaultValue = false) const;
     void setQuickShapeBrushPreview(bool value) const;
+    bool quickShapeBrushRedraw(bool defaultValue = false) const;
+    void setQuickShapeBrushRedraw(bool value) const;
 
     void setUseQuickShape(bool value) const;
     bool useQuickShape(bool defaultValue = false) const;

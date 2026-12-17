@@ -923,6 +923,7 @@ void KisToolFreehand::slotQuickShapeHoldTimeout()
     m_quickShapeResources = m_helper->currentResourcesSnapshot();
     m_quickShapeRandomSeed = int(QRandomGenerator::global()->generate());
     m_quickShapeBrushPath = QPainterPath();
+    m_quickShapeRedraw = KisConfig(true).quickShapeBrushRedraw();
 
     m_quickShapeSourceStrokeShown = true;
     disconnect(m_quickShapeUploadConnection);
@@ -974,7 +975,7 @@ void KisToolFreehand::paint(QPainter &gc, const KoViewConverter &converter)
     gc.restore();
     if (m_quickShapeUnpaintedTimeNs > 0) {
         // extra = the time in microseconds from the shape change to this paint
-        KisLatencyProbe::mark("quick_shape_painted", m_quickShapePreview->showsBrushPixels(), 0,
+        KisLatencyProbe::mark("quick_shape_painted", m_quickShapePreview->showsBrushPixels(), m_quickShapeShownScale,
                               (quickShapeNowNs() - m_quickShapeUnpaintedTimeNs) / 1000);
         m_quickShapeUnpaintedTimeNs = 0;
     }
@@ -995,6 +996,10 @@ void KisToolFreehand::updateQuickShapePreview()
             }
             if (!m_quickShapePreview->showsBrushPixels()) return;
             dirty |= m_quickShapePreview->setBrushTransform(*transform);
+            m_quickShapeShownScale = std::hypot(transform->m11(), transform->m12());
+            if (m_quickShapeRedraw && !transform->isIdentity()) {
+                startQuickShapeBrushRender();
+            }
         }
         m_quickShapeUnpaintedTimeNs = m_quickShapeShapeTimeNs;
         updateQuickShapeCanvas(dirty);
@@ -1071,6 +1076,7 @@ void KisToolFreehand::startQuickShapeBrushRender()
 
     QuickShapeBrushFrame frame;
     frame.path = m_quickShapePreview->path();
+    frame.shapeTimeNs = m_quickShapeShapeTimeNs;
     frame.generation = m_quickShapeGeneration;
     const KisStrokePathRendererSP renderer = m_quickShapeRenderer;
     const auto displayConfig = canvas2->displayColorConverter()->multiSurfaceDisplayConfig();
@@ -1133,14 +1139,22 @@ void KisToolFreehand::finishQuickShapeBrushRender()
     const auto transform = KisQuickShape::similarity(frame.path, m_quickShapePreview->path());
     if (frame.generation != m_quickShapeGeneration || !transform) {
         // The outline may have returned to the one that is already shown.
-        if (KisQuickShape::similarity(m_quickShapeBrushPath, m_quickShapePreview->path())) return;
-        startQuickShapeBrushRender();
+        const auto shown = KisQuickShape::similarity(m_quickShapeBrushPath, m_quickShapePreview->path());
+        if (!shown || (m_quickShapeRedraw && !shown->isIdentity())) startQuickShapeBrushRender();
         return;
     }
+    if (!m_quickShapePreview->showsBrushPixels()) {
+        m_quickShapeUnpaintedTimeNs = m_quickShapeShapeTimeNs;
+    }
     m_quickShapeBrushPath = frame.path;
+    m_quickShapeShownScale = std::hypot(transform->m11(), transform->m12());
     updateQuickShapeCanvas(m_quickShapePreview->setBrushPixels(frame.pixels, frame.imageRect, *transform));
-    m_quickShapeUnpaintedTimeNs = m_quickShapeShapeTimeNs;
     dropQuickShapeSourceStroke();
+    // x = scale from the drawn to the edited outline, extra = age of the drawn
+    // outline in microseconds
+    KisLatencyProbe::mark("quick_shape_brush_swap", m_quickShapeShownScale, 0,
+                          (quickShapeNowNs() - frame.shapeTimeNs) / 1000);
+    if (m_quickShapeRedraw && !transform->isIdentity()) startQuickShapeBrushRender();
 }
 
 void KisToolFreehand::retireQuickShapePreview(quint64 generation)
@@ -1162,8 +1176,9 @@ void KisToolFreehand::commitQuickShape()
     if (!path.isEmpty()) {
         KisFigurePaintingStroke stroke(kundo2_i18n("Draw Shape"), *m_quickShapeResources, m_quickShapeRandomSeed);
         if (m_quickShapeRenderer) {
-            // The document takes the pixels that the preview shows. The canvas
-            // then replaces the preview area by area, so that no area shows
+            // The document takes the pixels that the preview shows, or with
+            // redrawing the pixels of the final outline. The canvas then
+            // replaces the preview area by area, so that no area shows
             // both of them.
             const KisStrokePathRendererSP renderer = m_quickShapeRenderer;
             const auto released = std::make_shared<std::atomic_bool>(false);
@@ -1176,7 +1191,8 @@ void KisToolFreehand::commitQuickShape()
                                 updateQuickShapeCanvas(m_quickShapePreview->eraseBrushPixels(rect));
                             }
                         });
-            const auto shown = KisQuickShape::similarity(m_quickShapeBrushPath, path);
+            const auto shown = m_quickShapeRedraw
+                ? std::nullopt : KisQuickShape::similarity(m_quickShapeBrushPath, path);
             const QPainterPath drawn = shown ? m_quickShapeBrushPath : path;
             const QTransform transform = shown.value_or(QTransform());
             stroke.paintRenderedPath([renderer, released, drawn, transform] (int levelOfDetail) {

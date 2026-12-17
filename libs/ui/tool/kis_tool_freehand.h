@@ -224,9 +224,10 @@ private:
         QImage pixels;
         QRect imageRect;
         QPainterPath path;
+        qint64 shapeTimeNs {0};
         quint64 generation {0};
     };
-    /// Draws the outline with the brush once; null while the sample overlay is
+    /// Draws the outline with the brush; null while the sample overlay is
     /// used, see KisConfig::quickShapeBrushPreview().
     KisStrokePathRendererSP m_quickShapeRenderer;
     QFutureWatcher<QuickShapeBrushFrame> m_quickShapeBrushWatcher;
@@ -238,6 +239,12 @@ private:
     /// Outline of the brush pixels. Edits that only move, turn or scale it
     /// evenly transform these pixels; another outline is drawn again.
     QPainterPath m_quickShapeBrushPath;
+    /// Draws every edited outline again behind the transformed pixels, so that
+    /// the width and the grain return to the brush settings, see
+    /// KisConfig::quickShapeBrushRedraw().
+    bool m_quickShapeRedraw {false};
+    /// Scale of the brush pixels on the screen, for the latency log.
+    qreal m_quickShapeShownScale {1.0};
     bool m_quickShapeSourceStrokeShown {false};
 };
 
