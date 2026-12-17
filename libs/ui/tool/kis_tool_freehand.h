@@ -150,8 +150,8 @@ private:
     /// Ends the editing state and stops receiving fingers for it.
     void leaveQuickShape();
     void quickShapeContact(const KisTouchContact &contact);
-    /// The ellipse is a circle while a finger or the Shift key is held.
-    void updateQuickShapeCircle();
+    /// The shape is regular while a finger or the Shift key is held.
+    void updateQuickShapeRegular();
     void commitQuickShape();
     void resetQuickShapeTracking();
     void prepareQuickShapePreview();

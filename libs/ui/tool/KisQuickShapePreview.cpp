@@ -10,19 +10,8 @@
 QRectF KisQuickShapePreview::update(const KisQuickShape &shape)
 {
     const QRectF previous = bounds();
-    QPainterPath path;
-    m_closed = shape.type() == KisQuickShape::Ellipse;
-    if (shape.type() == KisQuickShape::Line) {
-        path.moveTo(shape.lineStart());
-        path.lineTo(shape.lineEnd());
-    } else if (m_closed) {
-        path.addEllipse(QPointF(), shape.radiusX(), shape.radiusY());
-        QTransform transform;
-        transform.translate(shape.center().x(), shape.center().y());
-        transform.rotateRadians(shape.rotation());
-        path = transform.map(path);
-    }
-    m_path = path;
+    m_closed = shape.isClosed();
+    m_path = shape.path();
     m_frame = QImage();
     return previous.united(bounds());
 }
@@ -109,9 +98,27 @@ void KisQuickShapePreview::rasterize(const QTransform &transform, const QRect &v
         return length > 0 ? v / length : QPointF(1, 0);
     };
     for (QPolygonF points : path.toSubpathPolygons()) {
+        if (m_closed && points.size() > 1 && points.first() == points.last()) points.removeLast();
         if (points.size() < 2) continue;
-        if (m_closed && points.first() == points.last()) points.removeLast();
         const int count = points.size();
+        const int segments = count - (m_closed ? 0 : 1);
+        const auto direction = [&](int segment) {
+            return normalized(points[(segment + 1) % count] - points[segment]);
+        };
+        const auto normal = [&](int segment) {
+            const QPointF tangent = direction(segment);
+            return QPointF(-tangent.y(), tangent.x()) * halfWidth;
+        };
+        // Change of direction at each sharp corner, zero along curves and at
+        // the ends. Flattened curves turn less than the limit per point.
+        QVector<qreal> corners(count, 0.0);
+        for (int i = m_closed ? 0 : 1; i < segments; ++i) {
+            const QPointF before = direction((i + count - 1) % count);
+            const QPointF after = direction(i);
+            const qreal angle = std::atan2(before.x() * after.y() - before.y() * after.x(),
+                                           before.x() * after.x() + before.y() * after.y());
+            if (qAbs(angle) > 0.35) corners[i] = angle;
+        }
         QVector<QPointF> normals;
         for (int i = 0; i < count; ++i) {
             const QPointF previous = points[m_closed ? (i + count - 1) % count : qMax(0, i - 1)];
@@ -120,18 +127,37 @@ void KisQuickShapePreview::rasterize(const QTransform &transform, const QRect &v
             normals.append(QPointF(-tangent.y(), tangent.x()) * halfWidth);
         }
         qreal offset = 0;
-        for (int i = 0; i < count - (m_closed ? 0 : 1); ++i) {
+        for (int i = 0; i < segments; ++i) {
             const int next = (i + 1) % count;
             const qreal length = QLineF(points[i], points[next]).length();
             if (length <= 0) continue;
-            QPolygonF destination {points[i] - normals[i], points[next] - normals[next],
-                                   points[next] + normals[next], points[i] + normals[i]};
+            const QPointF startNormal = corners[i] != 0 ? normal(i) : normals[i];
+            const QPointF endNormal = corners[next] != 0 ? normal(i) : normals[next];
+            QPolygonF destination {points[i] - startNormal, points[next] - endNormal,
+                                   points[next] + endNormal, points[i] + startNormal};
             QPolygonF source {QPointF(offset, 0), QPointF(offset + length / sampleScale, 0),
                               QPointF(offset + length / sampleScale, m_body.height()), QPointF(offset, m_body.height())};
             QTransform mapping;
             if (QTransform::quadToQuad(source, destination, mapping)) {
+                // The strips of a corner meet on its bisector inside the turn.
+                // Outside the turn each strip ends square and the round join
+                // below fills the wedge between them.
+                QPolygonF area = destination;
+                const auto inset = [&](int point) {
+                    const qreal distance = halfWidth * std::tan(qAbs(corners[point]) / 2);
+                    return direction(i) * qMin(distance, length);
+                };
+                if (corners[i] != 0) {
+                    area[corners[i] > 0 ? 3 : 0] += inset(i);
+                }
+                if (corners[next] != 0) {
+                    area[corners[next] > 0 ? 2 : 1] -= inset(next);
+                }
+                // Each end passes through the corner itself.
+                area.insert(2, points[next]);
+                area.append(points[i]);
                 QPainterPath strip;
-                strip.addPolygon(destination);
+                strip.addPolygon(area);
                 strip.closeSubpath();
                 raster.save();
                 raster.setClipPath(strip, Qt::IntersectClip);
@@ -145,14 +171,36 @@ void KisQuickShapePreview::rasterize(const QTransform &transform, const QRect &v
             }
             offset += length / sampleScale;
         }
+        const auto cap = [&](const QPointF &point, const QPointF &tangent, const QImage &image) {
+            raster.save();
+            raster.translate(point);
+            raster.rotate(std::atan2(tangent.y(), tangent.x()) * 180 / M_PI);
+            raster.drawImage(QRectF(-halfWidth, -halfWidth, halfWidth * 2, halfWidth * 2), image);
+            raster.restore();
+        };
+        for (int i = 0; i < count; ++i) {
+            if (corners[i] == 0) continue;
+            const QPointF before = direction((i + count - 1) % count);
+            const qreal side = corners[i] > 0 ? -1 : 1;
+            const QPointF first = QPointF(-before.y(), before.x()) * side * halfWidth;
+            QPolygonF wedge {points[i]};
+            const int steps = qMax(2, qCeil(qAbs(corners[i]) / 0.2));
+            for (int step = 0; step <= steps; ++step) {
+                const qreal angle = corners[i] * step / steps;
+                wedge.append(points[i] + QPointF(first.x() * std::cos(angle) - first.y() * std::sin(angle),
+                                                 first.x() * std::sin(angle) + first.y() * std::cos(angle)));
+            }
+            QPainterPath join;
+            join.addPolygon(wedge);
+            join.closeSubpath();
+            raster.save();
+            raster.setClipPath(join, Qt::IntersectClip);
+            // The first dab lies exactly on the start of the sample, while the
+            // last one may stop short of its end by the brush spacing.
+            cap(points[i], direction(i), m_head);
+            raster.restore();
+        }
         if (!m_closed) {
-            const auto cap = [&](const QPointF &point, const QPointF &tangent, const QImage &image) {
-                raster.save();
-                raster.translate(point);
-                raster.rotate(std::atan2(tangent.y(), tangent.x()) * 180 / M_PI);
-                raster.drawImage(QRectF(-halfWidth, -halfWidth, halfWidth * 2, halfWidth * 2), image);
-                raster.restore();
-            };
             cap(points.first(), points[1] - points[0], m_head);
             cap(points.last(), points.last() - points[count - 2], m_tail);
         }

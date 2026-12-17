@@ -14,7 +14,7 @@ class QObject;
 struct KisTouchContact;
 
 /**
- * Receives fingers from the platform while the stylus edits an ellipse, for
+ * Receives fingers from the platform while the stylus edits a shape, for
  * the platforms where the touch events of Qt are not enough.
  *
  * Android drops the touches of a window that a stylus is using and delivers

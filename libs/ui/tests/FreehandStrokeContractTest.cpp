@@ -876,7 +876,7 @@ void FreehandStrokeContractTest::figurePreviewCommitsOnceOnRelease()
     }
     KisQuickShape shape = KisQuickShape::recognize(points);
     QVERIFY(shape.isValid());
-    shape.setSnappedToCircle(circle);
+    shape.setRegular(circle);
     KisQuickShapePreview preview;
     QSignalSpy updates(fixture.image().data(), &KisImage::sigImageUpdated);
     for (int i = 0; i < 400; ++i) {

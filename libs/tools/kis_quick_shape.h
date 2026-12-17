@@ -6,6 +6,7 @@
 #ifndef KIS_QUICK_SHAPE_H
 #define KIS_QUICK_SHAPE_H
 
+#include <QPainterPath>
 #include <QPointF>
 #include <QVector>
 
@@ -14,10 +15,13 @@
 /**
  * Shape fitted to a freehand gesture the user held in place.
  *
- * Positions use image pixel coordinates. An ellipse is described by its
- * center, two radii, and a rotation in radians so that the caller can render
- * the fitted shape without repeating the sample analysis. Enabling the circle
- * snap keeps the fitted radii and reports the larger one on both axes.
+ * Positions use image pixel coordinates. path() returns the outline with the
+ * current scale and rotation. An open shape keeps its start in place during
+ * these edits, a closed one its center.
+ *
+ * The regular form keeps the fitted shape and is applied to the outline only:
+ * an ellipse becomes a circle, a closed polygon gets equal sides and angles,
+ * and an arc becomes circular. Angles then advance in steps of 15 degrees.
  */
 class KRITATOOLS_EXPORT KisQuickShape
 {
@@ -25,17 +29,31 @@ public:
     enum ShapeType {
         NoShape,
         Line,
-        Ellipse
+        Arc,
+        Polyline,
+        Ellipse,
+        Triangle,
+        Quadrilateral,
+        Polygon
     };
 
     /**
-     * Fits a line or an ellipse to \p points. Returns an invalid shape when
-     * the samples do not form a recognizable line or closed ellipse.
+     * Fits the closest shape to \p points. Returns an invalid shape when no
+     * shape follows the samples closely enough.
      */
     static KisQuickShape recognize(const QVector<QPointF> &points);
 
     bool isValid() const;
     ShapeType type() const;
+
+    /** True when the outline returns to its start. */
+    bool isClosed() const;
+
+    /** Outline in its current form, scale and rotation. */
+    QPainterPath path() const;
+
+    /** Corners of a polygon or polyline, including both ends of a polyline. */
+    QVector<QPointF> corners() const;
 
     QPointF lineStart() const;
     QPointF lineEnd() const;
@@ -45,8 +63,8 @@ public:
     qreal radiusY() const;
     qreal rotation() const;
 
-    void setSnappedToCircle(bool value);
-    bool isSnappedToCircle() const;
+    void setRegular(bool value);
+    bool isRegular() const;
 
     /**
      * Sets the line endpoint to \p position while keeping its start fixed.
@@ -55,16 +73,25 @@ public:
     bool setLineEnd(const QPointF &position);
 
     /**
-     * Scales the fitted ellipse about its center. Returns true when the
+     * Scales any shape but a line about pivot(). Returns true when the
      * resulting size changed.
      */
     bool setScale(qreal factor);
     qreal scale() const;
 
-    /** Sets the ellipse rotation in radians. Returns true when it changed. */
+    /**
+     * Sets the rotation in radians of any shape but a line. Returns true when
+     * it changed. The rotation of a fitted ellipse is the direction of its
+     * first radius. Other shapes start at zero.
+     */
     bool setRotation(qreal angle);
 
+    /** Point that stays in place while the shape is scaled and rotated. */
+    QPointF pivot() const;
+
 private:
+    qreal effectiveRotation() const;
+
     ShapeType m_type {NoShape};
     QPointF m_start;
     QPointF m_end;
@@ -73,7 +100,14 @@ private:
     qreal m_radiusY {0.0};
     qreal m_rotation {0.0};
     qreal m_scale {1.0};
-    bool m_snappedToCircle {false};
+    QVector<QPointF> m_corners;
+    QVector<QPointF> m_regularCorners;
+    QPainterPath m_curve;
+    QPainterPath m_regularCurve;
+    qreal m_minScale {1.0};
+    /// Direction that the regular form aligns with the angle steps.
+    qreal m_baseAngle {0.0};
+    bool m_regular {false};
 };
 
 /**
@@ -110,15 +144,15 @@ public:
     const KisQuickShape &shape() const;
 
     /**
-     * Switches the recognized ellipse between the fitted radii and a circle.
-     * Returns true when a recognized ellipse changed.
+     * Switches the recognized shape between its fitted and its regular form.
+     * Returns true when a recognized shape changed.
      */
-    bool setCircle(bool circle);
+    bool setRegular(bool regular);
 
     /**
      * Applies the pointer position to the recognized shape: a line keeps its
-     * start fixed and follows the pointer with its endpoint. An ellipse scales
-     * and rotates about its center relative to the place where the hold was detected.
+     * start fixed and follows the pointer with its endpoint. Another shape scales
+     * and rotates about its pivot relative to the place where the hold was detected.
      * Returns true when the shape changed.
      */
     bool adjustTo(const QPointF &position);

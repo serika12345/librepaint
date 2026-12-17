@@ -13,7 +13,7 @@ import android.view.View;
 import android.view.WindowManager;
 
 /**
- * Transparent window that receives fingers while the stylus edits an ellipse.
+ * Transparent window that receives fingers while the stylus edits a shape.
  *
  * Android drops the touches of the window that the stylus is using, so a finger
  * only reaches the app through another window. Finger contacts go to

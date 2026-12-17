@@ -844,7 +844,7 @@ void KisToolFreehand::updateMaskSyntheticEventsFromTouch()
 
 bool KisToolFreehand::touchDuringStroke(const KisTouchContact &contact)
 {
-    if (!m_quickShapeActive || m_quickShapeTracker->shape().type() != KisQuickShape::Ellipse) {
+    if (!m_quickShapeActive) {
         return false;
     }
 
@@ -858,28 +858,28 @@ void KisToolFreehand::quickShapeContact(const KisTouchContact &contact)
 {
     KisLatencyProbe::mark("quick_shape_contact", contact.majorAxis, qreal(contact.id), contact.phase);
     m_quickShapeFingerHeld = m_quickShapeFinger.feed(contact);
-    updateQuickShapeCircle();
+    updateQuickShapeRegular();
 }
 
-void KisToolFreehand::updateQuickShapeCircle()
+void KisToolFreehand::updateQuickShapeRegular()
 {
-    const bool circle = m_quickShapeFingerHeld || m_quickShapeShiftHeld;
-    if (m_quickShapeTracker->setCircle(circle)) {
-        KisLatencyProbe::mark("quick_shape_circle", 0, 0, circle ? 1 : 0);
+    const bool regular = m_quickShapeFingerHeld || m_quickShapeShiftHeld;
+    if (m_quickShapeTracker->setRegular(regular)) {
+        KisLatencyProbe::mark("quick_shape_regular", 0, 0, regular ? 1 : 0);
         updateQuickShapePreview();
     }
 }
 
 bool KisToolFreehand::eventFilter(QObject *watched, QEvent *event)
 {
-    // Installed on the application while an ellipse is edited, because the
+    // Installed on the application while a shape is edited, because the
     // keyboard focus may be in a docker while the pointer is on the canvas.
     if (m_quickShapeActive
         && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
         const auto *keyEvent = static_cast<QKeyEvent *>(event);
         if (keyEvent->key() == Qt::Key_Shift && !keyEvent->isAutoRepeat()) {
             m_quickShapeShiftHeld = event->type() == QEvent::KeyPress;
-            updateQuickShapeCircle();
+            updateQuickShapeRegular();
         }
     }
     return KisToolPaint::eventFilter(watched, event);
@@ -919,18 +919,16 @@ void KisToolFreehand::slotQuickShapeHoldTimeout()
     updateQuickShapePreview();
     prepareQuickShapePreview();
 
-    if (m_quickShapeTracker->shape().type() == KisQuickShape::Ellipse) {
-        m_quickShapeFinger.reset(KisQuickShapeTouchSource::maxFingerSize());
-        m_quickShapeFingerHeld = false;
-        m_quickShapeTouchSourceActive =
-            KisQuickShapeTouchSource::start(this, [this](const KisTouchContact &contact) {
-                quickShapeContact(contact);
-            });
+    m_quickShapeFinger.reset(KisQuickShapeTouchSource::maxFingerSize());
+    m_quickShapeFingerHeld = false;
+    m_quickShapeTouchSourceActive =
+        KisQuickShapeTouchSource::start(this, [this](const KisTouchContact &contact) {
+            quickShapeContact(contact);
+        });
 
-        m_quickShapeShiftHeld = QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier);
-        qApp->installEventFilter(this);
-        updateQuickShapeCircle();
-    }
+    m_quickShapeShiftHeld = QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier);
+    qApp->installEventFilter(this);
+    updateQuickShapeRegular();
 }
 
 void KisToolFreehand::paint(QPainter &gc, const KoViewConverter &converter)

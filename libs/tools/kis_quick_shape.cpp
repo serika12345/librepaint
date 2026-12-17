@@ -5,6 +5,10 @@
 
 #include <kis_quick_shape.h>
 
+#include "kis_quick_shape_fit.h"
+
+#include <QPolygonF>
+#include <QTransform>
 #include <QtGlobal>
 
 #include <cmath>
@@ -31,7 +35,22 @@ const qreal kEllipseResidualTolerance = 0.25;
 // as a closed ellipse.
 const qreal kEllipseClosureRatio = 0.5;
 
-// Distance between the samples used for the ellipse fit, relative to the size
+// Largest start-to-end gap, relative to the size, of a closed polygon.
+const qreal kPolygonClosureRatio = 0.25;
+
+// Largest mean distances, relative to the size, between the samples and the
+// outline of a polygon or an arc.
+const qreal kPolygonErrorRatio = 0.035;
+const qreal kArcErrorRatio = 0.03;
+
+// An unclosed stroke stays an ellipse up to this mean distance, even when an
+// arc follows the samples more closely.
+const qreal kOpenEllipseErrorRatio = 0.04;
+
+// Angle step of the regular form.
+const qreal kAngleStep = M_PI / 12.0;
+
+// Distance between the samples used for the fits, relative to the size
 // of the stroke.
 const qreal kSampleSpacingRatio = 0.02;
 
@@ -66,6 +85,10 @@ QVector<QPointF> spreadSamples(const QVector<QPointF> &points)
             result.append(point);
         }
     }
+    // Open shapes end at the held pen.
+    if (result.size() > 1) {
+        result.last() = points.last();
+    }
     return result;
 }
 
@@ -74,66 +97,65 @@ qreal dotProduct(const QPointF &a, const QPointF &b)
     return a.x() * b.x() + a.y() * b.y();
 }
 
-qreal meanEllipseResidual(const QVector<QPointF> &points,
+qreal snapAngle(qreal angle)
+{
+    return std::round(angle / kAngleStep) * kAngleStep;
+}
+
+/** Moves \p end to the nearest angle step around \p start. */
+QPointF snapDirection(const QPointF &start, const QPointF &end)
+{
+    const QPointF offset = end - start;
+    const qreal angle = snapAngle(std::atan2(offset.y(), offset.x()));
+    const qreal length = std::hypot(offset.x(), offset.y());
+    return start + QPointF(std::cos(angle), std::sin(angle)) * length;
+}
+
+struct EllipseResidual {
+    /// Mean deviation of the normalized radius.
+    qreal radius {0.0};
+    /// Mean distance in pixels.
+    qreal distance {0.0};
+};
+
+EllipseResidual meanEllipseResidual(const QVector<QPointF> &points,
                           const QPointF &center,
                           const QPointF &axis,
                           qreal radiusX,
                           qreal radiusY)
 {
     const QPointF perpendicular(-axis.y(), axis.x());
-    qreal sum = 0.0;
+    EllipseResidual sum;
 
     for (const QPointF &point : points) {
         const QPointF offset = point - center;
         const qreal u = dotProduct(offset, axis) / radiusX;
         const qreal v = dotProduct(offset, perpendicular) / radiusY;
-        sum += qAbs(std::sqrt(u * u + v * v) - 1.0);
+        const qreal radius = std::sqrt(u * u + v * v);
+        sum.radius += qAbs(radius - 1.0);
+        if (radius > 0.0) {
+            sum.distance += qAbs(radius - 1.0) / radius * std::hypot(offset.x(), offset.y());
+        }
     }
 
-    return sum / points.size();
+    sum.radius /= points.size();
+    sum.distance /= points.size();
+    return sum;
 }
 
-} // namespace
+struct EllipseFit {
+    bool valid {false};
+    QPointF center;
+    qreal radiusX {0.0};
+    qreal radiusY {0.0};
+    qreal rotation {0.0};
+    /// Mean distance in pixels.
+    qreal error {0.0};
+};
 
-KisQuickShape KisQuickShape::recognize(const QVector<QPointF> &samples)
+EllipseFit fitEllipse(const QVector<QPointF> &points, qreal chordLength)
 {
-    KisQuickShape result;
-
-    if (samples.size() < 2) {
-        return result;
-    }
-
-    const QPointF start = samples.first();
-    const QPointF end = samples.last();
-    const QPointF chord = end - start;
-    const qreal chordLength = std::hypot(chord.x(), chord.y());
-
-    // Compare against the chord first so that a nearly straight gesture keeps
-    // its endsamples instead of the slightly different principal axis.
-    if (chordLength >= kMinLineLength) {
-        const QPointF direction = chord / chordLength;
-        qreal maxDeviation = 0.0;
-
-        for (const QPointF &point : samples) {
-            const QPointF offset = point - start;
-            const qreal perpendicular = qAbs(-offset.x() * direction.y() + offset.y() * direction.x());
-            maxDeviation = qMax(maxDeviation, perpendicular);
-        }
-
-        const qreal tolerance = qMax(kLineResidualAbsolute, kLineResidualRatio * chordLength);
-        if (maxDeviation <= tolerance) {
-            result.m_type = Line;
-            result.m_start = start;
-            result.m_end = end;
-            return result;
-        }
-    }
-
-    // An ellipse needs enough samples to describe its curvature.
-    const QVector<QPointF> points = spreadSamples(samples);
-    if (points.size() < 5) {
-        return result;
-    }
+    EllipseFit result;
 
     // Principal axes of the samples give a rotated ellipse that follows the
     // direction the user actually drew in.
@@ -188,15 +210,129 @@ KisQuickShape KisQuickShape::recognize(const QVector<QPointF> &samples)
         + axis * ((minU + maxU) / 2.0)
         + perpendicular * ((minV + maxV) / 2.0);
 
-    if (meanEllipseResidual(points, center, axis, radiusX, radiusY) > kEllipseResidualTolerance) {
+    const EllipseResidual residual = meanEllipseResidual(points, center, axis, radiusX, radiusY);
+    if (residual.radius > kEllipseResidualTolerance) {
         return result;
     }
 
-    result.m_type = Ellipse;
-    result.m_center = center;
-    result.m_radiusX = radiusX;
-    result.m_radiusY = radiusY;
-    result.m_rotation = angle;
+    result.valid = true;
+    result.center = center;
+    result.radiusX = radiusX;
+    result.radiusY = radiusY;
+    result.rotation = angle;
+    result.error = residual.distance;
+    return result;
+}
+
+} // namespace
+
+KisQuickShape KisQuickShape::recognize(const QVector<QPointF> &samples)
+{
+    KisQuickShape result;
+
+    if (samples.size() < 2) {
+        return result;
+    }
+
+    const QPointF start = samples.first();
+    const QPointF end = samples.last();
+    const QPointF chord = end - start;
+    const qreal chordLength = std::hypot(chord.x(), chord.y());
+
+    // Compare against the chord first so that a nearly straight gesture keeps
+    // its endsamples instead of the slightly different principal axis.
+    if (chordLength >= kMinLineLength) {
+        const QPointF direction = chord / chordLength;
+        qreal maxDeviation = 0.0;
+
+        for (const QPointF &point : samples) {
+            const QPointF offset = point - start;
+            const qreal perpendicular = qAbs(-offset.x() * direction.y() + offset.y() * direction.x());
+            maxDeviation = qMax(maxDeviation, perpendicular);
+        }
+
+        const qreal tolerance = qMax(kLineResidualAbsolute, kLineResidualRatio * chordLength);
+        if (maxDeviation <= tolerance) {
+            result.m_type = Line;
+            result.m_start = start;
+            result.m_end = end;
+            return result;
+        }
+    }
+
+    // The other shapes need enough samples to describe their curvature.
+    const QVector<QPointF> points = spreadSamples(samples);
+    if (points.size() < 5) {
+        return result;
+    }
+
+    const QRectF bounds = QPolygonF(points).boundingRect();
+    const qreal size = qMax(bounds.width(), bounds.height());
+    if (size < 2.0 * kMinEllipseRadius) {
+        return result;
+    }
+
+    const EllipseFit ellipse = fitEllipse(points, chordLength);
+
+    KisQuickShapeFit::Polygon polygon;
+    if (chordLength <= kPolygonClosureRatio * size) {
+        polygon = KisQuickShapeFit::fitPolygon(points, true);
+    }
+    if (!polygon.isValid()) {
+        polygon = KisQuickShapeFit::fitPolygon(points, false);
+    }
+
+    KisQuickShapeFit::Arc arc;
+    if (chordLength > kPolygonClosureRatio * size
+        && (!ellipse.valid || ellipse.error > kOpenEllipseErrorRatio * size)) {
+        arc = KisQuickShapeFit::fitArc(points);
+    }
+
+    const bool usePolygon = polygon.isValid() && polygon.error <= kPolygonErrorRatio * size;
+    const bool useArc = arc.isValid() && arc.error <= kArcErrorRatio * size;
+
+    if (usePolygon && (!useArc || polygon.error < arc.error)
+        && (!ellipse.valid || polygon.error < ellipse.error)) {
+        if (!polygon.closed) {
+            result.m_type = Polyline;
+            result.m_corners = polygon.corners;
+            result.m_center = polygon.corners.first();
+        } else {
+            result.m_type = polygon.corners.size() == 3 ? Triangle
+                : polygon.corners.size() == 4           ? Quadrilateral
+                                                        : Polygon;
+            result.m_corners = KisQuickShapeFit::squareCorners(polygon.corners);
+            result.m_regularCorners = KisQuickShapeFit::regularPolygon(result.m_corners);
+            result.m_center = meanPosition(result.m_corners);
+            const QPointF side = result.m_regularCorners[1] - result.m_regularCorners[0];
+            result.m_baseAngle = std::atan2(side.y(), side.x());
+        }
+        result.m_minScale = qMin(qreal(1.0), qreal(4.0) / size);
+        return result;
+    }
+
+    if (useArc) {
+        result.m_type = Arc;
+        result.m_curve = arc.path;
+        result.m_center = arc.path.elementAt(0);
+        result.m_regularCurve =
+            KisQuickShapeFit::circularArc(result.m_center, arc.path.currentPosition(), arc.height);
+        const QPointF arcChord = arc.path.currentPosition() - result.m_center;
+        result.m_baseAngle = std::atan2(arcChord.y(), arcChord.x());
+        result.m_minScale = qMin(qreal(1.0), qreal(4.0) / size);
+        return result;
+    }
+
+    if (ellipse.valid) {
+        result.m_type = Ellipse;
+        result.m_center = ellipse.center;
+        result.m_radiusX = ellipse.radiusX;
+        result.m_radiusY = ellipse.radiusY;
+        result.m_rotation = ellipse.rotation;
+        // The smallest radius defines how far the ellipse may shrink, so that
+        // the shape never collapses into nothing.
+        result.m_minScale = qMin(qreal(1.0), qreal(2.0) / qMin(ellipse.radiusX, ellipse.radiusY));
+    }
     return result;
 }
 
@@ -210,6 +346,75 @@ KisQuickShape::ShapeType KisQuickShape::type() const
     return m_type;
 }
 
+bool KisQuickShape::isClosed() const
+{
+    return m_type == Ellipse || m_type == Triangle || m_type == Quadrilateral || m_type == Polygon;
+}
+
+qreal KisQuickShape::effectiveRotation() const
+{
+    return m_regular ? snapAngle(m_baseAngle + m_rotation) - m_baseAngle : m_rotation;
+}
+
+QVector<QPointF> KisQuickShape::corners() const
+{
+    QVector<QPointF> result = m_regular && isClosed() ? m_regularCorners : m_corners;
+    const qreal rotation = isClosed() ? effectiveRotation() : m_rotation;
+    QTransform transform;
+    transform.translate(m_center.x(), m_center.y());
+    transform.rotateRadians(rotation);
+    transform.scale(m_scale, m_scale);
+    transform.translate(-m_center.x(), -m_center.y());
+    for (QPointF &corner : result) {
+        corner = transform.map(corner);
+    }
+
+    if (m_regular && !isClosed()) {
+        const QVector<QPointF> drawn = result;
+        for (int i = 1; i < drawn.size(); ++i) {
+            result[i] = snapDirection(result[i - 1], result[i - 1] + drawn[i] - drawn[i - 1]);
+        }
+    }
+    return result;
+}
+
+QPainterPath KisQuickShape::path() const
+{
+    QPainterPath result;
+    QTransform transform;
+    transform.translate(m_center.x(), m_center.y());
+
+    switch (m_type) {
+    case NoShape:
+        break;
+    case Line:
+        result.moveTo(m_start);
+        result.lineTo(lineEnd());
+        break;
+    case Ellipse:
+        result.addEllipse(QPointF(), radiusX(), radiusY());
+        transform.rotateRadians(m_rotation);
+        result = transform.map(result);
+        break;
+    case Arc:
+        transform.rotateRadians(effectiveRotation());
+        transform.scale(m_scale, m_scale);
+        transform.translate(-m_center.x(), -m_center.y());
+        result = transform.map(m_regular ? m_regularCurve : m_curve);
+        break;
+    case Polyline:
+    case Triangle:
+    case Quadrilateral:
+    case Polygon:
+        result.addPolygon(QPolygonF(corners()));
+        if (isClosed()) {
+            result.closeSubpath();
+        }
+        break;
+    }
+    return result;
+}
+
 QPointF KisQuickShape::lineStart() const
 {
     return m_start;
@@ -217,7 +422,12 @@ QPointF KisQuickShape::lineStart() const
 
 QPointF KisQuickShape::lineEnd() const
 {
-    return m_end;
+    return m_regular ? snapDirection(m_start, m_end) : m_end;
+}
+
+QPointF KisQuickShape::pivot() const
+{
+    return m_center;
 }
 
 QPointF KisQuickShape::center() const
@@ -227,12 +437,12 @@ QPointF KisQuickShape::center() const
 
 qreal KisQuickShape::radiusX() const
 {
-    return (m_snappedToCircle ? qMax(m_radiusX, m_radiusY) : m_radiusX) * m_scale;
+    return (m_regular ? qMax(m_radiusX, m_radiusY) : m_radiusX) * m_scale;
 }
 
 qreal KisQuickShape::radiusY() const
 {
-    return (m_snappedToCircle ? qMax(m_radiusX, m_radiusY) : m_radiusY) * m_scale;
+    return (m_regular ? qMax(m_radiusX, m_radiusY) : m_radiusY) * m_scale;
 }
 
 qreal KisQuickShape::rotation() const
@@ -240,14 +450,14 @@ qreal KisQuickShape::rotation() const
     return m_rotation;
 }
 
-void KisQuickShape::setSnappedToCircle(bool value)
+void KisQuickShape::setRegular(bool value)
 {
-    m_snappedToCircle = value;
+    m_regular = value;
 }
 
-bool KisQuickShape::isSnappedToCircle() const
+bool KisQuickShape::isRegular() const
 {
-    return m_snappedToCircle;
+    return m_regular;
 }
 
 bool KisQuickShape::setLineEnd(const QPointF &position)
@@ -262,19 +472,11 @@ bool KisQuickShape::setLineEnd(const QPointF &position)
 
 bool KisQuickShape::setScale(qreal factor)
 {
-    if (m_type != Ellipse || !(factor > 0.0)) {
+    if (!isValid() || m_type == Line || !(factor > 0.0)) {
         return false;
     }
 
-    /**
-     * The smallest fitted radius defines how far the ellipse may shrink, so
-     * that the shape never collapses into nothing.
-     */
-    const qreal smallestRadius = qMin(m_radiusX, m_radiusY);
-    const qreal minFactor = smallestRadius > 0.0
-        ? qMin(qreal(1.0), qreal(2.0) / smallestRadius)
-        : qreal(1.0);
-    const qreal scale = qBound(minFactor, factor, qreal(100.0));
+    const qreal scale = qBound(m_minScale, factor, qreal(100.0));
 
     if (qFuzzyCompare(scale, m_scale)) {
         return false;
@@ -291,12 +493,12 @@ qreal KisQuickShape::scale() const
 
 bool KisQuickShape::setRotation(qreal angle)
 {
-    if (m_type != Ellipse || !std::isfinite(angle)) {
+    if (!isValid() || m_type == Line || !std::isfinite(angle)) {
         return false;
     }
 
     const qreal rotation = std::remainder(angle, 2.0 * M_PI);
-    if (qFuzzyCompare(rotation, m_rotation)) {
+    if (qAbs(rotation - m_rotation) < 1e-9) {
         return false;
     }
 
@@ -371,14 +573,13 @@ const KisQuickShape &KisQuickShapeTracker::shape() const
     return m_shape;
 }
 
-bool KisQuickShapeTracker::setCircle(bool circle)
+bool KisQuickShapeTracker::setRegular(bool regular)
 {
-    if (!m_shape.isValid() || m_shape.type() != KisQuickShape::Ellipse
-        || m_shape.isSnappedToCircle() == circle) {
+    if (!m_shape.isValid() || m_shape.isRegular() == regular) {
         return false;
     }
 
-    m_shape.setSnappedToCircle(circle);
+    m_shape.setRegular(regular);
     return true;
 }
 
@@ -401,7 +602,7 @@ bool KisQuickShapeTracker::adjustTo(const QPointF &position)
 
     m_lastAdjustPosition = position;
 
-    const QPointF center = m_shape.center();
+    const QPointF center = m_shape.pivot();
     const QPointF reference = m_referencePoint - center;
     const QPointF current = position - center;
     const qreal referenceDistance = std::hypot(reference.x(), reference.y());

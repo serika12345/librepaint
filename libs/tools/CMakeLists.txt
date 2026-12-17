@@ -112,6 +112,7 @@ set_target_properties(kritatoolsrectangleinteractionobjects PROPERTIES
 add_library(kritatoolsquickshapeobjects OBJECT
     KisFingerHoldDetector.cpp
     kis_quick_shape.cpp
+    kis_quick_shape_fit.cpp
 )
 target_compile_definitions(kritatoolsquickshapeobjects PRIVATE kritatools_EXPORTS)
 target_include_directories(kritatoolsquickshapeobjects
@@ -120,7 +121,9 @@ target_include_directories(kritatoolsquickshapeobjects
         $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
 )
 target_link_libraries(kritatoolsquickshapeobjects
-    PUBLIC Qt${QT_MAJOR_VERSION}::Core
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+        Qt${QT_MAJOR_VERSION}::Gui
 )
 set_target_properties(kritatoolsquickshapeobjects PROPERTIES
     AUTOMOC OFF

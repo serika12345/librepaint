@@ -203,7 +203,7 @@ public class MainActivity extends QtActivity {
         }
     }
 
-    /** Called from the Qt thread when the user starts to edit an ellipse. */
+    /** Called from the Qt thread when the user starts to edit a shape. */
     public static void showQuickShapeTouchOverlay(int serial) {
         final MainActivity activity = currentActivity;
         // Earlier releases drop or cancel one of two simultaneous devices even
@@ -222,7 +222,7 @@ public class MainActivity extends QtActivity {
         });
     }
 
-    /** Called from the Qt thread when the ellipse is finished or dropped. */
+    /** Called from the Qt thread when the shape is finished or dropped. */
     public static void hideQuickShapeTouchOverlay() {
         final MainActivity activity = currentActivity;
         if (activity != null) {

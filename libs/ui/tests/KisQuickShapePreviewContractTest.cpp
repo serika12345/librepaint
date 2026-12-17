@@ -35,6 +35,8 @@ private Q_SLOTS:
     void endpointFollowsImmediatelyUsingOneCapturedSample();
     void lengthChangesKeepWidthColorAndOpacity();
     void ellipseChangesKeepOpacityWithoutOverlappingSegments();
+    void cornersAreFilledWithoutOverlap();
+    void cornerJoinIsRoundAtTheStrokeWidth();
     void cancellationAndViewTransformRestorePainterState();
     void largeShapeDisplayHasBoundedWork();
     void largeFigureRasterStaysBounded();
@@ -91,7 +93,7 @@ void KisQuickShapePreviewContractTest::ellipseChangesKeepOpacityWithoutOverlappi
     for (int i = 0; i < 4; ++i) {
         shape.setScale(1.0 + i * 0.1);
         shape.setRotation(i * 0.3);
-        shape.setSnappedToCircle(i == 3);
+        shape.setRegular(i == 3);
         preview.update(shape);
         const QImage frame = render(preview);
         QVERIFY(frame != previous);
@@ -116,6 +118,94 @@ void KisQuickShapePreviewContractTest::ellipseChangesKeepOpacityWithoutOverlappi
             QVERIFY(displayed.save(qEnvironmentVariable("LIBREPAINT_PREVIEW_ARTIFACT")));
         }
         previous = frame;
+    }
+}
+/*
+ * Consumer: The freehand brush while a recognized polygon is edited.
+ * Operation: Draws a rectangle, a triangle and an open corner in the preview.
+ * Observable result: The stroke keeps its width and opacity around corners.
+ * Failure impact: Corners look thinner, notched or darker than the sides.
+ */
+void KisQuickShapePreviewContractTest::cornersAreFilledWithoutOverlap()
+{
+    const QVector<QVector<QPointF>> outlines {
+        {{120, 120}, {380, 120}, {380, 320}, {120, 320}, {120, 120}},
+        {{120, 360}, {400, 330}, {230, 110}, {120, 360}},
+        {{100, 120}, {380, 140}, {330, 380}}};
+    for (const QVector<QPointF> &outline : outlines) {
+        QVector<QPointF> points;
+        for (int side = 0; side + 1 < outline.size(); ++side) {
+            for (int i = 0; i < 40; ++i) points.append(outline[side] + (outline[side + 1] - outline[side]) * (i / 40.0));
+        }
+        points.append(outline.last());
+        KisQuickShape shape = KisQuickShape::recognize(points);
+        QVERIFY(shape.corners().size() >= 3);
+        for (bool regular : {false, true}) {
+            shape.setRegular(regular);
+            KisQuickShapePreview preview;
+            preview.setStrokeSample(sample(), QLineF(8, 8, 72, 8), 1.0);
+            preview.update(shape);
+            const QImage frame = render(preview);
+            for (int y = 0; y < frame.height(); ++y) for (int x = 0; x < frame.width(); ++x) {
+                QVERIFY(frame.pixelColor(x, y).alpha() <= 32);
+            }
+            // The whole width stays painted along the outline and its corners.
+            for (int i = 0; i < 400; ++i) {
+                const QPointF position = preview.path().pointAtPercent(i / 400.0);
+                for (const QPointF &offset : {QPointF(), QPointF(2, 0), QPointF(-2, 0), QPointF(0, 2), QPointF(0, -2)}) {
+                    const QPointF at = position + offset;
+                    if (!frame.rect().contains(at.toPoint())) continue;
+                    if (!shape.isClosed() && (i < 12 || i > 388)) continue;
+                    QVERIFY2(frame.pixelColor(at.toPoint()).alpha() >= 28,
+                             qPrintable(QStringLiteral("%1,%2 alpha %3").arg(at.x()).arg(at.y())
+                                            .arg(frame.pixelColor(at.toPoint()).alpha())));
+                }
+            }
+            if (qEnvironmentVariableIsSet("LIBREPAINT_PREVIEW_ARTIFACT")) {
+                QImage displayed(frame.size(), frame.format());
+                displayed.fill(Qt::white);
+                QPainter painter(&displayed);
+                for (int pass = 0; pass < 6; ++pass) painter.drawImage(QPoint(), frame);
+                painter.end();
+                displayed.save(qEnvironmentVariable("LIBREPAINT_PREVIEW_ARTIFACT")
+                               + QStringLiteral("-%1-%2.png").arg(shape.type()).arg(regular));
+            }
+        }
+    }
+}
+/*
+ * Consumer: The freehand brush while a recognized polygon is edited.
+ * Operation: Draws a corner from a round brush whose last dab stops short of
+ * the end of the sample because of the brush spacing.
+ * Observable result: The outside of the corner is round at the stroke width.
+ * Failure impact: A step shows where the side meets the corner.
+ */
+void KisQuickShapePreviewContractTest::cornerJoinIsRoundAtTheStrokeWidth()
+{
+    QImage brush(120, 40, QImage::Format_ARGB32_Premultiplied);
+    brush.fill(Qt::transparent);
+    QPainter painter(&brush);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(Qt::black, 24, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(QPointF(20, 20), QPointF(96, 20));
+    painter.end();
+
+    QVector<QPointF> points;
+    for (int i = 0; i <= 80; ++i) {
+        points.append(i < 40 ? QPointF(100 + 5 * i, 100) : QPointF(300, 100 + 5 * (i - 40)));
+    }
+    const KisQuickShape shape = KisQuickShape::recognize(points);
+    QCOMPARE(shape.type(), KisQuickShape::Polyline);
+    KisQuickShapePreview preview;
+    preview.setStrokeSample(brush, QLineF(20, 20, 100, 20), 1.0);
+    preview.update(shape);
+    const QImage frame = render(preview);
+    const QPointF corner = shape.corners().at(1);
+    for (int degrees = -85; degrees <= -5; degrees += 5) {
+        const qreal angle = degrees * M_PI / 180.0;
+        const QPointF outward(std::cos(angle), std::sin(angle));
+        QVERIFY2(frame.pixelColor((corner + outward * 10.5).toPoint()).alpha() > 200, qPrintable(QString::number(degrees)));
+        QVERIFY2(frame.pixelColor((corner + outward * 14.0).toPoint()).alpha() < 60, qPrintable(QString::number(degrees)));
     }
 }
 void KisQuickShapePreviewContractTest::cancellationAndViewTransformRestorePainterState()

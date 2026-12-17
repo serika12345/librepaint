@@ -5,6 +5,7 @@
 
 #include "kis_quick_shape.h"
 
+#include <QRandomGenerator>
 #include <QTest>
 
 #include <cmath>
@@ -40,7 +41,96 @@ QVector<QPointF> ellipseSamples(const QPointF &center,
     return points;
 }
 
+/** Adds the slow waver and the fine jitter of a hand to \p points. */
+QVector<QPointF> drawnByHand(const QVector<QPointF> &points, qreal size, QRandomGenerator &random)
+{
+    const auto phase = [&random] { return random.generateDouble() * 2.0 * M_PI; };
+    const qreal px = phase();
+    const qreal py = phase();
+    const qreal waves = 2.0 + 3.0 * random.generateDouble();
+    QVector<QPointF> result;
+    for (int i = 0; i < points.size(); ++i) {
+        const qreal t = waves * 2.0 * M_PI * i / points.size();
+        result.append(points[i]
+                      + QPointF(std::sin(t + px), std::sin(t + py)) * (0.012 * size)
+                      + QPointF(random.generateDouble() - 0.5, random.generateDouble() - 0.5) * 0.8);
+    }
+    return result;
+}
+
+/**
+ * Samples an outline with rounded corners. A closed outline starts at
+ * \p start of its first side and ends at \p end of the whole way round, so
+ * that it leaves a gap below one and overshoots above one.
+ */
+QVector<QPointF> outlineSamples(const QVector<QPointF> &corners, bool closed, qreal start, qreal end)
+{
+    const int sides = corners.size() - (closed ? 0 : 1);
+    qreal total = 0.0;
+    QVector<qreal> lengths;
+    for (int i = 0; i < sides; ++i) {
+        const QPointF side = corners[(i + 1) % corners.size()] - corners[i];
+        lengths.append(std::hypot(side.x(), side.y()));
+        total += lengths.last();
+    }
+    const auto at = [&](qreal distance) {
+        if (closed) distance = std::fmod(distance + total, total);
+        distance = qBound(qreal(0.0), distance, total);
+        int side = 0;
+        while (side < sides - 1 && distance > lengths[side]) distance -= lengths[side++];
+        return corners[side] + (corners[(side + 1) % corners.size()] - corners[side]) * (distance / lengths[side]);
+    };
+    const qreal rounding = 0.012 * total;
+    QVector<QPointF> points;
+    const int count = 240;
+    for (int i = 0; i < count; ++i) {
+        const qreal distance = start * lengths.first() + end * total * i / (count - 1);
+        points.append((at(distance - rounding) + at(distance) + at(distance + rounding)) / 3.0);
+    }
+    return points;
+}
+
+QVector<QPointF> placed(const QVector<QPointF> &points, qreal size, qreal angle, const QPointF &offset)
+{
+    QVector<QPointF> result;
+    for (const QPointF &point : points) {
+        result.append(offset + QPointF(point.x() * std::cos(angle) - point.y() * std::sin(angle),
+                                       point.x() * std::sin(angle) + point.y() * std::cos(angle)) * size);
+    }
+    return result;
+}
+
+qreal distance(const QPointF &a, const QPointF &b) { return std::hypot(a.x() - b.x(), a.y() - b.y()); }
+
+qreal nearestCorner(const QVector<QPointF> &corners, const QPointF &point)
+{
+    qreal nearest = 1e9;
+    for (const QPointF &corner : corners) nearest = qMin(nearest, distance(corner, point));
+    return nearest;
+}
+
+KisQuickShapeTracker heldTracker(const QVector<QPointF> &points)
+{
+    KisQuickShapeTracker tracker;
+    tracker.begin(points.first());
+    for (int i = 1; i < points.size(); ++i) tracker.extend(points[i]);
+    tracker.recognize();
+    return tracker;
+}
+
+/** Angle of the side from \p a to \p b, as distance to the next 15 degree step. */
+qreal stepError(const QPointF &a, const QPointF &b)
+{
+    return qAbs(std::remainder(std::atan2(b.y() - a.y(), b.x() - a.x()), M_PI / 12.0));
+}
+
+const QVector<QPointF> Rectangle {{0, 0}, {1, 0}, {1, 0.6}, {0, 0.6}};
+const QVector<QPointF> Trapezoid {{0.25, 0}, {0.75, 0}, {1, 0.6}, {0, 0.6}};
+const QVector<QPointF> Scalene {{0, 0}, {1, 0.1}, {0.3, 0.7}};
+
 } // namespace
+
+Q_DECLARE_METATYPE(KisQuickShape::ShapeType)
 
 class KisQuickShapeContractTest : public QObject
 {
@@ -53,7 +143,15 @@ private Q_SLOTS:
     void recognizesEllipse();
     void heldSamplesKeepTheEllipseRotation();
     void circleSnapKeepsLargestRadius();
-    void rejectsOpenArc();
+    void recognizesDrawnShapes_data();
+    void recognizesDrawnShapes();
+    void fitsCornersOfPolygons();
+    void recognizesArc();
+    void rejectsWaveAndSpiral();
+    void regularFormsKeepPlaceAndSize();
+    void regularLineAndPolylineFollowAngleSteps();
+    void trackerMovesOpenShapesAboutTheirStart();
+    void trackerScalesPolygonAboutItsCenter();
     void rejectsShortGesture();
     void trackerRestartsHoldAfterMovement();
     void trackerRecognizesHeldGesture();
@@ -152,31 +250,274 @@ void KisQuickShapeContractTest::circleSnapKeepsLargestRadius()
         ellipseSamples(QPointF(0.0, 0.0), 100.0, 30.0, 0.0, 64);
     const KisQuickShape shape = KisQuickShape::recognize(points);
     QCOMPARE(shape.type(), KisQuickShape::Ellipse);
-    QVERIFY(!shape.isSnappedToCircle());
+    QVERIFY(!shape.isRegular());
     QVERIFY(qAbs(shape.radiusX() - 100.0) < 1.5);
     QVERIFY(qAbs(shape.radiusY() - 30.0) < 1.5);
 
     KisQuickShape circle = shape;
-    circle.setSnappedToCircle(true);
+    circle.setRegular(true);
     QVERIFY(qAbs(circle.radiusX() - 100.0) < 1.5);
     QVERIFY(qAbs(circle.radiusY() - 100.0) < 1.5);
 
-    circle.setSnappedToCircle(false);
+    circle.setRegular(false);
     QVERIFY(qAbs(circle.radiusY() - 30.0) < 1.5);
 }
 
-void KisQuickShapeContractTest::rejectsOpenArc()
+void KisQuickShapeContractTest::recognizesDrawnShapes_data()
 {
-    // Three quarters of a circle: the closing gap is far too wide for an
-    // ellipse and the samples do not follow the chord.
-    QVector<QPointF> points;
-    const int samples = 48;
-    for (int i = 0; i < samples; ++i) {
-        const qreal t = 1.5 * M_PI * qreal(i) / samples;
-        points.append(QPointF(120.0 * std::cos(t), 120.0 * std::sin(t)));
+    QTest::addColumn<QVector<QPointF>>("outline");
+    QTest::addColumn<bool>("closed");
+    QTest::addColumn<KisQuickShape::ShapeType>("type");
+
+    QTest::newRow("rectangle") << Rectangle << true << KisQuickShape::Quadrilateral;
+    QTest::newRow("square") << QVector<QPointF>{{0, 0}, {1, 0}, {1, 1}, {0, 1}} << true << KisQuickShape::Quadrilateral;
+    QTest::newRow("trapezoid") << Trapezoid << true << KisQuickShape::Quadrilateral;
+    QTest::newRow("diamond") << QVector<QPointF>{{0.5, 0}, {0.9, 0.6}, {0.5, 1.2}, {0.1, 0.6}} << true
+                             << KisQuickShape::Quadrilateral;
+    QTest::newRow("triangle") << Scalene << true << KisQuickShape::Triangle;
+    QTest::newRow("equilateral") << QVector<QPointF>{{0, 0}, {1, 0}, {0.5, 0.866}} << true << KisQuickShape::Triangle;
+    QVector<QPointF> pentagon;
+    QVector<QPointF> star;
+    for (int i = 0; i < 5; ++i) {
+        pentagon.append(QPointF(std::cos(i * 0.4 * M_PI), std::sin(i * 0.4 * M_PI)) * 0.6);
+    }
+    for (int i = 0; i < 10; ++i) {
+        star.append(QPointF(std::cos(i * 0.2 * M_PI), std::sin(i * 0.2 * M_PI)) * (i % 2 ? 0.3 : 0.7));
+    }
+    QTest::newRow("pentagon") << pentagon << true << KisQuickShape::Polygon;
+    QTest::newRow("star") << star << true << KisQuickShape::Polygon;
+    QTest::newRow("corner") << QVector<QPointF>{{0, 0}, {1, 0}, {1, 0.8}} << false << KisQuickShape::Polyline;
+    QTest::newRow("zigzag") << QVector<QPointF>{{0, 0}, {0.3, 0.6}, {0.6, 0}, {0.9, 0.6}} << false
+                            << KisQuickShape::Polyline;
+    QTest::newRow("circle") << ellipseSamples(QPointF(), 0.5, 0.5, 0.0, 90) << true << KisQuickShape::Ellipse;
+    QTest::newRow("ellipse") << ellipseSamples(QPointF(), 0.6, 0.35, 0.0, 90) << true << KisQuickShape::Ellipse;
+    QTest::newRow("flat-ellipse") << ellipseSamples(QPointF(), 0.6, 0.15, 0.0, 90) << true << KisQuickShape::Ellipse;
+    QVector<QPointF> quarter;
+    QVector<QPointF> bow;
+    QVector<QPointF> horseshoe;
+    for (int i = 0; i <= 60; ++i) {
+        const qreal t = i / 60.0;
+        quarter.append(QPointF(std::cos(t * M_PI / 2), std::sin(t * M_PI / 2)));
+        bow.append(QPointF(1.2 * t, 1.2 * t * t));
+        horseshoe.append(QPointF(std::cos(t * M_PI * 1.3), std::sin(t * M_PI * 1.3)) * 0.6);
+    }
+    QTest::newRow("quarter-circle") << quarter << false << KisQuickShape::Arc;
+    QTest::newRow("uneven-bow") << bow << false << KisQuickShape::Arc;
+    QTest::newRow("horseshoe") << horseshoe << false << KisQuickShape::Arc;
+}
+
+/*
+ * Consumer: The freehand brush that recognizes a held stroke.
+ * Operation: Draws each figure with rounded corners, a wavering hand, any
+ * rotation and size, and an end that misses or passes the start.
+ * Observable result: The recognized shape is the drawn one.
+ * Failure impact: The stroke turns into another figure, or a drawn circle
+ * turns into a polygon.
+ */
+void KisQuickShapeContractTest::recognizesDrawnShapes()
+{
+    QFETCH(QVector<QPointF>, outline);
+    QFETCH(bool, closed);
+    QFETCH(KisQuickShape::ShapeType, type);
+
+    QRandomGenerator random(7);
+    QMap<int, int> types;
+    const int runs = 200;
+    for (int run = 0; run < runs; ++run) {
+        const qreal size = 60.0 + 900.0 * random.generateDouble();
+        const qreal start = closed && run % 2 ? random.generateDouble() : 0.0;
+        const qreal end = closed ? 0.94 + 0.11 * random.generateDouble() : 1.0;
+        const QVector<QPointF> points =
+            placed(outlineSamples(outline, closed, start, end), size, 2 * M_PI * random.generateDouble(), QPointF(500, 400));
+        ++types[KisQuickShape::recognize(drawnByHand(points, size, random)).type()];
+    }
+    QString found;
+    for (auto it = types.constBegin(); it != types.constEnd(); ++it) {
+        found += QStringLiteral(" type%1=%2").arg(it.key()).arg(it.value());
+    }
+    QVERIFY2(types.value(type) >= runs * 97 / 100, qPrintable(found));
+}
+
+void KisQuickShapeContractTest::fitsCornersOfPolygons()
+{
+    for (const QVector<QPointF> &outline : {Rectangle, Trapezoid, Scalene}) {
+        for (qreal end : {0.95, 1.0, 1.05}) {
+            const KisQuickShape shape = KisQuickShape::recognize(
+                placed(outlineSamples(outline, true, 0.4, end), 400.0, 0.3, QPointF(500, 400)));
+            QVERIFY(shape.isClosed());
+            QCOMPARE(shape.corners().size(), outline.size());
+            for (const QPointF &corner : placed(outline, 400.0, 0.3, QPointF(500, 400))) {
+                QVERIFY2(nearestCorner(shape.corners(), corner) < 6.0,
+                         qPrintable(QString::number(nearestCorner(shape.corners(), corner))));
+            }
+        }
     }
 
-    QCOMPARE(KisQuickShape::recognize(points).type(), KisQuickShape::NoShape);
+    // A nearly level rectangle becomes a level one with right angles.
+    QVector<QPointF> skewed = placed(outlineSamples({{0, 0}, {1, 0.03}, {0.98, 0.6}, {0.02, 0.58}}, true, 0.0, 1.0),
+                                     400.0, 0.02, QPointF(500, 400));
+    const QVector<QPointF> corners = KisQuickShape::recognize(skewed).corners();
+    QCOMPARE(corners.size(), 4);
+    for (int i = 0; i < 4; ++i) {
+        const QPointF side = corners[(i + 1) % 4] - corners[i];
+        QVERIFY(qMin(qAbs(side.x()), qAbs(side.y())) < 1e-6);
+    }
+}
+
+void KisQuickShapeContractTest::recognizesArc()
+{
+    // Three quarters of a circle leave a gap that is too wide for an ellipse.
+    QVector<QPointF> points;
+    for (int i = 0; i < 48; ++i) {
+        const qreal t = 1.5 * M_PI * i / 47.0;
+        points.append(QPointF(120.0 * std::cos(t), 120.0 * std::sin(t)));
+    }
+    const KisQuickShape shape = KisQuickShape::recognize(points);
+    QCOMPARE(shape.type(), KisQuickShape::Arc);
+    QVERIFY(!shape.isClosed());
+    const QPainterPath path = shape.path();
+    QVERIFY(distance(path.elementAt(0), points.first()) < 0.01);
+    QVERIFY(distance(path.currentPosition(), points.last()) < 0.01);
+    for (int i = 0; i <= 50; ++i) {
+        QVERIFY(qAbs(distance(path.pointAtPercent(i / 50.0), QPointF()) - 120.0) < 1.0);
+    }
+}
+
+void KisQuickShapeContractTest::rejectsWaveAndSpiral()
+{
+    QVector<QPointF> wave;
+    QVector<QPointF> spiral;
+    for (int i = 0; i <= 120; ++i) {
+        wave.append(QPointF(3.0 * i, 60.0 * std::sin(i * 2.0 * M_PI / 120.0)));
+        const qreal t = i * 4.0 * M_PI / 120.0;
+        spiral.append(QPointF(std::cos(t), std::sin(t)) * (20.0 + 12.0 * t));
+    }
+    QCOMPARE(KisQuickShape::recognize(wave).type(), KisQuickShape::NoShape);
+    QCOMPARE(KisQuickShape::recognize(spiral).type(), KisQuickShape::NoShape);
+}
+
+/*
+ * Consumer: A finger on the canvas or the Shift key during the edit.
+ * Operation: Turns the regular form on and off after a rotation.
+ * Observable result: All sides are equal, the longest side keeps its length,
+ * a side lies on a 15 degree step, and the drawn form returns unchanged.
+ * Failure impact: The square or triangle jumps away or the figure is lost.
+ */
+void KisQuickShapeContractTest::regularFormsKeepPlaceAndSize()
+{
+    for (const QVector<QPointF> &outline : {Rectangle, Trapezoid, Scalene}) {
+        const QVector<QPointF> points =
+            placed(outlineSamples(outline, true, 0.0, 1.0), 400.0, 0.5, QPointF(500, 400));
+        KisQuickShapeTracker tracker = heldTracker(points);
+        const QPointF pivot = tracker.shape().pivot();
+        QVERIFY(tracker.adjustTo(pivot + placed({points.last() - pivot}, 1.0, 0.2, QPointF()).first()));
+        const QVector<QPointF> drawn = tracker.shape().corners();
+        qreal longest = 0.0;
+        for (int i = 0; i < drawn.size(); ++i) {
+            longest = qMax(longest, distance(drawn[i], drawn[(i + 1) % drawn.size()]));
+        }
+
+        QVERIFY(tracker.setRegular(true));
+        const QVector<QPointF> regular = tracker.shape().corners();
+        QCOMPARE(regular.size(), drawn.size());
+        QPointF center;
+        for (int i = 0; i < regular.size(); ++i) {
+            QVERIFY(qAbs(distance(regular[i], regular[(i + 1) % regular.size()]) - longest) < 0.01);
+            center += regular[i] / regular.size();
+        }
+        QVERIFY(stepError(regular[0], regular[1]) < 1e-6);
+        QVERIFY(distance(center, pivot) < 0.01);
+
+        QVERIFY(tracker.setRegular(false));
+        QCOMPARE(tracker.shape().corners(), drawn);
+    }
+}
+
+void KisQuickShapeContractTest::regularLineAndPolylineFollowAngleSteps()
+{
+    // A triangle on a nearly level base stands level in its regular form.
+    KisQuickShapeTracker triangle = heldTracker(
+        placed(outlineSamples({{-0.4, 0.35}, {0.5, 0.3}, {-0.1, -0.4}}, true, 0.0, 1.0), 300.0, 0.0, QPointF(300, 300)));
+    QCOMPARE(triangle.shape().type(), KisQuickShape::Triangle);
+    QVERIFY(triangle.setRegular(true));
+    qreal level = 1e9;
+    const QVector<QPointF> corners = triangle.shape().corners();
+    for (int i = 0; i < 3; ++i) level = qMin(level, qAbs(corners[i].y() - corners[(i + 1) % 3].y()));
+    QVERIFY(level < 1e-6);
+
+    KisQuickShapeTracker line = heldTracker(straightLine(QPointF(20, 30), QPointF(220, 45), 30));
+    QVERIFY(line.setRegular(true));
+    QCOMPARE(line.shape().lineStart(), QPointF(20, 30));
+    QVERIFY(qAbs(line.shape().lineEnd().y() - 30.0) < 1e-6);
+    QVERIFY(qAbs(line.shape().lineEnd().x() - 20.0 - std::hypot(200.0, 15.0)) < 1e-6);
+    QVERIFY(line.adjustTo(QPointF(120, 140)));
+    QVERIFY(stepError(line.shape().lineStart(), line.shape().path().currentPosition()) < 1e-6);
+    QVERIFY(line.setRegular(false));
+    QCOMPARE(line.shape().lineEnd(), QPointF(120, 140));
+
+    KisQuickShapeTracker polyline =
+        heldTracker(placed(outlineSamples({{0, 0}, {1, 0.07}, {0.95, 0.8}}, false, 0.0, 1.0), 300.0, 0.0, QPointF(50, 50)));
+    QCOMPARE(polyline.shape().type(), KisQuickShape::Polyline);
+    const QVector<QPointF> drawn = polyline.shape().corners();
+    QVERIFY(polyline.setRegular(true));
+    const QVector<QPointF> stepped = polyline.shape().corners();
+    QCOMPARE(stepped.size(), 3);
+    QCOMPARE(stepped.first(), drawn.first());
+    for (int i = 1; i < stepped.size(); ++i) {
+        QVERIFY(stepError(stepped[i - 1], stepped[i]) < 1e-6);
+        QVERIFY(qAbs(distance(stepped[i - 1], stepped[i]) - distance(drawn[i - 1], drawn[i])) < 1e-6);
+    }
+
+    // A bow becomes part of a circle with its chord on an angle step.
+    QVector<QPointF> bow;
+    for (int i = 0; i <= 60; ++i) bow.append(QPointF(5.0 * i, 0.08 * i * i));
+    KisQuickShapeTracker arc = heldTracker(bow);
+    QCOMPARE(arc.shape().type(), KisQuickShape::Arc);
+    QVERIFY(arc.setRegular(true));
+    const QPainterPath path = arc.shape().path();
+    QVERIFY(stepError(path.elementAt(0), path.currentPosition()) < 1e-6);
+    const QPointF a = path.pointAtPercent(0.25) - path.pointAtPercent(0.0);
+    const QPointF b = path.pointAtPercent(0.5) - path.pointAtPercent(0.25);
+    const QPointF c = path.pointAtPercent(1.0) - path.pointAtPercent(0.75);
+    const QPointF d = path.pointAtPercent(0.75) - path.pointAtPercent(0.5);
+    const auto bend = [](const QPointF &u, const QPointF &v) {
+        return std::atan2(u.x() * v.y() - u.y() * v.x(), u.x() * v.x() + u.y() * v.y());
+    };
+    QVERIFY(qAbs(bend(a, b) - bend(d, c)) < 0.01);
+}
+
+void KisQuickShapeContractTest::trackerMovesOpenShapesAboutTheirStart()
+{
+    QVector<QPointF> quarter;
+    for (int i = 0; i <= 60; ++i) {
+        const qreal t = i * M_PI / 120.0;
+        quarter.append(QPointF(300 + 200 * std::cos(t), 300 + 200 * std::sin(t)));
+    }
+    for (const QVector<QPointF> &points :
+         {quarter, outlineSamples({{50, 50}, {350, 60}, {330, 300}}, false, 0.0, 1.0)}) {
+        KisQuickShapeTracker tracker = heldTracker(points);
+        QVERIFY(tracker.shape().isValid() && !tracker.shape().isClosed());
+        for (const QPointF &position : {QPointF(700, 100), QPointF(120, 420)}) {
+            QVERIFY(tracker.adjustTo(position));
+            QVERIFY(distance(tracker.shape().path().elementAt(0), points.first()) < 0.01);
+            QVERIFY(distance(tracker.shape().path().currentPosition(), position) < 0.5);
+        }
+    }
+}
+
+void KisQuickShapeContractTest::trackerScalesPolygonAboutItsCenter()
+{
+    const QVector<QPointF> points = placed(outlineSamples(Rectangle, true, 0.0, 1.0), 200.0, 0.0, QPointF(300, 300));
+    KisQuickShapeTracker tracker = heldTracker(points);
+    const QVector<QPointF> drawn = tracker.shape().corners();
+    const QPointF pivot = tracker.shape().pivot();
+    QVERIFY(tracker.adjustTo(pivot + (points.last() - pivot) * 2.0));
+    const QVector<QPointF> scaled = tracker.shape().corners();
+    for (int i = 0; i < 4; ++i) {
+        QVERIFY(distance(scaled[i], pivot + (drawn[i] - pivot) * 2.0) < 0.01);
+    }
+    QVERIFY(tracker.adjustTo(pivot + (points.last() - pivot) * 0.0001));
+    QVERIFY(tracker.shape().path().boundingRect().width() > 3.0);
 }
 
 void KisQuickShapeContractTest::rejectsShortGesture()
@@ -213,7 +554,8 @@ void KisQuickShapeContractTest::trackerRecognizesHeldGesture()
     QCOMPARE(tracker.shape().type(), KisQuickShape::Line);
     QVERIFY(!tracker.recognize());
 
-    QVERIFY(!tracker.setCircle(true));
+    QVERIFY(tracker.setRegular(true));
+    QVERIFY(!tracker.setRegular(true));
 }
 
 void KisQuickShapeContractTest::trackerMovesLineEndpointWithThePointer()
@@ -325,10 +667,10 @@ void KisQuickShapeContractTest::trackerRotatesAndScalesEllipse()
 
         // A circle round trip retains the edited ellipse orientation and size.
         const qreal rotation = shape.rotation();
-        QVERIFY(tracker.setCircle(true));
-        QVERIFY(!tracker.setCircle(true));
+        QVERIFY(tracker.setRegular(true));
+        QVERIFY(!tracker.setRegular(true));
         QCOMPARE(shape.radiusX(), shape.radiusY());
-        QVERIFY(tracker.setCircle(false));
+        QVERIFY(tracker.setRegular(false));
         QCOMPARE(shape.rotation(), rotation);
         QVERIFY(qAbs(shape.radiusY() - original.radiusY() * scale) < 0.001);
 
