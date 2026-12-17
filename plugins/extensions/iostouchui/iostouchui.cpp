@@ -576,6 +576,14 @@ private:
                 syncToolButtons(viewManager->canvasResourceProvider()->currentPreset());
             });
         }
+        // The same brush can erase as well, for example after a double tap of
+        // the Apple Pencil.
+        eraseModeAction = findAction(QStringLiteral("erase_action"));
+        if (eraseModeAction) {
+            connect(eraseModeAction, &QAction::toggled, this, [this] {
+                syncToolButtons(viewManager->canvasResourceProvider()->currentPreset());
+            });
+        }
         layout->addWidget(eraserButton);
 
         layerButton = createCustomButton(topBar,
@@ -1032,6 +1040,9 @@ private:
         if (eraserAction && eraserAction->isChecked() && eraserAction->isEnabled()) {
             triggerAction(QStringLiteral("brush_select_preset_action"));
         }
+        if (eraseModeAction && eraseModeAction->isChecked()) {
+            eraseModeAction->trigger();
+        }
     }
 
     void ensureStylusDevice()
@@ -1061,13 +1072,18 @@ private:
             return;
         }
 
-        const bool erasing = eraserAction && eraserAction->isChecked();
+        const bool erasing = (eraserAction && eraserAction->isChecked())
+            || (eraseModeAction && eraseModeAction->isChecked());
         const bool smudging = !erasing && preset
             && preset->paintOp().id() == QStringLiteral("colorsmudge");
         QSignalBlocker brushBlocker(brushButton);
         QSignalBlocker smudgeBlocker(smudgeButton);
         brushButton->setChecked(!erasing && !smudging);
         smudgeButton->setChecked(smudging);
+        if (eraserButton) {
+            QSignalBlocker eraserBlocker(eraserButton);
+            eraserButton->setChecked(erasing);
+        }
     }
 
     qreal maximumBrushSize() const
@@ -1339,6 +1355,7 @@ private:
     QPointer<QAction> canvasOnlyAction;
     QPointer<QAction> touchUiAction;
     QPointer<QAction> eraserAction;
+    QPointer<QAction> eraseModeAction;
     QPointer<KisIOSTouchPopupAdapter> popupAdapter;
 
     /// Empty on iPadOS, see addOverlay().

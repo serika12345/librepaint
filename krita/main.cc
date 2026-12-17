@@ -364,11 +364,19 @@ void handleKisIOSPencilTap(KisIOSPencilTapAction tapAction)
         toolManager->switchInputDeviceRequested(KoInputDevice::stylus());
     }
 
-    const QString actionName = tapAction == KisIOSPencilTapAction::SwitchEraser
-        ? QStringLiteral("eraser_preset_action")
-        : QStringLiteral("previous_preset");
-
     KisMainWindow *mainWindow = KisPart::instance()->currentMainwindow();
+
+    // The tap erases with the brush in use. When the eraser brush is in use,
+    // the tap returns to the paint brush instead.
+    QString actionName = QStringLiteral("previous_preset");
+    if (tapAction == KisIOSPencilTapAction::SwitchEraser) {
+        const QAction *eraserPreset = mainWindow
+            ? mainWindow->actionCollection()->action(QStringLiteral("eraser_preset_action")) : nullptr;
+        actionName = eraserPreset && eraserPreset->isChecked()
+            ? QStringLiteral("eraser_preset_action")
+            : QStringLiteral("erase_action");
+    }
+
     QAction *action = mainWindow ? mainWindow->actionCollection()->action(actionName) : nullptr;
     if (!action || !action->isEnabled()) {
         qWarning() << "Apple Pencil double tap action is unavailable:" << actionName;
