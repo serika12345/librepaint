@@ -16,6 +16,7 @@ private Q_SLOTS:
     void tellsStrokesApart();
     void fingersMayLandAndLiftOneByOne();
     void fingersThatSpreadAreNoStroke();
+    void aFingerMayDropOutForAMoment();
 };
 
 static QMap<int, QPointF> fingers(int count, const QPointF &offset)
@@ -80,8 +81,8 @@ void KisTouchStrokeRecognizerContractTest::fingersMayLandAndLiftOneByOne()
     recognizer.update(fingers(3, QPointF()));
     QPointF position;
     moveTo(recognizer, position, QPointF(0, 120));
-    recognizer.update(fingers(2, QPointF(90, 120)));
-    recognizer.update(fingers(1, QPointF(0, 0)));
+    recognizer.update(fingers(2, QPointF(0, 120)));
+    recognizer.update(fingers(1, QPointF(90, 0)));
 
     QCOMPARE(recognizer.type(), KisTouchGestureType::SwipeDown);
     QCOMPARE(recognizer.fingerCount(), 3);
@@ -98,6 +99,26 @@ void KisTouchStrokeRecognizerContractTest::fingersThatSpreadAreNoStroke()
     }
 
     QCOMPARE(recognizer.type(), KisTouchGestureType::Unsupported);
+}
+
+void KisTouchStrokeRecognizerContractTest::aFingerMayDropOutForAMoment()
+{
+    KisTouchStrokeRecognizer recognizer;
+    recognizer.begin();
+    int id = 10;
+    for (int i = 0; i < 60; ++i) {
+        const qreal x = 80.0 * (i / 15 % 2 ? 15 - i % 15 : i % 15) / 15;
+        QMap<int, QPointF> contacts = fingers(2, QPointF(x, 0));
+        if (i % 7 < 4) {
+            contacts.insert(id, QPointF(260 + x, 300));
+        } else {
+            ++id;
+        }
+        recognizer.update(contacts);
+    }
+
+    QCOMPARE(recognizer.type(), KisTouchGestureType::Scrub);
+    QCOMPARE(recognizer.fingerCount(), 3);
 }
 
 QTEST_GUILESS_MAIN(KisTouchStrokeRecognizerContractTest)

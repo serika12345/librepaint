@@ -117,6 +117,7 @@ private Q_SLOTS:
     void replaysTouchHoldLifecycle();
     void cancelsTouchHoldLifecycle();
     void multiFingerHoldReplacesTheTap();
+    void aTapCountsFingersThatLandAndLiftOneByOne();
     void strokesFireWhenTheFingersLift();
     void replaysNativeGestureLifecycle();
 };
@@ -592,6 +593,54 @@ void TestInputShortcutMatcher::multiFingerHoldReplacesTheTap()
     matcher.touchEndEvent(&end);
     QCOMPARE(tapAction.events.count(QStringLiteral("begin:1")), 1);
     QCOMPARE(holdAction.events.count(QStringLiteral("begin:2")), 1);
+}
+
+void TestInputShortcutMatcher::aTapCountsFingersThatLandAndLiftOneByOne()
+{
+    RecordingInputAction action;
+    KisShortcutMatcher matcher;
+    for (int fingers = 1; fingers <= 5; ++fingers) {
+        auto *tap = new KisTouchShortcut(&action, fingers, KisTouchGestureType::Tap);
+        tap->setMinimumTouchPoints(fingers);
+        tap->setMaximumTouchPoints(fingers);
+        matcher.addShortcut(tap);
+    }
+    matcher.enterEvent();
+
+    // Recorded from a hand: one finger slides by 19 units and one lifts before
+    // the last one lands. The events hold at most three fingers.
+    const QPointF starts[] = {{376, 483}, {510, 373}, {620, 360}, {685, 367}};
+    const auto point = [&](int finger, QEventPoint::State state, const QPointF &offset = QPointF()) {
+        QEventPoint result(finger, state, starts[finger] + offset, starts[finger] + offset);
+        QMutableEventPoint::setPosition(result, starts[finger] + offset);
+        QMutableEventPoint::setGlobalPressPosition(result, starts[finger]);
+        return result;
+    };
+    const auto event = [](QEvent::Type type, const QList<QEventPoint> &points) {
+        return QTouchEvent(type, nullptr, Qt::NoModifier, points);
+    };
+    const auto Pressed = QEventPoint::Pressed;
+    const auto Updated = QEventPoint::Updated;
+    const auto Released = QEventPoint::Released;
+
+    QTouchEvent begin = event(QEvent::TouchBegin, {point(0, Pressed)});
+    QTouchEvent three = event(QEvent::TouchUpdate, {point(0, Updated), point(1, Pressed), point(2, Pressed)});
+    QTouchEvent lifted = event(QEvent::TouchUpdate, {point(0, Updated), point(1, Updated), point(2, Released)});
+    QTouchEvent rest = event(QEvent::TouchUpdate, {point(0, Updated), point(1, Updated)});
+    QTouchEvent fourth = event(QEvent::TouchUpdate, {point(0, Updated), point(1, Updated, {-19, 0}), point(3, Pressed)});
+    QTouchEvent end = event(QEvent::TouchEnd, {point(0, Released), point(1, Released), point(3, Released)});
+
+    matcher.touchBeginEvent(&begin);
+    matcher.touchUpdateEvent(&three);
+    matcher.touchUpdateEvent(&lifted);
+    for (int i = 0; i < 12; ++i) {
+        matcher.touchUpdateEvent(&rest);
+    }
+    matcher.touchUpdateEvent(&fourth);
+    QVERIFY(!action.events.contains(QStringLiteral("begin:4")));
+    matcher.touchEndEvent(&end);
+
+    QCOMPARE(action.events.filter(QStringLiteral("begin")), QStringList({QStringLiteral("begin:4")}));
 }
 
 void TestInputShortcutMatcher::strokesFireWhenTheFingersLift()

@@ -22,6 +22,8 @@
 #include "kis_stroke_shortcut.h"
 #include "kis_touch_shortcut.h"
 #include "KisTouchStrokeRecognizer.h"
+
+#include <algorithm>
 #include "kis_native_gesture_shortcut.h"
 #include <KoPointerEvent.h>
 #include <qalgorithms.h>
@@ -104,6 +106,32 @@ public:
     QScopedPointer<QEvent> bestCandidateTouchEvent;
 
     KisTouchStrokeRecognizer strokeRecognizer;
+
+    // The last positions of the fingers of this sequence. The fingers of a
+    // tap land and lift one after another, so one event need not hold all.
+    QMap<int, QPointF> sequenceFingers;
+
+    void countFingers(QTouchEvent *event)
+    {
+        for (const QTouchEvent::TouchPoint &point : event->touchPoints()) {
+            if (!sequenceFingers.contains(point.id())) {
+                // A panel can lose a finger for a moment and report it again
+                // under a new id.
+                for (auto it = sequenceFingers.begin(); it != sequenceFingers.end(); ++it) {
+                    const QPointF delta = point.pos() - it.value();
+                    const bool isDown = std::any_of(event->touchPoints().begin(), event->touchPoints().end(),
+                                                    [&it](const QTouchEvent::TouchPoint &other) {
+                                                        return other.id() == it.key();
+                                                    });
+                    if (!isDown && QPointF::dotProduct(delta, delta) <= SAME_FINGER_SQUARED) {
+                        sequenceFingers.erase(it);
+                        break;
+                    }
+                }
+            }
+            sequenceFingers.insert(point.id(), point.pos());
+        }
+    }
 
     void updateStrokeRecognizer(QTouchEvent *event)
     {
@@ -448,6 +476,8 @@ bool KisShortcutMatcher::touchBeginEvent( QTouchEvent* event )
     m_d->isTouchDragDetected = false;
     m_d->isTouchHeld = false;
     m_d->strokeRecognizer.begin();
+    m_d->sequenceFingers.clear();
+    m_d->countFingers(event);
     m_d->updateStrokeRecognizer(event);
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
     KoPointerEvent::copyQtPointerEvent(event, m_d->bestCandidateTouchEvent);
@@ -468,6 +498,7 @@ bool KisShortcutMatcher::touchUpdateEvent(QTouchEvent *event)
         return true;
     }
 
+    m_d->countFingers(event);
     m_d->updateStrokeRecognizer(event);
 
     bool retval = false;
@@ -480,7 +511,8 @@ bool KisShortcutMatcher::touchUpdateEvent(QTouchEvent *event)
         const qreal deltaSquared = delta.x() * delta.x() + delta.y() * delta.y();
         // if the drag is detected, until the next TouchBegin even, we'll be assuming the gesture to be of dragging
         // type.
-        m_d->isTouchDragDetected = deltaSquared > TOUCH_SLOP_SQUARED;
+        m_d->isTouchDragDetected = deltaSquared
+            > (m_d->sequenceFingers.size() > 2 ? MULTI_FINGER_SLOP_SQUARED : TOUCH_SLOP_SQUARED);
     }
 
     // for a first few events we don't process the events right away. But analyze and keep track of the event with most
@@ -522,16 +554,9 @@ bool KisShortcutMatcher::touchUpdateEvent(QTouchEvent *event)
             retval = true;
         }
     } else {
-        // triggered if a new finger was added, which might result in shortcut not matching the action
-        if ((event->touchPointStates() & Qt::TouchPointReleased) == Qt::TouchPointReleased && !hasRunningShortcut()) {
-            // we should end the event as an event with more touchpoints was received
-            if (m_d->maxTouchPoints <= touchPointCount) {
-                m_d->maxTouchPoints = touchPointCount;
-                DEBUG_TOUCH_ACTION("firing", event);
-                fireReadyTouchShortcut(event);
-                m_d->bestCandidateTouchEvent.reset();
-            }
-        }
+        // A tap fires when the last finger lifts, because only then the number
+        // of its fingers is known.
+        setMaxTouchPointEvent(event);
     }
 
     return retval;
@@ -545,13 +570,19 @@ bool KisShortcutMatcher::touchEndEvent(QTouchEvent *event)
     m_d->isTouchHeld = false;
 
     if (!m_d->isTouchDragDetected && m_d->bestCandidateTouchEvent && !hasRunningShortcut()) {
-        fireReadyTouchShortcut(static_cast<QTouchEvent *>(m_d->bestCandidateTouchEvent.data()));
+        auto *candidate = static_cast<QTouchEvent *>(m_d->bestCandidateTouchEvent.data());
+        if (m_d->sequenceFingers.size() > candidate->touchPoints().size()) {
+            fireTouchGestureShortcut(KisTouchGestureType::Tap, m_d->sequenceFingers.size(), candidate);
+        } else {
+            fireReadyTouchShortcut(candidate);
+        }
     } else if (m_d->isTouchDragDetected && !hasRunningShortcut()) {
-        fireTouchStrokeShortcut(event);
+        fireTouchGestureShortcut(m_d->strokeRecognizer.type(), m_d->strokeRecognizer.fingerCount(), event);
     }
     // An end without a begin must not repeat the gesture of the last sequence.
     m_d->isTouchDragDetected = false;
     m_d->bestCandidateTouchEvent.reset();
+    m_d->sequenceFingers.clear();
     m_d->strokeRecognizer.begin();
 
     DEBUG_TOUCH_ACTION("ending", event)
@@ -1090,16 +1121,15 @@ void KisShortcutMatcher::fireReadyTouchShortcut(QTouchEvent *event)
     }
 }
 
-void KisShortcutMatcher::fireTouchStrokeShortcut(QTouchEvent *event)
+void KisShortcutMatcher::fireTouchGestureShortcut(KisTouchGestureType type, int fingerCount, QTouchEvent *event)
 {
-    const KisTouchGestureType type = m_d->strokeRecognizer.type();
     if (type == KisTouchGestureType::Unsupported || m_d->actionsSuppressedIgnoreFocus()) {
         return;
     }
 
     for (KisTouchShortcut *shortcut : std::as_const(m_d->touchShortcuts)) {
         if (shortcut->isAvailable(m_d->actionGroupMask())
-                && shortcut->matchStrokeType(type, m_d->strokeRecognizer.fingerCount())) {
+                && shortcut->matchStrokeType(type, fingerCount)) {
             KisInputAction *action = shortcut->action();
             const int index = shortcut->shortcutIndex();
             action->activate(index);

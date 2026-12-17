@@ -28,24 +28,29 @@ void KisTouchStrokeRecognizer::restartMovement()
 
 void KisTouchStrokeRecognizer::update(const QMap<int, QPointF> &contacts)
 {
-    // The fingers lift one after another. The gesture is complete by then.
-    if (contacts.size() < m_fingerCount || contacts.isEmpty()) {
-        return;
-    }
-
-    if (contacts.size() > m_fingerCount || contacts.keys() != m_last.keys()) {
+    if (contacts.size() > m_fingerCount) {
         m_fingerCount = contacts.size();
         m_last = contacts;
         restartMovement();
         return;
     }
 
+    // A panel can lose a finger for a moment, so the fingers that stay carry
+    // the movement on. The last finger alone is the end of the gesture.
     QPointF delta;
+    int moved = 0;
     for (auto it = contacts.cbegin(); it != contacts.cend(); ++it) {
-        delta += it.value() - m_last.value(it.key());
+        const auto last = m_last.constFind(it.key());
+        if (last != m_last.constEnd()) {
+            delta += it.value() - last.value();
+            ++moved;
+        }
     }
-    delta /= contacts.size();
     m_last = contacts;
+    if (moved == 0 || (contacts.size() == 1 && m_fingerCount > 1)) {
+        return;
+    }
+    delta /= moved;
 
     m_position += delta;
     m_travelX += qAbs(delta.x());

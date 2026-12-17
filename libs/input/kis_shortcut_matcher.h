@@ -10,6 +10,7 @@
 
 #include "kis_single_action_shortcut.h"
 #include "KisInputActionGroup.h"
+#include "KisTouchGestureType.h"
 #include <functional>
 
 class QEvent;
@@ -74,6 +75,10 @@ class KRITAINPUT_EXPORT KisShortcutMatcher
 {
 public:
     static constexpr int TOUCH_SLOP_SQUARED = 16 * 16;
+    /// Three and more fingers rarely rest as still as one or two.
+    static constexpr int MULTI_FINGER_SLOP_SQUARED = 36 * 36;
+    /// A finger that lands this close to one that left is the same finger.
+    static constexpr int SAME_FINGER_SQUARED = 40 * 40;
 
     KisShortcutMatcher();
     ~KisShortcutMatcher();
@@ -330,7 +335,7 @@ private:
     void forceDeactivateAllActions();
 
     void setMaxTouchPointEvent(QTouchEvent *event);
-    void fireTouchStrokeShortcut(QTouchEvent *event);
+    void fireTouchGestureShortcut(KisTouchGestureType type, int fingerCount, QTouchEvent *event);
     void fireReadyTouchShortcut(QTouchEvent *event);
     KisTouchShortcut *matchTouchShortcut(QTouchEvent *event);
     bool matchTouchShortcutBasedOnState(QTouchEvent *event, KisTouchShortcut *shortcut);
