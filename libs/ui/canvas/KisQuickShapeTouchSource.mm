@@ -152,6 +152,8 @@ void stop()
 
 qreal maxFingerSize()
 {
+    // UIKit reports the radius in coarse steps. On an iPad Pro (11-inch)
+    // fingers began at 42 and 63 points of diameter and grew up to 83.
     return 90.0;
 }
 }
