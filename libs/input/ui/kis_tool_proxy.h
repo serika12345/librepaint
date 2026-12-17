@@ -48,10 +48,10 @@ public:
     int activeToolMode() const;
 
     /**
-     * Reports a touch point that arrives while the primary action is running.
-     * \p widgetPoint uses canvas widget coordinates.
+     * Reports a finger that changes while the primary action is running.
+     * Returns true when the active tool uses it.
      */
-    void touchDuringStroke(const QPointF &widgetPoint);
+    bool touchDuringStroke(const KisTouchContact &contact);
 
     void setActiveTool(KoToolBase *tool) override;
 

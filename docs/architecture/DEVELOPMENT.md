@@ -1099,6 +1099,7 @@ Waylandでは、すべてのウィジェットが正しい位置に表示され�
 
 ```sh
 run-test KisQuickShapeContractTest
+run-test KisTapDetectorContractTest
 run-test KisQuickShapePreviewContractTest
 run-test FreehandStrokeContractTest
 run-test kis_display_color_transform_test
@@ -1123,6 +1124,8 @@ run-test kis_display_color_transform_test
 編集中の表示が追従することを確認する。拡大表示でも可視範囲内の線と背景を比較する。
 短い間隔で取消し・新規描画・ツール切替えを繰り返し、以前の描画結果が再表示されないことを確認する。
 追加の指タップで楕円と円を切り替え、解放後のブラシ描画をUndo一回で取り消し、Redoで復元する。
+Androidでは、ペンを離した直後に次の線を描き始め、線の始点が欠けずに描かれることを確認する。
+楕円の編集中に画面へ置いた手のひらで、円への切替えが起きないことを確認する。
 ツール切替えで図形編集を取り消した場合は、元の文書画像が残ることを確認する。
 拡大縮小とキャンバス回転、前景色、不透明度、消しゴム、選択範囲と合成方法を変えて反復する。
 

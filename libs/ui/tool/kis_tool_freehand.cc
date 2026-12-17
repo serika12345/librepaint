@@ -72,6 +72,7 @@
 #include <KisWindowsPointerTimes.h>
 #endif
 #include "canvas/kis_display_color_converter.h"
+#include "canvas/KisAndroidTouchOverlay.h"
 #include "KisQuickShapePreview.h"
 #include "kis_cursor.h"
 #include <application/ui/workspace/KisViewManager.h>
@@ -840,19 +841,26 @@ void KisToolFreehand::updateMaskSyntheticEventsFromTouch()
     setMaskSyntheticEvents(KisConfig(true).disableTouchOnCanvas());
 }
 
-void KisToolFreehand::touchDuringStroke(const QPointF &documentPoint)
+bool KisToolFreehand::touchDuringStroke(const KisTouchContact &contact)
 {
-    Q_UNUSED(documentPoint);
-
-    if (!m_quickShapeActive) {
-        return;
+    if (!m_quickShapeActive || m_quickShapeTracker->shape().type() != KisQuickShape::Ellipse) {
+        return false;
     }
 
-    if (!m_quickShapeTracker->toggleCircle()) {
-        return;
+    KisLatencyProbe::mark("quick_shape_contact", contact.majorAxis, qreal(contact.id), contact.phase);
+    if (m_quickShapeTap.feed(contact) && m_quickShapeTracker->toggleCircle()) {
+        KisLatencyProbe::mark("quick_shape_circle", 0, 0, m_quickShapeTracker->shape().isSnappedToCircle() ? 1 : 0);
+        updateQuickShapePreview();
     }
+    return true;
+}
 
-    updateQuickShapePreview();
+void KisToolFreehand::leaveQuickShape()
+{
+    if (m_quickShapeActive) {
+        KisAndroidTouchOverlay::hide();
+    }
+    m_quickShapeActive = false;
 }
 
 void KisToolFreehand::slotQuickShapeHoldTimeout()
@@ -879,6 +887,13 @@ void KisToolFreehand::slotQuickShapeHoldTimeout()
 
     updateQuickShapePreview();
     prepareQuickShapePreview();
+
+    if (m_quickShapeTracker->shape().type() == KisQuickShape::Ellipse) {
+        m_quickShapeTap.reset();
+        KisAndroidTouchOverlay::show(this, [this](const KisTouchContact &contact) {
+            touchDuringStroke(contact);
+        });
+    }
 }
 
 void KisToolFreehand::paint(QPainter &gc, const KoViewConverter &converter)
@@ -965,7 +980,7 @@ void KisToolFreehand::retireQuickShapePreview(quint64 generation)
 void KisToolFreehand::commitQuickShape()
 {
     const QPainterPath path = m_quickShapePreview->path();
-    m_quickShapeActive = false;
+    leaveQuickShape();
     m_quickShapeHoldTimer.stop();
 
     if (!path.isEmpty()) {
@@ -980,14 +995,14 @@ void KisToolFreehand::commitQuickShape()
 
 void KisToolFreehand::abortQuickShape()
 {
-    m_quickShapeActive = false;
+    leaveQuickShape();
     updateQuickShapePreview();
     resetQuickShapeTracking();
 }
 
 void KisToolFreehand::resetQuickShapeTracking()
 {
-    m_quickShapeActive = false;
+    leaveQuickShape();
     m_quickShapeHoldTimer.stop();
     ++m_quickShapeGeneration;
     updateQuickShapeCanvas(m_quickShapePreview->clear());

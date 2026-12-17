@@ -487,9 +487,10 @@ bool KisTool::supportsPaintingAssistants() const
     return false;
 }
 
-void KisTool::touchDuringStroke(const QPointF &documentPoint)
+bool KisTool::touchDuringStroke(const KisTouchContact &contact)
 {
-    Q_UNUSED(documentPoint);
+    Q_UNUSED(contact);
+    return false;
 }
 
 void KisTool::mouseDoubleClickEvent(KoPointerEvent *event)

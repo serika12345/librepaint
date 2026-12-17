@@ -28,6 +28,7 @@
 #include "KoPointerEvent.h"
 #include <KisStrokePrediction.h>
 #include <KisStrokePredictor.h>
+#include <KisTapDetector.h>
 
 #include "kritaui_export.h"
 
@@ -56,7 +57,7 @@ public:
     int flags() const override;
     void mouseMoveEvent(KoPointerEvent *event) override;
 
-    void touchDuringStroke(const QPointF &documentPoint) override;
+    bool touchDuringStroke(const KisTouchContact &contact) override;
 
 public Q_SLOTS:
     void activate(const QSet<KoShape*> &shapes) override;
@@ -144,6 +145,8 @@ private:
     /// stay on the screen until the release.
     void expirePrediction();
     void abortQuickShape();
+    /// Ends the editing state and stops receiving fingers for it.
+    void leaveQuickShape();
     void commitQuickShape();
     void resetQuickShapeTracking();
     void prepareQuickShapePreview();
@@ -192,6 +195,7 @@ private:
     QTimer m_quickShapeHoldTimer;
     std::unique_ptr<KisQuickShapeTracker> m_quickShapeTracker;
     std::unique_ptr<KisQuickShapePreview> m_quickShapePreview;
+    KisTapDetector m_quickShapeTap;
     KisPaintInformation m_quickShapePaintInformation;
     KisResourcesSnapshotSP m_quickShapeResources;
     QFutureWatcher<std::tuple<QImage, QLineF, qreal>> m_quickShapeSampleWatcher;

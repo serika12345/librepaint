@@ -252,14 +252,10 @@ void KisToolProxy::setHoverOutlineVisible(bool visible)
     }
 }
 
-void KisToolProxy::touchDuringStroke(const QPointF &widgetPoint)
+bool KisToolProxy::touchDuringStroke(const KisTouchContact &contact)
 {
     KisTool *activeTool = dynamic_cast<KisTool*>(priv()->activeTool);
-    if (!activeTool) {
-        return;
-    }
-
-    activeTool->touchDuringStroke(widgetToDocument(widgetPoint));
+    return activeTool && activeTool->touchDuringStroke(contact);
 }
 
 void KisToolProxy::setActiveTool(KoToolBase *tool)

@@ -179,6 +179,8 @@ UI側は対象画像、参照画像、キャンバス色資源、カーソルと
 | `libs/tools/kis_outline_interaction.{h,cpp}` | 自由形状の点列、継続入力、点の取り消し、完了・取消し |
 | `libs/tools/kis_polyline_interaction.{h,cpp}` | 多角線の点列、ドラッグ区間、閉路状態、点の取り消し、完了・取消し |
 | `libs/tools/kis_quick_shape.{h,cpp}` | 保持した自由描画の点列、静止判定、直線・回転楕円の当てはめ、円への切替え、直線の終点追従と楕円の拡大縮小・回転 |
+| `libs/tools/KisTapDetector.{h,cpp}` | 楕円の編集中に届いた指の接触から、短いタップを見分ける判定 |
+| `libs/ui/canvas/KisAndroidTouchOverlay.{h,cpp}`、`QuickShapeTouchOverlay.java` | Androidで楕円の編集中だけ重ねる透明なウィンドウと、指の接触の受渡し |
 | `libs/ui/tool/KisQuickShapePreview.{h,cpp}` | 図形編集のパスとブラシ見本の保持、輪郭に沿った表示、変更前後を含む再描画範囲 |
 | `libs/tools/kis_painting_information_builder.{h,cpp}` | 圧力曲線、速度、傾き、時刻、キャンバス状態から描画入力値を組み立てる |
 | `libs/tools/kis_speed_smoother.{h,cpp}` | 速度の平滑化 |
@@ -196,6 +198,12 @@ UI設定は`libs/ui/tool/kis_painting_information_builder_config_p.h`から値�
 直線は始点を固定し、ホールド中と解放時のペン位置を終点にする。
 楕円は中心を固定し、ホールド開始位置からの距離比で拡大縮小し、中心まわりの角度差で回転する。
 円への切替え中も楕円の縦横比と編集した角度を保持し、楕円へ戻すと復元する。
+指のタップは、楕円の編集に入った後に触れて離れた1本の指の接触で、250ms以下かつ移動が12論理ピクセル以下のものとする。
+2本以上が重なった接触とOSが取り消した接触は、すべての指が離れるまで無効にする。
+楕円の編集中に始まった指の接触はツールが受け取り、キャンバスの移動と拡大縮小には使わない。
+Androidでは、ペンが触れているウィンドウに届いた指の接触をOSが破棄する。このため、Android 15以降では
+楕円の編集中だけ描画内容のない透明なウィンドウを重ね、そのウィンドウで指の接触を受け取る。
+ペンが離れると、Qtの処理より先にこのウィンドウへの新しい接触を止める。止まる前に届いたペンの入力はキャンバスへ渡す。
 ホールド中の終点移動、楕円の拡大縮小・回転、円への切替えは、GUIスレッドでパスを更新する。
 元の描画を一度取り消し、ストローク開始時の設定とホールド直前の平滑化済み入力を保持する。
 `libs/painting/kis_figure_painting_stroke.{h,cpp}`の`createPreviewSample`は、一時描画デバイス上で

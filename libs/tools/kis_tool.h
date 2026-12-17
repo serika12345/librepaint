@@ -32,6 +32,7 @@ class QPainter;
 class QPainterPath;
 class QPolygonF;
 class KisOptimizedBrushOutline;
+struct KisTouchContact;
 
 //activation id for Krita tools, Krita tools are always active and handle locked and invisible layers by themselves
 static const QString KRITA_TOOL_ACTIVATION_ID = "flake/always";
@@ -174,12 +175,12 @@ public:
     virtual bool supportsPaintingAssistants() const;
 
     /**
-     * Called when an additional touch point lands on the canvas while the
-     * primary action is running, for example when a finger taps the canvas
-     * while the user paints with a stylus. The base implementation does
-     * nothing.
+     * Called when a finger touches, moves on, or leaves the canvas while the
+     * primary action is running, for example while the user paints with a
+     * stylus. Returns true when the tool uses the finger, so that it does not
+     * start a canvas gesture. The base implementation returns false.
      */
-    virtual void touchDuringStroke(const QPointF &documentPoint);
+    virtual bool touchDuringStroke(const KisTouchContact &contact);
 
     void mousePressEvent(KoPointerEvent *event) override;
     void mouseDoubleClickEvent(KoPointerEvent *event) override;

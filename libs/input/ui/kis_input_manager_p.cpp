@@ -15,6 +15,7 @@
 
 #include "wintab/KisWintabPacketPeeker.h"
 
+#include <KisTapDetector.h>
 #include <QMap>
 #include <QApplication>
 #include <QScopedPointer>
@@ -943,17 +944,39 @@ void KisInputManager::Private::bufferTouchEvent(QTouchEvent *touchEvent)
 #endif
 }
 
-void KisInputManager::Private::notifyTouchDuringStroke(QTouchEvent *touchEvent)
+bool KisInputManager::Private::notifyTouchDuringStroke(QTouchEvent *touchEvent)
 {
-    if (!toolProxy || !matcher.hasRunningShortcut()) {
-        return;
+    bool used = false;
+    if (toolProxy && matcher.hasRunningShortcut()) {
+        for (const QEventPoint &point : touchEvent->points()) {
+            KisTouchContact contact;
+            contact.id = point.id();
+            contact.position = point.position();
+            contact.timeMs = qint64(touchEvent->timestamp());
+            contact.majorAxis = qMax(point.ellipseDiameters().width(), point.ellipseDiameters().height());
+            if (touchEvent->type() == QEvent::TouchCancel) {
+                contact.phase = KisTouchContact::Cancel;
+            } else if (point.state() == QEventPoint::Pressed) {
+                contact.phase = KisTouchContact::Press;
+            } else if (point.state() == QEventPoint::Released) {
+                contact.phase = KisTouchContact::Release;
+            } else {
+                contact.phase = KisTouchContact::Move;
+            }
+            used = toolProxy->touchDuringStroke(contact) || used;
+        }
     }
 
-    if (touchEvent->touchPoints().size() != 1) {
-        return;
+    // A sequence belongs to the tool from its first event to its last one, so
+    // that the canvas gestures never see a part of a sequence.
+    if (touchEvent->type() == QEvent::TouchBegin) {
+        touchSequenceUsedByTool = used;
     }
-
-    toolProxy->touchDuringStroke(touchEvent->touchPoints().at(0).pos());
+    const bool consumed = touchSequenceUsedByTool;
+    if (touchEvent->type() == QEvent::TouchEnd || touchEvent->type() == QEvent::TouchCancel) {
+        touchSequenceUsedByTool = false;
+    }
+    return consumed;
 }
 
 void KisInputManager::Private::flushBufferedTouchEvents()
