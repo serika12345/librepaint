@@ -649,6 +649,10 @@ void TestInputShortcutMatcher::strokesFireWhenTheFingersLift()
     QCOMPARE(scrubAction.events.count(QStringLiteral("begin:1")), 1);
     QCOMPARE(swipeAction.events.count(QStringLiteral("begin:1")), 1);
 
+    QTouchEvent strayEnd = touchEvent(QEvent::TouchEnd, 1);
+    matcher.touchEndEvent(&strayEnd);
+    QCOMPARE(swipeAction.events.count(QStringLiteral("begin:1")), 1);
+
     send({{0, 0}, {40, 40}, {80, 80}});
     QCOMPARE(scrubAction.events.count(QStringLiteral("begin:1")), 1);
     QCOMPARE(swipeAction.events.count(QStringLiteral("begin:1")), 1);

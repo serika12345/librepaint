@@ -549,6 +549,10 @@ bool KisShortcutMatcher::touchEndEvent(QTouchEvent *event)
     } else if (m_d->isTouchDragDetected && !hasRunningShortcut()) {
         fireTouchStrokeShortcut(event);
     }
+    // An end without a begin must not repeat the gesture of the last sequence.
+    m_d->isTouchDragDetected = false;
+    m_d->bestCandidateTouchEvent.reset();
+    m_d->strokeRecognizer.begin();
 
     DEBUG_TOUCH_ACTION("ending", event)
     // we should try and end the shortcut too (it might be that there is none? (sketch))
