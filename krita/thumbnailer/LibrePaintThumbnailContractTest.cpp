@@ -83,6 +83,39 @@ private Q_SLOTS:
         QCOMPARE(thumbnail.pixelColor(10, 10), QColor(Qt::green));
     }
 
+    void archivalKritaDocumentUsesItsPreview()
+    {
+        // .krz is a compressed .kra without mergedimage.png, so a large
+        // thumbnail also comes from the stored preview.
+        QTemporaryDir directory;
+        const QString path = document(directory, "image.krz",
+                                      {{"mimetype", "application/x-krita"},
+                                       {"preview.png", png(256, 128, Qt::cyan)}});
+        const QImage thumbnail = librepaintThumbnail(path, 512);
+        QCOMPARE(thumbnail.size(), QSize(256, 128));
+        QCOMPARE(thumbnail.pixelColor(10, 10), QColor(Qt::cyan));
+    }
+
+    void procreateUsesTheThumbnailProcreateStored()
+    {
+        QTemporaryDir directory;
+        const QString path = document(directory, "image.procreate",
+                                      {{"Document.archive", "bplist00"},
+                                       {"QuickLook/Thumbnail.png", png(400, 300, Qt::yellow)}});
+        // Operation: ask for a 128 pixel thumbnail; the stored image is
+        // larger and is scaled down.
+        const QImage thumbnail = librepaintThumbnail(path, 128);
+        QCOMPARE(thumbnail.size(), QSize(128, 96));
+        QCOMPARE(thumbnail.pixelColor(10, 10), QColor(Qt::yellow));
+    }
+
+    void procreateWithoutAStoredThumbnailGivesNone()
+    {
+        QTemporaryDir directory;
+        const QString path = document(directory, "image.procreate", {{"Document.archive", "bplist00"}});
+        QVERIFY(librepaintThumbnail(path, 128).isNull());
+    }
+
     void fileWithoutAPreviewGivesNoThumbnail()
     {
         QTemporaryDir directory;

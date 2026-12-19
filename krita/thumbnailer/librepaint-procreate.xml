@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Declares the .procreate file type for the thumbnailer entry. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-procreate">
+    <comment>Procreate image</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.procreate"/>
+  </mime-type>
+</mime-info>

@@ -1,6 +1,6 @@
-# Thumbnails of .kra and .ora documents for Linux file managers that read
-# thumbnailer entries (GNOME Files, Nemo, Caja, Thunar, PCManFM). The
-# executable depends only on Qt and QuaZip so that it starts quickly.
+# Thumbnails of .kra, .ora and .procreate documents for Linux file managers
+# that read thumbnailer entries (GNOME Files, Nemo, Caja, Thunar, PCManFM).
+# The executable depends only on Qt and QuaZip so that it starts quickly.
 add_library(librepaintthumbnailobjects OBJECT LibrePaintThumbnail.cpp)
 target_include_directories(librepaintthumbnailobjects
     PUBLIC
@@ -20,6 +20,11 @@ set_target_properties(librepaint-thumbnailer PROPERTIES AUTOMOC OFF)
 
 install(TARGETS librepaint-thumbnailer ${INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES librepaint.thumbnailer DESTINATION ${KDE_INSTALL_DATADIR}/thumbnailers)
+# The shared MIME database has no type for .procreate, so the thumbnailer
+# entry above would never match one. The package declares the type and its
+# file name pattern only; no desktop entry lists it, so no default
+# application changes.
+install(FILES librepaint-procreate.xml DESTINATION ${KDE_INSTALL_MIMEDIR})
 
 if(BUILD_TESTING)
     kis_add_test(

@@ -1301,17 +1301,21 @@ nix run .#librepaint-linux
 ```
 
 アプリは`result/bin/LibrePaint`。個別の初回環境は`nix develop .#librepaint-linux`。
-`.kra`と`.ora`のサムネイルは、`krita/thumbnailer/`の実行ファイル
-`librepaint-thumbnailer`で作る。文書の中に保存済みのプレビュー画像を取り出して
-縮小するため、文書の描画は行わない。`share/thumbnailers/librepaint.thumbnailer`
-がサムネイルの登録で、この形式を読むファイルマネージャーで使われる。登録は
-導入先の`share`がデスクトップの検索の対象に入る導入方法で有効になる。
-AppImageは単体のファイルとして実行されるため、AppImageからの登録は行われない。
-KDEのDolphinでは、KDEが提供するサムネイルの部品で`.kra`が表示される。
+`.kra`、`.krz`、`.ora`、`.procreate`のサムネイルは、`krita/thumbnailer/`の実行
+ファイル`librepaint-thumbnailer`で作る。文書の中に保存済みのプレビュー画像を取り出して
+縮小するため、文書の描画は行わない。`.procreate`では、Procreateが保存した
+`QuickLook/Thumbnail.png`を使う。`share/thumbnailers/librepaint.thumbnailer`
+がサムネイルの登録で、この形式を読むファイルマネージャーで使われる。共有のMIMEの
+定義では`.krz`は`application/x-krita`に含まれ、`.procreate`の型はない。
+`share/mime/packages/librepaint-procreate.xml`で`application/x-procreate`と
+拡張子の対応を宣言し、デスクトップのエントリーには載せないため、既定のアプリは
+変わらない。登録は導入先の`share`がデスクトップの検索の対象に入る導入方法で
+有効になる。AppImageは単体のファイルとして実行されるため、AppImageからの登録は
+行われない。KDEのDolphinでは、KDEが提供するサムネイルの部品で`.kra`が表示される。
 
 ```sh
 run-test LibrePaintThumbnailContractTest
-librepaint-thumbnailer <入力の.kra> <出力のPNG> <大きさ>
+librepaint-thumbnailer <入力の.kra、.krz、.ora、.procreate> <出力のPNG> <大きさ>
 ```
 
 配布用AppImageは完成済みアプリと依存物から作成する。
@@ -1419,6 +1423,20 @@ DLL、Qtプラグイン、QML、Python／PyQt、G'MIC、媒体処理、翻訳、
 エクスプローラーでの`.kra`、`.krz`、`.ora`のサムネイルとプロパティの表示は、
 Kritaプロジェクトが配布している構築済みのシェル拡張のDLLが担う。Nixの定義がこのDLLを
 SHA256で固定して取得し、インストーラーに同梱する。
+
+`.procreate`のサムネイルは、`packaging/windows/procreate-thumbnail/`の64ビットの
+DLLが担う。Procreateが文書の中に保存した`QuickLook/Thumbnail.png`をWICで縮小して
+エクスプローラーへ渡す。zlibとC++の実行時ライブラリーは静的にリンクし、DLLが
+読み込むのはWindowsのシステムのDLLだけである。インストーラーは`.procreate`の
+`shellex`のサムネイルの項目だけを書き込み、既定のプログラムは登録しない。
+`.procreate`に既定のプログラムか、ほかのサムネイルの処理がすでにある機器では、
+DLLも登録も書き込まない。アンインストーラーは、その項目がこのDLLを指している場合に
+限って削除する。
+Nixの構築では、ZIPの読み取り処理の試験を構築機で実行してからDLLを作る。
+
+```sh
+nix build .#librepaint-windows-procreate-thumbnail
+```
 
 インストーラーは、導入先の機器にあるほかの製品の登録を残す。
 

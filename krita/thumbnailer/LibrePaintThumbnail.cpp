@@ -41,7 +41,11 @@ QImage librepaintThumbnail(const QString &path, int size)
 
     // .kra stores preview.png and .ora stores Thumbnails/thumbnail.png; both
     // store mergedimage.png, which is needed only for larger thumbnails.
-    QStringList candidates = {QStringLiteral("preview.png"), QStringLiteral("Thumbnails/thumbnail.png")};
+    // .procreate stores only the thumbnail that Procreate wrote at
+    // QuickLook/Thumbnail.png.
+    QStringList candidates = {QStringLiteral("preview.png"),
+                              QStringLiteral("Thumbnails/thumbnail.png"),
+                              QStringLiteral("QuickLook/Thumbnail.png")};
     if (size > storedPreviewSize) {
         candidates.prepend(QStringLiteral("mergedimage.png"));
     } else {
