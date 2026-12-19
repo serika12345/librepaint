@@ -27,7 +27,8 @@ import java.util.zip.ZipFile;
 
 /**
  * Shows the application's document folder in the system file picker and
- * file manager, with thumbnails for .kra and .ora documents.
+ * file manager, with thumbnails for .kra, .krz, .ora and .procreate
+ * documents.
  *
  * Android asks the provider that owns a file for its thumbnail, so an
  * application can supply thumbnails only for the folder it exposes itself.
@@ -100,7 +101,8 @@ public class LibrePaintDocumentsProvider extends DocumentsProvider {
 
     private static boolean hasStoredPreview(File file) {
         String extension = extension(file.getName());
-        return extension.equals("kra") || extension.equals("ora");
+        return extension.equals("kra") || extension.equals("krz") || extension.equals("ora")
+            || extension.equals("procreate");
     }
 
     private static String mimeType(File file) {
@@ -108,8 +110,12 @@ public class LibrePaintDocumentsProvider extends DocumentsProvider {
             return Document.MIME_TYPE_DIR;
         }
         String extension = extension(file.getName());
-        if (extension.equals("kra")) {
+        // .krz belongs to application/x-krita in the shared MIME database.
+        if (extension.equals("kra") || extension.equals("krz")) {
             return "application/x-krita";
+        }
+        if (extension.equals("procreate")) {
+            return "application/x-procreate";
         }
         if (extension.equals("ora")) {
             return "image/openraster";
@@ -242,12 +248,16 @@ public class LibrePaintDocumentsProvider extends DocumentsProvider {
             throw new FileNotFoundException("no stored preview: " + documentId);
         }
 
-        // .kra stores preview.png and .ora stores Thumbnails/thumbnail.png;
-        // both store mergedimage.png, which larger thumbnails need.
+        // .kra and .krz store preview.png and .ora stores
+        // Thumbnails/thumbnail.png; .kra and .ora also store mergedimage.png,
+        // which larger thumbnails need. .procreate stores only the thumbnail
+        // Procreate wrote at QuickLook/Thumbnail.png.
         boolean large = sizeHint != null && Math.max(sizeHint.x, sizeHint.y) > STORED_PREVIEW_SIZE;
         String[] candidates = large
-            ? new String[] {"mergedimage.png", "preview.png", "Thumbnails/thumbnail.png"}
-            : new String[] {"preview.png", "Thumbnails/thumbnail.png", "mergedimage.png"};
+            ? new String[] {"mergedimage.png", "preview.png", "Thumbnails/thumbnail.png",
+                            "QuickLook/Thumbnail.png"}
+            : new String[] {"preview.png", "Thumbnails/thumbnail.png", "QuickLook/Thumbnail.png",
+                            "mergedimage.png"};
 
         File directory = new File(getContext().getCacheDir(), "thumbnails");
         directory.mkdirs();
