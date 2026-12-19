@@ -1,6 +1,6 @@
 diff -ruN a/src/CMakeLists.txt b/src/CMakeLists.txt
 --- a/src/CMakeLists.txt	2026-12-19 22:29:53.942132033 +0900
-+++ b/src/CMakeLists.txt	2026-12-19 22:29:54.514289937 +0900
++++ b/src/CMakeLists.txt	2026-12-19 22:49:56.962810727 +0900
 @@ -1,5 +1,4 @@
  add_subdirectory(framework)
 -add_subdirectory(melt)
@@ -9,7 +9,7 @@ diff -ruN a/src/CMakeLists.txt b/src/CMakeLists.txt
  
 diff -ruN a/src/framework/CMakeLists.txt b/src/framework/CMakeLists.txt
 --- a/src/framework/CMakeLists.txt	2026-12-19 22:29:53.942728142 +0900
-+++ b/src/framework/CMakeLists.txt	2026-12-19 22:29:54.513903354 +0900
++++ b/src/framework/CMakeLists.txt	2026-12-19 22:49:56.962360907 +0900
 @@ -33,7 +33,7 @@
    mlt_version.h
  )
@@ -29,9 +29,23 @@ diff -ruN a/src/framework/CMakeLists.txt b/src/framework/CMakeLists.txt
  install(TARGETS mlt
    EXPORT MltTargets
    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+diff -ruN a/src/framework/mlt_consumer.c b/src/framework/mlt_consumer.c
+--- a/src/framework/mlt_consumer.c	2026-12-19 22:29:54.273851315 +0900
++++ b/src/framework/mlt_consumer.c	2026-12-19 22:49:56.964625810 +0900
+@@ -30,6 +30,10 @@
+ #include <stdatomic.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++
++#ifdef MLT_STATIC_MODULES
++#define system(command) (-1)
++#endif
+ #include <string.h>
+ 
+ #ifdef _MSC_VER
 diff -ruN a/src/framework/mlt_factory.c b/src/framework/mlt_factory.c
 --- a/src/framework/mlt_factory.c	2026-12-19 22:29:53.945150515 +0900
-+++ b/src/framework/mlt_factory.c	2026-12-19 22:29:54.515746752 +0900
++++ b/src/framework/mlt_factory.c	2026-12-19 22:49:56.964276894 +0900
 @@ -107,8 +107,43 @@
   * \return the repository
   */
@@ -78,7 +92,7 @@ diff -ruN a/src/framework/mlt_factory.c b/src/framework/mlt_factory.c
  
 diff -ruN a/src/framework/mlt_repository.c b/src/framework/mlt_repository.c
 --- a/src/framework/mlt_repository.c	2026-12-19 22:29:53.949475450 +0900
-+++ b/src/framework/mlt_repository.c	2026-12-19 22:29:54.515464995 +0900
++++ b/src/framework/mlt_repository.c	2026-12-19 22:49:56.964005876 +0900
 @@ -59,6 +59,13 @@
   * \return a new repository or NULL if failed
   */
@@ -113,7 +127,7 @@ diff -ruN a/src/framework/mlt_repository.c b/src/framework/mlt_repository.c
      char *exedir = mlt_environment("MLT_APPDIR");
 diff -ruN a/src/mlt++/CMakeLists.txt b/src/mlt++/CMakeLists.txt
 --- a/src/mlt++/CMakeLists.txt	2026-12-19 22:29:53.952008449 +0900
-+++ b/src/mlt++/CMakeLists.txt	2026-12-19 22:29:54.514120431 +0900
++++ b/src/mlt++/CMakeLists.txt	2026-12-19 22:49:56.962628087 +0900
 @@ -29,7 +29,7 @@
    MltTransition.h
  )
@@ -125,7 +139,7 @@ diff -ruN a/src/mlt++/CMakeLists.txt b/src/mlt++/CMakeLists.txt
    MltChain.cpp
 diff -ruN a/src/modules/avformat/CMakeLists.txt b/src/modules/avformat/CMakeLists.txt
 --- a/src/modules/avformat/CMakeLists.txt	2026-12-19 22:29:53.957540300 +0900
-+++ b/src/modules/avformat/CMakeLists.txt	2026-12-19 22:29:54.514672119 +0900
++++ b/src/modules/avformat/CMakeLists.txt	2026-12-19 22:49:56.963214332 +0900
 @@ -1,4 +1,4 @@
 -add_library(mltavformat MODULE
 +add_library(mltavformat STATIC
@@ -151,7 +165,7 @@ diff -ruN a/src/modules/avformat/CMakeLists.txt b/src/modules/avformat/CMakeList
    consumer_avformat.yml
 diff -ruN a/src/modules/core/CMakeLists.txt b/src/modules/core/CMakeLists.txt
 --- a/src/modules/core/CMakeLists.txt	2026-12-19 22:29:53.962343695 +0900
-+++ b/src/modules/core/CMakeLists.txt	2026-12-19 22:29:54.514483150 +0900
++++ b/src/modules/core/CMakeLists.txt	2026-12-19 22:49:56.963011876 +0900
 @@ -1,4 +1,4 @@
 -add_library(mltcore MODULE
 +add_library(mltcore STATIC
@@ -177,7 +191,7 @@ diff -ruN a/src/modules/core/CMakeLists.txt b/src/modules/core/CMakeLists.txt
    ${YML}
 diff -ruN a/src/modules/plus/CMakeLists.txt b/src/modules/plus/CMakeLists.txt
 --- a/src/modules/plus/CMakeLists.txt	2026-12-19 22:29:54.215375742 +0900
-+++ b/src/modules/plus/CMakeLists.txt	2026-12-19 22:29:54.514863969 +0900
++++ b/src/modules/plus/CMakeLists.txt	2026-12-19 22:49:56.963418433 +0900
 @@ -1,4 +1,4 @@
 -add_library(mltplus MODULE
 +add_library(mltplus STATIC
@@ -203,7 +217,7 @@ diff -ruN a/src/modules/plus/CMakeLists.txt b/src/modules/plus/CMakeLists.txt
    consumer_blipflash.yml
 diff -ruN a/src/modules/sdl2/CMakeLists.txt b/src/modules/sdl2/CMakeLists.txt
 --- a/src/modules/sdl2/CMakeLists.txt	2026-12-19 22:29:54.241555044 +0900
-+++ b/src/modules/sdl2/CMakeLists.txt	2026-12-19 22:29:54.515043664 +0900
++++ b/src/modules/sdl2/CMakeLists.txt	2026-12-19 22:49:56.963600829 +0900
 @@ -1,4 +1,4 @@
 -add_library(mltsdl2 MODULE
 +add_library(mltsdl2 STATIC
