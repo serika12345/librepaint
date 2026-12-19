@@ -859,6 +859,7 @@
         librepaint-windows = windowsPackages.librepaint;
         librepaint-windows-archive = windowsPackages.librepaintArchive;
         librepaint-windows-installer = windowsPackages.librepaintInstaller;
+        librepaint-windows-procreate-thumbnail = windowsPackages.procreateThumbnailProvider;
         librepaint-windows-unwrapped = windowsPackages.librepaintUnwrapped;
         windows-dependencies = windowsPackages.dependencyInputs;
         pyqt6-612-check =

@@ -393,6 +393,39 @@ let
     sha256 = "163a7fa0a6b36fdaf2447042780965346f746ca5fed8237e51b2f08e53c4cd4f";
   };
 
+  # Explorer thumbnails of .procreate files: a COM server that hands Explorer
+  # the PNG Procreate stored inside the document. zlib and the C++ runtime
+  # are linked statically, so Explorer loads no further DLL from the
+  # installation. The ZIP reader is tested on the build host first.
+  procreateThumbnailProvider = pkgs.stdenv.mkDerivation {
+    pname = "librepaint-procreate-thumbnail";
+    inherit (librepaintUnwrapped) version;
+    src = ../../packaging/windows/procreate-thumbnail;
+    depsBuildBuild = [
+      buildPkgs.stdenv.cc
+      buildPkgs.zlib
+    ];
+    nativeBuildInputs = [ buildPkgs.python3 ];
+    buildInputs = [ (pkgs.zlib.override { shared = false; }) ];
+    dontConfigure = true;
+    buildPhase = ''
+      runHook preBuild
+      mkdir test-run
+      $CXX_FOR_BUILD -std=c++17 -O2 -Wall -Werror -I. StoredThumbnailArchiveTest.cpp -lz -o test-run/archive-test
+      (cd test-run && python3 ../make_test_archives.py && ./archive-test)
+      $CXX -std=c++17 -O2 -Wall -Werror -shared -static -static-libgcc -static-libstdc++ \
+        -DUNICODE -D_UNICODE -I. LibrePaintProcreateThumbnail.cpp LibrePaintProcreateThumbnail.def \
+        -Wl,-Bstatic -lz -Wl,-Bdynamic -lole32 -luuid -lwindowscodecs -lgdi32 \
+        -o librepaint-procreate-thumbnail64.dll
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      install -Dm644 librepaint-procreate-thumbnail64.dll $out/librepaint-procreate-thumbnail64.dll
+      runHook postInstall
+    '';
+  };
+
   # NSIS installer of the packaged tree. makensis runs on the build host, so
   # the installer needs no Windows machine.
   librepaintInstaller = buildPkgs.runCommand "librepaint-windows-installer-${librepaintUnwrapped.version}"
@@ -414,6 +447,7 @@ let
         'krita-nsis/license.rtf' \
         -d "$work"
       cp ${librepaintUnwrapped}/installer/krita.ico ${librepaintUnwrapped}/installer/kritafile.ico "$work/"
+      cp ${procreateThumbnailProvider}/librepaint-procreate-thumbnail64.dll "$work/"
       cd "$work"
       makensis \
         -DKRITA_INSTALLER_64 \
@@ -467,5 +501,6 @@ in
     librepaintGmic
     librepaintInstaller
     librepaintUnwrapped
+    procreateThumbnailProvider
     ;
 }

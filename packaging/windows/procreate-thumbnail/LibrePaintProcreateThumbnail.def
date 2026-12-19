@@ -1,0 +1,4 @@
+LIBRARY librepaint-procreate-thumbnail64
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

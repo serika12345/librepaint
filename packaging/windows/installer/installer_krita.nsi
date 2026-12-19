@@ -273,6 +273,7 @@ SectionEnd
 Section "$(SectionShellEx)" SEC_shellex
 	${If} ${RunningX64}
 		${Krita_RegisterComComonents} 64
+		${LibrePaint_RegisterProcreateThumbnail}
 	${EndIf}
 	${Krita_RegisterComComonents} 32
 
@@ -347,6 +348,7 @@ Section "un.$(SectionShellEx)"
 		${Krita_UnregisterShellExtension}
 
 		${If} ${RunningX64}
+			${LibrePaint_UnregisterProcreateThumbnail}
 			${Krita_UnregisterComComonents} 64
 		${EndIf}
 		${Krita_UnregisterComComonents} 32
