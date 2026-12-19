@@ -1276,11 +1276,35 @@ x86_64 Linuxから`x86_64-w64-mingw32`向けに構築する。
 nix build .#windows-dependencies --no-link
 nix build .#librepaint-windows
 nix build .#librepaint-windows-archive
+nix build .#librepaint-windows-installer
 ```
 
 アプリ出力は`result/bin/LibrePaint.exe`を含む可搬ディレクトリー。
 アーカイブ出力は`result/LibrePaint-<version>-x86_64-windows.zip`。
+インストーラー出力は`result/LibrePaint-<version>-x86_64-windows-setup.exe`。
 DLL、Qtプラグイン、QML、Python／PyQt、G'MIC、媒体処理、翻訳、フォント、`qt.conf`を同梱する。
+
+インストーラーは、可搬ディレクトリーの内容を[NSISの定義](../../packaging/windows/installer/installer_krita.nsi)で
+まとめたものである。構築ホストの`makensis`で作るので、Windowsの機器は要らない。
+導入先の既定は`C:\Program Files\LibrePaint (x64)`で、スタートメニューとデスクトップの
+ショートカット、アンインストーラー、`HKLM\Software\LibrePaint`の登録が作られる。
+導入には管理者権限が要る。
+
+エクスプローラーでの`.kra`、`.krz`、`.ora`のサムネイルとプロパティの表示は、
+Kritaプロジェクトが配布している構築済みのシェル拡張のDLLが担う。Nixの定義がこのDLLを
+SHA256で固定して取得し、インストーラーに同梱する。
+
+インストーラーは、導入先の機器にあるほかの製品の登録を残す。
+
+- `.kra`、`.krz`、`.ora`に既定のプログラムが登録されている場合は、その登録を残し、
+  「プログラムから開く」の一覧にLibrePaintを加える。
+- KritaまたはKritaのシェル拡張がサムネイルを提供している場合は、シェル拡張の部品を
+  導入の対象から外す。
+- アンインストーラーは、このインストーラーが書き込んだ登録だけを削除する。
+
+`makensis`に`-DLIBREPAINT_DEV`、`-DLIBREPAINT_APPNAME="LibrePaint Dev"`、
+`-DLIBREPAINT_PROGID=LibrePaintDev`を渡すと、開発版のインストーラーになる。
+開発版は別の導入先と登録名を使い、ファイルの種類とシェル拡張を登録しない。
 
 増分構築では、依存は`windows-dependencies`の構築結果を再利用し、`krita.dll`と
 `libkrita*.dll`、実行時に読み込むプラグインをまとめて作り直す。
