@@ -94,7 +94,7 @@ class LinuxReleaseAppImageTest(unittest.TestCase):
         )
         (runtime / "lib/python3.14/site-packages/PyQt6/sip.cpython-314-x86_64-linux-gnu.so").write_bytes(elf_bytes())
         (runtime / "bin").mkdir(parents=True)
-        for name in ("ffmpeg", "ffprobe"):
+        for name in ("appimageupdatetool", "ffmpeg", "ffprobe"):
             path = runtime / "bin" / name
             path.write_bytes(elf_bytes())
             path.chmod(0o755)

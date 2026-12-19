@@ -1241,6 +1241,27 @@ nix run .#librepaint-linux
 nix build .#librepaint-linux-appimage --out-link LibrePaint-x86_64.AppImage
 ```
 
+AppImageには更新ツールの`appimageupdatetool`と、更新元を示す更新情報
+`gh-releases-zsync|serika12345|librepaint|latest|LibrePaint-*-x86_64.AppImage.zsync`
+が入る。AppImageから起動してようこそ画面の更新の確認を有効にすると、GitHub
+Releasesの最新のリリースの`.zsync`と照合され、差分のダウンロードで新しい
+AppImageが元のファイルの隣に作られる。リリースには`.zsync`を一緒に載せる。
+
+```sh
+nix build .#librepaint-linux-appimage-zsync --out-link LibrePaint-x86_64.AppImage.zsync
+```
+
+署名する場合は、GPGの鍵を指定して`scripts/platform/sign-appimage`を実行する。
+署名と公開鍵がAppImageの中の`.sha256_sig`と`.sig_key`の区画へ書き込まれ、
+署名後の内容に合わせて`.zsync`が作り直される。署名したAppImageからの更新では、
+ダウンロードしたAppImageの署名が同じ鍵で検証される。必要なコマンドは`gpg`、
+`objdump`、`zsyncmake`である。
+
+```sh
+scripts/platform/sign-appimage LibrePaint-<版番号>-x86_64.AppImage <GPGの鍵のID>
+scripts/platform/sign-appimage --verify LibrePaint-<版番号>-x86_64.AppImage
+```
+
 AppImageの作成段階は`scripts/platform/audit-linux-appimage.py`を実行し、同梱した
 x86_64 ELFのインタープリター、共有ライブラリーと実行時探索パス、Nixストア参照、
 シンボリックリンクを検査する。Kritaのプラグイン、Python／PyQt、G'MIC、XCF、

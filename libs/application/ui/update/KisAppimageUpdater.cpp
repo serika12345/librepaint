@@ -23,23 +23,14 @@ KisAppimageUpdater::KisAppimageUpdater()
     : m_checkProcess(new QProcess(this))
     , m_updateProcess(new QProcess(this))
 {
-    QString updaterPath;
-
-#if defined(KRITA_GIT_SHA1_STRING)
-    if (qEnvironmentVariableIsSet("KRITA_APPIMAGEUPDATER_USE_DUMMY")) {
-        updaterPath = QString("%1%2AppImageUpdateDummy")
-                .arg(QCoreApplication::applicationDirPath())
-                .arg(QDir::separator());
-    } else {
+    // The AppImage names its bundled update tool; an image assembled with
+    // the tool next to the executable is found there.
+    QString updaterPath = qEnvironmentVariable("LIBREPAINT_APPIMAGE_UPDATER");
+    if (updaterPath.isEmpty()) {
         updaterPath = QString("%1%2AppImageUpdate")
                 .arg(QCoreApplication::applicationDirPath())
                 .arg(QDir::separator());
     }
-#else
-    updaterPath = QString("%1%2AppImageUpdate")
-            .arg(QCoreApplication::applicationDirPath())
-            .arg(QDir::separator());
-#endif
 
     initialize(updaterPath);
 }

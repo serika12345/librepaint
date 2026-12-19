@@ -817,6 +817,7 @@
         default = linuxPackages.librepaint;
         librepaint-linux = linuxPackages.librepaint;
         librepaint-linux-appimage = linuxPackages.librepaintAppImage;
+        librepaint-linux-appimage-zsync = linuxPackages.librepaintAppImage.zsync;
         linux-dependencies = linuxPackages.linuxDependencies;
         librepaint-android = linuxAndroidPackages.librepaint;
         librepaint-android-native = linuxAndroidPackages.nativeBuild;

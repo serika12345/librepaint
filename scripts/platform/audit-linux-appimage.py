@@ -122,6 +122,7 @@ REQUIRED_FEATURES = {
     "Qt Wayland platform plugin": "nix/store/*/lib/qt-6/plugins/platforms/libqwayland.so",
     "Breeze icon theme": "nix/store/*/share/icons/breeze/index.theme",
     "fontconfig configuration": "nix/store/*/etc/fonts/fonts.conf",
+    "AppImage update tool": "nix/store/*/bin/appimageupdatetool",
     "Krita translation catalog": "nix/store/*-librepaint-linux-unwrapped-*/share/locale/*/LC_MESSAGES/krita.mo",
 }
 

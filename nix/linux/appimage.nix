@@ -9,7 +9,20 @@
 
 let
   name = "LibrePaint-${librepaint.version}-x86_64.AppImage";
-  runtimeClosure = pkgs.closureInfo { rootPaths = [ librepaint ]; };
+  # AppImageUpdate reads this from the image, finds the newest GitHub release
+  # and downloads only the changed blocks through its .zsync file.
+  updateInformation = "gh-releases-zsync|serika12345|librepaint|latest|LibrePaint-*-x86_64.AppImage.zsync";
+  # The welcome page starts this tool to check for and download a new image.
+  entrypoint = pkgs.writeShellScript "librepaint-appimage-entrypoint" ''
+    export LIBREPAINT_APPIMAGE_UPDATER=${pkgs.appimageupdate}/bin/appimageupdatetool
+    exec ${librepaint}/bin/LibrePaint "$@"
+  '';
+  runtimeClosure = pkgs.closureInfo {
+    rootPaths = [
+      librepaint
+      entrypoint
+    ];
+  };
   # Runtime store paths remain intact; development outputs and tools are
   # excluded while assembling the filesystem, before its dependency audit.
   exclusions = pkgs.writeText "librepaint-appimage-exclusions" (
@@ -97,6 +110,7 @@ let
     pkgs.runCommand name
       {
         nativeBuildInputs = [
+          pkgs.binutils
           pkgs.patchelf
           pkgs.python3
           pkgs.rsync
@@ -107,7 +121,7 @@ let
         mkdir root
         rsync -a -r --chmod=Du+w --files-from=${runtimeClosure}/store-paths \
           --exclude-from=${exclusions} / root/
-        ln -s ${librepaint}/bin/LibrePaint root/entrypoint
+        ln -s ${entrypoint} root/entrypoint
         rsync -a --chmod=Du+w ${appImageAppRun}/ root/
         ${appImageExtraFiles} ${librepaint}/bin/LibrePaint
         cp -a extras/. root/
@@ -123,21 +137,37 @@ let
         mksquashfs root "$out" -noappend -all-root -comp zstd -Xcompression-level 19 \
           -processors "$NIX_BUILD_CORES" -offset $(stat -L -c%s ${appImageRuntime})
         dd if=${appImageRuntime} of="$out" conv=notrunc status=none
+
+        # The runtime reserves the .upd_info section for the update source.
+        read -r length offset < <(objdump -h "$out" | awk '$2 == ".upd_info" { print $3, $6 }')
+        test -n "$offset"
+        test "${toString (builtins.stringLength updateInformation)}" -le "$((16#$length))"
+        printf '%s' '${updateInformation}' \
+          | dd of="$out" bs=1 seek="$((16#$offset))" conv=notrunc status=none
         chmod 755 "$out"
       '';
+  image =
+    # Audit changes reuse the compressed filesystem and inspect the final artifact.
+    pkgs.runCommand name
+      {
+        nativeBuildInputs = [
+          pkgs.binutils
+          pkgs.python3
+          pkgs.squashfsTools
+        ];
+        passthru = { inherit zsync; };
+      }
+      ''
+        python3 ${auditLinuxAppImage} ${unverified} \
+          --readelf ${pkgs.binutils}/bin/readelf \
+          --unsquashfs ${pkgs.squashfsTools}/bin/unsquashfs
+        cp ${unverified} "$out"
+      '';
+  # The release publishes this file next to the image. Signing changes the
+  # image, so scripts/platform/sign-appimage regenerates it for a signed image.
+  zsync = pkgs.runCommand "${name}.zsync" { nativeBuildInputs = [ pkgs.zsync ]; } ''
+    cp ${image} ${name}
+    zsyncmake -u ${name} -o "$out" ${name}
+  '';
 in
-# Audit changes reuse the compressed filesystem and inspect the final artifact.
-pkgs.runCommand name
-  {
-    nativeBuildInputs = [
-      pkgs.binutils
-      pkgs.python3
-      pkgs.squashfsTools
-    ];
-  }
-  ''
-    python3 ${auditLinuxAppImage} ${unverified} \
-      --readelf ${pkgs.binutils}/bin/readelf \
-      --unsquashfs ${pkgs.squashfsTools}/bin/unsquashfs
-    cp ${unverified} "$out"
-  ''
+image
