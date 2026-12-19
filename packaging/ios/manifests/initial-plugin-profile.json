@@ -18,6 +18,7 @@
     "kritaqimageioexport",
     "kritaxcfimport",
     "kritaprocreateimport",
+    "kritaclipimport",
     "kritapsdimport",
     "kritapsdexport",
     "kritaqmlexport",
@@ -141,6 +142,7 @@
     "kritasnapshotdocker",
     "kritawgcolorselector",
     "kritabrushhud",
+    "kritastoryboarddocker",
     "kritalutdocker",
     "kritalcmsengine",
     "krita_colorspaces_extensions",
@@ -172,10 +174,6 @@
     {
       "feature": "SVG Text tool and Text Properties docker",
       "reason": "Their Qt Quick/QML static integration and iOS platform enablement require Krita changes beyond dependency resolution and linking."
-    },
-    {
-      "feature": "Storyboard docker",
-      "reason": "Its unconditional Qt PrintSupport use must be separated in Krita code; dependency resolution and linking alone are insufficient."
     },
     {
       "feature": "Small Color Selector docker",

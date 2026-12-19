@@ -26,7 +26,7 @@ class StoryboardCommentModel;
 class StoryboardModel;
 class StoryboardDelegate;
 class KisNodeManager;
-class QPrinter;
+class QPdfWriter;
 
 class StoryboardDockerDock : public QDockWidget, public KisMainwindowObserver{
     Q_OBJECT
@@ -128,7 +128,7 @@ private Q_SLOTS:
 
 private:
     ExportPage getPageLayout(int rows, int columns, const QRect& imageSize, const QRect& pageRect, const QFontMetrics& painter);
-    ExportPage getPageLayout(QString layoutSvgFileName, QPrinter *printer);
+    ExportPage getPageLayout(QString layoutSvgFileName, QPdfWriter *pdfWriter);
 
     QString buildDurationString(int seconds, int frames);
 

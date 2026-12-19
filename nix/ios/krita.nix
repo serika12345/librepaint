@@ -143,8 +143,8 @@ assert lib.assertMsg (
 ) "Krita iOS must consume the complete 51-package direct target dependency set";
 assert lib.assertMsg (pluginProfile.schema == 1) "unsupported Krita iOS plugin profile schema";
 assert lib.assertMsg (
-  builtins.length pluginProfile.targets == 164
-  && builtins.length (lib.unique pluginProfile.targets) == 164
+  builtins.length pluginProfile.targets == 166
+  && builtins.length (lib.unique pluginProfile.targets) == 166
 ) "Krita iOS initial plugin target inventory changed";
 mkIOSCMakePackage {
   pname = "krita-ios-app";
@@ -369,10 +369,12 @@ mkIOSCMakePackage {
             exit 1
           fi
         done
-        if ! grep -Fq "qt_static_plugin_kritabuginfo_factory" <<<"$binary_symbols"; then
-          echo "error: Krita omits the static system information and log plugin" >&2
-          exit 1
-        fi
+        for static_plugin in kritabuginfo kritastoryboarddocker; do
+          if ! grep -Fq "qt_static_plugin_''${static_plugin}_factory" <<<"$binary_symbols"; then
+            echo "error: LibrePaint omits the static plugin $static_plugin" >&2
+            exit 1
+          fi
+        done
         if ! grep -Fq "qt_static_plugin_kritaiostouchui_factory" <<<"$binary_symbols"; then
           echo "error: Krita omits the static iPadOS touch UI plugin" >&2
           exit 1

@@ -2107,6 +2107,10 @@ python3 packaging/ios/scripts/inventory-plugins.py
 これらはiOSで実行環境や製品側対応が必要なため、専用作業として扱う。iPhone専用画面と
 App Store向け配布・製品署名も対応する受入れ範囲を定めて進める。
 
+iPadOSの制約に合わせて実装を選んだ機能は次のとおりである。
+
+- ストーリーボードのドッカーは、PDFをQtGuiの`QPdfWriter`で書き出す。
+
 ## 保守
 
 ### Nix環境とキャッシュ
