@@ -371,6 +371,21 @@ LIBREPAINT_PROCREATE_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
   "$(build-incremental native path)/bin/KisProcreateImportContractTest" testImportSampleFile
 ```
 
+### `.clip`の読み込みの確認
+
+`KisClipImportContractTest`では、CLIP STUDIO PAINTの`.clip`の読み込みを検査している。
+検査に使うファイルは、`plugins/impex/clip/tests/data/emptyimage.clip`に画素とレイヤーを加えて
+テスト内で作る。実物のファイルで確認するときは、環境変数`LIBREPAINT_CLIP_SAMPLE`にファイルのパスを
+渡して`testImportSampleFile`を実行する。キャンバスの大きさ、種類ごとのレイヤーの数、統合した画像と
+ファイルに保存済みのプレビューとの画素の差が出力される。レイヤー名の出力と画像の書き出しは行わない。
+構築にはSQLiteが要る。SQLiteが見つからない構築では、プラグインが対象から外れて警告が出る。
+
+```sh
+build-incremental native build KisClipImportContractTest
+LIBREPAINT_CLIP_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
+  "$(build-incremental native path)/bin/KisClipImportContractTest" testImportSampleFile
+```
+
 ### 検証階層
 
 | 変更範囲 | 実行する検証 |
@@ -1310,21 +1325,23 @@ nix run .#librepaint-linux
 ```
 
 アプリは`result/bin/LibrePaint`。個別の初回環境は`nix develop .#librepaint-linux`。
-`.kra`、`.krz`、`.ora`、`.procreate`のサムネイルは、`krita/thumbnailer/`の実行
+`.kra`、`.krz`、`.ora`、`.procreate`、`.clip`のサムネイルは、`krita/thumbnailer/`の実行
 ファイル`librepaint-thumbnailer`で作る。文書の中に保存済みのプレビュー画像を取り出して
 縮小するため、文書の描画は行わない。`.procreate`では、Procreateが保存した
-`QuickLook/Thumbnail.png`を使う。`share/thumbnailers/librepaint.thumbnailer`
+`QuickLook/Thumbnail.png`を使う。`.clip`では、ファイルの中のSQLiteの表`CanvasPreview`にある
+PNGを使う。`share/thumbnailers/librepaint.thumbnailer`
 がサムネイルの登録で、この形式を読むファイルマネージャーで使われる。共有のMIMEの
-定義では`.krz`は`application/x-krita`に含まれ、`.procreate`の型はない。
+定義では`.krz`は`application/x-krita`に含まれ、`.procreate`と`.clip`の型はない。
 `share/mime/packages/librepaint-procreate.xml`で`application/x-procreate`と
-拡張子の対応を宣言し、デスクトップのエントリーには載せないため、既定のアプリは
+拡張子の対応を宣言し、`librepaint-clip.xml`で`application/x-clip-studio-paint`と
+拡張子、先頭の8バイト`CSFCHUNK`の対応を宣言する。デスクトップのエントリーには載せないため、既定のアプリは
 変わらない。登録は導入先の`share`がデスクトップの検索の対象に入る導入方法で
 有効になる。AppImageは単体のファイルとして実行されるため、AppImageからの登録は
 行われない。KDEのDolphinでは、KDEが提供するサムネイルの部品で`.kra`が表示される。
 
 ```sh
 run-test LibrePaintThumbnailContractTest
-librepaint-thumbnailer <入力の.kra、.krz、.ora、.procreate> <出力のPNG> <大きさ>
+librepaint-thumbnailer <入力の.kra、.krz、.ora、.procreate、.clip> <出力のPNG> <大きさ>
 ```
 
 配布用AppImageは完成済みアプリと依存物から作成する。
