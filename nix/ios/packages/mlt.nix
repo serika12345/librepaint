@@ -91,6 +91,7 @@ mkIOSCMakePackage {
   ];
 
   postInstall = ''
+    # The framework has C++ sources (subtitles), so consumers link libc++.
     # One archive carries the framework and the modules, so the consumer
     # links every registration function that mlt_repository_init calls.
     module_archives=()
@@ -123,7 +124,7 @@ mkIOSCMakePackage {
         IMPORTED_LOCATION "$out/lib/libmlt-7.a"
         IMPORTED_LINK_INTERFACE_LANGUAGES "C"
         INTERFACE_INCLUDE_DIRECTORIES "$out/include/mlt-7"
-        INTERFACE_LINK_LIBRARIES "$link_list"
+        INTERFACE_LINK_LIBRARIES "$link_list;c++"
       )
       add_library(Mlt7::mlt++ STATIC IMPORTED)
       set_target_properties(Mlt7::mlt++ PROPERTIES
@@ -158,7 +159,7 @@ mkIOSCMakePackage {
       -I"$out/include/mlt-7" \
       "$NIX_BUILD_TOP/mlt-link-check.c" \
       "$out/lib/libmlt-7.a" \
-      $(cat "$out/lib/cmake/Mlt7/link-flags.txt") \
+      $(cat "$out/lib/cmake/Mlt7/link-flags.txt") -lc++ \
       -o "$NIX_BUILD_TOP/mlt-link-check"
     rm -f "$out/lib/cmake/Mlt7/link-flags.txt"
   '';
