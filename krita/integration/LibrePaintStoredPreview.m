@@ -15,9 +15,9 @@ static const NSInteger storedPreviewSize = 256;
 NSArray<NSString *> *LibrePaintStoredPreviewCandidates(NSInteger requestedSize)
 {
     if (requestedSize > storedPreviewSize) {
-        return @[@"mergedimage.png", @"preview.png", @"Thumbnails/thumbnail.png"];
+        return @[@"mergedimage.png", @"preview.png", @"Thumbnails/thumbnail.png", @"QuickLook/Thumbnail.png"];
     }
-    return @[@"preview.png", @"Thumbnails/thumbnail.png", @"mergedimage.png"];
+    return @[@"preview.png", @"Thumbnails/thumbnail.png", @"QuickLook/Thumbnail.png", @"mergedimage.png"];
 }
 
 NSData *LibrePaintStoredPreview(NSString *path, NSInteger requestedSize, NSString **entryName)

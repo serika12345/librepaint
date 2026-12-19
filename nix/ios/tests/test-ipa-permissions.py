@@ -130,6 +130,60 @@ class IPAPermissionsTest(unittest.TestCase):
                             self.assertEqual(entry.external_attr & 1, 0)
                             self.assertEqual(entry.extra, b"")
 
+    def add_extension(self, app, executable_name="Thumbnail"):
+        app.chmod(0o755)
+        extension = app / "PlugIns" / "Thumbnail.appex"
+        extension.mkdir(parents=True)
+        with (extension / "Info.plist").open("wb") as handle:
+            plistlib.dump({"CFBundleExecutable": executable_name}, handle)
+        (extension / "Thumbnail").write_bytes(b"extension\n")
+        (extension / "Thumbnail").chmod(0o555)
+        return extension
+
+    def test_extension_executable_stays_executable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            payload, app = self.make_stage(root)
+            extension = self.add_extension(app)
+            self.run_helper("normalize-app", app)
+            payload.chmod(0o755)
+            self.assertEqual(
+                stat.S_IMODE((extension / "Thumbnail").stat().st_mode), 0o755
+            )
+            self.assertEqual(
+                stat.S_IMODE((extension / "Info.plist").stat().st_mode), 0o644
+            )
+            ipa = self.archive_stage(root, payload, app)
+
+            entry_name = "Payload/krita.app/PlugIns/Thumbnail.appex/Thumbnail"
+
+            def drop_execute_bit(entry):
+                if entry.filename == entry_name:
+                    entry.external_attr = (stat.S_IFREG | 0o644) << 16
+                return False
+
+            data_extension = root / "data-extension.ipa"
+            self.rewrite_archive(ipa, data_extension, drop_execute_bit)
+            result = self.run_helper("check-ipa", data_extension, succeeds=False)
+            self.assertIn(entry_name, result.stderr)
+
+    def test_extension_rejects_undeclared_executables(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _payload, app = self.make_stage(root)
+            extension = self.add_extension(app)
+            (extension / "extra-tool").write_bytes(b"tool\n")
+            (extension / "extra-tool").chmod(0o555)
+            result = self.run_helper("normalize-app", app, succeeds=False)
+            self.assertIn("extra-tool", result.stderr)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _payload, app = self.make_stage(root)
+            self.add_extension(app, executable_name="Missing")
+            result = self.run_helper("normalize-app", app, succeeds=False)
+            self.assertIn("main executable is not a regular file", result.stderr)
+
     def test_archive_requires_one_regular_app_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

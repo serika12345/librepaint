@@ -35,6 +35,7 @@
 				<string>org.krita.kra</string>
 				<string>org.krita.krz</string>
 				<string>org.openraster.ora</string>
+				<string>si.savage.procreate.document</string>
 			</array>
 			<key>QLSupportsSearchableItems</key>
 			<false/>

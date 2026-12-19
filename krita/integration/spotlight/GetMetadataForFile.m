@@ -191,9 +191,9 @@ Boolean GetMetadataForFile(void *thisInterface,
               [[rootNode attributeForName:@"editor"] stringValue];
           NSString *version =
               [[rootNode attributeForName:@"kritaVersion"] stringValue];
-          NSString *creator =
-              [[NSString alloc] initWithFormat:@"%@ %@", editor, version];
-          properties[(__bridge NSString *)kMDItemCreator] = creator;
+          // Documents of early versions carry no kritaVersion attribute.
+          properties[(__bridge NSString *)kMDItemCreator] =
+              editor && version ? [NSString stringWithFormat:@"%@ %@", editor, version] : editor;
 
           NSArray<NSXMLElement *> *layers =
               [xmlDoc nodesForXPath:@"//IMAGE[1]/layers/layer | //IMAGE[1]/LAYERS/layer"

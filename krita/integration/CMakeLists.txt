@@ -1,11 +1,17 @@
-# macOS system integration for .kra, .krz and .ora documents: the Finder
-# thumbnail and the Quick Look preview (application extensions) and the
-# Spotlight importer. They read the previews and the metadata stored in the
-# document, and link only system libraries so that they start quickly inside
-# their sandboxes. The deployment scripts sign the extensions with
-# common/appex_sandbox.entitlements.
+# System integration of macOS and iPadOS for .kra, .krz and .ora documents.
+# Both systems get the Quick Look thumbnail extension. macOS adds the Quick
+# Look preview extension and the Spotlight importer, and its thumbnails and
+# previews also cover .procreate documents. The parts read the previews and the metadata stored
+# in the document, and link only system libraries so that they start quickly
+# inside their sandboxes. The deployment scripts sign the macOS extensions
+# with common/appex_sandbox.entitlements; the iPadOS installers sign the
+# extension with its own provisioning profile.
 
-set(LIBREPAINT_INTEGRATION_BUNDLE_ID "local.librepaint.macos${LIBREPAINT_CHANNEL_ID_SUFFIX}")
+if(IOS)
+    set(LIBREPAINT_INTEGRATION_BUNDLE_ID "local.librepaint.ipad${LIBREPAINT_CHANNEL_ID_SUFFIX}")
+else()
+    set(LIBREPAINT_INTEGRATION_BUNDLE_ID "local.librepaint.macos${LIBREPAINT_CHANNEL_ID_SUFFIX}")
+endif()
 set(LIBREPAINT_INTEGRATION_APP_NAME "LibrePaint${LIBREPAINT_CHANNEL_NAME_SUFFIX}")
 set(LIBREPAINT_INTEGRATION_COPYRIGHT
     "Copyright 1999-2026 The Krita Developers; LibrePaint modifications copyright 2026 LibrePaint contributors")
@@ -15,8 +21,13 @@ set(LIBREPAINT_INTEGRATION_APP_CONTENTS "bin/LibrePaint.app/Contents")
 # installation has in its shared cache. The SDK of the Nix toolchain omits
 # its linker stub, so common/libz.tbd declares the symbols that minizip uses.
 # A zlib from the dependency closure would be outside the sandbox of the
-# extensions until the release deployment bundles it.
-set(LIBREPAINT_INTEGRATION_ZLIB ${CMAKE_CURRENT_SOURCE_DIR}/common/libz.tbd)
+# extensions until the release deployment bundles it. The iPadOS SDK has the
+# linker stub.
+if(IOS)
+    set(LIBREPAINT_INTEGRATION_ZLIB z)
+else()
+    set(LIBREPAINT_INTEGRATION_ZLIB ${CMAKE_CURRENT_SOURCE_DIR}/common/libz.tbd)
+endif()
 
 add_library(librepaintstoredpreview STATIC
     3rdparty/ioapi.c
@@ -62,16 +73,34 @@ function(librepaint_add_app_extension target output_name source plist)
         INSTALL_RPATH ""
         BUILD_WITH_INSTALL_RPATH TRUE
     )
-    install(TARGETS ${target} BUNDLE DESTINATION ${LIBREPAINT_INTEGRATION_APP_CONTENTS}/PlugIns)
+    if(IOS)
+        # The packaging takes the application from the build tree, so the
+        # extension is linked into the bundle of the application there.
+        set_target_properties(${target} PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "$<TARGET_BUNDLE_DIR:krita>/PlugIns"
+        )
+        add_dependencies(krita ${target})
+    else()
+        install(TARGETS ${target} BUNDLE DESTINATION ${LIBREPAINT_INTEGRATION_APP_CONTENTS}/PlugIns)
+    endif()
 endfunction()
 
+if(IOS)
+    set(LIBREPAINT_THUMBNAIL_INFO_PLIST thumbnail/Info.ios.plist.in)
+else()
+    set(LIBREPAINT_THUMBNAIL_INFO_PLIST thumbnail/Info.plist.in)
+endif()
 librepaint_add_app_extension(librepaint-thumbnail-extension LibrePaintThumbnail
     thumbnail/LibrePaintThumbnailProvider.m
-    thumbnail/Info.plist.in
+    ${LIBREPAINT_THUMBNAIL_INFO_PLIST}
     "-framework QuickLookThumbnailing"
     "-framework ImageIO"
     "-framework CoreGraphics"
 )
+
+if(IOS)
+    return()
+endif()
 
 librepaint_add_app_extension(librepaint-preview-extension LibrePaintPreview
     preview/LibrePaintPreviewProvider.m
@@ -117,9 +146,11 @@ if(BUILD_TESTING)
     # rule distinguishes. Each entry holds its own name as content.
     set(_fixtures ${CMAKE_CURRENT_BINARY_DIR}/stored-preview-fixtures)
     file(REMOVE_RECURSE ${_fixtures})
-    file(MAKE_DIRECTORY ${_fixtures}/src/Thumbnails)
+    file(MAKE_DIRECTORY ${_fixtures}/src/Thumbnails ${_fixtures}/src/QuickLook)
     file(WRITE ${_fixtures}/src/preview.png "preview.png")
     file(WRITE ${_fixtures}/src/Thumbnails/thumbnail.png "Thumbnails/thumbnail.png")
+    file(WRITE ${_fixtures}/src/QuickLook/Thumbnail.png "QuickLook/Thumbnail.png")
+    file(WRITE ${_fixtures}/src/Document.archive "archive")
     file(WRITE ${_fixtures}/src/mergedimage.png "mergedimage.png")
     file(WRITE ${_fixtures}/src/maindoc.xml "<DOC/>")
     function(_librepaint_preview_fixture name)
@@ -137,6 +168,19 @@ if(BUILD_TESTING)
     _librepaint_preview_fixture(merged-only.kra maindoc.xml mergedimage.png)
     _librepaint_preview_fixture(thumbnail-only.ora Thumbnails/thumbnail.png)
     _librepaint_preview_fixture(no-preview.kra maindoc.xml)
+    _librepaint_preview_fixture(compressed.krz maindoc.xml preview.png)
+    _librepaint_preview_fixture(artwork.procreate Document.archive QuickLook/Thumbnail.png)
+    _librepaint_preview_fixture(no-preview.procreate Document.archive)
+    # Documents with and without the attributes that form the creator shown
+    # by Spotlight.
+    set(_attributes_versioned "editor=\"Krita\" kritaVersion=\"5.2.0\"")
+    set(_attributes_unversioned "editor=\"Krita\"")
+    set(_attributes_anonymous "")
+    foreach(_creator versioned unversioned anonymous)
+        file(WRITE ${_fixtures}/src/maindoc.xml
+            "<DOC ${_attributes_${_creator}}><IMAGE width=\"2\" height=\"3\" colorspacename=\"RGBA\"/></DOC>")
+        _librepaint_preview_fixture(${_creator}.kra maindoc.xml)
+    endforeach()
 
     add_executable(LibrePaintStoredPreviewContractTest tests/LibrePaintStoredPreviewContractTest.m)
     set_source_files_properties(tests/LibrePaintStoredPreviewContractTest.m
@@ -147,5 +191,24 @@ if(BUILD_TESTING)
     add_test(
         NAME LibrePaintStoredPreviewContractTest
         COMMAND LibrePaintStoredPreviewContractTest ${_fixtures}
+    )
+
+    add_executable(LibrePaintSpotlightCreatorContractTest
+        tests/LibrePaintSpotlightCreatorContractTest.m
+        spotlight/GetMetadataForFile.m
+    )
+    set_source_files_properties(tests/LibrePaintSpotlightCreatorContractTest.m
+        PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
+    )
+    target_link_libraries(LibrePaintSpotlightCreatorContractTest
+        PRIVATE
+            librepaintstoredpreview
+            "-framework CoreServices"
+            "-framework CoreData"
+    )
+    set_target_properties(LibrePaintSpotlightCreatorContractTest PROPERTIES AUTOMOC OFF)
+    add_test(
+        NAME LibrePaintSpotlightCreatorContractTest
+        COMMAND LibrePaintSpotlightCreatorContractTest ${_fixtures}
     )
 endif()

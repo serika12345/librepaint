@@ -53,6 +53,14 @@ int main(int argc, const char *argv[])
         expectEntry(fixtures, @"merged-only.kra", 64, @"mergedimage.png");
         expectEntry(fixtures, @"thumbnail-only.ora", full, @"Thumbnails/thumbnail.png");
 
+        // .krz stores the small preview only, and .procreate the image that
+        // Procreate wrote; every size reads them.
+        expectEntry(fixtures, @"compressed.krz", 64, @"preview.png");
+        expectEntry(fixtures, @"compressed.krz", full, @"preview.png");
+        expectEntry(fixtures, @"artwork.procreate", 64, @"QuickLook/Thumbnail.png");
+        expectEntry(fixtures, @"artwork.procreate", full, @"QuickLook/Thumbnail.png");
+        expectEntry(fixtures, @"no-preview.procreate", 256, nil);
+
         // Documents without a stored image, unreadable files and empty
         // requests produce no data.
         expectEntry(fixtures, @"no-preview.kra", 256, nil);

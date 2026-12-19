@@ -73,6 +73,9 @@ fi
 
 "$scripts_dir/inspect-apple-binary.sh" device "$binary"
 plutil -lint "$app_path/Info.plist"
+thumbnail_extension="PlugIns/LibrePaintThumbnail.appex"
+"$scripts_dir/inspect-apple-binary.sh" device "$app_path/$thumbnail_extension/LibrePaintThumbnail"
+plutil -lint "$app_path/$thumbnail_extension/Info.plist"
 # The bundle identity follows the build channel recorded in the cache.
 bundle_id_suffix=""
 bundle_name_suffix=""
@@ -111,6 +114,13 @@ for document_type in org.krita.kra org.krita.openraster public.png public.jpeg; 
         exit 1
     fi
 done
+
+# The system loads an extension only under the identifier of its application.
+extension_id="$(plutil -extract CFBundleIdentifier raw -o - "$app_path/$thumbnail_extension/Info.plist")"
+if [[ "$extension_id" != "local.librepaint.ipad$bundle_id_suffix.thumbnail" ]]; then
+    echo "error: thumbnail extension identifier is '$extension_id'" >&2
+    exit 1
+fi
 
 # KRITA_IOS_IPA_ONLY=1 stops after the IPA is written to build-ios/deploy, for
 # installers that sign the IPA themselves (scripts/perf/ipad-pen/install-dev.sh).
@@ -198,7 +208,9 @@ COPYFILE_DISABLE=1 /bin/cp -RX \
     "$stage_dir/Payload/LibrePaint.app" "$runtime_prefix"
 
 bundle_version="${KRITA_IOS_BUNDLE_VERSION:-$(date -u +%Y%m%d%H%M%S)}"
-plutil -replace CFBundleVersion -string "$bundle_version" "$stage_dir/Payload/LibrePaint.app/Info.plist"
+for info_plist in Info.plist "$thumbnail_extension/Info.plist"; do
+    plutil -replace CFBundleVersion -string "$bundle_version" "$stage_dir/Payload/LibrePaint.app/$info_plist"
+done
 
 # Normalize again after every staged mutation so CMake install modes and
 # plutil's replacement behavior cannot leak into the completed IPA.

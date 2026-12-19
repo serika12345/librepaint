@@ -82,6 +82,8 @@ stdenvNoCC.mkDerivation {
         required = {
             "${appArchiveRoot}/Info.plist",
             "${appArchiveRoot}/${executableName}",
+            "${appArchiveRoot}/PlugIns/LibrePaintThumbnail.appex/Info.plist",
+            "${appArchiveRoot}/PlugIns/LibrePaintThumbnail.appex/LibrePaintThumbnail",
             "${appArchiveRoot}/share/krita/actions/krita.action",
             "${appArchiveRoot}/share/krita/bundles/Krita_4_Default_Resources.bundle",
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/CC-BY-3.0.txt",

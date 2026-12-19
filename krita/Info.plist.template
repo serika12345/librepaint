@@ -442,6 +442,31 @@
       </array>
       <key>UTImportedTypeDeclarations</key>
         <array>
+          <!-- The type that Procreate exports for its documents, borrowed for
+               the thumbnail and preview extensions. It has no entry in
+               CFBundleDocumentTypes, so the association stays as it is. -->
+          <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+              <string>public.data</string>
+              <string>public.content</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>Procreate Document</string>
+            <key>UTTypeIdentifier</key>
+            <string>si.savage.procreate.document</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+              <key>public.filename-extension</key>
+              <array>
+                <string>procreate</string>
+              </array>
+              <key>public.mime-type</key>
+              <array>
+                <string>image/procreate</string>
+              </array>
+            </dict>
+          </dict>
           <dict>
             <key>UTTypeConformsTo</key>
             <array>

@@ -374,7 +374,7 @@ if (BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
-if(APPLE AND NOT IOS)
+if(APPLE)
     add_subdirectory(integration)
 endif()
 

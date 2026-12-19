@@ -16,8 +16,10 @@ FOUNDATION_EXPORT const NSInteger LibrePaintStoredPreviewFullSize;
 // Names of the archive entries to try, in order, for an image whose longer
 // side has requestedSize pixels. .kra stores preview.png and .ora stores
 // Thumbnails/thumbnail.png, both at most 256 pixels; both formats store
-// mergedimage.png, which is read first only for larger requests. The rule is
-// the one of krita/thumbnailer/LibrePaintThumbnail.cpp.
+// mergedimage.png, which is read first only for larger requests. .krz stores
+// preview.png only, and .procreate stores only QuickLook/Thumbnail.png, which
+// Procreate wrote. The rule is the one of
+// krita/thumbnailer/LibrePaintThumbnail.cpp.
 FOUNDATION_EXPORT NSArray<NSString *> *LibrePaintStoredPreviewCandidates(NSInteger requestedSize);
 
 // PNG data of the first candidate stored in the document at path, or nil.

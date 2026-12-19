@@ -33,7 +33,13 @@
     if (data) {
         CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
         if (source) {
-            image = CFBridgingRelease(CGImageSourceCreateImageAtIndex(source, 0, NULL));
+            // Decode at the requested size: a full decode of a large merged
+            // image can exceed the memory that iPadOS grants to an extension.
+            // A stored image below that size keeps its pixels.
+            image = CFBridgingRelease(CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)@{
+                (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+                (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @(requestedPixels),
+            }));
             CFRelease(source);
         }
     }

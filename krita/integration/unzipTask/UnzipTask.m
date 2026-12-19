@@ -54,8 +54,12 @@ NSData *UnzipTask(NSString *_Nonnull path, NSString *_Nonnull target) {
                   @"(%@)",
                   target, path);
 #endif
-            output = [[NSData alloc] initWithBytes:buf
-                                            length:fileInfo.uncompressed_size];
+            // The data takes the buffer over, so that a large image is held
+            // in memory once.
+            output = [[NSData alloc] initWithBytesNoCopy:buf
+                                                  length:fileInfo.uncompressed_size
+                                            freeWhenDone:YES];
+            buf = NULL;
           }
 #ifdef DEBUG
           else {
