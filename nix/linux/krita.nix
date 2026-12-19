@@ -55,6 +55,7 @@ let
     pkgs.libunibreak
     pkgs.libwebp
     pkgs.SDL2
+    pkgs.sqlite
     pkgs.zug
     runtimePyQt
     pkgs.qt6.qtmultimedia

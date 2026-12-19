@@ -116,6 +116,27 @@ private Q_SLOTS:
         QVERIFY(librepaintThumbnail(path, 128).isNull());
     }
 
+#ifdef CLIP_SAMPLE
+    void clipUsesThePreviewClipStudioPaintStored()
+    {
+        // The sample is an empty 1600 x 1200 canvas.
+        const QImage thumbnail = librepaintThumbnail(QStringLiteral(CLIP_SAMPLE), 128);
+        QCOMPARE(thumbnail.size(), QSize(128, 96));
+    }
+
+    void truncatedClipGivesNoThumbnail()
+    {
+        QTemporaryDir directory;
+        QFile sample(QStringLiteral(CLIP_SAMPLE));
+        QVERIFY(sample.open(QIODevice::ReadOnly));
+        QFile truncated(directory.filePath("image.clip"));
+        QVERIFY(truncated.open(QIODevice::WriteOnly));
+        truncated.write(sample.read(sample.size() / 2));
+        truncated.close();
+        QVERIFY(librepaintThumbnail(truncated.fileName(), 128).isNull());
+    }
+#endif
+
     void fileWithoutAPreviewGivesNoThumbnail()
     {
         QTemporaryDir directory;
