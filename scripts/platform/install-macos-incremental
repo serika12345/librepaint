@@ -11,6 +11,11 @@ application cannot load the SVG image format and icon engine plugins unless
 ``QT_PLUGIN_PATH`` is set. This command installs the build tree, copies the Qt
 plugin trees referenced by the installed Mach-O files into
 ``Contents/PlugIns``, and writes ``Contents/Resources/qt.conf`` for them.
+
+``Contents/PlugIns`` also holds the Quick Look application extensions that
+``cmake --install`` places there. They stay in place and receive an ad-hoc
+signature with the sandbox entitlement, which the system requires before it
+loads an extension.
 """
 
 from __future__ import annotations
@@ -36,6 +41,15 @@ MACH_O_MAGICS = frozenset(
     }
 )
 QT_PLUGIN_SUBDIR = Path("lib") / "qt-6" / "plugins"
+
+APP_EXTENSION_ENTITLEMENTS = (
+    Path(__file__).resolve().parents[2]
+    / "krita"
+    / "integration"
+    / "common"
+    / "appex_sandbox.entitlements"
+)
+CODESIGN = "/usr/bin/codesign"
 
 REQUIRED_PLUGINS = (
     Path("imageformats") / "libqsvg.dylib",
@@ -130,6 +144,40 @@ def copy_plugins(source: Path, destination: Path) -> None:
             shutil.copy2(entry, target, follow_symlinks=False)
 
 
+def clear_qt_plugins(plugins: Path) -> None:
+    """Empty the plugin directory except for the application extensions."""
+    if not plugins.exists():
+        plugins.mkdir()
+        return
+    make_writable(plugins)
+    for entry in plugins.iterdir():
+        if entry.suffix == ".appex":
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+
+
+def sign_app_extensions(plugins: Path, entitlements: Path) -> tuple[Path, ...]:
+    """Sign each application extension ad hoc with the sandbox entitlement."""
+    extensions = tuple(sorted(plugins.glob("*.appex")))
+    for extension in extensions:
+        subprocess.run(
+            [
+                CODESIGN,
+                "--force",
+                "--sign",
+                "-",
+                "--entitlements",
+                str(entitlements),
+                str(extension),
+            ],
+            check=True,
+        )
+    return extensions
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Install an incremental macOS build with its Qt plugins.",
@@ -161,10 +209,7 @@ def main() -> int:
 
     plugin_roots = find_qt_plugin_roots(referenced_store_roots(args.prefix))
     plugins = app_contents / "PlugIns"
-    if plugins.exists():
-        make_writable(plugins)
-        shutil.rmtree(plugins)
-    plugins.mkdir()
+    clear_qt_plugins(plugins)
     for root in plugin_roots:
         copy_plugins(root, plugins)
     make_writable(plugins)
@@ -177,7 +222,10 @@ def main() -> int:
     if missing:
         fail(f"missing Qt plugins after staging: {', '.join(missing)}")
 
+    extensions = sign_app_extensions(plugins, APP_EXTENSION_ENTITLEMENTS)
+
     print(f"Staged Qt plugins from {len(plugin_roots)} store trees into {plugins}")
+    print(f"Signed {len(extensions)} application extensions")
     return 0
 
 

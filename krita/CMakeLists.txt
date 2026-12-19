@@ -374,6 +374,10 @@ if (BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
+if(APPLE AND NOT IOS)
+    add_subdirectory(integration)
+endif()
+
 if(UNIX AND NOT APPLE AND NOT ANDROID)
     add_subdirectory(thumbnailer)
 endif()

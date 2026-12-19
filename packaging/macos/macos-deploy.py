@@ -731,10 +731,41 @@ def cleanInvalidBundleRpaths(
     return tuple(removed)
 
 
-def signAppBundle(app: pathlib.Path, signing_identity: str) -> None:
-    """Sign the completed bundle with the selected identity."""
+APP_EXTENSION_ENTITLEMENTS = pathlib.Path(
+    'krita', 'integration', 'common', 'appex_sandbox.entitlements')
+
+
+def signAppBundle(
+        app: pathlib.Path,
+        signing_identity: str,
+        source: pathlib.Path | None = None,
+        ) -> None:
+    """Sign the completed bundle with the selected identity.
+
+    The system loads an application extension only when its signature
+    carries the sandbox entitlement, and the deep signature gives nested code
+    no entitlements. The extensions are therefore signed again with the
+    entitlement, and the application once more so that its seal records the
+    final signatures of the extensions.
+    """
     subprocess.run(
         ['codesign', '--force', '--deep', '--sign', signing_identity, app],
+        check=True,
+    )
+    extensions = sorted(app.joinpath('Contents', 'PlugIns').glob('*.appex'))
+    if not extensions:
+        return
+    if source is None:
+        raise ValueError('signing application extensions needs the source tree')
+    entitlements = source.joinpath(APP_EXTENSION_ENTITLEMENTS)
+    for extension in extensions:
+        subprocess.run(
+            ['codesign', '--force', '--sign', signing_identity,
+             '--entitlements', entitlements, extension],
+            check=True,
+        )
+    subprocess.run(
+        ['codesign', '--force', '--sign', signing_identity, app],
         check=True,
     )
 
@@ -992,7 +1023,7 @@ def kritaDeploy(
         krita_source_dir,
         verify_signature=False,
     )
-    signAppBundle(krita_app['root'], signing_identity)
+    signAppBundle(krita_app['root'], signing_identity, krita_source_dir)
     auditAppBundle(
         krita_app['root'],
         krita_source_dir,

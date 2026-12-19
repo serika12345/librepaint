@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>@LIBREPAINT_INTEGRATION_APP_NAME@ Preview</string>
+	<key>CFBundleExecutable</key>
+	<string>LibrePaintPreview</string>
+	<key>CFBundleIdentifier</key>
+	<string>@LIBREPAINT_INTEGRATION_BUNDLE_ID@.preview</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>LibrePaintPreview</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@LIBREPAINT_VERSION_STRING@</string>
+	<key>CFBundleVersion</key>
+	<string>@LIBREPAINT_VERSION_STRING@</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>@CMAKE_OSX_DEPLOYMENT_TARGET@</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>@LIBREPAINT_INTEGRATION_COPYRIGHT@</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<key>QLIsDataBasedPreview</key>
+			<true/>
+			<key>QLSupportedContentTypes</key>
+			<array>
+				<string>org.krita.kra</string>
+				<string>org.krita.krz</string>
+				<string>org.openraster.ora</string>
+			</array>
+			<key>QLSupportsSearchableItems</key>
+			<false/>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.quicklook.preview</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>LibrePaintPreviewProvider</string>
+	</dict>
+</dict>
+</plist>
