@@ -278,6 +278,42 @@ direnv exec . scripts/platform/install-macos-incremental \
 `krita`ターゲットはQMLのコンポーネント`kritaqmlcomponents`を依存に含むため、
 `build-incremental native build krita`で構築した木を展開するとそのQMLモジュールも入る。
 
+### 開発版とリリース版の同居
+
+構築時の設定`LIBREPAINT_CHANNEL`で開発版とリリース版を分ける。値は`dev`と`release`で、
+既定は`dev`である。増分構築とCMakeのプリセットでは開発版が作られ、Nixの配布物の出力では
+`-DLIBREPAINT_CHANNEL:STRING=release`を指定してリリース版が作られる。
+開発版とリリース版は同じ端末に導入でき、設定とリソースを分けて同時に起動できる。
+
+| OS | リリース版 | 開発版 |
+| --- | --- | --- |
+| Linux | 設定は`~/.config`、リソースは`~/.local/share/krita`、デスクトップファイル名は`org.kde.krita` | 設定は`~/.config/librepaint-dev`、リソースは`~/.local/share/krita-dev`、ログは`~/.local/share/librepaint-dev`、デスクトップファイル名は`org.kde.krita.dev` |
+| macOS | 識別子は`local.librepaint.macos`、表示名は`LibrePaint` | 識別子は`local.librepaint.macos.dev`、表示名は`LibrePaint Dev`、設定とリソースの置き場にはLinuxと同じ接尾辞が付く |
+| Windows | 設定は`%LOCALAPPDATA%`、リソースは`%APPDATA%\krita` | 設定は`%LOCALAPPDATA%\librepaint-dev`、リソースは`%APPDATA%\krita-dev` |
+| Android | アプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint` | アプリ識別子は`io.github.serika12345.librepaint.dev`、表示名は`LibrePaint Dev` |
+| iPadOS | 識別子は`local.librepaint.ipad`、表示名は`LibrePaint` | 識別子は`local.librepaint.ipad.dev`、表示名は`LibrePaint Dev` |
+
+デスクトップでは、多重起動の判定の鍵にも開発版の接尾辞が付く。AndroidとiPadOSでは、
+OSがアプリ識別子ごとに設定とリソースの置き場を分ける。
+
+Androidの開発版のAPKは、`scripts/platform/android-dev-keystore`が返す開発用の鍵で署名する。
+この鍵は初回の実行で状態ディレクトリーに作られ、以後の構築で使い回されるので、
+開発版は端末のデータを保ったまま上書きで導入できる。
+`scripts/perf/android-predict/check.sh`と`latency.sh`は開発版のアプリ識別子を対象にし、
+リリース版のパッケージを端末に残す。
+
+iPadOSの開発版を`scripts/perf/ipad-pen/install-dev.sh`で導入すると、識別子は
+開発用のプロビジョニングプロファイルの識別子に置き換わる。
+
+リリース版の設定を開発版へ引き継ぐ場合は、開発版を起動する前に設定ファイルを複写する。
+Linuxでは次のコマンドを使う。
+
+```sh
+mkdir -p ~/.config/librepaint-dev
+cp ~/.config/kritarc ~/.config/kritadisplayrc ~/.config/kritashortcutsrc ~/.config/librepaint-dev/
+cp -a ~/.local/share/krita ~/.local/share/krita-dev
+```
+
 ### 実装前の構築範囲監査
 
 対象の実装、利用側、試験、CMake定義、対応Issueを読み、変更で守る結果を決める。

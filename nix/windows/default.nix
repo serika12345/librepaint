@@ -32,7 +32,11 @@ let
     "preInstallCheck"
     "postInstallCheck"
   ];
-  windowsCmakeFlags = librepaintUnwrapped.cmakeFlags ++ [
+  # The incremental tree builds the default development channel; the release
+  # channel belongs to the packaged derivation only.
+  windowsCmakeFlags =
+    lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") librepaintUnwrapped.cmakeFlags
+    ++ [
     "-DCMAKE_BUILD_TYPE:STRING=Release"
     "-DCMAKE_SYSTEM_NAME:STRING=Windows"
     "-DCMAKE_C_COMPILER:FILEPATH=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}gcc"

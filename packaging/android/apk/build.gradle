@@ -199,6 +199,17 @@ android {
 
     defaultConfig {
         applicationId "io.github.serika12345.librepaint"
+        // The development channel installs beside the release: its own
+        // application ID, label and (through ${applicationId}) provider
+        // authority. Release packaging passes -PlibrepaintChannel=release.
+        def librepaintChannel = project.findProperty("librepaintChannel") ?: "dev"
+        if (!(librepaintChannel in ["dev", "release"])) {
+            throw new GradleException("librepaintChannel must be dev or release: ${librepaintChannel}")
+        }
+        if (librepaintChannel == "dev") {
+            applicationIdSuffix ".dev"
+        }
+        manifestPlaceholders += [librepaintLabel: librepaintChannel == "dev" ? "LibrePaint Dev" : "LibrePaint"]
         // even though buildToolsVersion is deprecated,
         // we should still explicitly state it. Otherwise,
         // AGP will use the default one

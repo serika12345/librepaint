@@ -481,6 +481,7 @@ let
     cmakeBuildDir = "build";
     cmakeBuildType = "Release";
     cmakeFlags = [
+      "-DLIBREPAINT_CHANNEL:STRING=release"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS:BOOL=OFF"
       "-DBUILD_TESTING:BOOL=OFF"
       "-DBUILD_WITH_QT6:BOOL=ON"
@@ -596,9 +597,11 @@ let
     "postInstallCheck"
   ];
 
+  # The incremental tree builds with tests and the default development
+  # channel; the Nix outputs are the release channel.
   incrementalCmakeFlags = map (
     flag: if flag == "-DBUILD_TESTING:BOOL=OFF" then "-DBUILD_TESTING:BOOL=ON" else flag
-  ) nativeBuild.cmakeFlags;
+  ) (lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") nativeBuild.cmakeFlags);
   androidCmakeFlagsFile = androidHost.writeText "librepaint-android-cmake-flags" (
     lib.concatStringsSep "\n" incrementalCmakeFlags + "\n"
   );
@@ -769,6 +772,7 @@ let
         done
       done
       export KRITA_INSTALL_PREFIX="$gradleInstallPrefix"
+      export ORG_GRADLE_PROJECT_librepaintChannel=release
       export GRADLE_OPTS="''${GRADLE_OPTS-} -Dhttp.proxyHost=$MITM_CACHE_HOST -Dhttp.proxyPort=$MITM_CACHE_PORT -Dhttps.proxyHost=$MITM_CACHE_HOST -Dhttps.proxyPort=$MITM_CACHE_PORT -Djavax.net.ssl.trustStore=$MITM_CACHE_KEYSTORE -Djavax.net.ssl.trustStorePassword=$MITM_CACHE_KS_PWD"
     '';
 

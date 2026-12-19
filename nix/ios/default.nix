@@ -786,6 +786,8 @@ let
       src = null;
       patches = [ ];
       nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.ccache ];
+      # The incremental tree builds the default development channel.
+      cmakeFlags = lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") (old.cmakeFlags or [ ]);
       dontUnpack = true;
       phases = [ "installPhase" ];
       installPhase = ''

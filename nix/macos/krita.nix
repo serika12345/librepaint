@@ -109,6 +109,7 @@ let
 
     cmakeBuildType = "Release";
     cmakeFlags = [
+      "-DLIBREPAINT_CHANNEL:STRING=release"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
       "-DBUILD_TESTING=OFF"
       "-DBUILD_WITH_QT6=ON"

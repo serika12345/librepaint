@@ -42,7 +42,7 @@ if [[ -z "${LIBREPAINT_ANDROID_INCREMENTAL_SHELL:-}" ]]; then
     exec nix develop "$profile" --command "$here/check.sh" "$@"
 fi
 
-package=io.github.serika12345.librepaint
+package=io.github.serika12345.librepaint.dev
 serial=${ANDROID_SERIAL:-}
 apk=
 do_build=1
@@ -138,8 +138,8 @@ if ! grep -q 'android:debuggable' <<<"$manifest_dump"; then
     exit 1
 fi
 
-# Sign the release APK with a local test key: the product APK is unsigned.
-keystore="$result/signing/librepaint-test.p12"
+# Sign the APK with the machine development key: the product APK is unsigned.
+keystore=$("$repo_root/scripts/platform/android-dev-keystore")
 keytool=${JAVA_HOME:+$JAVA_HOME/bin/keytool}
 keytool=${keytool:-$(command -v keytool || true)}
 apksigner=${ANDROID_SDK_ROOT:+$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner}
@@ -147,14 +147,9 @@ apksigner=${apksigner:-$(command -v apksigner || true)}
 [[ -x "$keytool" ]] || { echo "error: keytool is unavailable" >&2; exit 1; }
 [[ -x "$apksigner" ]] || { echo "error: apksigner is unavailable" >&2; exit 1; }
 
-"$keytool" -genkeypair -noprompt \
-    -keystore "$keystore" -storetype PKCS12 \
-    -storepass android -keypass android \
-    -alias librepaint-test -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=LibrePaint Android Test, O=LibrePaint, C=JP" >/dev/null
 signed="$result/librepaint-test.apk"
 install -m 0644 "$apk" "$signed"
-"$apksigner" sign --ks "$keystore" --ks-key-alias librepaint-test \
+"$apksigner" sign --ks "$keystore" --ks-key-alias librepaint-dev \
     --ks-pass pass:android --key-pass pass:android "$signed" >/dev/null
 "$apksigner" verify "$signed" >/dev/null
 echo "signed: $signed"
@@ -170,9 +165,17 @@ echo "device: api=$api_level size=$size"
 
 device_files="/sdcard/Android/data/$package/files"
 
-# Install. A previously installed build with another signature has to go.
-"${adb_cmd[@]}" uninstall "$package" >/dev/null 2>&1 || true
-"${adb_cmd[@]}" install -r "$signed"
+# The development key is stable, so the install replaces the previous
+# development build and keeps its data. Only a development package signed
+# with another key is removed; the release package is never touched.
+if ! "${adb_cmd[@]}" install -r "$signed"; then
+    [[ "$package" == *.dev ]] || {
+        echo "error: cannot install over $package; not removing a release package" >&2
+        exit 1
+    }
+    "${adb_cmd[@]}" uninstall "$package" >/dev/null 2>&1 || true
+    "${adb_cmd[@]}" install -r "$signed"
+fi
 # The first start creates the app-specific external directory.
 "${adb_cmd[@]}" shell am start -W -n "$package/org.krita.android.MainActivity" >/dev/null
 sleep 4

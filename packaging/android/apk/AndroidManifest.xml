@@ -5,7 +5,7 @@
 
     <application android:hardwareAccelerated="true"
                  android:name="org.qtproject.qt.android.bindings.QtApplication"
-                 android:label="LibrePaint"
+                 android:label="${librepaintLabel}"
                  android:icon="@mipmap/ic_launcher"
                  android:roundIcon="@mipmap/ic_launcher"
                  android:enableOnBackInvokedCallback="false"
@@ -13,7 +13,7 @@
 
         <activity android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
                   android:name="org.krita.android.MainActivity"
-                  android:label="LibrePaint"
+                  android:label="${librepaintLabel}"
                   android:screenOrientation="unspecified"
                   android:resizeableActivity="true"
                   android:theme="@style/DefaultTheme"

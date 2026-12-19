@@ -715,6 +715,7 @@ pkgs.stdenv.mkDerivation {
   '';
 
   cmakeFlags = [
+    "-DLIBREPAINT_CHANNEL:STRING=release"
     "-DALLOW_UNSTABLE=QT6"
     "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=ON"
     "-DBUILD_TESTING=OFF"

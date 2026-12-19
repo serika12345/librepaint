@@ -56,7 +56,7 @@
         </dict>
     </array>
     <key>CFBundleDisplayName</key>
-    <string>LibrePaint</string>
+    <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
     <key>CFBundleExecutable</key>
     <string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
     <key>CFBundleIdentifier</key>

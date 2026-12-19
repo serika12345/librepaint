@@ -73,11 +73,18 @@ fi
 
 "$scripts_dir/inspect-apple-binary.sh" device "$binary"
 plutil -lint "$app_path/Info.plist"
+# The bundle identity follows the build channel recorded in the cache.
+bundle_id_suffix=""
+bundle_name_suffix=""
+if [[ "$(sed -n 's/^LIBREPAINT_CHANNEL:[^=]*=//p' "$build_dir/CMakeCache.txt")" != "release" ]]; then
+    bundle_id_suffix=".dev"
+    bundle_name_suffix=" Dev"
+fi
 for bundle_contract in \
-    CFBundleDisplayName=LibrePaint \
+    "CFBundleDisplayName=LibrePaint$bundle_name_suffix" \
     CFBundleExecutable=LibrePaint \
-    CFBundleIdentifier=local.librepaint.ipad \
-    CFBundleName=LibrePaint; do
+    "CFBundleIdentifier=local.librepaint.ipad$bundle_id_suffix" \
+    "CFBundleName=LibrePaint$bundle_name_suffix"; do
     bundle_key="${bundle_contract%%=*}"
     bundle_expected="${bundle_contract#*=}"
     bundle_actual="$(plutil -extract "$bundle_key" raw -o - "$app_path/Info.plist" 2>/dev/null || true)"
