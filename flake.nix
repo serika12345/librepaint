@@ -850,6 +850,7 @@
         zlib-android-x86_64 = linuxAndroidX86_64Packages.zlib;
         librepaint-windows = windowsPackages.librepaint;
         librepaint-windows-archive = windowsPackages.librepaintArchive;
+        librepaint-windows-installer = windowsPackages.librepaintInstaller;
         librepaint-windows-unwrapped = windowsPackages.librepaintUnwrapped;
         windows-dependencies = windowsPackages.dependencyInputs;
         pyqt6-612-check =

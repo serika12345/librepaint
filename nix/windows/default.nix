@@ -367,6 +367,48 @@ let
       find . -print | LC_ALL=C sort | zip -X -9 "$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows.zip" -@
     '';
 
+  # The prebuilt Krita shell extension (thumbnails and properties of .kra,
+  # .krz and .ora in Explorer), as published by the Krita project. Only the
+  # two DLLs and the MIT license text are taken from it; the NSIS helper
+  # scripts live in packaging/windows/installer with LibrePaint names.
+  shellExtensionArchive = buildPkgs.fetchurl {
+    url = "https://files.kde.org/krita/build/dependencies/krita-nsis-v1.2.4d.zip";
+    sha256 = "163a7fa0a6b36fdaf2447042780965346f746ca5fed8237e51b2f08e53c4cd4f";
+  };
+
+  # NSIS installer of the packaged tree. makensis runs on the build host, so
+  # the installer needs no Windows machine.
+  librepaintInstaller = buildPkgs.runCommand "librepaint-windows-installer-${librepaintUnwrapped.version}"
+    {
+      nativeBuildInputs = [
+        buildPkgs.coreutils
+        buildPkgs.nsis
+        buildPkgs.unzip
+      ];
+    }
+    ''
+      work="$NIX_BUILD_TOP/installer"
+      mkdir -p "$work" "$out"
+      cp -r ${../../packaging/windows/installer}/. "$work/"
+      chmod -R u+w "$work"
+      unzip -q -j ${shellExtensionArchive} \
+        'krita-nsis/kritashellex32.dll' \
+        'krita-nsis/kritashellex64.dll' \
+        'krita-nsis/license.rtf' \
+        -d "$work"
+      cp ${librepaintUnwrapped}/installer/krita.ico ${librepaintUnwrapped}/installer/kritafile.ico "$work/"
+      cd "$work"
+      makensis \
+        -DKRITA_INSTALLER_64 \
+        -DKRITA_VERSION=${librepaintUnwrapped.version}.0 \
+        -DKRITA_VERSION_DISPLAY=${librepaintUnwrapped.version} \
+        -DKRITA_INSTALLER_OUTPUT_NAME="$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows-setup.exe" \
+        -DKRITA_PACKAGE_ROOT=${librepaint} \
+        -V2 -INPUTCHARSET UTF8 \
+        installer_krita.nsi
+      test -s "$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows-setup.exe"
+    '';
+
   # Dependency-only output: forces the Qt, KDE and codec builds without the
   # application, so a failed or interrupted bundle build can resume after the
   # dependencies are in the store.  The G'MIC plugin compiles against the Krita
@@ -406,6 +448,7 @@ in
     librepaint
     librepaintArchive
     librepaintGmic
+    librepaintInstaller
     librepaintUnwrapped
     ;
 }

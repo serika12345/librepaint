@@ -30,6 +30,13 @@ ManifestDPIAware false
 	!define /ifndef KRITA_INSTALLER_OUTPUT_NAME "LibrePaint_x86_setup.exe"
 !endif
 
+# Names that keep this installation apart from Krita and from the other
+# LibrePaint channel. The development installer passes LIBREPAINT_DEV with its
+# own LIBREPAINT_APPNAME and LIBREPAINT_PROGID.
+!define /ifndef LIBREPAINT_APPNAME "LibrePaint"
+!define /ifndef LIBREPAINT_PROGID "LibrePaint"
+!define LIBREPAINT_REGROOT "Software\${LIBREPAINT_APPNAME}"
+
 # LibrePaint constants (fixed)
 !if "${KRITA_INSTALLER_OUTPUT_DIR}" == ""
 	!define KRITA_INSTALLER_OUTPUT "${KRITA_INSTALLER_OUTPUT_NAME}"
@@ -39,11 +46,11 @@ ManifestDPIAware false
 !define KRTIA_PUBLISHER "LibrePaint"
 !define KRITA_LEGAL_PUBLISHER "LibrePaint contributors"
 !ifdef KRITA_INSTALLER_64
-	!define KRITA_PRODUCTNAME "LibrePaint (x64)"
-	!define KRITA_UNINSTALL_REGKEY "Krita_x64"
+	!define KRITA_PRODUCTNAME "${LIBREPAINT_APPNAME} (x64)"
+	!define KRITA_UNINSTALL_REGKEY "${LIBREPAINT_PROGID}_x64"
 !else
-	!define KRITA_PRODUCTNAME "LibrePaint (x86)"
-	!define KRITA_UNINSTALL_REGKEY "Krita_x86"
+	!define KRITA_PRODUCTNAME "${LIBREPAINT_APPNAME} (x86)"
+	!define KRITA_UNINSTALL_REGKEY "${LIBREPAINT_PROGID}_x86"
 !endif
 
 VIProductVersion "${KRITA_VERSION}"
@@ -61,9 +68,9 @@ BrandingText "[NSIS ${NSIS_VERSION}]  ${KRITA_PRODUCTNAME} ${KRITA_VERSION}"
 Name "${KRITA_PRODUCTNAME} ${KRITA_VERSION_DISPLAY}"
 OutFile ${KRITA_INSTALLER_OUTPUT}
 !ifdef KRITA_INSTALLER_64
-	InstallDir "$PROGRAMFILES64\LibrePaint (x64)"
+	InstallDir "$PROGRAMFILES64\${LIBREPAINT_APPNAME} (x64)"
 !else
-	InstallDir "$PROGRAMFILES32\LibrePaint (x86)"
+	InstallDir "$PROGRAMFILES32\${LIBREPAINT_APPNAME} (x86)"
 !endif
 XPstyle on
 
@@ -86,9 +93,9 @@ Var CreateDesktopIcon
 !define MUI_PAGE_CUSTOMFUNCTION_PRE  func_ShellExLicensePage_Init
 !define MUI_PAGE_HEADER_TEXT "$(ShellExLicensePageHeader)"
 !insertmacro MUI_PAGE_LICENSE "license.rtf"
-!define MUI_STARTMENUPAGE_DEFAULTFOLDER "LibrePaint"
+!define MUI_STARTMENUPAGE_DEFAULTFOLDER "${LIBREPAINT_APPNAME}"
 !define MUI_STARTMENUPAGE_REGISTRY_ROOT HKLM
-!define MUI_STARTMENUPAGE_REGISTRY_KEY "Software\Krita"
+!define MUI_STARTMENUPAGE_REGISTRY_KEY "${LIBREPAINT_REGROOT}"
 !define MUI_STARTMENUPAGE_REGISTRY_VALUENAME "StartMenuFolder"
 !define MUI_STARTMENUPAGE_NODISABLE
 !insertmacro MUI_PAGE_STARTMENU Krita $KritaStartMenuFolder
@@ -116,11 +123,9 @@ Page Custom func_BeforeInstallPage_Init
 
 !include "include\FileExists2.nsh"
 !include "include\IsFileInUse.nsh"
-!include "krita_versions_detect.nsh"
-!include "krita_shell_integration.nsh"
+!include "librepaint_versions_detect.nsh"
+!include "librepaint_shell_integration.nsh"
 
-Var KritaMsiProductX86
-Var KritaMsiProductX64
 Var KritaNsisVersion
 Var KritaNsisBitness
 Var KritaNsisInstallLocation
@@ -129,6 +134,8 @@ Var PrevShellExInstallLocation
 Var PrevShellExStandalone
 
 Var UninstallShellExStandalone
+Var UninstallShellExInstalled
+Var ForeignThumbnailProvider
 
 Section "-Remove_shellex" SEC_remove_shellex
 	${If} $PrevShellExInstallLocation != ""
@@ -206,23 +213,23 @@ Section "-Thing"
 	# Registry entries for version recognition
 	#   InstallLocation:
 	#     Where krita is installed
-	WriteRegStr HKLM "Software\Krita" \
+	WriteRegStr HKLM "${LIBREPAINT_REGROOT}" \
 	                 "InstallLocation" "$INSTDIR"
 	#   Version:
 	#     Version of Krita
-	WriteRegStr HKLM "Software\Krita" \
+	WriteRegStr HKLM "${LIBREPAINT_REGROOT}" \
 	                 "Version" "${KRITA_VERSION}"
 	#   x64:
 	#     Set to 1 for 64-bit Krita, can be missing for 32-bit Krita
 !ifdef KRITA_INSTALLER_64
-	WriteRegDWORD HKLM "Software\Krita" \
+	WriteRegDWORD HKLM "${LIBREPAINT_REGROOT}" \
 	                   "x64" 1
 !else
-	DeleteRegValue HKLM "Software\Krita" "x64"
+	DeleteRegValue HKLM "${LIBREPAINT_REGROOT}" "x64"
 !endif
 	#   InstallerLanguage:
 	#     Language used by the installer (to be re-used for the uninstaller)
-	WriteRegStr HKLM "Software\Krita" \
+	WriteRegStr HKLM "${LIBREPAINT_REGROOT}" \
 	                 "InstallerLanguage" "$LANGUAGE"
 	#   StartMenuFolder:
 	#     Start Menu Folder
@@ -239,18 +246,25 @@ SectionEnd
 
 Section "-Main_associate"
 	CreateDirectory ${KRITA_SHELLEX_DIR}
-	${Krita_RegisterFileAssociation} "$INSTDIR\bin\krita.exe"
+!ifdef LIBREPAINT_DEV
+	# The development installation registers no file type; it only places
+	# the icons its shortcuts use.
+	File "/oname=${KRITA_SHELLEX_DIR}\kritafile.ico" kritafile.ico
+	File "/oname=${KRITA_SHELLEX_DIR}\krita.ico" krita.ico
+!else
+	${Krita_RegisterFileAssociation} "$INSTDIR\bin\LibrePaint.exe"
+!endif
 SectionEnd
 
 Section "-Main_Shortcuts"
 	# Placing this after Krita_RegisterFileAssociation to get the icon
 	!insertmacro MUI_STARTMENU_WRITE_BEGIN Krita
 		CreateDirectory "$SMPROGRAMS\$KritaStartMenuFolder"
-		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${KRITA_PRODUCTNAME}.lnk" "$INSTDIR\bin\krita.exe" "" "$INSTDIR\shellex\krita.ico" 0
+		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${KRITA_PRODUCTNAME}.lnk" "$INSTDIR\bin\LibrePaint.exe" "" "$INSTDIR\shellex\krita.ico" 0
 	!insertmacro MUI_STARTMENU_WRITE_END
 	${If} $CreateDesktopIcon == 1
 		# For the desktop icon, keep the name short and omit version info
-		CreateShortcut "$DESKTOP\LibrePaint.lnk" "$INSTDIR\bin\krita.exe" "" "$INSTDIR\shellex\krita.ico" 0
+		CreateShortcut "$DESKTOP\${LIBREPAINT_APPNAME}.lnk" "$INSTDIR\bin\LibrePaint.exe" "" "$INSTDIR\shellex\krita.ico" 0
 	${EndIf}
 SectionEnd
 
@@ -265,22 +279,22 @@ Section "$(SectionShellEx)" SEC_shellex
 	#   ShellExtension\InstallLocation:
 	#     Where the shell extension is installed
 	#     If installed by Krita installer, this must point to shellex sub-dir
-	WriteRegStr HKLM "Software\Krita\ShellExtension" \
+	WriteRegStr HKLM "${LIBREPAINT_REGROOT}\ShellExtension" \
 	                 "InstallLocation" "$INSTDIR\shellex"
 	#   ShellExtension\Version:
 	#     Version of the shell extension
-	WriteRegStr HKLM "Software\Krita\ShellExtension" \
+	WriteRegStr HKLM "${LIBREPAINT_REGROOT}\ShellExtension" \
 	                 "Version" "${KRITASHELLEX_VERSION}"
 	#   ShellExtension\Standalone:
 	#     0 = Installed by Krita installer
 	#     1 = Standalone installer
-	WriteRegDWORD HKLM "Software\Krita\ShellExtension" \
+	WriteRegDWORD HKLM "${LIBREPAINT_REGROOT}\ShellExtension" \
 	                   "Standalone" 0
 	#   ShellExtension\KritaExePath:
 	#     Path to krita.exe as specified by user or by Krita installer
 	#     Empty if not specified
-	WriteRegStr HKLM "Software\Krita\ShellExtension" \
-	                 "KritaExePath" "$INSTDIR\bin\krita.exe"
+	WriteRegStr HKLM "${LIBREPAINT_REGROOT}\ShellExtension" \
+	                 "KritaExePath" "$INSTDIR\bin\LibrePaint.exe"
 SectionEnd
 
 Section "-Main_refreshShell"
@@ -327,7 +341,7 @@ Section "un.$(SectionShellEx)"
 		SetDetailsPrint lastused
 		DetailPrint "$(RemoveShellExDone)"
 		pop $R0
-	${Else}
+	${ElseIf} $UninstallShellExInstalled != ""
 		${Krita_UnregisterShellExtension}
 
 		${If} ${RunningX64}
@@ -338,14 +352,18 @@ Section "un.$(SectionShellEx)"
 SectionEnd
 
 Section "un.Main_associate"
-	# TODO: Conditional, use install log
+!ifdef LIBREPAINT_DEV
+	Delete ${KRITA_SHELLEX_DIR}\kritafile.ico
+	Delete ${KRITA_SHELLEX_DIR}\krita.ico
+!else
 	${If} $UninstallShellExStandalone != 1
 		${Krita_UnregisterFileAssociation}
 	${EndIf}
+!endif
 SectionEnd
 
 Section "un.Main_Shortcuts"
-	Delete "$DESKTOP\LibrePaint.lnk"
+	Delete "$DESKTOP\${LIBREPAINT_APPNAME}.lnk"
 	!insertmacro MUI_STARTMENU_GETFOLDER Krita $KritaStartMenuFolder
 	Delete "$SMPROGRAMS\$KritaStartMenuFolder\${KRITA_PRODUCTNAME}.lnk"
 	RMDir "$SMPROGRAMS\$KritaStartMenuFolder"
@@ -361,7 +379,7 @@ SectionEnd
 
 Section "un.Thing"
 	RMDir /REBOOTOK $INSTDIR\shellex
-	DeleteRegKey HKLM "Software\Krita"
+	DeleteRegKey HKLM "${LIBREPAINT_REGROOT}"
 	DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${KRITA_UNINSTALL_REGKEY}"
 	Delete $INSTDIR\uninstall.exe
 	RMDir /REBOOTOK $INSTDIR
@@ -423,57 +441,9 @@ Function .onInit
 	${Endif}
 !endif
 
-	# Detect ancient Krita versions
-	${DetectKritaMsi32bit} $KritaMsiProductX86
-	${If} ${RunningX64}
-		${DetectKritaMsi64bit} $KritaMsiProductX64
-	${EndIf}
-	${If} $KritaMsiProductX86 != ""
-	${OrIf} $KritaMsiProductX64 != ""
-		${IfNot} ${Silent}
-			MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON1 "$(MsgAncientVerMustBeRemoved)" \
-						/SD IDYES \
-						IDYES lbl_removeAncientVer
-			Abort
-		${EndIf}
-		lbl_removeAncientVer:
-		${If} $KritaMsiProductX64 != ""
-			push $R0
-			${MsiUninstall} $KritaMsiProductX64 $R0
-			${If} $R0 != 0
-				${IfNot} ${Silent}
-					${IfKritaMsi3Alpha} $KritaMsiProductX64
-						MessageBox MB_OK|MB_ICONSTOP "$(MsgKrita3alpha1RemoveFailed)"
-					${Else}
-						MessageBox MB_OK|MB_ICONSTOP "$(MsgKrita2msi64bitRemoveFailed)"
-					${EndIf}
-				${EndIf}
-				Abort
-			${EndIf}
-			pop $R0
-			StrCpy $KritaMsiProductX64 ""
-		${EndIf}
-		${If} $KritaMsiProductX86 != ""
-			push $R0
-			${MsiUninstall} $KritaMsiProductX86 $R0
-			${If} $R0 != 0
-				${IfNot} ${Silent}
-					MessageBox MB_OK|MB_ICONSTOP "$(MsgKrita2msi32bitRemoveFailed)"
-				${EndIf}
-				Abort
-			${EndIf}
-			pop $R0
-			StrCpy $KritaMsiProductX86 ""
-		${EndIf}
-	${EndIf}
-
 	${DetectKritaNsis} $KritaNsisVersion $KritaNsisBitness $KritaNsisInstallLocation
 	${If} $KritaNsisVersion != ""
 		push $R0
-		${If} $KritaNsisVersion == "4.5.4.0"
-			# HACK: 4.4.5 has incorrect version number.
-			StrCpy $KritaNsisVersion "4.4.5.0"
-		${EndIf}
 		${VersionCompare} "${KRITA_VERSION}" "$KritaNsisVersion" $R0
 		${If} $R0 == 0
 			# Same version installed... probably
@@ -519,7 +489,7 @@ Function .onInit
 		${EndIf}
 		!insertmacro SetSectionFlag ${SEC_remove_old_version} ${SF_SELECTED}
 		# Detect if Krita is running...
-		${If} ${IsFileinUse} "$KritaNsisInstallLocation\bin\krita.exe"
+		${If} ${IsFileinUse} "$KritaNsisInstallLocation\bin\LibrePaint.exe"
 			${IfNot} ${Silent}
 				MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgKritaRunning)"
 			${EndIf}
@@ -535,18 +505,32 @@ Function .onInit
 	# Detect standalone shell extension
 	# TODO: Would it be possible to update Krita without replacing the standalone shellex?
 	ClearErrors
-	ReadRegStr $PrevShellExInstallLocation HKLM "Software\Krita\ShellExtension" "InstallLocation"
-	#ReadRegStr $PrevShellExVersion HKLM "Software\Krita\ShellExtension" "Version"
-	ReadRegDWORD $PrevShellExStandalone HKLM "Software\Krita\ShellExtension" "Standalone"
-	#ReadRegStr $PrevShellExKritaExePath HKLM "Software\Krita\ShellExtension" "KritaExePath"
+	ReadRegStr $PrevShellExInstallLocation HKLM "${LIBREPAINT_REGROOT}\ShellExtension" "InstallLocation"
+	#ReadRegStr $PrevShellExVersion HKLM "${LIBREPAINT_REGROOT}\ShellExtension" "Version"
+	ReadRegDWORD $PrevShellExStandalone HKLM "${LIBREPAINT_REGROOT}\ShellExtension" "Standalone"
+	#ReadRegStr $PrevShellExKritaExePath HKLM "${LIBREPAINT_REGROOT}\ShellExtension" "KritaExePath"
 	${If} ${Errors}
 		# TODO: Assume no previous version installed or what?
 	${EndIf}
-	${If} $PrevShellExStandalone == 1
-		#!insertmacro SetSectionFlag ${SEC_remove_shellex} ${SF_SELECTED}
-	${Else}
-		#!insertmacro ClearSectionFlag ${SEC_remove_shellex} ${SF_SELECTED}
-		#SectionSetText ${SEC_remove_shellex} ""
+
+	# The thumbnail provider has one slot per extension and the bundled DLL
+	# shares its class IDs with the Krita shell extension. When another
+	# product (Krita or its standalone shell extension) already provides the
+	# thumbnails, or this is the development installer, the component is
+	# switched off and locked, and the existing registration stays in place.
+	StrCpy $ForeignThumbnailProvider ""
+	${If} $PrevShellExInstallLocation == ""
+		ReadRegStr $ForeignThumbnailProvider HKCR ".kra\shellex\{E357FCCD-A995-4576-B01F-234630154E96}" ""
+		${If} $ForeignThumbnailProvider == ""
+			ReadRegStr $ForeignThumbnailProvider HKCR "CLSID\${KRITASHELLEX_CLSID_THUMBNAILPROVIDER}\InprocServer32" ""
+		${EndIf}
+	${EndIf}
+!ifdef LIBREPAINT_DEV
+	StrCpy $ForeignThumbnailProvider "development"
+!endif
+	${If} $ForeignThumbnailProvider != ""
+		!insertmacro ClearSectionFlag ${SEC_shellex} ${SF_SELECTED}
+		!insertmacro SetSectionFlag ${SEC_shellex} ${SF_RO}
 	${EndIf}
 FunctionEnd
 
@@ -566,18 +550,19 @@ Function un.onInit
 
 	# Get and use installer language:
 	Push $0
-	ReadRegStr $0 HKLM "Software\Krita" "InstallerLanguage"
+	ReadRegStr $0 HKLM "${LIBREPAINT_REGROOT}" "InstallerLanguage"
 	${If} $0 != ""
 		StrCpy $LANGUAGE $0
 	${EndIf}
 	Pop $0
 
-	ReadRegDWORD $UninstallShellExStandalone HKLM "Software\Krita\ShellExtension" "Standalone"
+	ReadRegDWORD $UninstallShellExStandalone HKLM "${LIBREPAINT_REGROOT}\ShellExtension" "Standalone"
+	ReadRegStr $UninstallShellExInstalled HKLM "${LIBREPAINT_REGROOT}\ShellExtension" "InstallLocation"
 	${If} ${Silent}
 		# Only check here if running in silent mode. It's otherwise checked in
 		# un.func_UnintallFirstpage_Init in order to display a prompt in the
 		# correct language.
-		${If} ${IsFileinUse} "$INSTDIR\bin\krita.exe"
+		${If} ${IsFileinUse} "$INSTDIR\bin\LibrePaint.exe"
 			SetErrorLevel 10
 			Abort
 		${EndIf}
@@ -585,7 +570,7 @@ Function un.onInit
 FunctionEnd
 
 Function un.func_UnintallFirstpage_Init
-	${If} ${IsFileinUse} "$INSTDIR\bin\krita.exe"
+	${If} ${IsFileinUse} "$INSTDIR\bin\LibrePaint.exe"
 		${IfNot} ${Silent}
 			MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgUninstallKritaRunning)"
 		${EndIf}
