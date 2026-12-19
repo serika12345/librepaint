@@ -8,6 +8,7 @@
  */
 
 #include "kis_dlg_preferences.h"
+#include <KisBuildChannel.h>
 #include "KisQStringListFwd.h"
 #include "KisScreenMigrationTracker.h"
 #include "KoColorimetryUtils.h"
@@ -407,7 +408,7 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
 
     m_chkCanvasMessages->setChecked(cfg.showCanvasMessages());
 
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
     m_chkHiDPI->setChecked(kritarc.value("EnableHiDPI", true).toBool());
 #if defined(Q_OS_WIN) && defined(HAVE_HIGH_DPI_SCALE_FACTOR_ROUNDING_POLICY)
@@ -602,7 +603,7 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
         m_urlResourceFolder->setFileName(resourceLocation);
     }
     else {
-        m_urlResourceFolder->setFileName(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        m_urlResourceFolder->setFileName(KisBuildChannel::appDataLocation());
     }
     QValidator *writableValidator = new WritableLocationValidator(m_urlResourceFolder);
     m_urlResourceFolder->setValidator(writableValidator);
@@ -3124,7 +3125,7 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setUseZip64(m_general->useZip64());
         cfg.setPasteFormat(m_general->m_pasteFormatGroup.checkedId());
 
-        const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        const QString configPath = KisBuildChannel::configLocation();
         QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
         kritarc.setValue("EnableHiDPI", m_general->m_chkHiDPI->isChecked());
 #if defined(Q_OS_WIN) && defined(HAVE_HIGH_DPI_SCALE_FACTOR_ROUNDING_POLICY)

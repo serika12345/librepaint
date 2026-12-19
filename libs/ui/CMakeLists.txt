@@ -1621,6 +1621,7 @@ target_include_directories(kritauiopenglstartupcheckobjects
 )
 target_link_libraries(kritauiopenglstartupcheckobjects
     PUBLIC
+        kritaglobal
         Qt${QT_MAJOR_VERSION}::Core
         Qt${QT_MAJOR_VERSION}::Gui
         Qt${QT_MAJOR_VERSION}::OpenGL

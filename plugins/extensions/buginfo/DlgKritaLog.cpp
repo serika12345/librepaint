@@ -5,6 +5,7 @@
  */
 
 #include "DlgKritaLog.h"
+#include <KisBuildChannel.h>
 #include "dlg_buginfo.h"
 #include "ui_wdg_buginfo.h"
 #include <QStandardPaths>
@@ -19,7 +20,7 @@ DlgKritaLog::DlgKritaLog(QWidget *parent)
 
 QString DlgKritaLog::originalFileName()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/librepaint.log";
+    return KisBuildChannel::genericDataLocation() + "/librepaint.log";
 }
 
 QString DlgKritaLog::captionText()

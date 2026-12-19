@@ -6,6 +6,7 @@
  */
 
 #include "application/ui/orchestration/KisApplication.h"
+#include <KisBuildChannel.h>
 #include "KisQStringListFwd.h"
 #include "KisResourceTypes.h"
 #include "KoColorSpaceConstants.h"
@@ -504,7 +505,7 @@ bool KisApplication::registerResources()
     QString databaseLocation = KoResourcePaths::getAppDataLocation();
 #else
     // Sqlite doesn't support content URIs (obviously). So, we make database location unconfigurable on android.
-    QString databaseLocation = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QString databaseLocation = KisBuildChannel::appDataLocation();
 #endif
 
     if (!KisResourceCacheDb::initialize(databaseLocation)) {
@@ -1279,7 +1280,7 @@ void KisApplication::resetConfig()
     config->markAsClean();
     
     // find user settings file
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     QString kritarcPath = configPath + QStringLiteral("/kritarc");
     
     QFile kritarcFile(kritarcPath);

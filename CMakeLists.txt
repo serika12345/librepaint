@@ -138,6 +138,24 @@ endif()
 ######################
 set(LIBREPAINT_VERSION_STRING "1.0.3" CACHE STRING "LibrePaint release version")
 
+# The channel separates a development build from an installed release: the
+# application identifier, display name, per-user settings and data locations,
+# and the single-instance name follow it. Release packaging sets "release".
+set(LIBREPAINT_CHANNEL "dev" CACHE STRING "LibrePaint build channel: release or dev")
+set_property(CACHE LIBREPAINT_CHANNEL PROPERTY STRINGS release dev)
+if(LIBREPAINT_CHANNEL STREQUAL "dev")
+    set(LIBREPAINT_CHANNEL_DEV 1)
+    set(LIBREPAINT_CHANNEL_ID_SUFFIX ".dev")
+    set(LIBREPAINT_CHANNEL_NAME_SUFFIX " Dev")
+elseif(LIBREPAINT_CHANNEL STREQUAL "release")
+    unset(LIBREPAINT_CHANNEL_DEV)
+    set(LIBREPAINT_CHANNEL_ID_SUFFIX "")
+    set(LIBREPAINT_CHANNEL_NAME_SUFFIX "")
+else()
+    message(FATAL_ERROR "LIBREPAINT_CHANNEL must be release or dev, not ${LIBREPAINT_CHANNEL}")
+endif()
+message(STATUS "LibrePaint build channel: ${LIBREPAINT_CHANNEL}")
+
 if (BUILD_WITH_QT6)
 set(KRITA_VERSION_STRING "6.1.0-prealpha")
 set(KRITA_STABLE_VERSION_MAJOR 6)

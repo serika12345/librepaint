@@ -6,6 +6,7 @@
 */
 
 #include "kxmlguiclient.h"
+#include <KisBuildChannel.h>
 
 #include "kxmlguiversionhandler_p.h"
 #include "kxmlguifactory.h"
@@ -169,7 +170,7 @@ QString KisKXMLGUIClient::localXMLFile() const
         return QString();
     }
 
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/kxmlgui5/") +
+    return KisBuildChannel::appDataLocation() + QStringLiteral("/kxmlgui5/") +
            componentName() + QLatin1Char('/') + d->m_xmlFile;
 }
 

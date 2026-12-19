@@ -6,6 +6,7 @@
 */
 
 #include "kxmlguifactory.h"
+#include <KisBuildChannel.h>
 
 #include "config-xmlgui.h"
 
@@ -163,7 +164,7 @@ bool KisKXMLGUIFactory::saveConfigFile(const QDomDocument &doc,
     QString xml_file(filename);
 
     if (QDir::isRelativePath(xml_file))
-        xml_file = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+        xml_file = KisBuildChannel::appDataLocation() +
             QStringLiteral("/kxmlgui5/") + componentName + QLatin1Char('/') + filename;
 
     QFileInfo fileInfo(xml_file);

@@ -7,6 +7,7 @@
  */
 
 #include <QApplication>
+#include <KisBuildChannel.h>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QLayout>
@@ -60,7 +61,7 @@ typedef QSharedPointer<QSettings> QSettingsPtr;
 
 static QSettingsPtr localeOverridesSettings()
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     const QDir configDir(configPath);
     if (!configDir.exists()) {
         configDir.mkpath(QStringLiteral("."));

@@ -4,6 +4,7 @@
  */
 
 #include "kis_document_autosave_files.h"
+#include <KisBuildChannel.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -67,7 +68,7 @@ QString KisDocumentAutoSaveFiles::directory()
     QDir().mkpath(path);
     return path;
 #elif defined(Q_OS_IOS)
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+    const QString path = KisBuildChannel::appLocalDataLocation()
         + QStringLiteral("/krita-autosave");
     QDir().mkpath(path);
     return path;

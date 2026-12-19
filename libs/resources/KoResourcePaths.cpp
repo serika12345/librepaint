@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  */
 #include "KoResourcePaths.h"
+#include <KisBuildChannel.h>
 
 #include <QGlobalStatic>
 #include <QString>
@@ -41,9 +42,9 @@ static QStringList cleanup(const QStringList &pathList)
 {
     QStringList cleanedPathList;
 
-    bool getRidOfAppDataLocation = KoResourcePaths::getAppDataLocation() != QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    bool getRidOfAppDataLocation = KoResourcePaths::getAppDataLocation() != KisBuildChannel::appDataLocation();
     const QString writableLocation = []() {
-        QString location = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        QString location = KisBuildChannel::appDataLocation();
         // we have to ensure that the location has a trailing separator, because otherwise when we'll do startsWith
         // check it will skip paths that start have the same path but different directory name. E.g:
         // ~/.local/share/krita -> AppDataLocation
@@ -69,8 +70,8 @@ static QStringList cleanupDirs(const QStringList &pathList)
 {
     QStringList cleanedPathList;
 
-    bool getRidOfAppDataLocation = KoResourcePaths::getAppDataLocation() != QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    const QString writableLocation = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    bool getRidOfAppDataLocation = KoResourcePaths::getAppDataLocation() != KisBuildChannel::appDataLocation();
+    const QString writableLocation = KisBuildChannel::appDataLocation();
 
     Q_FOREACH(const QString &path, pathList) {
         QString cleanPath = QDir::cleanPath(path) + '/';
@@ -153,7 +154,7 @@ QString getInstallationPrefix() {
 #elif defined(Q_OS_ANDROID)
     // ConfigsManager extracts packaged assets into Activity.getFilesDir().
     // Qt exposes that private directory as the writable AppDataLocation.
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/";
+    return KisBuildChannel::appDataLocation() + "/";
 #else
     return qApp->applicationDirPath() + "/../";
 #endif
@@ -233,7 +234,7 @@ QString KoResourcePaths::getAppDataLocation()
     QString path;
 
     KConfigGroup cfg(KSharedConfig::openConfig(), "");
-    path = cfg.readEntry(KisResourceLocator::resourceLocationKey, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    path = cfg.readEntry(KisResourceLocator::resourceLocationKey, KisBuildChannel::appDataLocation());
 
     QFileInfo fi(path);
 
@@ -246,8 +247,8 @@ QString KoResourcePaths::getAppDataLocation()
         warnResources << "WARNING: KoResourcePaths::getAppDataLocation(): path appears to be a Windows path! Resetting to default..."
             << path
             << "->"
-            << QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-        path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+            << KisBuildChannel::appDataLocation();
+        path = KisBuildChannel::appDataLocation();
         fi.setFile(path);
         cfg.writeEntry(KisResourceLocator::resourceLocationKey, path);
     }
@@ -259,8 +260,8 @@ QString KoResourcePaths::getAppDataLocation()
         warnResources << "WARNING: KoResourcePaths::getAppDataLocation(): path appears to be a Unix path! Resetting to default..."
             << path
             << "->"
-            << QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-        path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+            << KisBuildChannel::appDataLocation();
+        path = KisBuildChannel::appDataLocation();
         fi.setFile(path);
         cfg.writeEntry(KisResourceLocator::resourceLocationKey, path);
     }
@@ -279,12 +280,12 @@ QString KoResourcePaths::getAppDataLocation()
 
     // Check whether an existing location is writable
     if (fi.exists() && !fi.isWritable()) {
-        path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        path = KisBuildChannel::appDataLocation();
     }
     else if (!fi.exists()) {
         // Check whether a non-existing location can be created
         if (!QDir().mkpath(path)) {
-            path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+            path = KisBuildChannel::appDataLocation();
         }
         QDir().rmpath(path);
     }
@@ -650,14 +651,20 @@ QString KoResourcePaths::saveLocationInternal(const QString &type, const QString
     }
 
     if (path.isEmpty()) {
-        path = QStandardPaths::writableLocation(location);
+        if (location == QStandardPaths::AppDataLocation) {
+            path = KisBuildChannel::appDataLocation();
+        } else if (location == QStandardPaths::GenericDataLocation) {
+            path = KisBuildChannel::genericDataLocation();
+        } else {
+            path = QStandardPaths::writableLocation(location);
+        }
         useStandardLocation = true;
     }
 
 #ifndef Q_OS_ANDROID
     // on Android almost all config locations we save to are app specific,
     // and don't end with "krita".
-    if (!path.endsWith("krita") && useStandardLocation) {
+    if (!path.endsWith("krita") && !path.endsWith("krita" + KisBuildChannel::identitySuffix()) && useStandardLocation) {
         path += "/krita";
     }
 #endif
@@ -722,7 +729,7 @@ QStringList KoResourcePaths::findExtraResourceDirs() const
         extraResourceDirs << customPath;
     }
 
-    if (getAppDataLocation() != QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)) {
+    if (getAppDataLocation() != KisBuildChannel::appDataLocation()) {
         extraResourceDirs << getAppDataLocation();
     }
 

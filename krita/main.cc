@@ -16,6 +16,8 @@
 */
 
 #include <KisLatencyProbe.h>
+#include <KisBuildChannel.h>
+#include <KConfig>
 #include <KisL1Switches.h>
 #include <KLocalizedTranslator>
 #include <klocalizedstring.h>
@@ -144,7 +146,7 @@ void tryInitDrMingw()
     }
 
     // Set the log file path to %LocalAppData%\kritacrash.log
-    const QString logFile = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)).absoluteFilePath("kritacrash.log");
+    const QString logFile = QDir(KisBuildChannel::configLocation()).absoluteFilePath("kritacrash.log");
     const QByteArray logFilePath = QDir::toNativeSeparators(logFile).toLocal8Bit();
     myExcHndlSetLogFileNameA(logFilePath.data());
 }
@@ -161,7 +163,7 @@ void persistKisIOSCanvasSuccessMarker()
 {
     // Keep the same successful-canvas marker used by Android. This lets the
     // normal startup path distinguish a suspended app from a prior GL failure.
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     if (!configPath.isEmpty()) {
         QSettings displayConfig(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
         displayConfig.setValue("canvasState", "OPENGL_SUCCESS");
@@ -416,7 +418,7 @@ Java_org_krita_android_JNIWrappers_saveState(JNIEnv* /*env*/,
         doc->autoSaveOnPause();
     }
 
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
     kritarc.setValue("canvasState", "OPENGL_SUCCESS");
 }
@@ -504,7 +506,7 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
     qputenv("QT_BEARER_POLL_TIMEOUT", QByteArray::number(-1));
 
     // A per-user unique string, without /, because QLocalServer cannot use names with a / in it
-    QString key = "Krita5" + QStandardPaths::writableLocation(QStandardPaths::HomeLocation).replace("/", "_");
+    QString key = "Krita5" + KisBuildChannel::identitySuffix() + QStandardPaths::writableLocation(QStandardPaths::HomeLocation).replace("/", "_");
     key = key.replace(":", "_").replace("\\","_");
 
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts, true);
@@ -608,7 +610,7 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
     }
 #endif
 
-    const QDir configPath(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
+    const QDir configPath(KisBuildChannel::configLocation());
     QSettings kritarc(configPath.absoluteFilePath("kritadisplayrc"), QSettings::IniFormat);
 
     // KFI18N is broken on Android. See kswitchlanguagedialog_p.cpp for details.
@@ -902,6 +904,11 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 #endif
 
     // first create the application so we can create a pixmap
+    // The main configuration file follows the build channel, so a development
+    // build keeps its own kritarc beside the release's.
+    if (KisBuildChannel::isDevelopment()) {
+        KConfig::setMainConfigName(KisBuildChannel::configFile(QStringLiteral("kritarc")));
+    }
     KisApplication app(key, argc, argv);
 
     if (!QImageReader::supportedImageFormats().contains("svg")) {
@@ -925,7 +932,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     // Recovery files are private app state, not user documents. Do not place
     // them in Documents, Caches, tmp, or the system-managed Inbox directory.
-    const QString autosavePath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+    const QString autosavePath = KisBuildChannel::appLocalDataLocation()
         + QStringLiteral("/krita-autosave");
     if (autosavePath.isEmpty() || !QDir().mkpath(autosavePath)) {
         qWarning() << "Could not initialize the iOS autosave directory:" << autosavePath;
@@ -1121,7 +1128,9 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     KisApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #endif
     app.installEventFilter(KisQtWidgetsTweaker::instance());
-    app.setDesktopFileName(QStringLiteral("org.kde.krita"));
+    app.setDesktopFileName(KisBuildChannel::isDevelopment()
+                               ? QStringLiteral("org.kde.krita.dev")
+                               : QStringLiteral("org.kde.krita"));
 
     if (!args.noSplash()) {
         QWidget *splash = new KisSplashScreen();

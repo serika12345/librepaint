@@ -5,6 +5,7 @@
  */
 
 #include "KisAndroidCrashHandler.h"
+#include <KisBuildChannel.h>
 #include "KisCrashSignalHandlerSetup_p.h"
 
 #include <KritaVersionWrapper.h>
@@ -33,7 +34,7 @@ static QMap<int, struct sigaction> g_old_actions;
 
 // we need to have keep this object alive
 static const std::string path =
-    QString(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/kritacrashlog.txt").toStdString();
+    QString(KisBuildChannel::appDataLocation() + "/kritacrashlog.txt").toStdString();
 static const char *crashlog_path = path.c_str();
 
 static bool g_handling_crash = false;

@@ -11,6 +11,7 @@
 */
 
 #include "KisShortcutsEditor.h"
+#include <KisBuildChannel.h>
 #include "KisShortcutsDialog_p.h"
 #include "KisShortcutsEditor_p.h"
 #include "kshortcutschemeshelper_p.h"
@@ -228,7 +229,7 @@ void KisShortcutsEditor::saveShortcuts(KConfigGroup *config) const
     // This is a horrible mess with pointers...
     KConfigGroup cg;
     if (config == 0) {
-        cg = KConfigGroup(KSharedConfig::openConfig("kritashortcutsrc"),
+        cg = KConfigGroup(KSharedConfig::openConfig(KisBuildChannel::configFile("kritashortcutsrc")),
                           QStringLiteral("Shortcuts"));
         config = &cg;
     }

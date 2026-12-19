@@ -14,6 +14,7 @@
 #endif
 
 #include <QStandardPaths>
+#include <KisBuildChannel.h>
 #include <QSettings>
 #include <QHash>
 #include <QVariant>
@@ -114,7 +115,7 @@ void KisMacosSecurityBookmarkManager::createBookmarkFromPath(const QString &path
 
         QString base64Data = QString::fromNSString(bookmarkString);
         // write to file
-        const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        const QString configPath = KisBuildChannel::configLocation();
         QSettings kritarc(configPath + QStringLiteral("/securitybookmarkrc"), QSettings::NativeFormat);
 
         // get array current size
@@ -136,7 +137,7 @@ void KisMacosSecurityBookmarkManager::createBookmarkFromPath(const QString &path
 
 void KisMacosSecurityBookmarkManager::loadKeysFromArray(SecurityBookmarkType arrayKey)
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     QSettings kritarc(configPath + QStringLiteral("/securitybookmarkrc"), QSettings::NativeFormat);
 
     int size = kritarc.beginReadArray(securityBookmarkTypeToString(arrayKey));
