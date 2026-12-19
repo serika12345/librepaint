@@ -35,7 +35,7 @@
 | MLT 7 | アニメーションの再生の基盤。iPadOSでは`nix/ios/patches/mlt-static-modules.patch`でモジュールを静的に登録する | 1353 行 |
 | SDL2（sdl2-compat） | 音声の出力（MLT の sdl2_audio） | 1358 行、`libs/ui/animation/KisPlaybackEngineMLT.cpp` の `sdl2_audio`（232 行） |
 | Python 3、PyQt6、PyQt6-sip、sip | Python プラグイン | 1315〜1339 行 |
-| FFmpeg の ffmpeg、ffprobe | アニメーションの書き出しと、MLT が読む動画 | `libs/impex/animation/VideoExportOptionsDialog.cpp`（符号化器の一覧）、`libs/ui/animation/KisMLTProducerKrita.cpp`（avformat） |
+| FFmpeg の ffmpeg、ffprobe | アニメーションの書き出しと、MLT が読む動画。AndroidとiPadOSではプログラムを使わず、GIF、WebP、APNGの書き出しにライブラリーを使う | `libs/impex/animation/VideoExportOptionsDialog.cpp`（符号化器の一覧）、`libs/ui/animation/KisMLTProducerKrita.cpp`（avformat） |
 
 ## 2. 直接依存の機能の範囲（間接依存を削る方針）
 

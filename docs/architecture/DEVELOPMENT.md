@@ -2126,6 +2126,14 @@ iPadOSの制約に合わせて実装を選んだ機能は次のとおりであ�
 - ストーリーボードのドッカーは、PDFをQtGuiの`QPdfWriter`で書き出す。
 - テキストツールとテキストのプロパティのドッカーはQt Quickで動く。QMLのモジュールは実行ファイルに静的に組み込まれ、描画は`QT_QUICK_BACKEND=software`で行われる。QMLのモジュールを追加した場合は、`krita/CMakeLists.txt`の`QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS`にソースのディレクトリーを加える。
 - テキストのフォントは、アプリに同梱した`krita/data/fontconfig/fonts-ios.conf`をFontconfigが読んで`/System/Library/Fonts`から探す。索引はアプリのキャッシュのディレクトリーに保存される。
+- アニメーションのレンダリングとレコーダーの動画の書き出しでは、MP4/H.264を`KisAppleVideoWriter`が`AVAssetWriter`で符号化し、GIF、WebP、APNGをFFmpegのライブラリーで符号化する。
+
+`KisAppleVideoWriter`の契約テストは、起動中のiPadOSのシミュレーターで実行する。書き出したMP4が`AVAssetReader`で読み戻され、寸法、フレーム数、時刻、色、音声の長さが検査される。
+
+```sh
+packaging/ios/scripts/check-video-writer.sh simulator [device]
+packaging/ios/scripts/check-video-writer.sh macos
+```
 
 ## 保守
 

@@ -5,6 +5,7 @@ find_package(Threads REQUIRED)
 set(KRITA_RECORDERDOCKER_SOURCES
     recorder_const.cpp
     recorder_config.cpp
+    recorder_export.cpp
     recorder_export_config.cpp
     recorder_format.cpp
     recorder_writer.cpp
@@ -16,18 +17,15 @@ set(KRITA_RECORDERDOCKER_SOURCES
 )
 
 set(KRITA_RECORDERDOCKER_UIS
+    recorder_export.ui
     recorderdocker.ui
     recorder_snapshots_manager.ui
 )
 
-if(NOT IOS)
-    list(APPEND KRITA_RECORDERDOCKER_SOURCES recorder_export.cpp)
-    list(APPEND KRITA_RECORDERDOCKER_UIS recorder_export.ui)
-
-    if(NOT ANDROID)
-        list(APPEND KRITA_RECORDERDOCKER_SOURCES recorder_profile_settings.cpp)
-        list(APPEND KRITA_RECORDERDOCKER_UIS recorder_profile_settings.ui)
-    endif()
+# FFmpeg command line profiles exist only where FFmpeg runs as a process.
+if(NOT ANDROID AND NOT IOS)
+    list(APPEND KRITA_RECORDERDOCKER_SOURCES recorder_profile_settings.cpp)
+    list(APPEND KRITA_RECORDERDOCKER_UIS recorder_profile_settings.ui)
 endif()
 
 ki18n_wrap_ui(KRITA_RECORDERDOCKER_SOURCES ${KRITA_RECORDERDOCKER_UIS})

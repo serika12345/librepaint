@@ -1552,15 +1552,15 @@ set_package_properties(Poppler PROPERTIES
     PURPOSE "Required by the Krita PDF filter.")
 
 ##
-## Test for libav on Android
+## Test for libav on Android and iPadOS
 ##
-if(ANDROID)
+if(ANDROID OR IOS)
     find_package(PkgConfig REQUIRED)
     set_package_properties(PkgConfig PROPERTIES
         DESCRIPTION "pkg-config"
         URL "https://www.freedesktop.org/wiki/Software/pkg-config/"
         TYPE REQUIRED
-        PURPOSE "Needed to find ffmpeg libraries on Android."
+        PURPOSE "Needed to find ffmpeg libraries on Android and iPadOS."
     )
 
     pkg_check_modules(LibAV REQUIRED IMPORTED_TARGET GLOBAL
@@ -1586,7 +1586,7 @@ if(ANDROID)
         DESCRIPTION "FFmpeg libraries"
         URL "https://ffmpeg.org/"
         TYPE REQUIRED
-        PURPOSE "Needed to render animations and timelapses on Android."
+        PURPOSE "Needed to render animations and timelapses on Android and iPadOS."
     )
 endif()
 

@@ -24,6 +24,7 @@ public:
     enum class Type {
         AndroidMediaEncoder,
         LibavMediaEncoder,
+        AppleMediaEncoder,
     };
 
     virtual ~KisMediaEncoderFormat() = default;

@@ -5,6 +5,7 @@
  */
 
 #include "compositiondocker_dock.h"
+#include <KisMediaEncoderPlatform.h>
 #include "KoColorSpaceConstants.h"
 #include "kis_debug.h"
 #include "kis_icon_utils.h"
@@ -55,17 +56,15 @@
 #include <qobjectdefs.h>
 #include <qscroller.h>
 #include <qsharedpointer.h>
-#ifndef Q_OS_IOS
 #include <KisAnimationRenderingOptions.h>
 #include <KisAnimationRender.h>
-#endif
 #include <kis_image_animation_interface.h>
 #include <kis_image_config.h>
 #include <kis_time_span.h>
 #include <KisMimeDatabase.h>
 
-#ifdef Q_OS_ANDROID
-#include <KisAndroidMediaEncoderRunnable.h>
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
+#include <KisMediaEncoderWrapper.h>
 #endif
 
 
@@ -109,18 +108,14 @@ CompositionDockerDock::CompositionDockerDock( )
     QAction* imageAction = new QAction(KisIconUtils::loadIcon("document-export-16"), i18n("Export Images"), this);
     connect(imageAction, SIGNAL(triggered(bool)), this, SLOT(exportImageClicked()));
 
-#ifndef Q_OS_IOS
     QAction* animationAction = new QAction(KisIconUtils::loadIcon("addblankframe-16"), i18n("Export Animations"), this);
     connect(animationAction, SIGNAL(triggered(bool)), this, SLOT(exportAnimationClicked()));
-#endif
 
     exportCompositions->setDefaultAction(imageAction);
 
     QMenu* exportMenu = new QMenu(this);
     exportMenu->addAction(imageAction);
-#ifndef Q_OS_IOS
     exportMenu->addAction(animationAction);
-#endif
 
     exportCompositions->setMenu(exportMenu);
 
@@ -358,14 +353,13 @@ void CompositionDockerDock::exportImageClicked()
 
 }
 
-#ifndef Q_OS_IOS
 void CompositionDockerDock::exportAnimationClicked()
 {
     KisPropertiesConfigurationSP settings = KisImageConfig(true).exportConfiguration("ANIMATION_EXPORT");
     KisAnimationRenderingOptions exportOptions;
     exportOptions.fromProperties(settings);
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     KisMediaEncoderFormat *format = KisMediaEncoderWrapper::getFormatByKey(exportOptions.videoFormatKey);
     // If there's no format configured, try to grab the first available one.
     if (!format) {
@@ -378,6 +372,7 @@ void CompositionDockerDock::exportAnimationClicked()
     if (!format) {
         return;
     }
+    exportOptions.videoFormatKey = format->key();
 #endif
 
     if (m_canvas &&
@@ -409,7 +404,7 @@ void CompositionDockerDock::exportAnimationClicked()
         KisLayerCompositionSP currentComposition = toQShared(new KisLayerComposition(image, "temp"));
         currentComposition->store();
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
         const QString videoExtension = format->extension();
 #else
         const QString videoExtension = KisMimeDatabase::suffixesForMimeType(exportOptions.videoMimeType).first();
@@ -444,7 +439,6 @@ void CompositionDockerDock::exportAnimationClicked()
         image->waitForDone();
     }
 }
-#endif
 
 bool CompositionDockerDock::eventFilter(QObject* obj, QEvent* event)
 {

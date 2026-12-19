@@ -6,6 +6,7 @@
 #include <QTest>
 
 #include <KisImportExportMimeType.h>
+#include <KisMediaEncoderPlatform.h>
 #include <kis_store_paintdevice_writer.h>
 
 class TestImportExportPublicHeaders : public QObject

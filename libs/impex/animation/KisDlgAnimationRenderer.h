@@ -6,6 +6,7 @@
 #ifndef DLG_ANIMATIONRENDERERIMAGE
 #define DLG_ANIMATIONRENDERERIMAGE
 
+#include <KisMediaEncoderPlatform.h>
 #include <KoDialog.h>
 #include <kis_properties_configuration.h>
 
@@ -13,7 +14,7 @@
 
 #include <kis_types.h>
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
 #include <QVariantMap>
 #endif
 
@@ -52,7 +53,7 @@ public:
     KisAnimationRenderingOptions getEncoderOptions() const;
 
 private Q_SLOTS:
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     void selectRenderType(int i);
 #endif
     void selectRenderOptions();
@@ -67,21 +68,21 @@ private Q_SLOTS:
 
     void slotExportTypeChanged();
     void slotRenderTypeChanged();
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     void setFFmpegPath(const QString& path);
 #endif
 
     void slotCheckWarnings();
 
 protected Q_SLOTS:
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     void slotButtonClicked(int button) override;
 #endif
     void slotDialogAccepted();
 
 
 private: 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     enum FFmpegValidationResult {
         VALID = 1,
         INVALID = 0,
@@ -97,7 +98,7 @@ private:
 
     void updateWarnings();
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     FFmpegValidationResult validateFFmpeg(const QString &ffmpegPath);
 
     static QString defaultVideoFileName(KisDocument *doc, const QString &mimeType);
@@ -111,13 +112,13 @@ private:
 
     static void filterSequenceMimeTypes(QStringList &mimeTypes);
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     static QStringList makeVideoMimeTypesList();
     QStringList filterMimeTypeListByAvailableEncoders(const QStringList &mimeTypes);
 #endif
     static bool imageMimeSupportsHDR(QString &hdr);
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     static QVariantMap loadVideoFormatPreferences();
     static void saveVideoFormatPreferences(const QVariantMap &value);
 #endif
@@ -132,7 +133,7 @@ private:
     KisImageSP m_image;
     KisDocument *m_doc;
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     QButtonGroup *m_exportButtonGroup;
     QString m_imageDirectory;
     QString m_videoFileName;

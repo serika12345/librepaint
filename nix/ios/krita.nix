@@ -378,7 +378,8 @@ mkIOSCMakePackage {
         done
         for numeric_symbol in _gsl_multimin_fminimizer_alloc _fftw_execute \
           _mlt_factory_init _mlt_register_core _mlt_register_avformat \
-          _mlt_register_plus _mlt_register_sdl2 _avformat_open_input _SDL_OpenAudioDevice; do
+          _mlt_register_plus _mlt_register_sdl2 _avformat_open_input _SDL_OpenAudioDevice \
+          __ZN19KisAppleVideoWriter5startEv; do
           if ! grep -Eq "[[:space:]][Tt][[:space:]]+$numeric_symbol$" <<<"$binary_symbols"; then
             echo "error: LibrePaint does not link $numeric_symbol from its static dependency archives" >&2
             exit 1

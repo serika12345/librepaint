@@ -178,8 +178,8 @@
       "reason": "This OpenEXR-based docker is also excluded by Krita's Android build configuration."
     },
     {
-      "feature": "Recorder video export and Composition animation export",
-      "reason": "They require QProcess/FFmpeg; snapshot recording and image composition export remain available."
+      "feature": "WebM/VP8 and MP4/AV1 video export, and video import",
+      "reason": "AVAssetWriter encodes neither WebM, VP8 nor AV1, and the video import starts the FFmpeg program, which is also excluded on Android."
     },
     {
       "feature": "Python/PyQt and G'MIC",

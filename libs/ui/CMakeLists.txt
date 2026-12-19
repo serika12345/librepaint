@@ -2460,13 +2460,11 @@ target_sources(kritaapplicationui
     $<TARGET_OBJECTS:kritaimpexutilsobjects>
 )
 
-if(NOT IOS)
-    target_sources(kritaapplicationui PRIVATE
-        $<TARGET_OBJECTS:kritaimpexanimationoptionsstateobjects>
-        $<TARGET_OBJECTS:kritaimpexanimationoptionspersistenceobjects>
-        $<TARGET_OBJECTS:kritaimpexanimationrenderdimensionsobjects>
-    )
-endif()
+target_sources(kritaapplicationui PRIVATE
+    $<TARGET_OBJECTS:kritaimpexanimationoptionsstateobjects>
+    $<TARGET_OBJECTS:kritaimpexanimationoptionspersistenceobjects>
+    $<TARGET_OBJECTS:kritaimpexanimationrenderdimensionsobjects>
+)
 
 target_link_libraries(kritaapplicationui
     PUBLIC
@@ -2574,9 +2572,16 @@ if (ANDROID)
     # the display refresh from.
     target_link_libraries(kritaapplicationui PRIVATE GLESv3 android)
     target_link_libraries(kritaapplicationui PUBLIC Qt${QT_MAJOR_VERSION}::Gui)
-    if(TARGET LibAV)
-        target_link_libraries(kritaapplicationui PRIVATE LibAV)
-    endif()
+endif()
+
+# Android and iPadOS encode videos inside the process.
+if(TARGET LibAV)
+    target_link_libraries(kritaapplicationui PRIVATE LibAV)
+endif()
+if(IOS)
+    foreach(framework AVFoundation CoreMedia CoreVideo)
+        target_link_libraries(kritaapplicationui PRIVATE "-framework ${framework}")
+    endforeach()
 endif()
 
 if (HAIKU)
