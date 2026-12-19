@@ -30,6 +30,13 @@ mkIOSAutotoolsPackage {
   ];
   staticArchives = [ "lib/libfftw3.a" ];
 
+  # FFTW records the compiler command line in the library. The command line
+  # names the external Xcode installation, so a fixed description replaces it.
+  postConfigure = ''
+    grep -q '^#define FFTW_CC ' config.h
+    sed -i 's|^#define FFTW_CC .*|#define FFTW_CC "clang (iPadOS arm64)"|' config.h
+  '';
+
   # LibrePaint's FindFFTW3 reads fftw3.pc. The CMake package files of an
   # Autotools install refer to a FFTW3LibraryDepends.cmake that this install
   # does not write, so they are removed together with the wisdom tool, the
