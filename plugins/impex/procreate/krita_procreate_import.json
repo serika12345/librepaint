@@ -1,0 +1,13 @@
+{
+    "Icon": "",
+    "Id": "Krita Procreate Import Filter",
+    "NoDisplay": "true",
+    "Type": "Service",
+    "X-KDE-Import": "application/x-procreate",
+    "X-KDE-Library": "kritaprocreateimport",
+    "X-KDE-ServiceTypes": [
+        "Krita/FileFilter"
+    ],
+    "X-KDE-Weight": 1,
+    "X-KDE-Extensions" : "procreate"
+}
