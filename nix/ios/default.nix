@@ -108,6 +108,7 @@ let
         "qtbase"
         "qtsvg"
         "qt5compat"
+        "qtdeclarative"
       ]
     ) "iOS Qt manifest must contain exactly the pinned Qt module sequence";
     builtins.listToAttrs (
@@ -524,6 +525,12 @@ let
     qtXcrunShim = qt-xcrun-shim;
   };
 
+  qtdeclarative-ios = pkgs.callPackage ./packages/qtdeclarative.nix {
+    inherit mkIOSCMakePackage qtbase-ios zlib-ios;
+    packageSpec = qtModuleByName.qtdeclarative;
+    qtXcrunShim = qt-xcrun-shim;
+  };
+
   quazip-ios = pkgs.callPackage ./packages/quazip.nix {
     inherit
       mkIOSCMakePackage
@@ -711,6 +718,7 @@ let
     qtbase-ios
     qtsvg-ios
     qt5compat-ios
+    qtdeclarative-ios
     quazip-ios
   ];
 
@@ -784,6 +792,7 @@ let
       poppler-ios
       qt5compat-ios
       qtbase-ios
+      qtdeclarative-ios
       qtsvg-ios
       quazip-ios
       toolchain
@@ -874,9 +883,9 @@ assert lib.assertMsg (
   && lib.all (hook: (krita-ios-incremental-env.${hook} or null) == "") incrementalDiscardedHooks
 ) "incremental iOS environment must discard the app source and package-specific phase hooks";
 assert lib.assertMsg (
-  builtins.length allIOSPackages == 63
-  && builtins.length (lib.unique (map toString allIOSPackages)) == 63
-) "final iOS dependency aggregate must contain exactly 63 unique outputs";
+  builtins.length allIOSPackages == 64
+  && builtins.length (lib.unique (map toString allIOSPackages)) == 64
+) "final iOS dependency aggregate must contain exactly 64 unique outputs";
 assert lib.assertMsg (
   map (package: package.pname) allIOSPackages == [
     "zlib-ios"
@@ -926,6 +935,7 @@ assert lib.assertMsg (
     "qtbase-ios"
     "qtsvg-ios"
     "qt5compat-ios"
+    "qtdeclarative-ios"
     "quazip-ios"
     "kconfig-ios"
     "kwidgetsaddons-ios"
@@ -1019,6 +1029,7 @@ assert lib.assertMsg (
     qt5compat-ios
     qt-ios-dependencies
     qtbase-ios
+    qtdeclarative-ios
     qtsvg-ios
     qt-xcrun-shim
     qttools-host-contract-check

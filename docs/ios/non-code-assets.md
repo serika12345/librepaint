@@ -96,9 +96,12 @@ branding surfaces use LibrePaint's CC0 artwork, and the macOS DMG background
 uses the same LibrePaint splash.
 
 Static Qt and KDE Frameworks dependencies add a separate, closed resource
-boundary. Seven retained groups contain 253 files: 247 functional Qt style
-PNGs, the unmodified Qt about-dialog logo, two Qt backing-store shaders, one
-ICC sRGB profile used by PDF output, and two KColorScheme color definitions.
+boundary. Twenty-five retained groups contain 403 files: 295 functional Qt
+style PNGs, the unmodified Qt about-dialog logo, 104 compiled shaders of the Qt
+backing store, scene graph and shapes, one ICC sRGB profile used by PDF output,
+and two KColorScheme color definitions. The text tool brings the Qt Quick part
+of this set. The QML sources of the linked Qt modules are code and are listed by
+resource name only.
 Their exact source inventory, pinned archive hashes, generated initializer
 objects, archive payload members, license evidence, and final
 `qInitResources_*` symbols are recorded in

@@ -2124,6 +2124,8 @@ App Store向け配布・製品署名も対応する受入れ範囲を定めて�
 iPadOSの制約に合わせて実装を選んだ機能は次のとおりである。
 
 - ストーリーボードのドッカーは、PDFをQtGuiの`QPdfWriter`で書き出す。
+- テキストツールとテキストのプロパティのドッカーはQt Quickで動く。QMLのモジュールは実行ファイルに静的に組み込まれ、描画は`QT_QUICK_BACKEND=software`で行われる。QMLのモジュールを追加した場合は、`krita/CMakeLists.txt`の`QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS`にソースのディレクトリーを加える。
+- テキストのフォントは、アプリに同梱した`krita/data/fontconfig/fonts-ios.conf`をFontconfigが読んで`/System/Library/Fonts`から探す。索引はアプリのキャッシュのディレクトリーに保存される。
 
 ## 保守
 

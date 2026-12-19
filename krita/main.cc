@@ -801,6 +801,14 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     dbgKrita << "Setting XDG_DATA_DIRS" << qgetenv("XDG_DATA_DIRS");
 
+#ifdef Q_OS_IOS
+    // iPadOS has no Fontconfig configuration. The text tool finds the system
+    // fonts through the one in the application and keeps their index in the
+    // cache directory of the application.
+    qputenv("FONTCONFIG_PATH", QFile::encodeName(root + "share/etc/fonts"));
+    qputenv("XDG_CACHE_HOME", QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)));
+#endif
+
     // Now that the paths are set, set the language. First check the override from the language
     // selection dialog.
 

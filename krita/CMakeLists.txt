@@ -183,6 +183,25 @@ if(TARGET kritaqmlcomponents)
     # application needs the module built.
     add_dependencies(krita kritaqmlcomponents)
 endif()
+if(IOS AND TARGET kritaqmlcomponents)
+    # A static Qt finds QML modules only when their plugins are part of the
+    # executable. The import scan of the Qt finalizer reads these directories;
+    # the application's own module is linked by name.
+    set_property(TARGET krita PROPERTY QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS
+        ${CMAKE_SOURCE_DIR}/qmlmodules
+        ${CMAKE_SOURCE_DIR}/plugins/dockers/textproperties
+        ${CMAKE_SOURCE_DIR}/plugins/tools/svgtexttool
+    )
+    # The scan looks for the modules of Qt below the prefix of QtBase, and Qt
+    # Declarative is installed below its own prefix.
+    cmake_path(SET KRITA_QT_QML_DIRECTORY NORMALIZE "${Qt6Qml_DIR}/../../../qml")
+    set_property(TARGET krita APPEND PROPERTY QT_QML_IMPORT_PATH
+        ${KRITA_QT_QML_DIRECTORY})
+    target_link_libraries(krita PRIVATE
+        Qt6::Qml
+        kritaqmlcomponents
+    )
+endif()
 if(IOS AND QT_MAJOR_VERSION STREQUAL "6")
     target_link_libraries(krita PRIVATE
         Qt6::QSvgIconPlugin

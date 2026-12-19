@@ -80,15 +80,17 @@ The complete CC-BY-3.0 and CC0-1.0 texts are distributed beside this index.
 
 ## Static dependency resources
 
-Seven resource groups statically supplied by pinned QtBase and KColorScheme builds
-are retained as a closed 253-file set: 247 Qt style PNGs, the unmodified Qt
-about-dialog logo, two Qt backing-store QSB shaders, the ICC `sRGB2014.icc`
-profile used by PDF output, and two Breeze color scheme files.
+Twenty-five resource groups statically supplied by pinned QtBase, Qt Declarative
+and KColorScheme builds are retained as a closed 403-file set: 295 Qt style PNGs,
+the unmodified Qt about-dialog logo, 104 QSB shaders of the Qt backing store,
+scene graph and shapes, the ICC `sRGB2014.icc` profile used by PDF output, and
+two Breeze color scheme files. The QML sources of the linked Qt modules are code
+and are listed by resource name only.
 `static-dependency-resources.json` records every source path and runtime alias,
 the pinned source archive hashes, initializer and payload paths, license
 evidence, and the expected resource symbols in the final Mach-O binary.
 
-The 250 Qt-owned files retain the Qt Company's copyright and are distributed
+The 400 Qt-owned files retain the Qt Company's copyright and are distributed
 under the LGPL-3.0-only option stated by Qt's unmodified REUSE records. The Qt
 logo is retained only in Qt's unmodified standard `aboutQt` resource as factual
 dependency attribution, consistent with the official

@@ -32,8 +32,4 @@ add_subdirectory(snapshotdocker)
 add_subdirectory(widegamutcolorselector)
 add_subdirectory(brushhud)
 add_subdirectory(storyboarddocker)
-if(NOT IOS)
-    # Text Properties requires Qt Quick/QML, which is not part of the current
-    # iPadOS Qt profile.
-    add_subdirectory(textproperties)
-endif()
+add_subdirectory(textproperties)

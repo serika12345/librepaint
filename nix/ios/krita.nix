@@ -21,6 +21,8 @@
   qt5compat-ios,
   qtXcrunShim,
   qtbase-ios,
+  qt6Packages,
+  qtdeclarative-ios,
   qtsvg-ios,
   quazip-ios,
   toolchain,
@@ -114,6 +116,7 @@ let
     qtbase-ios
     qtsvg-ios
     qt5compat-ios
+    qtdeclarative-ios
     quazip-ios
     kconfig-ios
     kwidgetsaddons-ios
@@ -138,13 +141,13 @@ let
   pluginProfile = builtins.fromJSON (builtins.readFile pluginProfileFile);
 in
 assert lib.assertMsg (
-  builtins.length targetDependencies == 51
-  && builtins.length (lib.unique (map toString targetDependencies)) == 51
-) "Krita iOS must consume the complete 51-package direct target dependency set";
+  builtins.length targetDependencies == 52
+  && builtins.length (lib.unique (map toString targetDependencies)) == 52
+) "Krita iOS must consume the complete 52-package direct target dependency set";
 assert lib.assertMsg (pluginProfile.schema == 1) "unsupported Krita iOS plugin profile schema";
 assert lib.assertMsg (
-  builtins.length pluginProfile.targets == 166
-  && builtins.length (lib.unique pluginProfile.targets) == 166
+  builtins.length pluginProfile.targets == 168
+  && builtins.length (lib.unique pluginProfile.targets) == 168
 ) "Krita iOS initial plugin target inventory changed";
 mkIOSCMakePackage {
   pname = "krita-ios-app";
@@ -180,8 +183,6 @@ mkIOSCMakePackage {
     "-DLIBREPAINT_CHANNEL:STRING=release"
     "-DBUILD_TESTING:BOOL=OFF"
     "-DBUILD_WITH_QT6:BOOL=ON"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick:BOOL=TRUE"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6QuickWidgets:BOOL=TRUE"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient:BOOL=TRUE"
     "-DCMAKE_FIND_PACKAGE_TARGETS_GLOBAL:BOOL=ON"
     "-DCMAKE_FIND_USE_PACKAGE_REGISTRY:BOOL=OFF"
@@ -194,7 +195,7 @@ mkIOSCMakePackage {
     "-DKF_IGNORE_PLATFORM_CHECK:BOOL=ON"
     "-DKRITA_ENABLE_PCH:BOOL=OFF"
     "-DLIBREPAINT_VERSION_STRING:STRING=${librePaintVersion}"
-    "-DKRITA_IOS_BUILD_QML_MODULES:BOOL=OFF"
+    "-DKRITA_IOS_BUILD_QML_MODULES:BOOL=ON"
     "-DKRITA_IOS_BUILD_PLUGINS:BOOL=ON"
     "-DKRITA_IOS_PLATFORM:STRING=DEVICE"
     "-DKRITA_IOS_PLUGIN_BASIC_TOOLS:BOOL=ON"
@@ -219,6 +220,8 @@ mkIOSCMakePackage {
     "-DQuaZip-Qt6_DIR:PATH=${quazip-ios}/lib/cmake/QuaZip-Qt6-1.5"
     "-DQt6Core5Compat_DIR:PATH=${qt5compat-ios}/lib/cmake/Qt6Core5Compat"
     "-DQt6LinguistTools_DIR:PATH=${hostQtTools}/lib/cmake/Qt6LinguistTools"
+    "-DQt6QmlTools_DIR:PATH=${qt6Packages.qtdeclarative}/lib/cmake/Qt6QmlTools"
+    "-DQt6QuickTools_DIR:PATH=${qt6Packages.qtdeclarative}/lib/cmake/Qt6QuickTools"
     "-DQt6Svg_DIR:PATH=${qtsvg-ios}/lib/cmake/Qt6Svg"
     "-DQt6SvgWidgets_DIR:PATH=${qtsvg-ios}/lib/cmake/Qt6SvgWidgets"
   ];
@@ -229,6 +232,8 @@ mkIOSCMakePackage {
     "LibrePaint.app/LaunchScreen.storyboard"
     "LibrePaint.app/LibrePaint"
     "LibrePaint.app/share/color/icc/krita"
+    "LibrePaint.app/share/etc/fonts/fonts.conf"
+    "LibrePaint.app/share/krita/actions/SvgTextTool.action"
     "LibrePaint.app/share/krita/actions/iostouchui.action"
     "LibrePaint.app/share/krita/actions/krita.action"
     "LibrePaint.app/share/krita/actions/kritamenu.action"
@@ -279,7 +284,7 @@ mkIOSCMakePackage {
     check_cache_value BUILD_WITH_QT6 ON
     check_cache_value LIBREPAINT_VERSION_STRING ${lib.escapeShellArg librePaintVersion}
     check_cache_value KRITA_IOS_BUILD_PLUGINS ON
-    check_cache_value KRITA_IOS_BUILD_QML_MODULES OFF
+    check_cache_value KRITA_IOS_BUILD_QML_MODULES ON
     check_cache_value KF6_HOST_TOOLING ${lib.escapeShellArg (toString kf6HostTooling)}
     check_cache_value Qt6LinguistTools_DIR \
       ${lib.escapeShellArg "${hostQtTools}/lib/cmake/Qt6LinguistTools"}
@@ -361,6 +366,16 @@ mkIOSCMakePackage {
             exit 1
           fi
         done
+        # The text tool resolves these QML modules from plugins that the import
+        # scan links into the executable.
+        for qml_plugin in QtQuick2Plugin QtQuickControls2Plugin QtQuickControls2FusionStylePlugin \
+          QtQuickLayoutsPlugin QmlShapesPlugin QtQuick_WindowPlugin \
+          org_krita_componentsPlugin; do
+          if ! grep -Fq "qt_static_plugin_$qml_plugin" <<<"$binary_symbols"; then
+            echo "error: LibrePaint omits the static QML plugin $qml_plugin" >&2
+            exit 1
+          fi
+        done
         for numeric_symbol in _gsl_multimin_fminimizer_alloc _fftw_execute \
           _mlt_factory_init _mlt_register_core _mlt_register_avformat \
           _mlt_register_plus _mlt_register_sdl2 _avformat_open_input _SDL_OpenAudioDevice; do
@@ -369,7 +384,7 @@ mkIOSCMakePackage {
             exit 1
           fi
         done
-        for static_plugin in kritabuginfo kritastoryboarddocker; do
+        for static_plugin in kritabuginfo kritastoryboarddocker kritatextproperties krita_tool_svgtext; do
           if ! grep -Fq "qt_static_plugin_''${static_plugin}_factory" <<<"$binary_symbols"; then
             echo "error: LibrePaint omits the static plugin $static_plugin" >&2
             exit 1

@@ -12,7 +12,7 @@
 
 | 依存 | 用途 | 根拠 |
 | --- | --- | --- |
-| Qt（Core、Gui、Widgets、Xml、Network、Svg、Test、Concurrent、Sql、Core5Compat、OpenGL、OpenGLWidgets、SvgWidgets、Quick、QuickWidgets） | 画面とアプリ本体 | `CMakeLists.txt` の KRITA_REQUIRED_QT_COMPONENTS（556〜575 行）、`find_package(Qt…Quick)`（723 行）、`QuickWidget`（732 行）。Qt の各モジュールが連れる qtshadertools と qtlanguageserver は qtdeclarative の入力で、nixpkgs の定義が要求する |
+| Qt（Core、Gui、Widgets、Xml、Network、Svg、Test、Concurrent、Sql、Core5Compat、OpenGL、OpenGLWidgets、SvgWidgets、Quick、QuickWidgets） | 画面とアプリ本体 | `CMakeLists.txt` の KRITA_REQUIRED_QT_COMPONENTS（556〜575 行）、`find_package(Qt…Quick)`（723 行）、`QuickWidget`（732 行）。Qt の各モジュールが連れる qtshadertools と qtlanguageserver は qtdeclarative の入力で、nixpkgs の定義が要求する。iPadOSでは、テキストツールとテキストのプロパティのドッカーがqtdeclarativeを使う。シェーダーの変換は構築機側の`qsb`で済むため、iPadOS向けにはqtshadertoolsを構築しない |
 | KDE Frameworks（Config、WidgetsAddons、Completion、CoreAddons、GuiAddons、I18n、ItemViews） | 設定、補完、多言語など | `find_package(KF6 …)`（544 行）。kcodecs は kcompletion の入力 |
 | extra-cmake-modules | KDE の CMake 補助 | `find_package(ECM …)`（466 行） |
 | Boost 1.69 以上 | 数値、コンテナー | 1137 行 |

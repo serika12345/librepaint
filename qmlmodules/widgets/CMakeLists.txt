@@ -5,6 +5,7 @@ set(kritaqmlwidgets_SRCS
 
 )
 
+krita_ios_add_static_resource(kisquickwidgets)
 kis_add_library(kritaqmlwidgets SHARED ${kritaqmlwidgets_SRCS})
 generate_export_header(kritaqmlwidgets)
 

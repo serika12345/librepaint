@@ -283,10 +283,12 @@ KisApplication::KisApplication(const QString &key, int &argc, char **argv)
     : QtSingleApplication(key, argc, argv)
     , d(new Private)
 {
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     // The hardware renderer backend on Android doesn't support proper stacking,
     // causing windows with QtQuick widgets to always stack behind everything
-    // else, including our own dialog decorations.
+    // else, including our own dialog decorations. On iPadOS a hardware rendered
+    // QQuickWidget would switch the main window from raster flushing to RHI
+    // composition, which adds a step between the canvas and the display.
     qputenv("QT_QUICK_BACKEND", "software");
 #endif
 #ifdef Q_OS_MACOS

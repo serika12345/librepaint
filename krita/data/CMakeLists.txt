@@ -11,6 +11,11 @@ if(IOS)
     add_subdirectory( shortcuts )
     add_subdirectory( metadata/schemas )
 
+    # main.cc points Fontconfig to this directory.
+    install(FILES fontconfig/fonts-ios.conf
+        DESTINATION "${KDE_INSTALL_DATADIR}/etc/fonts"
+        RENAME fonts.conf)
+
     set(librepaint_NON_CODE_LICENSE_DIR
         "${KDE_INSTALL_DATADIR}/doc/librepaint/non-code-licenses")
     install(FILES
