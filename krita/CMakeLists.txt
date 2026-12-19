@@ -372,6 +372,10 @@ if (BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    add_subdirectory(thumbnailer)
+endif()
+
 if(ANDROID)
     set_target_properties(krita PROPERTIES
         PREFIX "lib"

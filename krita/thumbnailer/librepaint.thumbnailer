@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=librepaint-thumbnailer
+Exec=librepaint-thumbnailer %i %o %s
+MimeType=application/x-krita;image/openraster;

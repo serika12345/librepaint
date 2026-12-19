@@ -1235,6 +1235,19 @@ nix run .#librepaint-linux
 ```
 
 アプリは`result/bin/LibrePaint`。個別の初回環境は`nix develop .#librepaint-linux`。
+`.kra`と`.ora`のサムネイルは、`krita/thumbnailer/`の実行ファイル
+`librepaint-thumbnailer`で作る。文書の中に保存済みのプレビュー画像を取り出して
+縮小するため、文書の描画は行わない。`share/thumbnailers/librepaint.thumbnailer`
+がサムネイルの登録で、この形式を読むファイルマネージャーで使われる。登録は
+導入先の`share`がデスクトップの検索の対象に入る導入方法で有効になる。
+AppImageは単体のファイルとして実行されるため、AppImageからの登録は行われない。
+KDEのDolphinでは、KDEが提供するサムネイルの部品で`.kra`が表示される。
+
+```sh
+run-test LibrePaintThumbnailContractTest
+librepaint-thumbnailer <入力の.kra> <出力のPNG> <大きさ>
+```
+
 配布用AppImageは完成済みアプリと依存物から作成する。
 
 ```sh
