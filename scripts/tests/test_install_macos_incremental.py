@@ -78,6 +78,21 @@ class InstallMacOSIncrementalTest(unittest.TestCase):
             ],
         )
 
+    def test_spotlight_importers_receive_a_bundle_signature(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            contents = Path(directory) / "Contents"
+            importer = contents / "Library/Spotlight/LibrePaintSpotlight.mdimporter"
+            importer.mkdir(parents=True)
+
+            with mock.patch.object(install.subprocess, "run") as run:
+                signed = install.sign_spotlight_importers(contents)
+
+        self.assertEqual(signed, (importer,))
+        run.assert_called_once_with(
+            ["/usr/bin/codesign", "--force", "--sign", "-", str(importer)],
+            check=True,
+        )
+
     def test_sandbox_entitlement_file_is_in_the_source_tree(self) -> None:
         self.assertTrue(install.APP_EXTENSION_ENTITLEMENTS.is_file())
 

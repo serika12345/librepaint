@@ -196,7 +196,8 @@ Boolean GetMetadataForFile(void *thisInterface,
           properties[(__bridge NSString *)kMDItemCreator] = creator;
 
           NSArray<NSXMLElement *> *layers =
-              [xmlDoc nodesForXPath:@"//layers[1]/layer" error:nil];
+              [xmlDoc nodesForXPath:@"//IMAGE[1]/layers/layer | //IMAGE[1]/LAYERS/layer"
+                             error:nil];
           if (layers) {
             NSMutableArray *layerNames =
                 [NSMutableArray arrayWithCapacity:[layers count]];

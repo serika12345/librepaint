@@ -95,7 +95,11 @@ target_link_libraries(librepaint-spotlight-importer
         "-framework CoreServices"
         "-framework CoreData"
 )
+# Spotlight looks the factory function up by the name in Info.plist, so it
+# stays exported although the project hides symbols by default.
 set_target_properties(librepaint-spotlight-importer PROPERTIES
+    C_VISIBILITY_PRESET default
+    OBJC_VISIBILITY_PRESET default
     AUTOMOC OFF
     OUTPUT_NAME LibrePaintSpotlight
     BUNDLE TRUE

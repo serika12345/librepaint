@@ -15,7 +15,9 @@ plugin trees referenced by the installed Mach-O files into
 ``Contents/PlugIns`` also holds the Quick Look application extensions that
 ``cmake --install`` places there. They stay in place and receive an ad-hoc
 signature with the sandbox entitlement, which the system requires before it
-loads an extension.
+loads an extension. The Spotlight importer in ``Contents/Library/Spotlight``
+receives an ad-hoc bundle signature, which replaces the linker signature that
+covers only its executable.
 """
 
 from __future__ import annotations
@@ -178,6 +180,17 @@ def sign_app_extensions(plugins: Path, entitlements: Path) -> tuple[Path, ...]:
     return extensions
 
 
+def sign_spotlight_importers(app_contents: Path) -> tuple[Path, ...]:
+    """Sign each Spotlight importer bundle ad hoc."""
+    importers = tuple(sorted((app_contents / "Library" / "Spotlight").glob("*.mdimporter")))
+    for importer in importers:
+        subprocess.run(
+            [CODESIGN, "--force", "--sign", "-", str(importer)],
+            check=True,
+        )
+    return importers
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Install an incremental macOS build with its Qt plugins.",
@@ -223,9 +236,10 @@ def main() -> int:
         fail(f"missing Qt plugins after staging: {', '.join(missing)}")
 
     extensions = sign_app_extensions(plugins, APP_EXTENSION_ENTITLEMENTS)
+    importers = sign_spotlight_importers(app_contents)
 
     print(f"Staged Qt plugins from {len(plugin_roots)} store trees into {plugins}")
-    print(f"Signed {len(extensions)} application extensions")
+    print(f"Signed {len(extensions)} application extensions and {len(importers)} Spotlight importers")
     return 0
 
 
