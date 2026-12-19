@@ -109,6 +109,7 @@ REQUIRED_FEATURES = {
     "JPEG XL export plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritajxlexport.so",
     "OpenRaster import plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaoraimport.so",
     "OpenRaster export plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaoraexport.so",
+    "CLIP STUDIO PAINT import plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaclipimport.so",
     "XCF import plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaxcfimport.so",
     "G'MIC plugin": "nix/store/*/lib/kritaplugins/krita_gmic_qt.so",
     "G'MIC runtime data": "nix/store/*/share/gmic/gmic_cluts.gmz",

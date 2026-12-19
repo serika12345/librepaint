@@ -378,7 +378,10 @@ LIBREPAINT_PROCREATE_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
 テスト内で作る。実物のファイルで確認するときは、環境変数`LIBREPAINT_CLIP_SAMPLE`にファイルのパスを
 渡して`testImportSampleFile`を実行する。キャンバスの大きさ、種類ごとのレイヤーの数、統合した画像と
 ファイルに保存済みのプレビューとの画素の差が出力される。レイヤー名の出力と画像の書き出しは行わない。
-構築にはSQLiteが要る。SQLiteが見つからない構築では、プラグインが対象から外れて警告が出る。
+構築にはSQLiteが要る。Linux、macOS、Windowsではnixpkgsの`sqlite`を、Androidでは
+`nix/sqlite-amalgamation.nix`のソースから作る静的ライブラリーを、iPadOSではシステムの
+`libsqlite3`を使う。配布用の構築では、SQLiteが見つからない場合に構成の段階で失敗する。
+それ以外の構築では、プラグインが対象から外れて警告が出る。
 
 ```sh
 build-incremental native build KisClipImportContractTest
@@ -1275,7 +1278,7 @@ python3 <リポジトリー>/packaging/macos/macos-apptodmg.py \
 自動検査後、マウントしたアプリで起動・終了、主要画像形式の読込・保存、Python
 プラグインと映像機能を確認する。
 
-`.kra`、`.krz`、`.ora`、`.procreate`のFinderのサムネイルとQuick Lookのプレビュー、
+`.kra`、`.krz`、`.ora`、`.procreate`、`.clip`のFinderのサムネイルとQuick Lookのプレビュー、
 `.kra`、`.krz`、`.ora`のSpotlightの取り込みは、`krita/integration/`の3つの部品で
 提供する。サムネイルとプレビューは
 アプリ拡張`Contents/PlugIns/LibrePaintThumbnail.appex`と
@@ -1314,6 +1317,13 @@ macOSのサムネイルのエージェントでは、型ごとに最初に選ば
 Spotlightの試験では`.mdimporter`を`~/Library/Spotlight`へ複写し、`mdimport -r`で知らせる。
 確認の後は`pluginkit -r`、`lsregister -u`、複写の削除で登録を戻す。
 
+`.clip`の型の持ち主はCLIP STUDIO PAINTで、`jp.co.celsys.CLIPSTUDIOPAINT.clip`を書き出し、
+サムネイルとプレビューの拡張も持つ。同じ型の拡張が2つになると、どちらが使われるかが定まらない。
+このためLibrePaintは、別の識別子`io.github.serika12345.librepaint.clip-document`を
+`UTImportedTypeDeclarations`だけで宣言し、拡張の対象にする。CLIP STUDIO PAINTがあるMacでは、
+書き出された型が優先され、CLIP STUDIO PAINTの拡張が使われる。LibrePaintの拡張は、
+表`CanvasPreview`のPNGをシステムの`libsqlite3`で読む。`common/libsqlite3.tbd`で、使う関数だけを宣言している。
+
 ### Linux
 
 x86_64 Linux上で、依存物の準備、アプリ構築、起動を行う。
@@ -1333,7 +1343,7 @@ PNGを使う。`share/thumbnailers/librepaint.thumbnailer`
 がサムネイルの登録で、この形式を読むファイルマネージャーで使われる。共有のMIMEの
 定義では`.krz`は`application/x-krita`に含まれ、`.procreate`と`.clip`の型はない。
 `share/mime/packages/librepaint-procreate.xml`で`application/x-procreate`と
-拡張子の対応を宣言し、`librepaint-clip.xml`で`application/x-clip-studio-paint`と
+拡張子の対応を宣言し、`librepaint-clip.xml`で、IANAに登録されている型`image/vnd.clip`と
 拡張子、先頭の8バイト`CSFCHUNK`の対応を宣言する。デスクトップのエントリーには載せないため、既定のアプリは
 変わらない。登録は導入先の`share`がデスクトップの検索の対象に入る導入方法で
 有効になる。AppImageは単体のファイルとして実行されるため、AppImageからの登録は
@@ -1450,18 +1460,20 @@ DLL、Qtプラグイン、QML、Python／PyQt、G'MIC、媒体処理、翻訳、
 Kritaプロジェクトが配布している構築済みのシェル拡張のDLLが担う。Nixの定義がこのDLLを
 SHA256で固定して取得し、インストーラーに同梱する。
 
-`.procreate`のサムネイルは、`packaging/windows/procreate-thumbnail/`の64ビットの
-DLLが担う。Procreateが文書の中に保存した`QuickLook/Thumbnail.png`をWICで縮小して
-エクスプローラーへ渡す。zlibとC++の実行時ライブラリーは静的にリンクし、DLLが
-読み込むのはWindowsのシステムのDLLだけである。インストーラーは`.procreate`の
+`.procreate`と`.clip`のサムネイルは、`packaging/windows/thumbnails/`から作る64ビットの
+DLLが形式ごとに1つずつ担う。Procreateが文書の中に保存した`QuickLook/Thumbnail.png`と、
+CLIP STUDIO PAINTがファイルの中のSQLiteの表`CanvasPreview`に保存したPNGを、WICで縮小して
+エクスプローラーへ渡す。zlib、SQLite、C++の実行時ライブラリーは静的にリンクし、DLLが
+読み込むのはWindowsのシステムのDLLだけである。インストーラーは拡張子の
 `shellex`のサムネイルの項目だけを書き込み、既定のプログラムは登録しない。
-`.procreate`に既定のプログラムか、ほかのサムネイルの処理がすでにある機器では、
-DLLも登録も書き込まない。アンインストーラーは、その項目がこのDLLを指している場合に
+拡張子に既定のプログラムか、ほかのサムネイルの処理がすでにある機器では、その形式の
+DLLも登録も書き込まない。アンインストーラーは、その項目が自分のDLLを指している場合に
 限って削除する。
-Nixの構築では、ZIPの読み取り処理の試験を構築機で実行してからDLLを作る。
+Nixの構築では、保存済みの画像の読み取り処理の試験を構築機で実行してからDLLを作る。
 
 ```sh
 nix build .#librepaint-windows-procreate-thumbnail
+nix build .#librepaint-windows-clip-thumbnail
 ```
 
 インストーラーは、導入先の機器にあるほかの製品の登録を残す。
@@ -1605,7 +1617,8 @@ x86_64版は順に`android-x86_64-source-dependencies`、`qtbase-android-x86_64`
 `LibrePaintDocumentsProvider`で、アプリの文書フォルダーがシステムのファイル選択と
 「Files」アプリにアプリ名の保存先として表示される。対象は`getExternalFilesDir`の
 フォルダーで、`.kra`、`.krz`、`.ora`には文書の中の保存済みのプレビュー画像が、
-`.procreate`にはProcreateが保存した`QuickLook/Thumbnail.png`がサムネイル
+`.procreate`にはProcreateが保存した`QuickLook/Thumbnail.png`が、`.clip`には
+CLIP STUDIO PAINTが表`CanvasPreview`に保存したPNGがサムネイル
 として表示される。「Files」アプリのリスト表示では画像と動画の種類だけに
 サムネイルが表示されるため、これらの文書のサムネイルはグリッド表示で確認する。Androidではファイルを持つプロバイダーにサムネイルが問い合わせ
 られるため、共有ストレージに置いた文書のサムネイルは、その保存先を持つシステム
@@ -1934,7 +1947,8 @@ macOSと共有し、`thumbnail/Info.ios.plist.in`だけを分けている。拡�
 
 iPadOSでは、拡張に書かれた型の識別子とファイルの型が完全に一致した場合に限って拡張が
 使われる。同じ型を書いた拡張が2つあると、どちらが使われるかは一定しない。`.procreate`の
-型はProcreateの拡張に任せるため、LibrePaintの拡張と型の宣言には入れない。
+型はProcreateの拡張に任せるため、LibrePaintの拡張と型の宣言には入れない。`.clip`の
+型もCLIP STUDIO PAINTのiPad版が書き出しているため、読み込みだけに対応する。
 
 アプリ拡張の署名には、アプリとは別のプロビジョニングプロファイルが要る。識別子は、
 アプリの識別子の後に`.thumbnail`を付けたものである。`install-dev.sh`では、拡張の

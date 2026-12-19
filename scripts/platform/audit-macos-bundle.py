@@ -83,6 +83,7 @@ REQUIRED_PATHS = (
     "Contents/Frameworks/Python.framework/Python",
     "Contents/Frameworks/libSDL3.dylib",
     "Contents/PlugIns/kritaplugins/kritaqmic.so",
+    "Contents/PlugIns/kritaplugins/kritaclipimport.so",
     "Contents/PlugIns/kritaplugins/kritaexrimport.so",
     "Contents/PlugIns/kritaplugins/kritaheifimport.so",
     "Contents/PlugIns/kritaplugins/kritajpegimport.so",

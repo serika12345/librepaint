@@ -45,7 +45,8 @@ def complete_runtime() -> dict[str, str]:
     for format_name in ("kra", "png", "jpeg", "exr", "tiff", "psd", "webp", "heif", "jxl", "ora"):
         for operation in ("import", "export"):
             paths.append(f"lib/kritaplugins/krita{format_name}{operation}.dll")
-    paths.extend(("lib/kritaplugins/kritasvgimport.dll", "lib/kritaplugins/kritaxcfimport.dll"))
+    for format_name in ("clip", "svg", "xcf"):
+        paths.append(f"lib/kritaplugins/krita{format_name}import.dll")
     return dict.fromkeys(paths, pe_report())
 
 

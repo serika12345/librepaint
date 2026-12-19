@@ -27,12 +27,12 @@ import java.util.zip.ZipFile;
 
 /**
  * Shows the application's document folder in the system file picker and
- * file manager, with thumbnails for .kra, .krz, .ora and .procreate
+ * file manager, with thumbnails for .kra, .krz, .ora, .procreate and .clip
  * documents.
  *
  * Android asks the provider that owns a file for its thumbnail, so an
  * application can supply thumbnails only for the folder it exposes itself.
- * The thumbnail is the preview image stored inside the document archive.
+ * The thumbnail is the preview image stored inside the document.
  */
 public class LibrePaintDocumentsProvider extends DocumentsProvider {
     private static final String ROOT_ID = "documents";
@@ -102,7 +102,7 @@ public class LibrePaintDocumentsProvider extends DocumentsProvider {
     private static boolean hasStoredPreview(File file) {
         String extension = extension(file.getName());
         return extension.equals("kra") || extension.equals("krz") || extension.equals("ora")
-            || extension.equals("procreate");
+            || extension.equals("procreate") || extension.equals("clip");
     }
 
     private static String mimeType(File file) {
@@ -119,6 +119,9 @@ public class LibrePaintDocumentsProvider extends DocumentsProvider {
         }
         if (extension.equals("ora")) {
             return "image/openraster";
+        }
+        if (extension.equals("clip")) {
+            return "image/vnd.clip";
         }
         String known = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
         return known != null ? known : "application/octet-stream";
@@ -248,50 +251,59 @@ public class LibrePaintDocumentsProvider extends DocumentsProvider {
             throw new FileNotFoundException("no stored preview: " + documentId);
         }
 
-        // .kra and .krz store preview.png and .ora stores
-        // Thumbnails/thumbnail.png; .kra and .ora also store mergedimage.png,
-        // which larger thumbnails need. .procreate stores only the thumbnail
-        // Procreate wrote at QuickLook/Thumbnail.png.
         boolean large = sizeHint != null && Math.max(sizeHint.x, sizeHint.y) > STORED_PREVIEW_SIZE;
-        String[] candidates = large
-            ? new String[] {"mergedimage.png", "preview.png", "Thumbnails/thumbnail.png",
-                            "QuickLook/Thumbnail.png"}
-            : new String[] {"preview.png", "Thumbnails/thumbnail.png", "QuickLook/Thumbnail.png",
-                            "mergedimage.png"};
-
         File directory = new File(getContext().getCacheDir(), "thumbnails");
         directory.mkdirs();
         // The cached file is named after the document state it was read from.
         File cached = new File(directory, Integer.toHexString(document.getAbsolutePath().hashCode())
             + "-" + document.lastModified() + "-" + document.length() + (large ? "-l" : "-s") + ".png");
         if (!cached.exists()) {
-            try (ZipFile archive = new ZipFile(document)) {
-                ZipEntry entry = null;
-                for (String name : candidates) {
-                    entry = archive.getEntry(name);
-                    if (entry != null) {
-                        break;
-                    }
-                }
-                if (entry == null) {
-                    throw new FileNotFoundException("no stored preview: " + documentId);
-                }
-                File partial = new File(directory, cached.getName() + ".part");
-                try (InputStream input = archive.getInputStream(entry);
-                     FileOutputStream output = new FileOutputStream(partial)) {
-                    byte[] buffer = new byte[65536];
-                    for (int count; (count = input.read(buffer)) > 0; ) {
-                        output.write(buffer, 0, count);
-                    }
-                }
-                if (!partial.renameTo(cached)) {
-                    throw new FileNotFoundException("cannot store the thumbnail of " + documentId);
+            File partial = new File(directory, cached.getName() + ".part");
+            try {
+                if (extension(document.getName()).equals("clip")) {
+                    ClipStoredPreview.extract(document, new File(directory, cached.getName() + ".db"), partial);
+                } else {
+                    extractArchivedPreview(document, large, partial);
                 }
             } catch (IOException e) {
                 throw new FileNotFoundException(e.getMessage());
             }
+            if (!partial.renameTo(cached)) {
+                throw new FileNotFoundException("cannot store the thumbnail of " + documentId);
+            }
         }
         ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(cached, ParcelFileDescriptor.MODE_READ_ONLY);
         return new AssetFileDescriptor(descriptor, 0, AssetFileDescriptor.UNKNOWN_LENGTH);
+    }
+
+    private static void extractArchivedPreview(File document, boolean large, File target) throws IOException {
+        // .kra and .krz store preview.png and .ora stores
+        // Thumbnails/thumbnail.png; .kra and .ora also store mergedimage.png,
+        // which larger thumbnails need. .procreate stores only the thumbnail
+        // Procreate wrote at QuickLook/Thumbnail.png.
+        String[] candidates = large
+            ? new String[] {"mergedimage.png", "preview.png", "Thumbnails/thumbnail.png",
+                            "QuickLook/Thumbnail.png"}
+            : new String[] {"preview.png", "Thumbnails/thumbnail.png", "QuickLook/Thumbnail.png",
+                            "mergedimage.png"};
+        try (ZipFile archive = new ZipFile(document)) {
+            ZipEntry entry = null;
+            for (String name : candidates) {
+                entry = archive.getEntry(name);
+                if (entry != null) {
+                    break;
+                }
+            }
+            if (entry == null) {
+                throw new IOException("no stored preview: " + document.getName());
+            }
+            try (InputStream input = archive.getInputStream(entry);
+                 FileOutputStream output = new FileOutputStream(target)) {
+                byte[] buffer = new byte[65536];
+                for (int count; (count = input.read(buffer)) > 0; ) {
+                    output.write(buffer, 0, count);
+                }
+            }
+        }
     }
 }

@@ -35,7 +35,7 @@
 
 namespace {
 
-const QString ClipMimetype = "application/x-clip-studio-paint";
+const QString ClipMimetype = "image/vnd.clip";
 
 QString emptyImagePath()
 {

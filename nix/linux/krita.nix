@@ -118,6 +118,7 @@ let
       "-DALLOW_UNSTABLE=QT6"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
       "-DBUILD_WITH_QT6=ON"
+      "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
     ];
 
     postInstall = ''

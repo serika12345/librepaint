@@ -1,7 +1,7 @@
 # System integration of macOS and iPadOS for .kra, .krz and .ora documents.
 # Both systems get the Quick Look thumbnail extension. macOS adds the Quick
 # Look preview extension and the Spotlight importer, and its thumbnails and
-# previews also cover .procreate documents. The parts read the previews and the metadata stored
+# previews also cover .procreate and .clip documents. The parts read the previews and the metadata stored
 # in the document, and link only system libraries so that they start quickly
 # inside their sandboxes. The deployment scripts sign the macOS extensions
 # with common/appex_sandbox.entitlements; the iPadOS installers sign the
@@ -36,6 +36,17 @@ add_library(librepaintstoredpreview STATIC
     LibrePaintStoredPreview.m
 )
 target_compile_definitions(librepaintstoredpreview PRIVATE NOUNCRYPT)
+if(NOT IOS)
+    # .clip documents keep their preview in an SQLite database. Only the
+    # header comes from the dependency closure: like zlib, the library is the
+    # one of the operating system.
+    find_package(SQLite3 REQUIRED)
+    set(_clip_preview ${CMAKE_SOURCE_DIR}/plugins/impex/clip/storedpreview)
+    target_sources(librepaintstoredpreview PRIVATE ${_clip_preview}/clipstoredpreview.c)
+    target_include_directories(librepaintstoredpreview PRIVATE ${_clip_preview} ${SQLite3_INCLUDE_DIRS})
+    target_compile_definitions(librepaintstoredpreview PRIVATE LIBREPAINT_CLIP_PREVIEW)
+    target_link_libraries(librepaintstoredpreview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/common/libsqlite3.tbd)
+endif()
 target_compile_options(librepaintstoredpreview PRIVATE -fapplication-extension)
 set_source_files_properties(3rdparty/ioapi.c 3rdparty/unzip.c PROPERTIES COMPILE_OPTIONS "-w")
 set_source_files_properties(unzipTask/UnzipTask.m LibrePaintStoredPreview.m
@@ -171,6 +182,8 @@ if(BUILD_TESTING)
     _librepaint_preview_fixture(compressed.krz maindoc.xml preview.png)
     _librepaint_preview_fixture(artwork.procreate Document.archive QuickLook/Thumbnail.png)
     _librepaint_preview_fixture(no-preview.procreate Document.archive)
+    file(COPY_FILE ${CMAKE_SOURCE_DIR}/plugins/impex/clip/tests/data/emptyimage.clip ${_fixtures}/artwork.clip)
+    file(WRITE ${_fixtures}/no-preview.clip "CSFCHUNK")
     # Documents with and without the attributes that form the creator shown
     # by Spotlight.
     set(_attributes_versioned "editor=\"Krita\" kritaVersion=\"5.2.0\"")

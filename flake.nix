@@ -721,6 +721,7 @@
         source-qtbase = pkgs.qt6Packages.qtbase.src;
         source-qtsvg = pkgs.qt6Packages.qtsvg.src;
         source-qt5compat = pkgs.qt6Packages.qt5compat.src;
+        source-qtdeclarative = pkgs.qt6Packages.qtdeclarative.src;
         source-ecm = pkgs.kdePackages.extra-cmake-modules.src;
         source-kconfig = pkgs.kdePackages.kconfig.src;
         source-kcodecs = pkgs.kdePackages.kcodecs.src;
@@ -733,6 +734,7 @@
         source-kcolorscheme = pkgs.kdePackages.kcolorscheme.src;
 
         host-qtbase = pkgs.qt6Packages.qtbase;
+        host-qtdeclarative = pkgs.qt6Packages.qtdeclarative;
         host-qttools = pkgs.qt6Packages.qttools;
         host-ecm = pkgs.kdePackages.extra-cmake-modules;
 
@@ -796,6 +798,7 @@
           pystring-ios
           libpng-ios
           qt5compat-ios
+          qtdeclarative-ios
           qt-ios-dependencies
           qtbase-ios
           qtsvg-ios
@@ -859,6 +862,7 @@
         librepaint-windows = windowsPackages.librepaint;
         librepaint-windows-archive = windowsPackages.librepaintArchive;
         librepaint-windows-installer = windowsPackages.librepaintInstaller;
+        librepaint-windows-clip-thumbnail = windowsPackages.clipThumbnailProvider;
         librepaint-windows-procreate-thumbnail = windowsPackages.procreateThumbnailProvider;
         librepaint-windows-unwrapped = windowsPackages.librepaintUnwrapped;
         windows-dependencies = windowsPackages.dependencyInputs;
@@ -964,6 +968,7 @@
           pystring-ios
           libpng-ios
           qt5compat-ios
+          qtdeclarative-ios
           qt-ios-dependencies
           qtbase-ios
           qtsvg-ios

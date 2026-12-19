@@ -57,6 +57,7 @@ class LinuxReleaseAppImageTest(unittest.TestCase):
             "kritadefaulttools.so",
             "kritaexrexport.so",
             "kritaexrimport.so",
+            "kritaclipimport.so",
             "kritaheifexport.so",
             "kritaheifimport.so",
             "kritajpegexport.so",

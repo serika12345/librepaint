@@ -193,6 +193,7 @@ let
       openexr
       openjpeg
       pcre2
+      sqlite
       xsimd
       zlib
       zug
@@ -444,6 +445,7 @@ let
     "Qt6Quick"
     "Qt6QuickControls2"
     "Qt6QuickWidgets"
+    "SQLite3"
     "TIFF"
   ];
 
@@ -934,6 +936,7 @@ in
     openjpeg
     pcre2
     quazip
+    sqlite
     xsimd
     zlib
     zug

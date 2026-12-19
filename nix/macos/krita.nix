@@ -56,6 +56,7 @@ let
     pkgs.openexr
     pkgs.openjpeg
     pkgs.SDL2
+    pkgs.sqlite
     pkgs.xsimd
     pkgs.zlib
     pkgs.zug
@@ -119,6 +120,7 @@ let
       "-DCMAKE_REQUIRE_FIND_PACKAGE_PyQt6=TRUE"
       "-DCMAKE_REQUIRE_FIND_PACKAGE_PythonLibrary=TRUE"
       "-DCMAKE_REQUIRE_FIND_PACKAGE_SIP=TRUE"
+      "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
       "-DKRITA_MACOS_USE_XCODE_TOOLS=OFF"
       "-DMACOS_MINIMUM_VERSION=${deploymentTarget}"
     ];

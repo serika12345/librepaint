@@ -237,7 +237,7 @@ void KisMimeDatabase::fillMimeData()
         mimeType.suffixes = QStringList() << "procreate";
         s_mimeDatabase << mimeType;
 
-        mimeType.mimeType = "application/x-clip-studio-paint";
+        mimeType.mimeType = "image/vnd.clip";
         mimeType.description = i18nc("description of a file type", "CLIP STUDIO PAINT Image");
         mimeType.suffixes = QStringList() << "clip";
         s_mimeDatabase << mimeType;

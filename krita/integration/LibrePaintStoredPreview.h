@@ -23,7 +23,9 @@ FOUNDATION_EXPORT const NSInteger LibrePaintStoredPreviewFullSize;
 FOUNDATION_EXPORT NSArray<NSString *> *LibrePaintStoredPreviewCandidates(NSInteger requestedSize);
 
 // PNG data of the first candidate stored in the document at path, or nil.
-// entryName receives the name of the entry that was read.
+// entryName receives the name of the entry that was read. On macOS a .clip
+// document gives the preview that CLIP STUDIO PAINT stored in the table
+// CanvasPreview, whatever the requested size.
 FOUNDATION_EXPORT NSData *_Nullable LibrePaintStoredPreview(NSString *path,
                                                             NSInteger requestedSize,
                                                             NSString *_Nullable *_Nullable entryName);

@@ -36,6 +36,7 @@
 				<string>org.krita.krz</string>
 				<string>org.openraster.ora</string>
 				<string>si.savage.procreate.document</string>
+				<string>io.github.serika12345.librepaint.clip-document</string>
 			</array>
 			<key>QLSupportsSearchableItems</key>
 			<false/>

@@ -3,7 +3,7 @@
     "Id": "Krita CLIP STUDIO PAINT Import Filter",
     "NoDisplay": "true",
     "Type": "Service",
-    "X-KDE-Import": "application/x-clip-studio-paint",
+    "X-KDE-Import": "image/vnd.clip",
     "X-KDE-Library": "kritaclipimport",
     "X-KDE-ServiceTypes": [
         "Krita/FileFilter"

@@ -442,6 +442,29 @@
       </array>
       <key>UTImportedTypeDeclarations</key>
         <array>
+          <!-- A fallback type of LibrePaint's own for .clip documents. CLIP
+               STUDIO PAINT owns the format: where it is installed, the type it
+               exports wins over this one, and its extensions draw the
+               thumbnails and previews. Its identifier stays out of LibrePaint,
+               because macOS picks one of two extensions for the same type
+               without a defined order. -->
+          <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+              <string>public.data</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>CLIP STUDIO PAINT Document</string>
+            <key>UTTypeIdentifier</key>
+            <string>io.github.serika12345.librepaint.clip-document</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+              <key>public.filename-extension</key>
+              <array>
+                <string>clip</string>
+              </array>
+            </dict>
+          </dict>
           <!-- The type that Procreate exports for its documents, borrowed for
                the thumbnail and preview extensions. It has no entry in
                CFBundleDocumentTypes, so the association stays as it is. -->

@@ -3,11 +3,11 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// Explorer thumbnail provider for .procreate files. Procreate stores a PNG
-// thumbnail at QuickLook/Thumbnail.png inside the document; this COM server
-// hands that image to Explorer and renders nothing itself. The installer
-// registers it under the extension's shellex key only, so the default
-// program of .procreate stays as it is.
+// Explorer thumbnail provider for documents in which another application
+// stored a PNG thumbnail. This COM server hands that image to Explorer and
+// renders nothing itself; StoredThumbnailServer.h declares the part that
+// finds the image. The installer registers the DLL under the extension's
+// shellex key only, so the default program of the format stays as it is.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -18,25 +18,19 @@
 
 #include <new>
 
-#include "StoredThumbnailArchive.h"
+#include "StoredThumbnailServer.h"
 
 namespace
 {
-// {C5328C2E-C31D-494F-AD54-DD66DBA207EC}
-const CLSID CLSID_LibrePaintProcreateThumbnail =
-    {0xc5328c2e, 0xc31d, 0x494f, {0xad, 0x54, 0xdd, 0x66, 0xdb, 0xa2, 0x07, 0xec}};
-
 // IID_IThumbnailProvider, which the MinGW-w64 import libraries lack.
 const IID thumbnailProviderIid = {0xe357fccd, 0xa995, 0x4576, {0xb0, 0x1f, 0x23, 0x46, 0x30, 0x15, 0x4e, 0x96}};
-
-const char *const thumbnailEntry = "QuickLook/Thumbnail.png";
 
 LONG objectCount = 0;
 LONG lockCount = 0;
 
 // Reads from the stream Explorer passes in, without changing what the
 // stream holds.
-librepaint::ArchiveReader streamReader(IStream *stream)
+librepaint::DocumentReader streamReader(IStream *stream)
 {
     return [stream](uint64_t offset, void *buffer, size_t size) {
         LARGE_INTEGER position;
@@ -145,15 +139,15 @@ HRESULT bitmapFromPng(const std::vector<unsigned char> &png, UINT cx, HBITMAP *b
     return hr;
 }
 
-class ProcreateThumbnailProvider : public IThumbnailProvider, public IInitializeWithStream
+class StoredThumbnailProvider : public IThumbnailProvider, public IInitializeWithStream
 {
 public:
-    ProcreateThumbnailProvider()
+    StoredThumbnailProvider()
     {
         InterlockedIncrement(&objectCount);
     }
 
-    virtual ~ProcreateThumbnailProvider()
+    virtual ~StoredThumbnailProvider()
     {
         if (m_stream) {
             m_stream->Release();
@@ -220,7 +214,7 @@ public:
             return E_FAIL;
         }
         const std::vector<unsigned char> png =
-            librepaint::readArchiveEntry(streamReader(m_stream), status.cbSize.QuadPart, thumbnailEntry);
+            librepaint::storedThumbnail(streamReader(m_stream), status.cbSize.QuadPart);
         if (png.empty()) {
             return E_FAIL;
         }
@@ -272,7 +266,7 @@ public:
         if (outer) {
             return CLASS_E_NOAGGREGATION;
         }
-        ProcreateThumbnailProvider *provider = new (std::nothrow) ProcreateThumbnailProvider();
+        StoredThumbnailProvider *provider = new (std::nothrow) StoredThumbnailProvider();
         if (!provider) {
             return E_OUTOFMEMORY;
         }
@@ -320,7 +314,7 @@ extern "C" HRESULT __stdcall DllGetClassObject(REFCLSID clsid, REFIID riid, void
         return E_POINTER;
     }
     *object = nullptr;
-    if (!IsEqualCLSID(clsid, CLSID_LibrePaintProcreateThumbnail)) {
+    if (!IsEqualCLSID(clsid, librepaint::thumbnailClassId)) {
         return CLASS_E_CLASSNOTAVAILABLE;
     }
     ClassFactory *factory = new (std::nothrow) ClassFactory();

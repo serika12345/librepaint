@@ -4,7 +4,7 @@
   files carry the eight bytes "CSFCHUNK" at the start.
 -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/x-clip-studio-paint">
+  <mime-type type="image/vnd.clip">
     <comment>CLIP STUDIO PAINT image</comment>
     <magic priority="60">
       <match type="string" offset="0" value="CSFCHUNK"/>

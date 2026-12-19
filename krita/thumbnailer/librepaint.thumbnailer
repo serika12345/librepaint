@@ -1,4 +1,4 @@
 [Thumbnailer Entry]
 TryExec=librepaint-thumbnailer
 Exec=librepaint-thumbnailer %i %o %s
-MimeType=application/x-krita;image/openraster;application/x-procreate;application/x-clip-studio-paint;
+MimeType=application/x-krita;image/openraster;application/x-procreate;image/vnd.clip;

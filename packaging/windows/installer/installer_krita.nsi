@@ -273,7 +273,8 @@ SectionEnd
 Section "$(SectionShellEx)" SEC_shellex
 	${If} ${RunningX64}
 		${Krita_RegisterComComonents} 64
-		${LibrePaint_RegisterProcreateThumbnail}
+		${LibrePaint_RegisterStoredThumbnail} ".procreate" "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}" "${LIBREPAINT_PROCREATETHUMBNAIL_DLL}" "Procreate"
+		${LibrePaint_RegisterStoredThumbnail} ".clip" "${LIBREPAINT_CLSID_CLIPTHUMBNAIL}" "${LIBREPAINT_CLIPTHUMBNAIL_DLL}" "CLIP STUDIO PAINT"
 	${EndIf}
 	${Krita_RegisterComComonents} 32
 
@@ -348,7 +349,8 @@ Section "un.$(SectionShellEx)"
 		${Krita_UnregisterShellExtension}
 
 		${If} ${RunningX64}
-			${LibrePaint_UnregisterProcreateThumbnail}
+			${LibrePaint_UnregisterStoredThumbnail} ".procreate" "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}" "${LIBREPAINT_PROCREATETHUMBNAIL_DLL}"
+			${LibrePaint_UnregisterStoredThumbnail} ".clip" "${LIBREPAINT_CLSID_CLIPTHUMBNAIL}" "${LIBREPAINT_CLIPTHUMBNAIL_DLL}"
 			${Krita_UnregisterComComonents} 64
 		${EndIf}
 		${Krita_UnregisterComComonents} 32

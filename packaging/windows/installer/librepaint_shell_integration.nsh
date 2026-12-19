@@ -41,9 +41,11 @@
 # CLSIDs of the shell extension classes
 !define KRITASHELLEX_CLSID_THUMBNAILPROVIDER "{C6806289-D605-4AFE-A778-BC584303DB9A}"
 !define KRITASHELLEX_CLSID_PROPERTYHANDLER "{C8E5509D-6F68-480C-8A41-DB64AECE94C6}"
-# LibrePaint's thumbnail provider for .procreate, a 64-bit DLL only.
+# LibrePaint's thumbnail providers for .procreate and .clip, 64-bit DLLs only.
 !define LIBREPAINT_CLSID_PROCREATETHUMBNAIL "{C5328C2E-C31D-494F-AD54-DD66DBA207EC}"
 !define LIBREPAINT_PROCREATETHUMBNAIL_DLL "librepaint-procreate-thumbnail64.dll"
+!define LIBREPAINT_CLSID_CLIPTHUMBNAIL "{D8029AFA-BF15-46B3-8D15-EC53EBB7A641}"
+!define LIBREPAINT_CLIPTHUMBNAIL_DLL "librepaint-clip-thumbnail64.dll"
 
 !macro ForEachGenericImage_Macro _var
 	!ifdef ForEachGenericImage_inBlock
@@ -364,78 +366,78 @@
 !macroend
 !define Krita_UnregisterFileAssociation '!insertmacro Krita_UnregisterFileAssociation_Macro'
 
-# The .procreate thumbnail provider. .procreate belongs to another
-# application, so LibrePaint registers its provider only on a machine where
-# nothing handles the type yet: when .procreate already has a default
+# The .procreate and .clip thumbnail providers. The formats belong to other
+# applications, so LibrePaint registers a provider only on a machine where
+# nothing handles the type yet: when the extension already has a default
 # program, or a thumbnail handler other than this one on the extension or on
 # that program's ProgID, nothing is written. A handler this installer wrote
 # before does not count, so a reinstallation registers it again. Without the
 # handler key nothing would reach the DLL, so the DLL and its CLSID are
 # skipped as well. Only the thumbnail handler key of the extension is
 # written: no default program is registered.
-!macro LibrePaint_RegisterProcreateThumbnail_Macro
+!macro LibrePaint_RegisterStoredThumbnail_Macro EXTENSION CLSID DLL NAME
 	SetRegView 64
 	Push $R8
 	Push $R9
 	StrCpy $R8 ""
-	ReadRegStr $R9 HKCR ".procreate\shellex\{E357FCCD-A995-4576-B01F-234630154E96}" ""
+	ReadRegStr $R9 HKCR "${EXTENSION}\shellex\{E357FCCD-A995-4576-B01F-234630154E96}" ""
 	${If} $R9 != ""
-	${AndIf} $R9 != "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}"
+	${AndIf} $R9 != "${CLSID}"
 		StrCpy $R8 "thumbnail handler $R9"
 	${EndIf}
-	ReadRegStr $R9 HKCR ".procreate" ""
+	ReadRegStr $R9 HKCR "${EXTENSION}" ""
 	${If} $R9 != ""
 		StrCpy $R8 "default program $R9"
 	${EndIf}
 	${If} $R9 != ""
 		ReadRegStr $R9 HKCR "$R9\shellex\{E357FCCD-A995-4576-B01F-234630154E96}" ""
 		${If} $R9 != ""
-		${AndIf} $R9 != "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}"
+		${AndIf} $R9 != "${CLSID}"
 			StrCpy $R8 "thumbnail handler $R9"
 		${EndIf}
 	${EndIf}
 	${If} $R8 == ""
-		File "/oname=${KRITA_SHELLEX_DIR}\${LIBREPAINT_PROCREATETHUMBNAIL_DLL}" "${LIBREPAINT_PROCREATETHUMBNAIL_DLL}"
-		WriteRegStr HKCR "CLSID\${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}" \
-		                 "" "${LIBREPAINT_APPNAME} Procreate Thumbnail Provider"
-		WriteRegStr HKCR "CLSID\${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}\InprocServer32" \
-		                 "" "${KRITA_SHELLEX_DIR}\${LIBREPAINT_PROCREATETHUMBNAIL_DLL}"
-		WriteRegStr HKCR "CLSID\${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}\InprocServer32" \
+		File "/oname=${KRITA_SHELLEX_DIR}\${DLL}" "${DLL}"
+		WriteRegStr HKCR "CLSID\${CLSID}" \
+		                 "" "${LIBREPAINT_APPNAME} ${NAME} Thumbnail Provider"
+		WriteRegStr HKCR "CLSID\${CLSID}\InprocServer32" \
+		                 "" "${KRITA_SHELLEX_DIR}\${DLL}"
+		WriteRegStr HKCR "CLSID\${CLSID}\InprocServer32" \
 		                 "ThreadingModel" "Apartment"
-		WriteRegStr HKCR ".procreate\shellex\{E357FCCD-A995-4576-B01F-234630154E96}" \
-		                 "" "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}"
+		WriteRegStr HKCR "${EXTENSION}\shellex\{E357FCCD-A995-4576-B01F-234630154E96}" \
+		                 "" "${CLSID}"
 	${Else}
-		DetailPrint "Leaving .procreate to the existing $R8"
+		DetailPrint "Leaving ${EXTENSION} to the existing $R8"
 	${EndIf}
 	Pop $R9
 	Pop $R8
 	SetRegView lastused
 !macroend
-!define LibrePaint_RegisterProcreateThumbnail '!insertmacro LibrePaint_RegisterProcreateThumbnail_Macro'
+!define LibrePaint_RegisterStoredThumbnail '!insertmacro LibrePaint_RegisterStoredThumbnail_Macro'
 
-# Removes only what LibrePaint_RegisterProcreateThumbnail wrote: the handler
+# Removes only what LibrePaint_RegisterStoredThumbnail wrote: the handler
 # key is deleted only while it still names this provider.
-!macro LibrePaint_UnregisterProcreateThumbnail_Macro
+!macro LibrePaint_UnregisterStoredThumbnail_Macro EXTENSION CLSID DLL
 	SetRegView 64
 	Push $R9
-	ReadRegStr $R9 HKCR ".procreate\shellex\{E357FCCD-A995-4576-B01F-234630154E96}" ""
-	${If} $R9 == "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}"
-		DeleteRegKey HKCR ".procreate\shellex\{E357FCCD-A995-4576-B01F-234630154E96}"
-		DeleteRegKey /ifempty HKCR ".procreate\shellex"
-		DeleteRegKey /ifempty HKCR ".procreate"
+	ReadRegStr $R9 HKCR "${EXTENSION}\shellex\{E357FCCD-A995-4576-B01F-234630154E96}" ""
+	${If} $R9 == "${CLSID}"
+		DeleteRegKey HKCR "${EXTENSION}\shellex\{E357FCCD-A995-4576-B01F-234630154E96}"
+		DeleteRegKey /ifempty HKCR "${EXTENSION}\shellex"
+		DeleteRegKey /ifempty HKCR "${EXTENSION}"
 	${EndIf}
 	Pop $R9
-	DeleteRegKey HKCR "CLSID\${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}"
+	DeleteRegKey HKCR "CLSID\${CLSID}"
 	${RefreshShell}
 	Sleep 200
 	ClearErrors
-	Delete "${KRITA_SHELLEX_DIR}\${LIBREPAINT_PROCREATETHUMBNAIL_DLL}"
+	Delete "${KRITA_SHELLEX_DIR}\${DLL}"
 	${If} ${Errors}
-		Delete /REBOOTOK "${KRITA_SHELLEX_DIR}\${LIBREPAINT_PROCREATETHUMBNAIL_DLL}"
+		Delete /REBOOTOK "${KRITA_SHELLEX_DIR}\${DLL}"
 	${EndIf}
 	SetRegView lastused
 !macroend
-!define LibrePaint_UnregisterProcreateThumbnail '!insertmacro LibrePaint_UnregisterProcreateThumbnail_Macro'
+!define LibrePaint_UnregisterStoredThumbnail '!insertmacro LibrePaint_UnregisterStoredThumbnail_Macro'
 
 !macro Krita_RegisterShellExtension_Macro
 	# Register as IThumbnailProvider

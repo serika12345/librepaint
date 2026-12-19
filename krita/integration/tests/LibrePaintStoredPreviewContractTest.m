@@ -61,6 +61,20 @@ int main(int argc, const char *argv[])
         expectEntry(fixtures, @"artwork.procreate", full, @"QuickLook/Thumbnail.png");
         expectEntry(fixtures, @"no-preview.procreate", 256, nil);
 
+        // .clip stores its preview as a PNG file in a database.
+        for (NSNumber *size in @[@64, @(full)]) {
+            NSString *entry = nil;
+            NSData *data = LibrePaintStoredPreview([fixtures stringByAppendingPathComponent:@"artwork.clip"],
+                                                   size.integerValue, &entry);
+            const unsigned char signature[] = {0x89, 'P', 'N', 'G'};
+            if (![entry isEqualToString:@"CanvasPreview"] || data.length < sizeof(signature)
+                || memcmp(data.bytes, signature, sizeof(signature)) != 0) {
+                ++failures;
+                fprintf(stderr, "FAIL artwork.clip size %ld: no PNG\n", (long)size.integerValue);
+            }
+        }
+        expectEntry(fixtures, @"no-preview.clip", 256, nil);
+
         // Documents without a stored image, unreadable files and empty
         // requests produce no data.
         expectEntry(fixtures, @"no-preview.kra", 256, nil);
