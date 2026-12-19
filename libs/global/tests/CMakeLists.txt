@@ -212,12 +212,17 @@ target_compile_definitions(KisCumulativeUndoDataTest PRIVATE kritaglobal_EXPORTS
 
 kis_add_test(
     KisTemporaryFileConfigurationTest.cpp
+    ../KisBuildChannel.cpp
+    TEST_NAME KisTemporaryFileConfigurationTest
     LINK_LIBRARIES
         kritaglobaltemporaryfileconfigurationobjects
         Qt${QT_MAJOR_VERSION}::Test
         KF${KF_MAJOR}::ConfigCore
 )
 target_compile_definitions(KisTemporaryFileConfigurationTest PRIVATE kritaglobal_EXPORTS)
+if(LIBREPAINT_CHANNEL_DEV)
+    target_compile_definitions(KisTemporaryFileConfigurationTest PRIVATE LIBREPAINT_CHANNEL_DEV=1)
+endif()
 
 kis_add_test(
     KisNodeAdditionFlagsTest.cpp
