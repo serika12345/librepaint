@@ -358,13 +358,30 @@ let
       nativeBuildInputs = [
         buildPkgs.coreutils
         buildPkgs.findutils
+        buildPkgs.python3
         buildPkgs.zip
       ];
     }
     ''
       mkdir -p "$out"
+      archive="$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows.zip"
       cd ${librepaint}
-      find . -print | LC_ALL=C sort | zip -X -9 "$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows.zip" -@
+      find . -print | LC_ALL=C sort | zip -X -9 "$archive" -@
+
+      # Shortcuts in the root of the extracted folder start the application,
+      # and start it in the Animation and Minimal workspaces.
+      shortcuts="$(mktemp -d)"
+      cd "$shortcuts"
+      makeShortcut() {
+        local name="$1"
+        shift
+        python3 ${../../scripts/platform/make-windows-shortcut.py} "$name" 'bin\LibrePaint.exe' -- "$@"
+        touch -d @1 "$name"
+      }
+      makeShortcut LibrePaint.lnk
+      makeShortcut LibrePaint-animation.lnk --workspace Animation
+      makeShortcut LibrePaint-minimal.lnk --workspace Minimal
+      find . -name '*.lnk' -print | LC_ALL=C sort | zip -X -9 "$archive" -@
     '';
 
   # The prebuilt Krita shell extension (thumbnails and properties of .kra,

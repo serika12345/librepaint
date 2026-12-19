@@ -1321,6 +1321,13 @@ nix build .#librepaint-windows-installer
 
 アプリ出力は`result/bin/LibrePaint.exe`を含む可搬ディレクトリー。
 アーカイブ出力は`result/LibrePaint-<version>-x86_64-windows.zip`。
+ZIPの最上位には、展開したフォルダーから起動するショートカットが入る。
+`LibrePaint.lnk`で通常の起動、`LibrePaint-animation.lnk`でアニメーション用の
+作業領域、`LibrePaint-minimal.lnk`で最小構成の作業領域が開く。展開先に依存
+しないよう、`scripts/platform/make-windows-shortcut.py`で`%COMSPEC%`を対象に
+したショートカットを作り、ショートカットを開いたフォルダーの
+`bin\LibrePaint.exe`を起動する。インストーラーでは、同じ2つの作業領域の
+ショートカットがスタートメニューに作られる。
 インストーラー出力は`result/LibrePaint-<version>-x86_64-windows-setup.exe`。
 DLL、Qtプラグイン、QML、Python／PyQt、G'MIC、媒体処理、翻訳、フォント、`qt.conf`を同梱する。
 

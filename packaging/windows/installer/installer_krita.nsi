@@ -261,6 +261,8 @@ Section "-Main_Shortcuts"
 	!insertmacro MUI_STARTMENU_WRITE_BEGIN Krita
 		CreateDirectory "$SMPROGRAMS\$KritaStartMenuFolder"
 		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${KRITA_PRODUCTNAME}.lnk" "$INSTDIR\bin\LibrePaint.exe" "" "$INSTDIR\shellex\krita.ico" 0
+		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${LIBREPAINT_APPNAME} (Animation).lnk" "$INSTDIR\bin\LibrePaint.exe" "--workspace Animation" "$INSTDIR\shellex\krita.ico" 0
+		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${LIBREPAINT_APPNAME} (Minimal).lnk" "$INSTDIR\bin\LibrePaint.exe" "--workspace Minimal" "$INSTDIR\shellex\krita.ico" 0
 	!insertmacro MUI_STARTMENU_WRITE_END
 	${If} $CreateDesktopIcon == 1
 		# For the desktop icon, keep the name short and omit version info
@@ -366,6 +368,8 @@ Section "un.Main_Shortcuts"
 	Delete "$DESKTOP\${LIBREPAINT_APPNAME}.lnk"
 	!insertmacro MUI_STARTMENU_GETFOLDER Krita $KritaStartMenuFolder
 	Delete "$SMPROGRAMS\$KritaStartMenuFolder\${KRITA_PRODUCTNAME}.lnk"
+	Delete "$SMPROGRAMS\$KritaStartMenuFolder\${LIBREPAINT_APPNAME} (Animation).lnk"
+	Delete "$SMPROGRAMS\$KritaStartMenuFolder\${LIBREPAINT_APPNAME} (Minimal).lnk"
 	RMDir "$SMPROGRAMS\$KritaStartMenuFolder"
 SectionEnd
 
