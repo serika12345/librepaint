@@ -224,6 +224,27 @@ if(LIBREPAINT_CHANNEL_DEV)
     target_compile_definitions(KisTemporaryFileConfigurationTest PRIVATE LIBREPAINT_CHANNEL_DEV=1)
 endif()
 
+# XDG_CONFIG_HOME places the configuration directory behind a symbolic link.
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    kis_add_test(
+        KisBuildChannelContractTest.cpp
+        ../KisBuildChannel.cpp
+        TEST_NAME KisBuildChannelContractTest
+        LINK_LIBRARIES
+            Qt${QT_MAJOR_VERSION}::Core
+            Qt${QT_MAJOR_VERSION}::Test
+            KF${KF_MAJOR}::ConfigCore
+    )
+    target_include_directories(KisBuildChannelContractTest PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/..
+        ${CMAKE_CURRENT_BINARY_DIR}/..
+    )
+    target_compile_definitions(KisBuildChannelContractTest PRIVATE
+        kritaglobal_EXPORTS
+        $<$<BOOL:${LIBREPAINT_CHANNEL_DEV}>:LIBREPAINT_CHANNEL_DEV=1>
+    )
+endif()
+
 kis_add_test(
     KisNodeAdditionFlagsTest.cpp
     LINK_LIBRARIES Qt${QT_MAJOR_VERSION}::Test

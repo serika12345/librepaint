@@ -46,7 +46,8 @@ KRITAGLOBAL_EXPORT QString appDataLocation();
 /// The writable local application data directory (swap, autosave).
 KRITAGLOBAL_EXPORT QString appLocalDataLocation();
 
-/// The absolute path of a configuration file with the given name.
+/// The canonical absolute path of a configuration file with the given name.
+/// KSharedConfig shares an open file only when it is asked for by this path.
 KRITAGLOBAL_EXPORT QString configFile(const QString &fileName);
 }
 

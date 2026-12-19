@@ -6,6 +6,7 @@
 #include "KisBuildChannel.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QStandardPaths>
 
 namespace
@@ -86,5 +87,17 @@ QString KisBuildChannel::appLocalDataLocation()
 
 QString KisBuildChannel::configFile(const QString &fileName)
 {
-    return QDir(configLocation()).absoluteFilePath(fileName);
+    // KConfig stores the canonical path of an existing file as its name, and
+    // KSharedConfig finds an open configuration by comparing that name with
+    // the requested one. A path through a symbolic link never matches, so
+    // every KisConfig would parse the whole file again. An Android process
+    // sees /data/user/0 as a link to /data/data.
+    const QFileInfo file(QDir(configLocation()), fileName);
+    const QString canonicalFile = file.canonicalFilePath();
+    if (!canonicalFile.isEmpty()) {
+        return canonicalFile;
+    }
+    const QString canonicalDirectory = QFileInfo(file.absolutePath()).canonicalFilePath();
+    return canonicalDirectory.isEmpty() ? file.absoluteFilePath()
+                                        : QDir(canonicalDirectory).absoluteFilePath(file.fileName());
 }
