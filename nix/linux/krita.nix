@@ -117,7 +117,6 @@ let
       "-DALLOW_UNSTABLE=QT6"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
       "-DBUILD_WITH_QT6=ON"
-      "-DENABLE_UPDATERS=OFF"
     ];
 
     postInstall = ''

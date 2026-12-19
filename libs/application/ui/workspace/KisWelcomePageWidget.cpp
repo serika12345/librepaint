@@ -29,6 +29,21 @@
 
 #include <QCoreApplication>
 
+#ifdef ENABLE_UPDATERS
+#include <QCheckBox>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+#include <kis_config.h>
+#include "application/ui/update/KisManualUpdater.h"
+#ifdef Q_OS_LINUX
+#include "application/ui/update/KisAppimageUpdater.h"
+#endif
+#endif
+
 #include <klocalizedstring.h>
 #include <KritaVersionWrapper.h>
 #include <qabstractitemmodel.h>
@@ -78,6 +93,10 @@ KisWelcomePageWidget::KisWelcomePageWidget(QWidget *parent)
 
     // Drop area..
     setAcceptDrops(true);
+
+#ifdef ENABLE_UPDATERS
+    setupUpdater();
+#endif
 }
 
 KisWelcomePageWidget::~KisWelcomePageWidget()
@@ -186,7 +205,157 @@ void KisWelcomePageWidget::slotUpdateThemeColors()
     // show the dev version labels, if dev version is detected
     showDevVersionHighlight();
 
+#ifdef ENABLE_UPDATERS
+    if (m_chkCheckForUpdates) {
+        m_chkCheckForUpdates->setStyleSheet(blendedStyle);
+    }
+    updateVersionUpdaterFrame();
+#endif
 }
+
+#ifdef ENABLE_UPDATERS
+namespace
+{
+// The user opts in to the release check; nothing is requested before that.
+const char checkForUpdatesKey[] = "CheckForUpdates";
+}
+
+void KisWelcomePageWidget::setupUpdater()
+{
+    QVBoxLayout *column = qobject_cast<QVBoxLayout *>(startColumn->layout());
+    if (!column) {
+        return;
+    }
+    // The widgets go above the stretch that ends the column.
+    int position = column->count() - 1;
+
+    m_chkCheckForUpdates = new QCheckBox(i18n("Check for new releases"), startColumn);
+    m_chkCheckForUpdates->setToolTip(
+        i18n("Ask GitHub for the latest LibrePaint release when the application starts. This needs internet access."));
+    column->insertWidget(position++, m_chkCheckForUpdates);
+
+    m_updaterFrame = new QFrame(startColumn);
+    QVBoxLayout *frameLayout = new QVBoxLayout(m_updaterFrame);
+    frameLayout->setContentsMargins(0, 0, 0, 0);
+    m_versionNotificationLabel = new QLabel(m_updaterFrame);
+    m_versionNotificationLabel->setOpenExternalLinks(true);
+    m_versionNotificationLabel->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard | Qt::LinksAccessibleByMouse);
+    frameLayout->addWidget(m_versionNotificationLabel);
+    QHBoxLayout *buttons = new QHBoxLayout();
+    m_bnVersionUpdate = new QPushButton(i18n("Update now!"), m_updaterFrame);
+    m_bnErrorDetails = new QPushButton(i18n("Show details"), m_updaterFrame);
+    buttons->addWidget(m_bnVersionUpdate);
+    buttons->addWidget(m_bnErrorDetails);
+    buttons->addStretch();
+    frameLayout->addLayout(buttons);
+    column->insertWidget(position, m_updaterFrame);
+
+    KisConfig cfg(true);
+    m_updateChecksAllowed = cfg.readEntry<bool>(checkForUpdatesKey, false);
+
+#if defined Q_OS_LINUX
+    // An AppImage that carries AppImageUpdate can replace itself; every
+    // other installation is pointed at the release page.
+    if (qEnvironmentVariableIsSet("APPIMAGE")) {
+        QScopedPointer<KisAppimageUpdater> appimageUpdater(new KisAppimageUpdater());
+        if (appimageUpdater->hasUpdateCapability()) {
+            m_versionUpdater.reset(appimageUpdater.take());
+        }
+    }
+#endif
+    if (m_versionUpdater.isNull()) {
+        m_versionUpdater.reset(new KisManualUpdater());
+    }
+
+    connect(m_bnVersionUpdate, SIGNAL(clicked()), this, SLOT(slotRunVersionUpdate()));
+    connect(m_bnErrorDetails, SIGNAL(clicked()), this, SLOT(slotShowUpdaterErrorDetails()));
+    connect(m_versionUpdater.data(), SIGNAL(sigUpdateCheckStateChange(KisUpdaterStatus)),
+            this, SLOT(slotSetUpdateStatus(KisUpdaterStatus)));
+
+    m_chkCheckForUpdates->setChecked(m_updateChecksAllowed);
+    connect(m_chkCheckForUpdates, SIGNAL(toggled(bool)), this, SLOT(slotToggleUpdateChecks(bool)));
+
+    updateVersionUpdaterFrame();
+    if (m_updateChecksAllowed) {
+        m_versionUpdater->checkForUpdate();
+    }
+}
+
+void KisWelcomePageWidget::slotToggleUpdateChecks(bool state)
+{
+    m_updateChecksAllowed = state;
+    KisConfig cfg(false);
+    cfg.writeEntry<bool>(checkForUpdatesKey, state);
+
+    if (m_updateChecksAllowed && !m_versionUpdater.isNull()) {
+        m_versionUpdater->checkForUpdate();
+    }
+    updateVersionUpdaterFrame();
+}
+
+void KisWelcomePageWidget::slotRunVersionUpdate()
+{
+    if (m_updateChecksAllowed && !m_versionUpdater.isNull()) {
+        m_versionUpdater->doUpdate();
+    }
+}
+
+void KisWelcomePageWidget::slotSetUpdateStatus(KisUpdaterStatus updateStatus)
+{
+    m_updaterStatus = updateStatus;
+    updateVersionUpdaterFrame();
+}
+
+void KisWelcomePageWidget::slotShowUpdaterErrorDetails()
+{
+    QMessageBox::warning(qApp->activeWindow(), i18nc("@title:window", "LibrePaint"), m_updaterStatus.updaterOutput());
+}
+
+void KisWelcomePageWidget::updateVersionUpdaterFrame()
+{
+    if (!m_updaterFrame) {
+        return;
+    }
+    m_updaterFrame->setVisible(false);
+    m_bnVersionUpdate->setVisible(false);
+    m_bnErrorDetails->setVisible(false);
+
+    if (!m_updateChecksAllowed || m_versionUpdater.isNull()) {
+        return;
+    }
+
+    QString versionLabelText;
+    const UpdaterStatus::StatusID status = m_updaterStatus.status();
+
+    if (status == UpdaterStatus::StatusID::UPDATE_AVAILABLE) {
+        m_updaterFrame->setVisible(true);
+        versionLabelText = i18n("A new version of LibrePaint is available.");
+        if (m_versionUpdater->hasUpdateCapability()) {
+            m_bnVersionUpdate->setVisible(true);
+        } else {
+            versionLabelText.append(
+                QString("<br><a style=\"color: %1; text-decoration: underline\" href=\"%2\">%3</a>")
+                    .arg(blendedColor.name(),
+                         m_updaterStatus.downloadLink().toHtmlEscaped(),
+                         i18n("Download LibrePaint %1", m_updaterStatus.availableVersion().toHtmlEscaped())));
+        }
+    } else if (status == UpdaterStatus::StatusID::UPDATE_ERROR) {
+        m_updaterFrame->setVisible(true);
+        versionLabelText = i18n("An error occurred during the update");
+        m_bnErrorDetails->setVisible(true);
+    } else if (status == UpdaterStatus::StatusID::RESTART_REQUIRED) {
+        m_updaterFrame->setVisible(true);
+        versionLabelText = QString("<b>%1</b> %2").arg(i18n("Restart is required."), m_updaterStatus.details());
+    }
+    // Up to date, in progress and check errors stay silent: a failing
+    // network must not produce a warning on every start.
+
+    m_versionNotificationLabel->setText(versionLabelText);
+    if (!blendedStyle.isNull()) {
+        m_versionNotificationLabel->setStyleSheet(blendedStyle);
+    }
+}
+#endif
 
 void KisWelcomePageWidget::dragEnterEvent(QDragEnterEvent *event)
 {

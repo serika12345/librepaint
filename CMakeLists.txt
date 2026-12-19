@@ -334,6 +334,18 @@ endif ()
 option(HIDE_SAFE_ASSERTS "Don't show message box for \"safe\" asserts, just ignore them automatically and dump a message to the terminal." ON)
 add_feature_info("Hide safe asserts" HIDE_SAFE_ASSERTS "Don't show message box for \"safe\" asserts, just ignore them automatically and dump a message to the terminal.")
 
+# Update notifications: the welcome page can ask GitHub for the latest
+# LibrePaint release, and an AppImage can update itself. Android and iPadOS
+# update through their own installation channels.
+if(ANDROID OR IOS)
+    set(ENABLE_UPDATERS_DEFAULT OFF)
+else()
+    set(ENABLE_UPDATERS_DEFAULT ON)
+endif()
+option(ENABLE_UPDATERS "Enable updaters/update notifications" ${ENABLE_UPDATERS_DEFAULT})
+add_feature_info("Enable updaters" ENABLE_UPDATERS "Enable updaters/update notifications.")
+configure_file(config-updaters.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-updaters.h)
+
 option(KRITA_INSTALL_NSIS_INSTALLER "Install the NSIS installer definition with the application on Windows" ON)
 add_feature_info("Install NSIS installer definition" KRITA_INSTALL_NSIS_INSTALLER "Install the NSIS installer definition with the application on Windows")
 

@@ -69,3 +69,17 @@ target_include_directories(KisStrokeWidgetFreezerContractTest PRIVATE
 target_compile_definitions(KisStrokeWidgetFreezerContractTest PRIVATE
     kritaglobal_EXPORTS
 )
+
+if(ENABLE_UPDATERS)
+    kis_add_test(
+        KisManualUpdaterContractTest.cpp
+        TEST_NAME KisManualUpdaterContractTest
+        LINK_LIBRARIES
+            kritaapplicationui
+            Qt${QT_MAJOR_VERSION}::Network
+            Qt${QT_MAJOR_VERSION}::Test
+    )
+    target_include_directories(KisManualUpdaterContractTest PRIVATE
+        ${CMAKE_SOURCE_DIR}/libs/application/ui/update
+    )
+endif()

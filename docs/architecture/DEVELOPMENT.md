@@ -1147,6 +1147,25 @@ Waylandでは、すべてのウィジェットが正しい位置に表示され�
 
 ## デスクトップ
 
+### 更新の確認
+
+デスクトップ版のようこそ画面には「Check for new releases」の切り替えがある。
+既定は無効で、有効にするまで通信は発生しない。設定は`kritarc`の
+`CheckForUpdates`に保存される。有効にすると、起動のたびにGitHub Releasesの
+最新のリリースが照会され、タグの版番号が`LIBREPAINT_VERSION_STRING`より新しい
+場合に、ようこそ画面へリリースのページへのリンクが表示される。照会の失敗と
+最新である場合は、画面に何も表示されない。結果は利用記録のログに1行で残る。
+
+実装は`libs/application/ui/update/`にあり、CMakeの設定`ENABLE_UPDATERS`で
+構築に含める。既定はデスクトップで有効、AndroidとiPadOSで無効である。
+`KisManualUpdater`では照会と通知だけを行う。AppImageから起動した場合は、
+同梱の更新ツールがあれば`KisAppimageUpdater`が使われ、ようこそ画面から
+AppImageを更新できる。
+
+```sh
+run-test KisManualUpdaterContractTest
+```
+
 ### macOS
 
 Apple Silicon上で次を実行する。ツールチェーンと機能の定義は
