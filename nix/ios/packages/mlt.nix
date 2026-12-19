@@ -123,7 +123,7 @@ mkIOSCMakePackage {
       set_target_properties(Mlt7::mlt PROPERTIES
         IMPORTED_LOCATION "$out/lib/libmlt-7.a"
         IMPORTED_LINK_INTERFACE_LANGUAGES "C"
-        INTERFACE_INCLUDE_DIRECTORIES "$out/include/mlt-7"
+        INTERFACE_INCLUDE_DIRECTORIES "$out/include;$out/include/mlt-7"
         INTERFACE_LINK_LIBRARIES "$link_list;c++"
       )
       add_library(Mlt7::mlt++ STATIC IMPORTED)
