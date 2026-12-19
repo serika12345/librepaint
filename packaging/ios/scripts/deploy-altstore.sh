@@ -98,7 +98,7 @@ for document_key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
     fi
 done
 document_types="$(plutil -extract CFBundleDocumentTypes xml1 -o - "$app_path/Info.plist" 2>/dev/null || true)"
-for document_type in org.krita.kra org.krita.openraster org.krita.procreate public.png public.jpeg; do
+for document_type in org.krita.kra org.krita.openraster public.png public.jpeg; do
     if ! grep -Fq "$document_type" <<<"$document_types"; then
         echo "error: iOS document type is missing from Info.plist: $document_type" >&2
         exit 1

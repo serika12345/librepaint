@@ -32,18 +32,6 @@
         </dict>
         <dict>
             <key>CFBundleTypeName</key>
-            <string>Procreate image</string>
-            <key>CFBundleTypeRole</key>
-            <string>Viewer</string>
-            <key>LSHandlerRank</key>
-            <string>Alternate</string>
-            <key>LSItemContentTypes</key>
-            <array>
-                <string>org.krita.procreate</string>
-            </array>
-        </dict>
-        <dict>
-            <key>CFBundleTypeName</key>
             <string>PNG image</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
@@ -151,26 +139,6 @@
                 </array>
                 <key>public.mime-type</key>
                 <string>image/openraster</string>
-            </dict>
-        </dict>
-        <dict>
-            <key>UTTypeConformsTo</key>
-            <array>
-                <string>public.content</string>
-                <string>public.data</string>
-            </array>
-            <key>UTTypeDescription</key>
-            <string>Procreate image</string>
-            <key>UTTypeIdentifier</key>
-            <string>org.krita.procreate</string>
-            <key>UTTypeTagSpecification</key>
-            <dict>
-                <key>public.filename-extension</key>
-                <array>
-                    <string>procreate</string>
-                </array>
-                <key>public.mime-type</key>
-                <string>application/x-procreate</string>
             </dict>
         </dict>
     </array>
