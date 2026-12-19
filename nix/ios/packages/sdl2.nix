@@ -38,6 +38,14 @@ mkIOSCMakePackage {
     "-DSDL_FILESYSTEM=OFF"
   ];
 
+  # SDL_IsTablet calls SDL_IsIPad, which the disabled UIKit video driver
+  # defines; without video the tablet query answers false.
+  postPatch = ''
+    substituteInPlace src/SDL.c \
+      --replace-fail "#elif defined(__IPHONEOS__)" \
+        "#elif defined(__IPHONEOS__) && defined(SDL_VIDEO_DRIVER_UIKIT)"
+  '';
+
   requiredPaths = [
     "include/SDL2/SDL.h"
     "lib/libSDL2.a"
@@ -48,6 +56,9 @@ mkIOSCMakePackage {
 
   postInstall = ''
     rm -rf "$out/bin" "$out/share"
+    # The CoreAudio driver observes UIApplication notifications.
+    sed -i -E 's/^(Libs: .*)$/\1 -Wl,-framework,UIKit/' "$out/lib/pkgconfig/sdl2.pc"
+    grep -q -- "-Wl,-framework,UIKit" "$out/lib/pkgconfig/sdl2.pc"
   '';
 
   meta = {
