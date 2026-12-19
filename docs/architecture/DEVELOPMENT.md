@@ -1490,6 +1490,20 @@ nix build .#librepaint-android-x86_64
 x86_64版は順に`android-x86_64-source-dependencies`、`qtbase-android-x86_64`、
 `android-x86_64-kf6`、`android-x86_64-application-dependencies`、`android-x86_64-dependencies`。
 
+### 文書フォルダーとサムネイル
+
+`LibrePaintDocumentsProvider`で、アプリの文書フォルダーがシステムのファイル選択と
+「Files」アプリにアプリ名の保存先として表示される。対象は`getExternalFilesDir`の
+フォルダーで、`.kra`と`.ora`には文書の中の保存済みのプレビュー画像がサムネイル
+として表示される。Androidではファイルを持つプロバイダーにサムネイルが問い合わせ
+られるため、共有ストレージに置いた文書のサムネイルは、その保存先を持つシステム
+側の提供になる。実機では次のコマンドで保存先と一覧を確認する。
+
+```sh
+adb shell content query --uri content://io.github.serika12345.librepaint.dev.documents/root
+adb shell content query --uri content://io.github.serika12345.librepaint.dev.documents/document/root/children
+```
+
 ### 端末試験と導入
 
 ```sh
