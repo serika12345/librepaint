@@ -7,7 +7,6 @@
 
 #include <cstring>
 
-#include <QColor>
 #include <QImage>
 #include <QScopedPointer>
 
@@ -92,10 +91,13 @@ KisImportExportErrorCode KisProcreateConverter::buildImage(QIODevice *io)
     }
 
     if (!m_archive.backgroundHidden) {
-        const QColor background = QColor::fromRgbF(m_archive.backgroundColor[0],
-                                                   m_archive.backgroundColor[1],
-                                                   m_archive.backgroundColor[2],
-                                                   m_archive.backgroundColor[3]);
+        // The components are values of the document's own color profile, so
+        // they become the pixel without a color conversion. The 8 bit RGBA
+        // pixel stores blue, green, red and alpha in this order.
+        const auto channel = [this](int index) {
+            return quint8(qRound(m_archive.backgroundColor[index] * 255.0f));
+        };
+        const quint8 background[4] = {channel(2), channel(1), channel(0), channel(3)};
         m_image->setDefaultProjectionColor(KoColor(background, colorSpace));
     }
 

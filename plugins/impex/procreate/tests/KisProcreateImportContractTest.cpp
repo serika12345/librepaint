@@ -13,6 +13,7 @@
 #include <QtEndian>
 
 #include <KoColor.h>
+#include <KoColorProfile.h>
 #include <KoCompositeOpRegistry.h>
 #include <KoStore.h>
 
@@ -460,6 +461,7 @@ private Q_SLOTS:
     void testImportFailures();
     void testImportThroughManager();
     void testImportIncorrectFormat();
+    void testImportSampleFile();
 };
 
 void KisProcreateImportContractTest::testBinaryPlistValues()
@@ -652,7 +654,8 @@ void KisProcreateImportContractTest::testImportLayers()
     QCOMPARE(image->size(), CanvasSize);
     QCOMPARE(image->objectName(), QString("Doc"));
     QCOMPARE(image->xRes(), 2.0);
-    QCOMPARE(image->defaultProjectionColor().toQColor(), QColor(255, 0, 0, 255));
+    const quint8 *background = image->defaultProjectionColor().data();
+    QCOMPARE(qRgba(background[2], background[1], background[0], background[3]), qRgba(255, 0, 0, 255));
 
     // Bottom-up: the bottom layer, the group, then the clipping group.
     const QList<KisNodeSP> nodes = childrenOf(image->root());
@@ -793,6 +796,54 @@ void KisProcreateImportContractTest::testImportThroughManager()
 void KisProcreateImportContractTest::testImportIncorrectFormat()
 {
     TestUtil::testImportIncorrectFormat(ProcreateMimetype);
+}
+
+namespace {
+
+void printNodes(KisNodeSP parent, int depth)
+{
+    for (KisNodeSP node = parent->lastChild(); node; node = node->prevSibling()) {
+        qInfo().noquote() << QString(2 * depth, ' ') + node->name()
+                          << node->metaObject()->className()
+                          << "op" << node->compositeOpId()
+                          << "opacity" << node->opacity()
+                          << "visible" << node->visible()
+                          << "bounds" << node->exactBounds();
+        printNodes(node, depth + 1);
+    }
+}
+
+} // namespace
+
+/**
+ * Imports the file named by LIBREPAINT_PROCREATE_SAMPLE, prints its layer
+ * tree and writes the flattened image next to it as "<file>.png", for a
+ * comparison with QuickLook/Thumbnail.png of the same file.
+ */
+void KisProcreateImportContractTest::testImportSampleFile()
+{
+    const QString path = qEnvironmentVariable("LIBREPAINT_PROCREATE_SAMPLE");
+    if (path.isEmpty()) {
+        QSKIP("LIBREPAINT_PROCREATE_SAMPLE names no file.");
+    }
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+
+    QScopedPointer<KisDocument> document(KisPart::instance()->createDocument());
+    KisProcreateConverter converter(document.data());
+    const KisImportExportErrorCode status = converter.buildImage(&file);
+    QVERIFY2(status.isOk(), qPrintable(status.errorMessage()));
+
+    KisImageSP image = converter.image();
+    qInfo() << "size" << image->size() << "resolution" << image->xRes() * 72.0
+            << "profile" << image->colorSpace()->profile()->name()
+            << "background" << image->defaultProjectionColor().toQColor();
+    printNodes(image->root(), 0);
+
+    image->initialRefreshGraph();
+    image->waitForDone();
+    QVERIFY(image->convertToQImage(image->bounds(), 0).save(path + ".png"));
 }
 
 KISTEST_MAIN(KisProcreateImportContractTest)
