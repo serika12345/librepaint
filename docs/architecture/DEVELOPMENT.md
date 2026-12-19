@@ -1260,6 +1260,36 @@ python3 <リポジトリー>/packaging/macos/macos-apptodmg.py \
 自動検査後、マウントしたアプリで起動・終了、主要画像形式の読込・保存、Python
 プラグインと映像機能を確認する。
 
+`.kra`、`.krz`、`.ora`のFinderのサムネイル、Quick Lookのプレビュー、Spotlightの
+取り込みは、`krita/integration/`の3つの部品で提供する。サムネイルとプレビューは
+アプリ拡張`Contents/PlugIns/LibrePaintThumbnail.appex`と
+`Contents/PlugIns/LibrePaintPreview.appex`で、文書の中の保存済みのプレビュー画像を
+返す。選び方は`krita/thumbnailer/`と同じで、256画素までは`preview.png`と
+`Thumbnails/thumbnail.png`を、それより大きい要求とプレビューでは`mergedimage.png`を
+先に読む。Spotlightの取り込みは`Contents/Library/Spotlight/LibrePaintSpotlight.mdimporter`
+で、`maindoc.xml`、`documentinfo.xml`、`stack.xml`から大きさ、色空間、解像度、
+レイヤー名、作者を返す。システムはサンドボックスの権限で署名されたアプリ拡張だけを
+読み込むため、`install-macos-incremental`と`macos-deploy.py`では
+`krita/integration/common/appex_sandbox.entitlements`を付けてアドホック署名する。
+保存済みのプレビューの選び方の契約テストと、展開したアプリでの確認は次のとおりである。
+
+```sh
+ctest --test-dir build/tdd-macos -R LibrePaintStoredPreviewContractTest
+lsregister -f <展開先>/bin/LibrePaint.app
+pluginkit -a <展開先>/bin/LibrePaint.app/Contents/PlugIns/LibrePaintThumbnail.appex
+pluginkit -a <展開先>/bin/LibrePaint.app/Contents/PlugIns/LibrePaintPreview.appex
+pluginkit -m -A -vv -i local.librepaint.macos.dev.thumbnail
+qlmanage -p <文書>
+mdimport -t -d1 -o <出力のplist> <文書>
+```
+
+`lsregister`は`/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/`
+にある。サムネイルは`QLThumbnailGenerator`で要求すると拡張機能が使われる。
+`qlmanage -t`は拡張機能を探さずに止まり、`qlmanage -p -o`と`mdimport -t -d2`は
+システムの道具の側で例外を出して終了するため、確認には使わない。
+Spotlightの試験では`.mdimporter`を`~/Library/Spotlight`へ複写し、`mdimport -r`で知らせる。
+確認の後は`pluginkit -r`、`lsregister -u`、複写の削除で登録を戻す。
+
 ### Linux
 
 x86_64 Linux上で、依存物の準備、アプリ構築、起動を行う。
