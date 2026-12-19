@@ -23,21 +23,10 @@
 namespace
 {
 
-int canvasSwapIntervalOverride()
-{
-    if (!qEnvironmentVariableIsSet("LIBREPAINT_CANVAS_SWAP_INTERVAL")) {
-        return -1;
-    }
-    bool ok = false;
-    const int value = qEnvironmentVariableIntValue("LIBREPAINT_CANVAS_SWAP_INTERVAL", &ok);
-    return ok && value == 0 ? 0 : -1;
-}
-
-QSurfaceFormat surfaceFormatForZeroSwapInterval(bool zeroSwapInterval,
-                                                int swapIntervalOverride = -1)
+QSurfaceFormat surfaceFormatForZeroSwapInterval(bool zeroSwapInterval)
 {
     QSurfaceFormat surfaceFormat = QSurfaceFormat::defaultFormat();
-    if (zeroSwapInterval || swapIntervalOverride == 0) {
+    if (zeroSwapInterval) {
         surfaceFormat.setSwapInterval(0);
     }
     return surfaceFormat;
@@ -55,10 +44,9 @@ KisCanvasSurfaceWindow::KisCanvasSurfaceWindow(const QString &platformName)
     // swapBuffers only when the swap interval is above zero.
     m_immediateDraw = platformDrawsImmediately(
         platformName.isEmpty() ? QGuiApplication::platformName() : platformName);
-    m_swapIntervalOverride = canvasSwapIntervalOverride();
     setSurfaceType(QSurface::OpenGLSurface);
     setFormat(surfaceFormatForZeroSwapInterval(
-        platformKeepsSwapIntervalZero(platformName), m_swapIntervalOverride));
+        platformKeepsSwapIntervalZero(platformName)));
     // Without this flag QWindowContainer clears the focus of the canvas widget
     // when the child window is clicked, on macOS and possibly Windows.
     setFlag(Qt::WindowDoesNotAcceptFocus);
@@ -104,7 +92,7 @@ void KisCanvasSurfaceWindow::setImmediateDrawForTest(bool enabled)
     m_immediateDraw = enabled;
     // The contract ties immediate drawing to swap interval 0, so the seam
     // applies the same format that the constructor applies on Wayland.
-    setFormat(surfaceFormatForZeroSwapInterval(enabled, m_swapIntervalOverride));
+    setFormat(surfaceFormatForZeroSwapInterval(enabled));
 }
 
 bool KisCanvasSurfaceWindow::retryScheduledForTest() const

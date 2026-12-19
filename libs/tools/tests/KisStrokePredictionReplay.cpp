@@ -81,7 +81,6 @@ StrokeTimeline buildTimeline(const QVector<KisStrokePredictionReplaySample> &ord
     timeline.confidenceAtSample.fill(0.0, ordered.size());
 
     KisStrokePredictionSettings predictorSettings;
-    predictorSettings.horizonMs = settings.horizonMs;
     predictorSettings.anchorMs = settings.anchorMs;
     std::unique_ptr<KisStrokePredictor> predictor =
         std::make_unique<KisAospModelStrokePredictor>(

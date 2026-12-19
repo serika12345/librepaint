@@ -209,6 +209,9 @@ private:
     std::unique_ptr<KisStrokePredictor> m_predictor;
     KisStrokePredictionSettings m_predictionSettings;
     qreal m_predictionMaxMovePx {0.0};
+    // 20 ms from DECISIONS.md 2026-11-19 (line 192) and 2026-12-14
+    // (line 345): Linux X11 arrival intervals reached 18.3 ms and Linux GNOME
+    // Wayland kept the expiry; the cited rows do not name the machine.
     qreal m_predictionExpiryMs {20.0};
     bool m_predictionActive {false};
     bool m_predictionEnabledForStroke {false};

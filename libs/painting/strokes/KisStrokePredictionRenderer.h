@@ -57,6 +57,10 @@ class KisStrokeRandomSource;
 class KRITAPAINTING_EXPORT KisStrokePredictionRenderer
 {
 public:
+    /// Maximum number of pending paint-op dab flushes in one prediction
+    /// render or real painting flush.
+    static constexpr int kMaximumPredictionFlushCount = 64;
+
     struct Result {
         KisPaintDeviceSP device; // holds the source pixels of rect plus the predicted dabs
         QRect rect;              // empty when nothing was predicted

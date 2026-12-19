@@ -2439,6 +2439,11 @@ qreal KisConfig::strokePredictionHorizonQuantile(bool defaultValue) const
     // prediction line overshoots on a sudden stop, so reaching a little less
     // than the median delay helps more than reaching all of it
     // (DECISIONS.md 2026-12-13).
+    // DECISIONS.md 2026-12-13 (line 335): the horizon is derived from the
+    // measured input-to-display delay quantile. DECISIONS.md 2026-12-14
+    // (line 340): 0.4 was chosen from 10 paired runs on a Linux GNOME Wayland
+    // host; the cited row does not name the machine. The default of 0.4 also
+    // appears in KisPredictionHorizonEstimator.
     const qreal value = defaultValue ? 0.4
                                      : m_cfg.readEntry("strokePredictionHorizonQuantile", 0.4);
     return qBound(0.0, value, 1.0);
@@ -2446,8 +2451,9 @@ qreal KisConfig::strokePredictionHorizonQuantile(bool defaultValue) const
 
 int KisConfig::strokePredictionWindowsComposeFrames(bool defaultValue) const
 {
-    // A camera measurement corrects the count once the display of a composed
-    // frame is visible.
+    // DECISIONS.md 2026-12-14 (line 348): measured on Surface Pro 7 with
+    // Windows over 10 pairs; 1 is the assumption from PresentMon reporting
+    // "Composed: Copy with GPU GDI", not verified by an external measurement.
     const int value = defaultValue
         ? 1
         : m_cfg.readEntry("strokePredictionWindowsComposeFrames", 1);
@@ -2461,11 +2467,17 @@ qreal KisConfig::strokePredictionAnchorMs(bool defaultValue) const
 
 qreal KisConfig::strokePredictionMaxMoveDiameters(bool defaultValue) const
 {
+    // DECISIONS.md 2026-11-20 (line 193) and 2026-11-22 (line 200): 8 brush
+    // diameters was chosen from Linux X11 measurements; the cited rows do not
+    // name the machine.
     return (defaultValue ? 8.0 : m_cfg.readEntry("strokePredictionMaxMoveDiameters", 8.0));
 }
 
 qreal KisConfig::strokePredictionExpiryMs(bool defaultValue) const
 {
+    // DECISIONS.md 2026-11-19 (line 192): Linux X11 arrival intervals reached
+    // 18.3 ms, so 20 ms was kept; DECISIONS.md 2026-12-14 (line 345) kept
+    // 20 ms on Linux GNOME Wayland. The cited rows do not name the machine.
     const qreal value = defaultValue ? 20.0
                                      : m_cfg.readEntry("strokePredictionExpiryMs", 20.0);
     return qBound(5.0, value, 100.0);

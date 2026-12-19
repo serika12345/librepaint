@@ -112,7 +112,7 @@ struct FreehandStrokeStrategy::Private
     // stroke. From then on, new pen data waits for the next pull instead of
     // writing the dabs after the update period (Issue #108, 2026-12-03).
     std::atomic<bool> receivesFramePulls{false};
-    int currentUpdatePeriod = 40;
+    int currentUpdatePeriod = KisPaintOp::kDefaultUpdatePeriodMs;
 
     const bool needsAsynchronousUpdates = false;
     std::mutex updateEntryMutex;
@@ -461,10 +461,6 @@ void FreehandStrokeStrategy::tryDoUpdateOnNewData()
     // without the update helper) keeps the update period.
     if (m_d->receivesFramePulls && KisFramePullClock::instance()->isPacing()) {
         KisLatencyProbe::mark("brush_update_skip", 5, 0);
-        // A paced canvas may write this point without waiting for its pull
-        // timer. The pacer keeps the issue on its once-per-refresh time and
-        // leaves the pull on the timer when the switch is off.
-        KisFramePullClock::instance()->requestEagerPull();
         return;
     }
     tryDoUpdate();
@@ -495,16 +491,10 @@ void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd, bool framePull)
             return;
         }
 
-        // The former behaviour restarts the period here, before the painters
-        // run. The new behaviour waits for the painters and restarts only if
-        // at least one of them added update work: a due attempt that found no
-        // prepared dabs must not hide the elapsed time from the next attempt
-        // (Issue #108, 2026-12-09).
-        const bool restartOnGo = KisL1Switches::brushUpdateRestartOnGo();
-        if (!restartOnGo) {
-            m_d->timeSinceLastUpdate.restart();
-        }
-
+        // The former behaviour restarted the period before the painters ran;
+        // the period restarts only if at least one painter added update work,
+        // so a due attempt that found no prepared dabs does not hide the
+        // elapsed time from the next attempt (Issue #108, 2026-12-09).
         bool updateStarted = false;
 
         for (int i = 0; i < numMaskedPainters(); i++) {
@@ -552,7 +542,7 @@ void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd, bool framePull)
 
         }
 
-        if (KisFreehandStrokeUpdatePeriod::restartsTimer(updateStarted, restartOnGo)) {
+        if (KisFreehandStrokeUpdatePeriod::restartsTimer(updateStarted)) {
             m_d->timeSinceLastUpdate.restart();
         }
     } else {
@@ -592,8 +582,9 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                 break;
             }
 
-            if (++flushCount >= 64) {
-                KisLatencyProbe::mark("prediction_real_flush_limit", 0, 0, 64);
+            if (++flushCount >= KisStrokePredictionRenderer::kMaximumPredictionFlushCount) {
+                KisLatencyProbe::mark("prediction_real_flush_limit", 0, 0,
+                                      KisStrokePredictionRenderer::kMaximumPredictionFlushCount);
                 break;
             }
         }

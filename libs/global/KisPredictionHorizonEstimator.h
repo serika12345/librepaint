@@ -41,10 +41,16 @@ public:
 
     static constexpr int windowSize = 120;
     static constexpr int minimumSamples = 8;
+    // DECISIONS.md 2026-12-14 (line 340): measured horizons were 8.0 to
+    // 12.0 ms over 10 pairs on a Linux GNOME Wayland host; the cited row does
+    // not name the machine. Fixed 50 ms was removed 2026-12-15 (line 363).
     static constexpr qreal minHorizonMs = 8.0;
     static constexpr qreal maxHorizonMs = 60.0;
 
-    /// @p quantile is clamped to 0 to 1.
+    /// @p quantile is clamped to 0 to 1. The default 0.4 comes from
+    /// DECISIONS.md 2026-12-13 (line 335) and 2026-12-14 (line 340), measured
+    /// over 10 pairs on a Linux GNOME Wayland host; the cited rows do not name
+    /// the machine.
     explicit KisPredictionHorizonEstimator(qreal quantile = 0.4);
 
     /// Adds one delay from @p inputNs to @p displayNs, both in nanoseconds of

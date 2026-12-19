@@ -135,9 +135,7 @@ public:
         ProjectionAfterPull = 1,
         NoDisplayTiming = 2,
         NoActiveStroke = 3,
-        /// No update arrived for this refresh, but a stroke is active and the
-        /// keep-alive switch is on, so the canvas issues the current
-        /// projection to keep the display path presenting frames.
+        /// Reserved value for the former keep-alive experiment.
         StrokeKeepAlive = 4,
         /// andfront6: a brush stroke touches the canvas and the front-buffer
         /// switch is on, so the update is issued as soon as it arrives instead
@@ -145,12 +143,8 @@ public:
         FrontBufferContact = 5
     };
 
-    /// An input that arrives after the armed pull's deadline pulls at once
-    /// for the armed blank.
     KisCanvasFramePacer(std::unique_ptr<KisDisplayTiming> timing,
                         qint64 marginNs,
-                        bool eagerStroke = true,
-                        bool strokeKeepAlive = false,
                         QObject *parent = nullptr);
     ~KisCanvasFramePacer() override;
 
@@ -261,13 +255,6 @@ private:
 
     void schedule();
     void onPullTimer();
-    /// A point arrived: pull the stroke now when the projection update is
-    /// idle and the issue still leaves the stroke its budget.
-    void onEagerPullRequested();
-    /// Start the one coalesced eager pull that waited for a projection
-    /// update to end.
-    void startPendingEager();
-    void startEagerPull(qint64 nowNs);
     /// Pulls the stroke update now. fromSchedule marks a pull that schedule()
     /// takes after the pull deadline instead of a timer wake.
     void pullFrame(bool fromSchedule);
@@ -329,10 +316,6 @@ private:
 private:
     std::unique_ptr<KisDisplayTiming> m_timing;
     const qint64 m_marginNs;
-    const bool m_eagerStroke;
-    /// Issue a frame for every refresh of an active stroke even when no
-    /// update arrived (LIBREPAINT_PACER_STROKE_KEEPALIVE).
-    const bool m_strokeKeepAlive;
 
     QTimer m_pullTimer;
     QTimer m_issueTimer;
@@ -379,10 +362,6 @@ private:
     qint64 m_pulledForNs = 0;
     qint64 m_issuedForNs = 0;
     qint64 m_pullTimeNs = 0;
-    /// A point arrived while the projection update ran; one update follows.
-    bool m_eagerPending = false;
-    /// The pull whose projection update has not arrived was an eager one.
-    bool m_pullIsEager = false;
     qint64 m_pullPlannedNs = 0;
     qint64 m_pullDeadlineNs = 0;
     qint64 m_pullLeadAppliedNs = 0;

@@ -91,6 +91,9 @@ public:
     static void setUserPreferredOpenGLRendererConfig(OpenGLRenderer renderer);
     static QString convertOpenGLRendererToConfig(OpenGLRenderer renderer);
     static OpenGLRenderer convertConfigToOpenGLRenderer(QString renderer);
+    /// The kritarc OpenGLRenderer value used when the setting is absent:
+    /// "desktop" on Windows, "auto" elsewhere.
+    static QString defaultRendererConfig();
 
     /// Request OpenGL version 3.2
     static void initialize();

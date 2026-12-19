@@ -43,6 +43,9 @@ class KRITAIMAGE_EXPORT KisPaintOp : public KisShared
     struct Private;
     struct PlacedDabs;
 public:
+    /// Default period in milliseconds of one paint-op update or of the first
+    /// freehand stroke update.
+    static constexpr int kDefaultUpdatePeriodMs = 40;
 
     KisPaintOp(KisPainter * painter);
     virtual ~KisPaintOp();

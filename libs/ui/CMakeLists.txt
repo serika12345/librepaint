@@ -2013,7 +2013,6 @@ set(kritaui_LIB_SRCS
     canvas/KisImageThumbnailStrokeStrategy.cpp
     document/KisTextPropertiesManager.cpp
     events/KisLongPressEventFilter.cpp
-    events/KisWidgetPaintLogFilter.cpp
 
     opengl/kis_opengl.cpp
     opengl/kis_opengl_canvas2.cpp

@@ -19,7 +19,6 @@
 namespace
 {
 const char kFailedRenderersKey[] = "OpenGLFirstFrameFailedRenderers";
-const char kForceFailureVariable[] = "LIBREPAINT_TEST_FAIL_OPENGL_FIRST_FRAME";
 
 // The check draws an 8x8 image and reads the middle pixel. The shader writes
 // 0.25, 0.5, 0.75 and 1.0, which is 64, 128, 191 and 255 in 8 bits.
@@ -100,11 +99,6 @@ QString pixelDifference(const unsigned char *pixel)
 namespace KisOpenGLStartupCheck
 {
 
-bool isForcedFailureForTesting()
-{
-    return qEnvironmentVariableIsSet(kForceFailureVariable);
-}
-
 bool isExplicitRendererName(const QString &rendererName)
 {
     // Match KisOpenGL::convertConfigToOpenGLRenderer() exactly. A value it
@@ -170,10 +164,6 @@ bool verifyFirstFrameOnCurrentContext(const QString &rendererName,
         recordFailedRenderer(rendererName, configFilePath);
         return false;
     };
-
-    if (isForcedFailureForTesting()) {
-        return fail(QStringLiteral("forced by %1").arg(QString::fromLatin1(kForceFailureVariable)));
-    }
 
     QOpenGLContext *context = QOpenGLContext::currentContext();
     if (!context || !context->isValid()) {

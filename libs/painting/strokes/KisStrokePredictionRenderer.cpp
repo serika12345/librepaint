@@ -45,8 +45,9 @@ void flushDabs(KisPaintOp *paintOp)
             break;
         }
 
-        if (++flushCount >= 64) {
-            KisLatencyProbe::mark("prediction_render_flush_limit", 0, 0, 64);
+        if (++flushCount >= KisStrokePredictionRenderer::kMaximumPredictionFlushCount) {
+            KisLatencyProbe::mark("prediction_render_flush_limit", 0, 0,
+                                      KisStrokePredictionRenderer::kMaximumPredictionFlushCount);
             break;
         }
     }

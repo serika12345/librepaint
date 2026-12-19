@@ -246,14 +246,6 @@ target_include_directories(KisAndroidHoverFilterContractTest PRIVATE
 )
 
 kis_add_test(
-    KisAndroidFrontBufferBlitRegionContractTest.cpp
-    LINK_LIBRARIES Qt${QT_MAJOR_VERSION}::Test
-)
-target_include_directories(KisAndroidFrontBufferBlitRegionContractTest PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../opengl
-)
-
-kis_add_test(
     KisAnimationFrameCacheFwdContractTest.cpp
     LINK_LIBRARIES Qt${QT_MAJOR_VERSION}::Test
 )
@@ -343,22 +335,6 @@ target_include_directories(KisLongPressEventFilterContractTest PRIVATE
     ${CMAKE_BINARY_DIR}/libs
 )
 
-
-kis_add_test(
-    KisWidgetPaintLogFilterContractTest.cpp
-    ../events/KisWidgetPaintLogFilter.cpp
-    TEST_NAME KisWidgetPaintLogFilterContractTest
-    LINK_LIBRARIES
-        Qt${QT_MAJOR_VERSION}::Core
-        Qt${QT_MAJOR_VERSION}::Test
-        Qt${QT_MAJOR_VERSION}::Widgets
-)
-target_include_directories(KisWidgetPaintLogFilterContractTest PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/..
-    ${CMAKE_CURRENT_BINARY_DIR}/..
-    ${CMAKE_SOURCE_DIR}/libs
-    ${CMAKE_BINARY_DIR}/libs
-)
 
 kis_add_test(
     KisExposureGammaCorrectionInterfaceContractTest.cpp
