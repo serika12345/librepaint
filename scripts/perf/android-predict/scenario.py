@@ -21,6 +21,7 @@ Usage:
 
 import argparse
 import json
+import math
 import os
 import struct
 import sys
@@ -161,16 +162,124 @@ def scale_and_scroll(rect, document):
     return (scale_x + scale_y) / 2.0, (rect[0], rect[1])
 
 
+def _closed_curve_points(shape, a, b, count=4096):
+    points = []
+    for index in range(count):
+        theta = 2.0 * math.pi * index / count
+        if shape == "figure8":
+            # Lemniscate of Gerono: a closed smooth figure eight.
+            points.append((a * math.sin(theta),
+                           b * math.sin(theta) * math.cos(theta)))
+        else:
+            points.append((a * math.cos(theta), b * math.sin(theta)))
+    return points
+
+
+def _curve_arc_table(points):
+    lengths = [0.0]
+    for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]):
+        lengths.append(lengths[-1] + math.hypot(x1 - x0, y1 - y0))
+    return lengths
+
+
+def _point_at_arc(points, lengths, distance):
+    total = lengths[-1]
+    if total <= 0.0:
+        return points[0]
+    distance = distance % total
+    low, high = 0, len(points)
+    while low + 1 < high:
+        middle = (low + high) // 2
+        if lengths[middle] <= distance:
+            low = middle
+        else:
+            high = middle
+    start, end = points[low % len(points)], points[(low + 1) % len(points)]
+    span = lengths[low + 1] - lengths[low]
+    fraction = 0.0 if span <= 0.0 else (distance - lengths[low]) / span
+    return (start[0] + (end[0] - start[0]) * fraction,
+            start[1] + (end[1] - start[1]) * fraction)
+
+
+def curve_samples(options, rect):
+    """Return (time_s, stroke_index, px, py, pressed) for closed curve strokes.
+
+    Each stroke runs at a constant speed in display pixels along an ellipse
+    or figure eight inside the usable document rectangle, then releases the
+    pen for the requested gap before the next stroke.
+    """
+    shape = options.get("shape", "ellipse")
+    if shape not in ("ellipse", "figure8"):
+        raise ValueError("unknown curve shape: %s" % shape)
+    rate = float(options.get("rate", 240.0))
+    if rate <= 0.0:
+        raise ValueError("the sample rate must be positive")
+    speed = float(options.get("speed_px_per_ms", 1.5))
+    if speed <= 0.0:
+        raise ValueError("the curve speed must be positive")
+    stroke_seconds = float(options.get("stroke_seconds", 10.5))
+    if stroke_seconds < 10.0:
+        raise ValueError("stroke_seconds must be at least 10")
+    gap_seconds = float(options.get("gap_seconds", 5.5))
+    if gap_seconds < 5.0:
+        raise ValueError("gap_seconds must be at least 5")
+    stroke_count = int(options.get("strokes", 3))
+    if stroke_count < 1:
+        raise ValueError("strokes must be positive")
+    usable = inset_rect(rect, DOCUMENT_MARGIN)
+    step = 1.0 / rate
+    placed = []
+    time_s = 0.0
+    speed_px_s = speed * 1000.0
+    for index in range(stroke_count):
+        band_height = usable[3] / stroke_count
+        center_x = usable[0] + usable[2] / 2.0
+        center_y = usable[1] + (index + 0.5) * band_height
+        a = usable[2] * 0.48
+        b = band_height * 0.40
+        points = _closed_curve_points(shape, a, b)
+        lengths = _curve_arc_table(points)
+        total = lengths[-1]
+        if index == 0:
+            # Hover along the first part of the curve before the pen touches
+            # down, so the app switches to the stylus device and reads its
+            # LastPreset key before the first stroke begins.
+            lead_samples = int(round(0.25 * rate))
+            for sample in range(lead_samples):
+                offset = (speed_px_s * sample * step) % total
+                x, y = _point_at_arc(points, lengths, offset)
+                placed.append((time_s + sample * step, "stroke%d" % index,
+                               center_x + x, center_y + y, False))
+            time_s += lead_samples * step
+        sample_count = int(round(stroke_seconds * rate))
+        for sample in range(sample_count + 1):
+            offset = (speed_px_s * sample * step) % total
+            x, y = _point_at_arc(points, lengths, offset)
+            placed.append((time_s + sample * step, "stroke%d" % index,
+                           center_x + x, center_y + y, True))
+        end_time = time_s + sample_count * step
+        last_x, last_y = placed[-1][2], placed[-1][3]
+        end_x = last_x
+        end_y = last_y
+        placed.append((end_time + step, "stroke%d" % index,
+                       end_x, end_y, False))
+        time_s = end_time + step + gap_seconds
+    return placed
+
+
 def write_scenario(options, display, document, view_scale, scroll, out_path):
     raw_width, raw_height = display
     rect = document_rect(document, view_scale, scroll)
     stroke_count = int(options["strokes"])
-    samples = list(trajectory.samples(0.0, 0.0, 1.0, 1.0, options))
+    if options.get("shape"):
+        placed = curve_samples(options, rect)
+    else:
+        samples = list(trajectory.samples(0.0, 0.0, 1.0, 1.0, options))
 
-    placed = []
-    for time_s, _phase, band, x, y, pressed in samples:
-        px, py = plan_point(rect, band, x, y, stroke_count)
-        placed.append((time_s, band, px, py, pressed))
+        placed = []
+        for time_s, _phase, band, x, y, pressed in samples:
+            px, py = plan_point(rect, band, x, y, stroke_count)
+            placed.append((time_s, band, px, py, pressed))
 
     validate_points(rect, [(px, py) for _time, _band, px, py, _pressed in placed])
 

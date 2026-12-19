@@ -76,6 +76,21 @@ const qreal SPACING_UPDATE_INTERVAL = 50.0;
 // used when airbrushing.
 const qreal TIMING_UPDATE_INTERVAL = 50.0;
 
+namespace {
+void assignAndroidInkEventTime(KisPaintInformation &info)
+{
+#ifdef Q_OS_ANDROID
+    if (!KisLatencyProbe::enabled()) return;
+    KisLatencyProbe::AndroidInkContactInput input;
+    if (KisLatencyProbe::lastAndroidInkContactInput(&input)) {
+        info.setInputEventTimeNanos(input.kernelTimeNanos);
+    }
+#else
+    Q_UNUSED(info);
+#endif
+}
+}
+
 struct KisToolFreehandHelper::Private
 {
     KoCanvasResourceProvider *resourceManager;
@@ -209,6 +224,20 @@ KisSmoothingOptionsSP KisToolFreehandHelper::smoothingOptions() const
     return m_d->smoothingOptions;
 }
 
+KisPaintInformation KisToolFreehandHelper::currentPaintInformation() const
+{
+    if (m_d->stabilizerDelayedPaintHelper.running() &&
+        m_d->stabilizerDelayedPaintHelper.hasLastPaintInformation()) {
+        return m_d->stabilizerDelayedPaintHelper.lastPaintInformation();
+    }
+    return m_d->previousPaintInformation;
+}
+
+KisResourcesSnapshotSP KisToolFreehandHelper::currentResourcesSnapshot() const
+{
+    return m_d->resources;
+}
+
 KisOptimizedBrushOutline KisToolFreehandHelper::paintOpOutline(const QPointF &savedCursorPos,
                                                                const KoPointerEvent *event,
                                                                const KisPaintOpSettingsSP globalSettings,
@@ -223,12 +252,7 @@ KisOptimizedBrushOutline KisToolFreehandHelper::paintOpOutline(const QPointF &sa
 
     if (!m_d->strokeInfos.isEmpty()) {
         settings = m_d->resources->currentPaintOpPreset()->settings();
-        if (m_d->stabilizerDelayedPaintHelper.running() &&
-                m_d->stabilizerDelayedPaintHelper.hasLastPaintInformation()) {
-            info = m_d->stabilizerDelayedPaintHelper.lastPaintInformation();
-        } else {
-            info = m_d->previousPaintInformation;
-        }
+        info = currentPaintInformation();
 
         /**
          * When LoD mode is active it may happen that the helper has
@@ -270,13 +294,10 @@ KisOptimizedBrushOutline KisToolFreehandHelper::paintOpOutline(const QPointF &sa
     if (m_d->resources &&
         m_d->smoothingOptions->smoothingType() == KisSmoothingOptions::STABILIZER &&
         m_d->smoothingOptions->useDelayDistance()) {
-
         const qreal R = m_d->smoothingOptions->delayDistance() /
             m_d->resources->effectiveZoom();
-
         outline.addEllipse(info.pos(), R, R);
     }
-
     return outline;
 }
 
@@ -308,6 +329,7 @@ void KisToolFreehandHelper::initPaint(KoPointerEvent *event,
     m_d->strokeTime.start();
     KisPaintInformation pi =
         m_d->infoBuilder->startStroke(event, elapsedStrokeTime(), m_d->resourceManager);
+    assignAndroidInkEventTime(pi);
     qreal startAngle = KisAlgebra2D::directionBetweenPoints(prevPoint, pixelCoords, 0.0);
 
     initPaintImpl(startAngle,
@@ -540,6 +562,7 @@ void KisToolFreehandHelper::paintEvent(KoPointerEvent *event)
     KisPaintInformation info =
             m_d->infoBuilder->continueStroke(event,
                                              elapsedStrokeTime());
+    assignAndroidInkEventTime(info);
     KisUpdateTimeMonitor::instance()->reportMouseMove(info.pos());
 
     paint(info);
@@ -835,6 +858,8 @@ void KisToolFreehandHelper::cancelPaint()
         m_d->brushStrokeCounted = false;
         KisFramePullClock::instance()->brushStrokeEnded();
     }
+
+    m_d->infoBuilder->reset();
 }
 
 int KisToolFreehandHelper::elapsedStrokeTime() const
@@ -887,6 +912,7 @@ KisToolFreehandHelper::getStabilizedPaintInfo(const QQueue<KisPaintInformation> 
     result.setCanvasRotation(lastPaintInfo.canvasRotation());
     result.setCanvasMirroredH(lastPaintInfo.canvasMirroredH());
     result.setCanvasMirroredV(lastPaintInfo.canvasMirroredV());
+    result.setInputEventTimeNanos(lastPaintInfo.inputEventTimeNanos());
 
     if (queue.size() > 1) {
         QQueue<KisPaintInformation>::const_iterator it = queue.constBegin();

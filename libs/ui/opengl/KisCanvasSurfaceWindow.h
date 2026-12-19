@@ -124,6 +124,7 @@ protected:
     void resizeEvent(QResizeEvent *e) override;
 
 private:
+    bool takeEventForPopup(QEvent *e);
     bool beginFrame();
     void endFrame();
     void drawFrame();
@@ -139,11 +140,12 @@ private:
     std::function<void()> m_endFrameHook;
     bool m_immediateDraw = false;
     bool m_skipSwap = false;
-    /// -1 keeps the platform default (LIBREPAINT_CANVAS_SWAP_INTERVAL).
-    int m_swapIntervalOverride = -1;
     bool m_frameScheduled = false;
     bool m_retryingFrame = false;
     bool m_drawing = false;
+    /// The press that is down closed a popup and is not for the canvas.
+    enum class PopupClosingPress { None, Mouse, Tablet, Touch };
+    PopupClosingPress m_popupClosingPress {PopupClosingPress::None};
     bool m_pending = false;
 };
 

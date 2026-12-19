@@ -8,6 +8,7 @@
 #include <KisLatencyProbe.h>
 #include <KoPointerEvent.h>
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QExposeEvent>
 #include <QGuiApplication>
@@ -17,25 +18,15 @@
 #include <QWidget>
 
 #include <optional>
+#include <utility>
 
 namespace
 {
 
-int canvasSwapIntervalOverride()
-{
-    if (!qEnvironmentVariableIsSet("LIBREPAINT_CANVAS_SWAP_INTERVAL")) {
-        return -1;
-    }
-    bool ok = false;
-    const int value = qEnvironmentVariableIntValue("LIBREPAINT_CANVAS_SWAP_INTERVAL", &ok);
-    return ok && value == 0 ? 0 : -1;
-}
-
-QSurfaceFormat surfaceFormatForZeroSwapInterval(bool zeroSwapInterval,
-                                                int swapIntervalOverride = -1)
+QSurfaceFormat surfaceFormatForZeroSwapInterval(bool zeroSwapInterval)
 {
     QSurfaceFormat surfaceFormat = QSurfaceFormat::defaultFormat();
-    if (zeroSwapInterval || swapIntervalOverride == 0) {
+    if (zeroSwapInterval) {
         surfaceFormat.setSwapInterval(0);
     }
     return surfaceFormat;
@@ -53,10 +44,9 @@ KisCanvasSurfaceWindow::KisCanvasSurfaceWindow(const QString &platformName)
     // swapBuffers only when the swap interval is above zero.
     m_immediateDraw = platformDrawsImmediately(
         platformName.isEmpty() ? QGuiApplication::platformName() : platformName);
-    m_swapIntervalOverride = canvasSwapIntervalOverride();
     setSurfaceType(QSurface::OpenGLSurface);
     setFormat(surfaceFormatForZeroSwapInterval(
-        platformKeepsSwapIntervalZero(platformName), m_swapIntervalOverride));
+        platformKeepsSwapIntervalZero(platformName)));
     // Without this flag QWindowContainer clears the focus of the canvas widget
     // when the child window is clicked, on macOS and possibly Windows.
     setFlag(Qt::WindowDoesNotAcceptFocus);
@@ -102,7 +92,7 @@ void KisCanvasSurfaceWindow::setImmediateDrawForTest(bool enabled)
     m_immediateDraw = enabled;
     // The contract ties immediate drawing to swap interval 0, so the seam
     // applies the same format that the constructor applies on Wayland.
-    setFormat(surfaceFormatForZeroSwapInterval(enabled, m_swapIntervalOverride));
+    setFormat(surfaceFormatForZeroSwapInterval(enabled));
 }
 
 bool KisCanvasSurfaceWindow::retryScheduledForTest() const
@@ -310,8 +300,75 @@ void KisCanvasSurfaceWindow::requestImmediateRetry()
     }, Qt::QueuedConnection);
 }
 
+bool KisCanvasSurfaceWindow::takeEventForPopup(QEvent *e)
+{
+    using Kind = PopupClosingPress;
+    Kind kind = Kind::None;
+    bool isPress = false;
+    bool isRelease = false;
+
+    switch (e->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseMove:
+    case QEvent::MouseButtonRelease:
+        kind = Kind::Mouse;
+        isPress = e->type() == QEvent::MouseButtonPress;
+        isRelease = e->type() == QEvent::MouseButtonRelease;
+        break;
+    case QEvent::TabletPress:
+    case QEvent::TabletMove:
+    case QEvent::TabletRelease:
+        kind = Kind::Tablet;
+        isPress = e->type() == QEvent::TabletPress;
+        isRelease = e->type() == QEvent::TabletRelease;
+        break;
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel:
+        kind = Kind::Touch;
+        isPress = e->type() == QEvent::TouchBegin;
+        isRelease = e->type() == QEvent::TouchEnd || e->type() == QEvent::TouchCancel;
+        break;
+    default:
+        return false;
+    }
+
+    // Qt can add mouse events to the touch or the pen that closed the popup.
+    if (kind == Kind::Mouse && m_popupClosingPress != Kind::None && m_popupClosingPress != Kind::Mouse) {
+        return true;
+    }
+
+    if (isPress) {
+        m_popupClosingPress = Kind::None;
+        // Closing a popup can open the one below it, so the loop is bounded.
+        for (int i = 0; i < 16; ++i) {
+            QWidget *popup = QApplication::activePopupWidget();
+            if (!popup || !popup->close()) {
+                break;
+            }
+            m_popupClosingPress = kind;
+        }
+    }
+
+    if (m_popupClosingPress != kind) {
+        return false;
+    }
+    if (isRelease) {
+        m_popupClosingPress = Kind::None;
+    }
+    return true;
+}
+
 bool KisCanvasSurfaceWindow::event(QEvent *e)
 {
+    // A press outside a popup closes it and does nothing else. Qt does that
+    // for the windows of widgets, but this window is not one.
+    if (takeEventForPopup(e)) {
+        e->accept();
+        return true;
+    }
+
     switch (e->type()) {
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:

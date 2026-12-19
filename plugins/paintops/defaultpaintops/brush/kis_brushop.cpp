@@ -56,6 +56,14 @@
 #include "kis_wrapped_rect.h"
 
 
+    namespace {
+// Default number of dabs fetched in one brush update.
+constexpr int kMinimumDabsPerUpdate = 10;
+// Estimated dab rendering time is multiplied by this factor to choose the
+// next update period.
+constexpr double kUpdatePeriodRenderingFactor = 1.5;
+}
+
 KisBrushOp::KisBrushOp(const KisPaintOpSettingsSP settings, KisPainter *painter, KisNodeSP node, KisImageSP image)
     : KisBrushBasedPaintOp(settings, painter, SupportsGradientMode | SupportsLightnessMode)
     , m_sizeOption(settings.data())
@@ -72,10 +80,7 @@ KisBrushOp::KisBrushOp(const KisPaintOpSettingsSP settings, KisPainter *painter,
     , m_avgNumDabs(50)
     , m_avgUpdateTimePerDab(50)
     , m_idealNumRects(KisImageConfig(true).maxNumberOfThreads())
-    // LIBREPAINT_L1_BRUSH_MIN_UPDATE_MS is for the ink measurements only;
-    // KisL1Switches.h owns the removal condition.
-    , m_minUpdatePeriod(KisL1Switches::brushMinUpdatePeriodMs() > 0
-                            ? KisL1Switches::brushMinUpdatePeriodMs() : 10)
+    , m_minUpdatePeriod(KisL1Switches::brushMinUpdatePeriodMs())
     , m_maxUpdatePeriod(100)
 {
     Q_UNUSED(image);
@@ -246,7 +251,8 @@ std::pair<int, bool> KisBrushOp::doAsynchronousUpdate(QVector<KisRunnableStrokeJ
             // make visual hiccups
             const int dabsLimit =
                 totalRenderingTimePerDab > 0 ?
-                    qMax(10, int(m_maxUpdatePeriod  / totalRenderingTimePerDab * m_idealNumRects)) :
+                    qMax(kMinimumDabsPerUpdate,
+                         int(m_maxUpdatePeriod / totalRenderingTimePerDab * m_idealNumRects)) :
                     -1;
 
             state->dabsQueue = m_dabExecutor->takeReadyDabs(painter()->hasMirroring(), dabsLimit, &someDabsAreStillInQueue);
@@ -370,7 +376,9 @@ std::pair<int, bool> KisBrushOp::doAsynchronousUpdate(QVector<KisRunnableStrokeJ
 
                     m_currentUpdatePeriod =
                         someDabsAreStillInQueue ? m_minUpdatePeriod :
-                        qBound(m_minUpdatePeriod, int(1.5 * approxDabRenderingTime), m_maxUpdatePeriod);
+                        qBound(m_minUpdatePeriod,
+                               int(kUpdatePeriodRenderingFactor * approxDabRenderingTime),
+                               m_maxUpdatePeriod);
 
 
                     { // debug chunk
@@ -430,7 +438,7 @@ void KisBrushOp::paintLine(const KisPaintInformation& pi1, const KisPaintInforma
 
         KisPainter p(m_lineCacheDevice);
         p.setPaintColor(painter()->paintColor());
-        p.drawDDALine(pi1.pos(), pi2.pos());
+        p.drawDDALine(dabPlacement().map(pi1.pos()), dabPlacement().map(pi2.pos()));
 
         QRect rc = m_lineCacheDevice->extent();
         painter()->bitBlt(rc.x(), rc.y(), m_lineCacheDevice, rc.x(), rc.y(), rc.width(), rc.height());

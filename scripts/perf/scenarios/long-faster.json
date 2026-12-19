@@ -1,0 +1,29 @@
+{
+  "name": "long-faster",
+  "description": "Long fast strokes: three closed ellipse strokes held down for 10.5 seconds each at 4.0 px/ms, sampled at 240 Hz, with a 5.5 second gap between strokes, inside the white 2048x1536 document.",
+  "trajectory": {
+    "hover_passes": 0,
+    "strokes": 3,
+    "shape": "ellipse",
+    "speed_px_per_ms": 4.0,
+    "stroke_seconds": 10.5,
+    "gap_seconds": 5.5,
+    "rate": 240.0,
+    "margin": 0.1
+  },
+  "kritarc": {
+    "General": {
+      "newOutlineStyle": "2",
+      "fpsLimit": "100"
+    }
+  },
+  "runs": 3,
+  "warmup_runs": 0,
+  "max_runs": 3,
+  "rest_seconds": 90,
+  "metrics": {
+    "ink.input_to_scan": {
+      "regression_ms": 2.0
+    }
+  }
+}

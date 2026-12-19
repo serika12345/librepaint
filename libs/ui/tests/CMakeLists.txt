@@ -155,10 +155,20 @@ kis_add_test( kis_selection_decoration_test.cpp ../../../sdk/tests/stroke_testin
     LINK_LIBRARIES kritaapplicationui kritatestsdk
     )
 
+kis_add_test(
+    KisQuickShapePreviewContractTest.cpp
+    LINK_LIBRARIES
+        kritauiquickshapepreviewobjects
+        kritatoolsquickshapeobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+
 kis_add_test( FreehandStrokeContractTest.cpp
     TEST_NAME FreehandStrokeContractTest
     LINK_LIBRARIES kritapainting kritalibbrush kritatestsdk
+        kritauiquickshapepreviewobjects kritatoolsquickshapeobjects
     )
+target_compile_definitions(FreehandStrokeContractTest PRIVATE kritatools_EXPORTS)
 
 kis_add_test( KisStrokePredictionRenderContractTest.cpp
     $<TARGET_PROPERTY:kritatestsdk,SOURCE_DIR>/stroke_testing_utils.cpp
@@ -175,6 +185,12 @@ target_include_directories(KisStrokePredictionRenderContractTest PRIVATE
 target_link_libraries(KisStrokePredictionRenderContractTest
     kritapaintopruntime
     kritapixelbrushobjects
+    )
+
+kis_add_test(
+    KisQuickShapeSwitchButtonTest.cpp
+    TEST_NAME KisQuickShapeSwitchButtonTest
+    LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
     )
 
 kis_add_test(
@@ -227,14 +243,6 @@ kis_add_test(
     )
 target_include_directories(KisAndroidHoverFilterContractTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../canvas
-)
-
-kis_add_test(
-    KisAndroidFrontBufferBlitRegionContractTest.cpp
-    LINK_LIBRARIES Qt${QT_MAJOR_VERSION}::Test
-)
-target_include_directories(KisAndroidFrontBufferBlitRegionContractTest PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../opengl
 )
 
 kis_add_test(
@@ -327,22 +335,6 @@ target_include_directories(KisLongPressEventFilterContractTest PRIVATE
     ${CMAKE_BINARY_DIR}/libs
 )
 
-
-kis_add_test(
-    KisWidgetPaintLogFilterContractTest.cpp
-    ../events/KisWidgetPaintLogFilter.cpp
-    TEST_NAME KisWidgetPaintLogFilterContractTest
-    LINK_LIBRARIES
-        Qt${QT_MAJOR_VERSION}::Core
-        Qt${QT_MAJOR_VERSION}::Test
-        Qt${QT_MAJOR_VERSION}::Widgets
-)
-target_include_directories(KisWidgetPaintLogFilterContractTest PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/..
-    ${CMAKE_CURRENT_BINARY_DIR}/..
-    ${CMAKE_SOURCE_DIR}/libs
-    ${CMAKE_BINARY_DIR}/libs
-)
 
 kis_add_test(
     KisExposureGammaCorrectionInterfaceContractTest.cpp

@@ -59,6 +59,9 @@ public class MainActivity extends QtActivity {
     private static final long STALL_THRESHOLD_NANOS = 4_000_000L;
     private SplashDialog mSplashDialog = null;
     private OsPrediction mOsPrediction = null;
+    private QuickShapeTouchOverlay mQuickShapeTouchOverlay = null;
+    private boolean mStylusDown = false;
+    private boolean mForwardedStylus = false;
     private int mLoggedPredictionAvailability = -1;
     private static final long predictionHorizonNanos = 16_700_000L;
 
@@ -157,12 +160,74 @@ public class MainActivity extends QtActivity {
             recordPrediction(event);
             recordStylusEventTime(event);
             requestUnbufferedInput(event);
+            trackStylusContact(event);
         }
         final boolean handled = super.dispatchTouchEvent(event);
         if (haveLibsLoaded) {
             recordDispatchedEvent(event);
         }
         return handled;
+    }
+
+    /**
+     * Takes the quick shape touch overlay away as soon as the stylus lifts,
+     * before Qt handles the lift, so that the next stroke starts on the canvas.
+     */
+    private void trackStylusContact(MotionEvent event) {
+        final int tool = event.getToolType(0);
+        if (tool != MotionEvent.TOOL_TYPE_STYLUS && tool != MotionEvent.TOOL_TYPE_ERASER) {
+            return;
+        }
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mStylusDown = true;
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            mStylusDown = false;
+            hideOverlay();
+        }
+    }
+
+    /** Handles a stylus event that landed in the quick shape touch overlay. */
+    void dispatchForwardedStylus(MotionEvent event) {
+        mForwardedStylus = true;
+        try {
+            dispatchTouchEvent(event);
+        } finally {
+            mForwardedStylus = false;
+        }
+    }
+
+    private void hideOverlay() {
+        if (mQuickShapeTouchOverlay != null) {
+            mQuickShapeTouchOverlay.hide();
+        }
+    }
+
+    /** Called from the Qt thread when the user starts to edit a shape. */
+    public static void showQuickShapeTouchOverlay(int serial) {
+        final MainActivity activity = currentActivity;
+        // Earlier releases drop or cancel one of two simultaneous devices even
+        // when they touch different windows.
+        if (activity == null || Build.VERSION.SDK_INT < 35) {
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            if (!activity.mStylusDown) {
+                return;
+            }
+            if (activity.mQuickShapeTouchOverlay == null) {
+                activity.mQuickShapeTouchOverlay = new QuickShapeTouchOverlay(activity);
+            }
+            activity.mQuickShapeTouchOverlay.show(serial);
+        });
+    }
+
+    /** Called from the Qt thread when the shape is finished or dropped. */
+    public static void hideQuickShapeTouchOverlay() {
+        final MainActivity activity = currentActivity;
+        if (activity != null) {
+            activity.runOnUiThread(activity::hideOverlay);
+        }
     }
 
     @Override
@@ -293,7 +358,10 @@ public class MainActivity extends QtActivity {
     private void recordPrediction(MotionEvent event) {
         final boolean stylus = event.getPointerCount() > 0
                 && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
-        final boolean supported = stylus && Build.VERSION.SDK_INT >= 34;
+        // The overlay window receives resampled events, whose times make the
+        // metrics code of the OS predictor abort the process. A forwarded
+        // stroke uses the app's own predictor instead.
+        final boolean supported = stylus && Build.VERSION.SDK_INT >= 34 && !mForwardedStylus;
 
         // The OS predictor records metrics for every recorded event, and its
         // metrics code has aborted in libinput on this device (LineageOS
@@ -500,6 +568,10 @@ public class MainActivity extends QtActivity {
     @Override
     public void onPause() {
         super.onPause();
+        mStylusDown = false;
+        if (mQuickShapeTouchOverlay != null) {
+            mQuickShapeTouchOverlay.remove();
+        }
         // onPause() _is_ called when the app starts. If the native lib
         // isn't loaded, it crashes.
         if (haveLibsLoaded) {

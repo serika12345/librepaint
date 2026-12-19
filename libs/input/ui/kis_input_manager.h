@@ -115,6 +115,7 @@ public Q_SLOTS:
 
 private Q_SLOTS:
     void slotTouchHoldTriggered();
+    void slotMultiTouchHoldTriggered();
 
 private:
     bool startTouch(bool &retval);

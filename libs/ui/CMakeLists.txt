@@ -1752,6 +1752,21 @@ set_target_properties(kritauiinmemoryframecacheswapperobjects PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+add_library(kritauiquickshapepreviewobjects OBJECT
+    tool/KisQuickShapePreview.cpp
+)
+target_include_directories(kritauiquickshapepreviewobjects
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+)
+target_link_libraries(kritauiquickshapepreviewobjects
+    PUBLIC Qt${QT_MAJOR_VERSION}::Gui
+    PRIVATE kritatoolsquickshapeobjects
+)
+set_target_properties(kritauiquickshapepreviewobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
 add_library(kritauiopenglupdateinfobuilderstateobjects OBJECT
     opengl/KisOpenGLUpdateInfoBuilderState.cpp
 )
@@ -1877,6 +1892,8 @@ set(kritaui_LIB_SRCS
 
     canvas/kis_canvas_widget_base.cpp
     canvas/KisAndroidPrediction.cpp
+    canvas/KisQuickShapeTouchSource.cpp
+    tool/KisQuickShapeSwitchButton.cpp
     canvas/kis_canvas2.cpp
     canvas/KisCanvasOverlay.cpp
     canvas/KisCanvasFramePacer.cpp
@@ -1997,7 +2014,6 @@ set(kritaui_LIB_SRCS
     canvas/KisImageThumbnailStrokeStrategy.cpp
     document/KisTextPropertiesManager.cpp
     events/KisLongPressEventFilter.cpp
-    events/KisWidgetPaintLogFilter.cpp
 
     opengl/kis_opengl.cpp
     opengl/kis_opengl_canvas2.cpp
@@ -2020,6 +2036,7 @@ set(kritaui_LIB_SRCS
     tool/kis_selection_tool_helper.cpp
     tool/KisStrokePredictorFactory.cpp
     tool/kis_tool_freehand.cc
+    $<TARGET_OBJECTS:kritauiquickshapepreviewobjects>
     tool/kis_painting_information_builder_adapters.cpp
     tool/kis_tool_freehand_helper.cpp
     tool/kis_scratch_pad.cpp
@@ -2428,6 +2445,7 @@ if(APPLE)
     find_library(QUARTZCORE_LIBRARY QuartzCore)
     target_link_libraries(kritaapplicationui PRIVATE ${QUARTZCORE_LIBRARY})
     if(IOS)
+        target_sources(kritaapplicationui PRIVATE canvas/KisQuickShapeTouchSource.mm)
         find_library(UIKIT_LIBRARY UIKit)
         target_link_libraries(kritaapplicationui PRIVATE ${UIKIT_LIBRARY})
     endif()

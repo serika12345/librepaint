@@ -57,6 +57,10 @@ class KisStrokeRandomSource;
 class KRITAPAINTING_EXPORT KisStrokePredictionRenderer
 {
 public:
+    /// Maximum number of pending paint-op dab flushes in one prediction
+    /// render or real painting flush.
+    static constexpr int kMaximumPredictionFlushCount = 64;
+
     struct Result {
         KisPaintDeviceSP device; // holds the source pixels of rect plus the predicted dabs
         QRect rect;              // empty when nothing was predicted
@@ -78,13 +82,16 @@ public:
     /// points are the predicted positions, dtMs their times after lastReal and
     /// pressures their pressure. An empty pressures keeps the pressure of
     /// lastReal for every point.
+    /// deadlineNs is a std::chrono::steady_clock time after which the render
+    /// stops extending the predicted line; 0 paints all points.
     Result render(const KisPaintInformation &lastReal,
                   const KisDistanceInformation &distance,
                   const KisStrokeRandomSource &random,
                   const QVector<QPointF> &points,
                   const QVector<qreal> &dtMs,
                   const QVector<qreal> &pressures,
-                  KisPaintOp *realPaintOp = nullptr);
+                  KisPaintOp *realPaintOp = nullptr,
+                  qint64 deadlineNs = 0);
 
 private:
     struct Private;

@@ -95,6 +95,7 @@
 #include "kis_layer_utils.h"
 
 #include "ui_WdgLayerBox.h"
+#include "KisLayerTouchGesture.h"
 #include "NodeView.h"
 #include "SyncButtonAndAction.h"
 #include "KisMenuStyleDontCloseOnAlt.h"
@@ -188,6 +189,8 @@ LayerBox::LayerBox()
     proxyStyle->setParent(m_wdgLayerBox->listLayers);
     m_wdgLayerBox->listLayers->setStyle(proxyStyle);
 
+    connect(m_wdgLayerBox->listLayers, SIGNAL(touchGestureRequested(int,QPoint)),
+            this, SLOT(slotTouchGesture(int,QPoint)));
     connect(m_wdgLayerBox->listLayers,
             SIGNAL(contextMenuRequested(QPoint,QModelIndex)),
             this, SLOT(slotContextMenuRequested(QPoint,QModelIndex)));
@@ -914,6 +917,44 @@ void LayerBox::slotSelectOpaque()
     QAction *action = m_canvas->viewManager()->actionManager()->actionByName("selectopaque");
     if (action) {
         action->trigger();
+    }
+}
+
+void LayerBox::slotTouchGesture(int gesture, const QPoint &globalPos)
+{
+    if (!m_canvas) return;
+
+    switch (gesture) {
+    case KisLayerTouchGesture::TwoFingerHold:
+        slotSelectOpaque();
+        break;
+    case KisLayerTouchGesture::TwoFingerSwipeRight:
+        if (QAction *action = m_canvas->viewManager()->actionManager()->actionByName("toggle_layer_alpha_lock")) {
+            action->trigger();
+        }
+        break;
+    case KisLayerTouchGesture::TwoFingerTap: {
+        if (!m_wdgLayerBox->doubleOpacity->isEnabled()) return;
+
+        auto *menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        auto *slider = new KisDoubleSliderSpinBox(menu);
+        slider->setRange(0, 100, 0);
+        KisSpinBoxI18nHelper::setText(slider,
+                                      i18nc("{n} is the number value, % is the percent sign", "Opacity: {n}%"));
+        slider->setValue(m_wdgLayerBox->doubleOpacity->value());
+        slider->setMinimumSize(280, 44);
+        connect(slider, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double value) {
+            m_wdgLayerBox->doubleOpacity->setValue(value);
+        });
+        auto *sliderAction = new QWidgetAction(menu);
+        sliderAction->setDefaultWidget(slider);
+        menu->addAction(sliderAction);
+        menu->popup(globalPos);
+        break;
+    }
+    default:
+        break;
     }
 }
 

@@ -60,7 +60,7 @@ void KisShortcutConfigurationContractTest::enumValuesRemainStable()
         KisShortcutConfiguration::MaxGesture,
     }};
 #else
-    const std::array<KisShortcutConfiguration::GestureAction, 13> gestures {{
+    const std::array<KisShortcutConfiguration::GestureAction, 17> gestures {{
         KisShortcutConfiguration::NoGesture,
         KisShortcutConfiguration::OneFingerTap,
         KisShortcutConfiguration::TwoFingerTap,
@@ -73,6 +73,10 @@ void KisShortcutConfigurationContractTest::enumValuesRemainStable()
         KisShortcutConfiguration::FourFingerDrag,
         KisShortcutConfiguration::FiveFingerDrag,
         KisShortcutConfiguration::OneFingerHold,
+        KisShortcutConfiguration::ThreeFingerScrub,
+        KisShortcutConfiguration::ThreeFingerSwipeDown,
+        KisShortcutConfiguration::TwoFingerHold,
+        KisShortcutConfiguration::ThreeFingerHold,
         KisShortcutConfiguration::MaxGesture,
     }};
 #endif

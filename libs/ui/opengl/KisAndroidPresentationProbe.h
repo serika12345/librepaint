@@ -31,13 +31,10 @@
  * - android_compositor_timing: x = composite interval in nanoseconds, y =
  *   composite-to-present latency in nanoseconds, extra = composite deadline
  *   in nanoseconds relative to the query;
- * - android_swap_interval: x = the requested interval (-1 when unset),
- *   y = EGL_SWAP_BEHAVIOR of the surface, extra = the eglSwapInterval result;
+ * - android_swap_interval: x = -1 (no override), y = EGL_SWAP_BEHAVIOR of
+ *   the surface, extra = -1 (eglSwapInterval was not called);
  * - android_swap_interval_context: x = the value eglQueryContext returns for
  *   EGL_SWAP_INTERVAL_EXT, y = 1 when the query succeeded, extra = EGL error;
- * - android_frame_rate_request: x = the requested rate (LIBREPAINT_ANDROID_FRAME_RATE),
- *   y = 1 when the top-level SurfaceView was found, extra = 1 when
- *   setFrameRate was called;
  * - android_egl_surface: x/y = the surface size in physical pixels;
  * - android_frame_id: x = the frame id of the frame just swapped, written
  *   right after the frame_swapped mark of that frame; extra = the number of

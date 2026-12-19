@@ -41,7 +41,7 @@
 #include <qobjectdefs.h>
 #include <qpair.h>
 #include <type_traits>
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
 #include <KoInputDevice.h>
 #endif
 
@@ -64,6 +64,7 @@
 #include <kis_signal_compressor.h>
 
 #include "kis_extended_modifiers_mapper.h"
+#include "kis_canvas_enter_leave_guard.h"
 #include "kis_input_manager_p.h"
 #include "kis_algebra_2d.h"
 
@@ -169,6 +170,22 @@ void KisInputManager::slotTouchHoldTriggered()
     }
 }
 
+
+void KisInputManager::slotMultiTouchHoldTriggered()
+{
+    auto *touchEvent = static_cast<QTouchEvent *>(d->multiTouchHoldEvent.data());
+    KIS_SAFE_ASSERT_RECOVER_RETURN(touchEvent);
+
+    // A palm that rests beside the pen is no gesture.
+    if (d->tabletInProximity || d->touchStrokeStarted || d->matcher.hasRunningShortcut()) {
+        return;
+    }
+
+    KisAbstractInputAction::setInputManager(this);
+    if (d->matcher.touchHoldBeginEvent(touchEvent)) {
+        d->touchHasBlockedPressEvents = true;
+    }
+}
 
 void KisInputManager::toggleTabletLogger()
 {
@@ -311,6 +328,20 @@ bool KisInputManager::eventFilter(QObject* object, QEvent* event)
             KisStrokeRecorder::setCanvasInfo(0.0, 0.0);
             KisStrokeRecorder::record(sample);
         }
+    }
+
+    /**
+     * Report the fingers on the canvas while an input action is already
+     * running, for example a finger tapping the canvas while the user paints
+     * with a stylus. Touch events are suppressed in that state, so the
+     * notification has to happen before the suppression check. The active
+     * tool decides whether the touch carries a meaning.
+     */
+    if ((event->type() == QEvent::TouchBegin || event->type() == QEvent::TouchUpdate
+         || event->type() == QEvent::TouchEnd || event->type() == QEvent::TouchCancel)
+        && d->notifyTouchDuringStroke(static_cast<QTouchEvent *>(event))) {
+        event->accept();
+        return true;
     }
 
     if (d->filterSuppressedEvent(event)) return false;
@@ -886,11 +917,13 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
             //Make sure the input actions know we are active.
             KisAbstractInputAction::setInputManager(this);
 
-#ifdef Q_OS_IOS
-            // Apple Pencil can press without a preceding hover/enter event.
-            // Switch to its CanvasData before the matcher starts a stroke;
-            // switching from the mouse tool during begin() would cancel that
-            // first stroke through the tool-change signals.
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
+            // Apple Pencil can press without a preceding hover/enter event, and
+            // on Android the hover does not reach a canvas whose window lost the
+            // focus to a control window. Switch to its CanvasData before the
+            // matcher starts a stroke; switching from the mouse tool during
+            // begin() would cancel that first stroke through the tool-change
+            // signals.
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
             const qint64 uniqueId = tabletEvent->uniqueId();
 #else
@@ -985,7 +1018,13 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 #if defined Q_OS_LINUX
         // remove this hack when this patch is integrated:
         // https://codereview.qt-project.org/#/c/255384/
-        event->setAccepted(false);
+#if defined Q_OS_ANDROID
+        const bool isAndroid = true;
+#else
+        const bool isAndroid = false;
+#endif
+        event->setAccepted(!KisInputManagerDetail::leavesTabletMoveUnaccepted(
+            true, isAndroid, d->tabletPressed));
 #endif
 
         break;
@@ -1025,6 +1064,8 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
             d->startingPos = touchEvent->touchPoints().at(0).pos();
             d->previousPos = d->startingPos;
             d->touchStrokeBlocked = d->lastPointCount > 1;
+            d->cancelMultiTouchHold();
+            d->updateMultiTouchHold(touchEvent);
             // we don't want to lose this event
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
             KoPointerEvent::copyQtPointerEvent(touchEvent, d->originatingTouchBeginEvent);
@@ -1066,6 +1107,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 
         int eventPointCount = touchEvent->touchPoints().size();
         d->lastPointCount = eventPointCount;
+        d->updateMultiTouchHold(touchEvent);
         if (!d->touchStrokeStarted && !d->touchStrokeBlocked) {
             d->touchStrokeBlocked = d->lastPointCount > 1;
         }
@@ -1104,6 +1146,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     case QEvent::TouchEnd:
     {
         d->cancelTouchHoldTimer();
+        d->cancelMultiTouchHold();
         d->flushBufferedTouchEvents();
 
         if (d->popupWasActive) {
@@ -1163,6 +1206,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 #endif
 
         d->cancelTouchHoldTimer();
+        d->cancelMultiTouchHold();
         if (ignoreCancel) {
             d->flushBufferedTouchEvents();
         } else {

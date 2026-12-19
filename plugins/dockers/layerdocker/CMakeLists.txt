@@ -3,6 +3,7 @@ if(BUILD_TESTING)
 endif()
 
 set(kritalayerdocker_static_SRCS
+    KisLayerTouchGesture.cpp
     LayerBox.cpp
     NodeDelegate.cpp
     NodeToolTip.cpp

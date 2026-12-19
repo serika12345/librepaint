@@ -58,9 +58,6 @@ QVector<KisStrokePredictionSample> arcSamples(int count = 10,
 void setBasePredictionEnvironment()
 {
     qputenv("LIBREPAINT_AOSP_MODEL_FILE", QByteArray(AOSP_MODEL_PATH));
-    qputenv("LIBREPAINT_AOSP_RESAMPLE_HZ", "0");
-    qunsetenv("LIBREPAINT_AOSP_JERK_PRUNING");
-    qunsetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
 }
 
 QStringList capturedMessages;
@@ -137,7 +134,7 @@ private Q_SLOTS:
     void distanceNoiseFloorStopsPrediction();
     void sameTimeSampleReplacesPrevious();
     void resetRestoresState();
-    void resamplingZeroAnd240();
+    void resamplingUses240Hz();
     void pixelScaleAndTransform();
     void factoryUsesAospModelAndReturnsEmptyWithoutModel();
     void resourceSearchFindsModel();
@@ -193,16 +190,6 @@ void KisAospModelStrokePredictorContractTest::jerkPruningRemovesHighJerkPredicti
 
     KisStrokePredictionSettings settings;
 
-    qputenv("LIBREPAINT_AOSP_JERK_PRUNING", "0");
-    KisAospModelStrokePredictor withoutPruning(settings, QTransform(), 1.0);
-    for (const KisStrokePredictionSample &sample : samples) {
-        withoutPruning.addSample(sample);
-    }
-    const KisStrokePredictionResult withoutPruningResult = withoutPruning.predict(16.7);
-    QVERIFY2(withoutPruningResult.valid, "a high jerk history did not predict with pruning disabled");
-    QVERIFY(predictedPointCount(withoutPruningResult) <= 5);
-
-    qunsetenv("LIBREPAINT_AOSP_JERK_PRUNING");
     KisAospModelStrokePredictor withPruning(settings, QTransform(), 1.0);
     for (const KisStrokePredictionSample &sample : samples) {
         withPruning.addSample(sample);
@@ -246,41 +233,37 @@ void KisAospModelStrokePredictorContractTest::sameTimeSampleReplacesPrevious()
     setBasePredictionEnvironment();
     KisStrokePredictionSettings settings;
 
-    for (const char *rate : {"0", "240"}) {
-        qputenv("LIBREPAINT_AOSP_RESAMPLE_HZ", rate);
+    const QVector<KisStrokePredictionSample> samples = arcSamples();
+    const KisStrokePredictionSample original = samples.constLast();
+    const KisStrokePredictionSample replacement =
+        sampleAt(original.documentPos + QPointF(1.5, -0.75), original.timeMs, 0.7);
 
-        const QVector<KisStrokePredictionSample> samples = arcSamples();
-        const KisStrokePredictionSample original = samples.constLast();
-        const KisStrokePredictionSample replacement =
-            sampleAt(original.documentPos + QPointF(1.5, -0.75), original.timeMs, 0.7);
-
-        QVector<KisStrokePredictionSample> prefix;
-        for (int i = 0; i + 1 < samples.size(); ++i) {
-            prefix.append(samples.at(i));
-        }
-
-        KisAospModelStrokePredictor replaced(settings, QTransform(), 1.0);
-        for (const KisStrokePredictionSample &sample : prefix) {
-            replaced.addSample(sample);
-        }
-        replaced.addSample(original);
-        replaced.addSample(replacement);
-
-        KisAospModelStrokePredictor direct(settings, QTransform(), 1.0);
-        for (const KisStrokePredictionSample &sample : prefix) {
-            direct.addSample(sample);
-        }
-        direct.addSample(replacement);
-
-        const KisStrokePredictionResult replacedResult = replaced.predict(16.7);
-        const KisStrokePredictionResult directResult = direct.predict(16.7);
-        QVERIFY2(replacedResult.valid, qPrintable(QStringLiteral("rate %1: replaced result").arg(QString::fromLatin1(rate))));
-        QVERIFY2(directResult.valid, qPrintable(QStringLiteral("rate %1: direct result").arg(QString::fromLatin1(rate))));
-        QVERIFY2(samePolyline(replacedResult, directResult),
-                 qPrintable(QStringLiteral("rate %1: the replaced sample was kept").arg(QString::fromLatin1(rate))));
-        QVERIFY(replacedResult.polyline.at(replacedResult.latestIndex) == replacement.documentPos);
-        QCOMPARE(replacedResult.latestPressure, 0.7);
+    QVector<KisStrokePredictionSample> prefix;
+    for (int i = 0; i + 1 < samples.size(); ++i) {
+        prefix.append(samples.at(i));
     }
+
+    KisAospModelStrokePredictor replaced(settings, QTransform(), 1.0);
+    for (const KisStrokePredictionSample &sample : prefix) {
+        replaced.addSample(sample);
+    }
+    replaced.addSample(original);
+    replaced.addSample(replacement);
+
+    KisAospModelStrokePredictor direct(settings, QTransform(), 1.0);
+    for (const KisStrokePredictionSample &sample : prefix) {
+        direct.addSample(sample);
+    }
+    direct.addSample(replacement);
+
+    const KisStrokePredictionResult replacedResult = replaced.predict(16.7);
+    const KisStrokePredictionResult directResult = direct.predict(16.7);
+    QVERIFY(replacedResult.valid);
+    QVERIFY(directResult.valid);
+    QVERIFY2(samePolyline(replacedResult, directResult),
+             "the replaced sample was kept");
+    QVERIFY(replacedResult.polyline.at(replacedResult.latestIndex) == replacement.documentPos);
+    QCOMPARE(replacedResult.latestPressure, 0.7);
 }
 
 void KisAospModelStrokePredictorContractTest::resetRestoresState()
@@ -318,7 +301,7 @@ void KisAospModelStrokePredictorContractTest::resetRestoresState()
              "the state after reset differs from a fresh predictor");
 }
 
-void KisAospModelStrokePredictorContractTest::resamplingZeroAnd240()
+void KisAospModelStrokePredictorContractTest::resamplingUses240Hz()
 {
     setBasePredictionEnvironment();
     KisStrokePredictionSettings settings;
@@ -332,45 +315,19 @@ void KisAospModelStrokePredictorContractTest::resamplingZeroAnd240()
                                 0.5));
     }
 
-    const auto runWithLog = [&samples, &settings](const char *rate,
-                                                  bool *valid,
-                                                  int *predicted,
-                                                  int *resampled,
-                                                  int *sampleCount) {
-        qputenv("LIBREPAINT_AOSP_RESAMPLE_HZ", rate);
-        KisAospModelStrokePredictor predictor(settings, QTransform(), 1.0);
-        for (const KisStrokePredictionSample &sample : samples) {
-            predictor.addSample(sample);
-        }
-        const KisStrokePredictionResult result = predictor.predict(16.7);
-        *valid = result.valid;
-        *predicted = predictedPointCount(result);
-        ScopedLogCapture capture;
-        predictor.reset();
-        *resampled = intValueAfter(capture.messages(), QStringLiteral("resampled="));
-        *sampleCount = intValueAfter(capture.messages(), QStringLiteral("samples="));
-    };
-
-    bool validZero = false;
-    bool valid240 = false;
-    int predictedZero = 0;
-    int predicted240 = 0;
-    int resampledZero = -1;
-    int resampled240 = -1;
-    int samplesZero = -1;
-    int samples240 = -1;
-    runWithLog("0", &validZero, &predictedZero, &resampledZero, &samplesZero);
-    runWithLog("240", &valid240, &predicted240, &resampled240, &samples240);
-
-    QVERIFY(validZero);
-    QVERIFY(valid240);
-    QVERIFY(predictedZero > 0 && predictedZero <= 5);
-    QVERIFY(predicted240 > 0 && predicted240 <= 5);
-    QCOMPARE(samplesZero, samples.size());
-    QCOMPARE(samples240, samples.size());
-    QCOMPARE(resampledZero, 0);
-    QVERIFY2(resampled240 > 0,
-             qPrintable(QStringLiteral("resampled=%1 at 240 Hz").arg(resampled240)));
+    KisAospModelStrokePredictor predictor(settings, QTransform(), 1.0);
+    for (const KisStrokePredictionSample &sample : samples) {
+        predictor.addSample(sample);
+    }
+    const KisStrokePredictionResult result = predictor.predict(16.7);
+    QVERIFY(result.valid);
+    const int predicted = predictedPointCount(result);
+    QVERIFY(predicted > 0 && predicted <= 5);
+    ScopedLogCapture capture;
+    predictor.reset();
+    QCOMPARE(intValueAfter(capture.messages(), QStringLiteral("samples=")), samples.size());
+    QVERIFY2(intValueAfter(capture.messages(), QStringLiteral("resampled=")) > 0,
+             "the default resampling did not add grid points");
 }
 
 void KisAospModelStrokePredictorContractTest::pixelScaleAndTransform()
@@ -379,19 +336,13 @@ void KisAospModelStrokePredictorContractTest::pixelScaleAndTransform()
     KisStrokePredictionSettings settings;
     const QVector<KisStrokePredictionSample> samples = arcSamples();
 
-    qunsetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
     KisAospModelStrokePredictor base(settings, QTransform(), 1.0);
     KisAospModelStrokePredictor transformed(settings, QTransform::fromScale(2.0, 2.0), 2.0);
     KisAospModelStrokePredictor scaledArgument(settings, QTransform(), 2.0);
 
-    qputenv("LIBREPAINT_AOSP_PIXEL_SCALE", "2");
-    KisAospModelStrokePredictor scaledEnvironment(settings, QTransform(), 1.0);
-    qunsetenv("LIBREPAINT_AOSP_PIXEL_SCALE");
-
     for (KisStrokePredictor *predictor : {static_cast<KisStrokePredictor *>(&base),
                                           static_cast<KisStrokePredictor *>(&transformed),
-                                          static_cast<KisStrokePredictor *>(&scaledArgument),
-                                          static_cast<KisStrokePredictor *>(&scaledEnvironment)}) {
+                                          static_cast<KisStrokePredictor *>(&scaledArgument)}) {
         for (const KisStrokePredictionSample &sample : samples) {
             predictor->addSample(sample);
         }
@@ -400,16 +351,12 @@ void KisAospModelStrokePredictorContractTest::pixelScaleAndTransform()
     const KisStrokePredictionResult baseResult = base.predict(16.7);
     const KisStrokePredictionResult transformedResult = transformed.predict(16.7);
     const KisStrokePredictionResult argumentResult = scaledArgument.predict(16.7);
-    const KisStrokePredictionResult environmentResult = scaledEnvironment.predict(16.7);
 
     QVERIFY(baseResult.valid);
     QVERIFY(transformedResult.valid);
     QVERIFY(argumentResult.valid);
-    QVERIFY(environmentResult.valid);
     QVERIFY2(samePolyline(baseResult, transformedResult),
              "the inverse transform and the pixel ratio do not cancel");
-    QVERIFY2(samePolyline(argumentResult, environmentResult),
-             "LIBREPAINT_AOSP_PIXEL_SCALE does not override the device pixel ratio");
 }
 
 void KisAospModelStrokePredictorContractTest::factoryUsesAospModelAndReturnsEmptyWithoutModel()

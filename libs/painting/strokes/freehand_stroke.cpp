@@ -7,6 +7,7 @@
 #include "freehand_stroke.h"
 
 #include <QElapsedTimer>
+#include <chrono>
 #include <KisL1Switches.h>
 #include <KisLatencyProbe.h>
 #include <KisFramePullClock.h>
@@ -42,6 +43,7 @@
 #include <strokes/KisFreehandStrokeInfo.h>
 #include <strokes/KisFreehandStrokeUpdatePeriod.h>
 #include <strokes/KisMaskedFreehandStrokePainter.h>
+#include <strokes/KisStrokePredictionRenderBudget.h>
 #include <strokes/KisStrokePredictionRenderer.h>
 #include <tuple>
 
@@ -50,6 +52,23 @@
 #include "kundo2magicstring.h"
 #include "kis_paint_layer.h"
 #include "kis_default_bounds.h"
+
+namespace {
+qint64 steadyNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void markStrokeDrawn(const KisPaintInformation &info)
+{
+    const qint64 inputEventTimeNanos = info.inputEventTimeNanos();
+    if (inputEventTimeNanos > 0) {
+        KisLatencyProbe::mark("stroke_drawn", info.pos().x(), info.pos().y(),
+                              inputEventTimeNanos);
+    }
+}
+}
 
 struct FreehandStrokeStrategy::Private
 {
@@ -93,7 +112,7 @@ struct FreehandStrokeStrategy::Private
     // stroke. From then on, new pen data waits for the next pull instead of
     // writing the dabs after the update period (Issue #108, 2026-12-03).
     std::atomic<bool> receivesFramePulls{false};
-    int currentUpdatePeriod = 40;
+    int currentUpdatePeriod = KisPaintOp::kDefaultUpdatePeriodMs;
 
     const bool needsAsynchronousUpdates = false;
     std::mutex updateEntryMutex;
@@ -113,6 +132,9 @@ struct FreehandStrokeStrategy::Private
 
     std::mutex predictionRenderMutex;
     QRect lastPredictionRect;
+
+    // Guarded by predictionRenderMutex.
+    KisStrokePredictionRenderBudget predictionRenderBudget;
 
     std::function<void(KisPaintDeviceSP, const QPointF &, const QPointF &)>
         predictionProjectionReaderForTest;
@@ -316,6 +338,7 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             d->pi1.setRandomSource(rnd);
             d->pi1.setPerStrokeRandomSource(strokeRnd);
             maskedPainter->paintAt(d->pi1);
+            markStrokeDrawn(d->pi1);
             m_d->lastPaintedInfo = d->pi1;
             m_d->hasLastPaintedInfo = true;
             KisLatencyProbe::mark("stroke_dab", d->pi1.pos().x(), d->pi1.pos().y());
@@ -327,6 +350,7 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             d->pi1.setPerStrokeRandomSource(strokeRnd);
             d->pi2.setPerStrokeRandomSource(strokeRnd);
             maskedPainter->paintLine(d->pi1, d->pi2);
+            markStrokeDrawn(d->pi2);
             m_d->lastPaintedInfo = d->pi2;
             m_d->hasLastPaintedInfo = true;
             KisLatencyProbe::mark("stroke_dab", d->pi2.pos().x(), d->pi2.pos().y());
@@ -341,6 +365,7 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
                                          d->control1,
                                          d->control2,
                                          d->pi2);
+            markStrokeDrawn(d->pi2);
             m_d->lastPaintedInfo = d->pi2;
             m_d->hasLastPaintedInfo = true;
             KisLatencyProbe::mark("stroke_dab", d->pi2.pos().x(), d->pi2.pos().y());
@@ -393,6 +418,9 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
             m_d->predictionChanged = true;
             KisLatencyProbe::mark("prediction_received", 0, 0, d->points.size());
             break;
+        case Data::RENDERED_PATH:
+            copyRenderedPath(d->renderPath(d->renderLevelOfDetail));
+            break;
         };
 
         tryDoUpdateOnNewData();
@@ -408,6 +436,23 @@ void FreehandStrokeStrategy::doStrokeCallback(KisStrokeJobData *data)
     }
 }
 
+void FreehandStrokeStrategy::copyRenderedPath(const KisRenderedStrokePath &rendered)
+{
+    // With indirect painting the layer applies the selection and the channel
+    // locks when it merges the temporary target.
+    KisPaintDeviceSP device = targetDevice();
+    const bool direct = device == targetNode()->paintDevice();
+    KisPainter painter(device, direct ? activeSelection() : nullptr);
+    if (direct) {
+        painter.setChannelFlags(m_d->resources->channelLockFlags());
+    }
+    for (const QRect &rect : rendered.rects) {
+        painter.bitBlt(rect.topLeft(), rendered.device, rect);
+    }
+    painter.end();
+    targetNode()->setDirty(rendered.rects);
+}
+
 void FreehandStrokeStrategy::tryDoUpdateOnNewData()
 {
     // A paced canvas pulls the update shortly before its frame deadline; an
@@ -416,10 +461,6 @@ void FreehandStrokeStrategy::tryDoUpdateOnNewData()
     // without the update helper) keeps the update period.
     if (m_d->receivesFramePulls && KisFramePullClock::instance()->isPacing()) {
         KisLatencyProbe::mark("brush_update_skip", 5, 0);
-        // A paced canvas may write this point without waiting for its pull
-        // timer. The pacer keeps the issue on its once-per-refresh time and
-        // leaves the pull on the timer when the switch is off.
-        KisFramePullClock::instance()->requestEagerPull();
         return;
     }
     tryDoUpdate();
@@ -450,16 +491,10 @@ void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd, bool framePull)
             return;
         }
 
-        // The former behaviour restarts the period here, before the painters
-        // run. The new behaviour waits for the painters and restarts only if
-        // at least one of them added update work: a due attempt that found no
-        // prepared dabs must not hide the elapsed time from the next attempt
-        // (Issue #108, 2026-12-09).
-        const bool restartOnGo = KisL1Switches::brushUpdateRestartOnGo();
-        if (!restartOnGo) {
-            m_d->timeSinceLastUpdate.restart();
-        }
-
+        // The former behaviour restarted the period before the painters ran;
+        // the period restarts only if at least one painter added update work,
+        // so a due attempt that found no prepared dabs does not hide the
+        // elapsed time from the next attempt (Issue #108, 2026-12-09).
         bool updateStarted = false;
 
         for (int i = 0; i < numMaskedPainters(); i++) {
@@ -507,7 +542,7 @@ void FreehandStrokeStrategy::tryDoUpdate(bool forceEnd, bool framePull)
 
         }
 
-        if (KisFreehandStrokeUpdatePeriod::restartsTimer(updateStarted, restartOnGo)) {
+        if (KisFreehandStrokeUpdatePeriod::restartsTimer(updateStarted)) {
             m_d->timeSinceLastUpdate.restart();
         }
     } else {
@@ -547,8 +582,9 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                 break;
             }
 
-            if (++flushCount >= 64) {
-                KisLatencyProbe::mark("prediction_real_flush_limit", 0, 0, 64);
+            if (++flushCount >= KisStrokePredictionRenderer::kMaximumPredictionFlushCount) {
+                KisLatencyProbe::mark("prediction_real_flush_limit", 0, 0,
+                                      KisStrokePredictionRenderer::kMaximumPredictionFlushCount);
                 break;
             }
         }
@@ -611,6 +647,9 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                 KisPaintLayer *layer = dynamic_cast<KisPaintLayer*>(targetNode().data());
                 if (!layer || !m_d->predictionRenderer) return;
 
+                const qint64 renderStartNs = steadyNowNs();
+                const qint64 deadlineNs = m_d->predictionRenderBudget.start(renderStartNs);
+
                 QRect currentRect;
 
                 if (!points.isEmpty() && hasLastPaintedInfo) {
@@ -621,7 +660,8 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                                                         points,
                                                         dtMs,
                                                         pressures,
-                                                        realPaintOp);
+                                                        realPaintOp,
+                                                        deadlineNs);
                     if (!result.rect.isEmpty()) {
                         layer->setPrediction(result.device,
                                              result.rect,
@@ -634,6 +674,12 @@ void FreehandStrokeStrategy::issueSetDirtySignals()
                     }
                 } else {
                     layer->clearPrediction();
+                }
+
+                const qint64 renderEndNs = steadyNowNs();
+                if (m_d->predictionRenderBudget.finish(renderEndNs)) {
+                    KisLatencyProbe::mark("prediction_render_limited", 0, 0,
+                                          (renderEndNs - renderStartNs) / 1000);
                 }
 
                 QVector<QRect> predictionRects;

@@ -11,6 +11,7 @@
 #include <QtMath>
 
 #include <cstdlib>
+#include <limits>
 
 #include <KoCanvasResourceProvider.h>
 #include <KoColor.h>
@@ -821,6 +822,8 @@ private Q_SLOTS:
     void predictionRendererExistsDuringStroke();
     void predictionIsClearedAfterStrokeAndCancel();
     void emptyPredictionClearsWhileThePenIsStill();
+    void realLineStaysVisibleInsideThePredictionArea();
+    void limitedRenderShortensThePredictedLine();
     void pacedStrokeWritesDabsOnlyWhenPulled();
     void predictionComposesWithLayerOpacityAndCompositeOp();
     void directPaintingLayerShowsPredictionThroughProjection();
@@ -1353,6 +1356,94 @@ void KisStrokePredictionRenderContractTest::emptyPredictionClearsWhileThePenIsSt
 
     image->endStroke(strokeId);
     image->waitForDone();
+}
+
+void KisStrokePredictionRenderContractTest::realLineStaysVisibleInsideThePredictionArea()
+{
+    bool loaded = false;
+    KisPaintOpPresetSP preset = loadPreset(QStringLiteral("Basic_tip_default.kpp"), &loaded);
+    QVERIFY2(loaded, "Basic_tip_default.kpp did not load");
+
+    PredictionFixture fixture;
+    fixture.setPreset(preset);
+    KisImageSP image = fixture.image();
+
+    auto *stroke = new FreehandStrokeStrategy(fixture.resources(),
+                                              new KisFreehandStrokeInfo(),
+                                              kundo2_noi18n("Real Line Under Prediction"),
+                                              FreehandStrokeStrategy::SupportsPrediction);
+    const KisStrokeId strokeId = image->startStroke(stroke);
+
+    // The prediction image replaces the layer in its whole rectangle. The
+    // prediction leaves the real line towards the upper right, so the next
+    // real points lie inside that rectangle but off the predicted line. An
+    // update that keeps an old prediction image hides them (Issue #108,
+    // 2026-12-16: gaps in the line while the pen moves).
+    const int row = 150;
+    const int firstX = 30;
+    const int step = 10;
+    const int rounds = 10;
+    for (int i = 0; i < rounds; i++) {
+        const QPointF from(firstX + i * step, row);
+        const QPointF to(firstX + (i + 1) * step, row);
+        image->addJob(strokeId, new FreehandStrokeStrategy::Data(0,
+                                                                 fixedPaintInformation(from),
+                                                                 fixedPaintInformation(to)));
+        image->addJob(strokeId, new FreehandStrokeStrategy::Data(0,
+                                                                 QVector<QPointF>{to + QPointF(25.0, -50.0), to + QPointF(50.0, -100.0)},
+                                                                 QVector<qreal>{8.0, 16.0}));
+        image->addJob(strokeId, new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
+    }
+
+    const int lastX = firstX + rounds * step;
+    auto firstHiddenX = [&] () {
+        const QImage projection = fixture.layer()->projection()->convertToQImage(
+            nullptr, 0, 0, imageWidth, imageHeight);
+        for (int x = firstX; x <= lastX; x++) {
+            if (qAlpha(projection.pixel(x, row)) == 0) return x;
+        }
+        return -1;
+    };
+
+    // No later job follows, so a hidden part stays hidden until the timeout.
+    QTRY_COMPARE_WITH_TIMEOUT(firstHiddenX(), -1, 3000);
+    QVERIFY(fixture.layer()->hasPrediction());
+
+    image->endStroke(strokeId);
+    image->waitForDone();
+}
+
+void KisStrokePredictionRenderContractTest::limitedRenderShortensThePredictedLine()
+{
+    bool loaded = false;
+    KisPaintOpPresetSP preset = loadPreset(QStringLiteral("Basic_tip_default.kpp"), &loaded);
+    QVERIFY2(loaded, "Basic_tip_default.kpp did not load");
+
+    PredictionFixture fixture;
+    fixture.setPreset(preset);
+    KisResourcesSnapshotSP resources = fixture.resources();
+    KisPaintDeviceSP source = new KisPaintDevice(fixture.image()->colorSpace());
+    source->setDefaultBounds(fixture.layer()->paintDevice()->defaultBounds());
+
+    auto dabCount = [&] (qint64 deadlineNs) {
+        KisStrokePredictionRenderer renderer(resources, source, nullptr, false, QString());
+        KisStrokeRandomSource random(dabRandomSeed);
+        KisPaintInformation lastReal = fixedPaintInformation(QPointF(20.0, 100.0));
+        lastReal.setRandomSource(random.source());
+        lastReal.setPerStrokeRandomSource(random.perStrokeSource());
+        return renderer.render(lastReal, KisDistanceInformation(), random,
+                               QVector<QPointF>{QPointF(180.0, 100.0)},
+                               QVector<qreal>{16.0},
+                               QVector<qreal>(), nullptr, deadlineNs).dabCount;
+    };
+
+    // A passed deadline paints the first piece only; a deadline that is never
+    // reached paints the same line as a render without a limit.
+    const int full = dabCount(0);
+    const int shortened = dabCount(1);
+    QVERIFY(shortened > 0);
+    QVERIFY2(shortened <= full / 4, qPrintable(QStringLiteral("%1 of %2 dabs").arg(shortened).arg(full)));
+    QCOMPARE(dabCount(std::numeric_limits<qint64>::max()), full);
 }
 
 void KisStrokePredictionRenderContractTest::pacedStrokeWritesDabsOnlyWhenPulled()

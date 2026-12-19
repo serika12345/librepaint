@@ -16,6 +16,8 @@
 #include "canvas/KisAndroidInputBridge.h"
 #endif
 #include "kis_canvas2.h"
+
+#include <QMetaMethod>
 #include <klocalizedstring.h>
 
 #include <functional>
@@ -1310,6 +1312,16 @@ bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
             // projection uploads each frame carries.
             KisLatencyProbe::mark("canvas_projection_upload", vRect.width(), vRect.height(),
                                   infoObjects.size());
+        }
+
+        static const QMetaMethod rectsUploaded =
+            QMetaMethod::fromSignal(&KisCanvas2::sigProjectionRectsUploaded);
+        if (isSignalConnected(rectsUploaded)) {
+            QVector<QRect> imageRects;
+            for (const KisUpdateInfoSP &info : infoObjects) {
+                imageRects << info->dirtyImageRect();
+            }
+            Q_EMIT sigProjectionRectsUploaded(imageRects);
         }
 
         tryIssueCanvasUpdates(vRect);

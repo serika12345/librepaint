@@ -24,4 +24,6 @@ class JNIWrappers {
     public static native boolean latencyProbeEnabled();
     public static native boolean strokePredictionEnabled();
     public static native boolean androidUnbufferedInputEnabled();
+    public static native void quickShapeContact(int serial, int phase, int id, float x, float y,
+            float majorAxis, long timeMs);
 }

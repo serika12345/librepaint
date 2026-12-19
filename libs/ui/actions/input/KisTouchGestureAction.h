@@ -9,6 +9,9 @@
 
 #include "kis_abstract_input_action.h"
 
+#include <QPoint>
+#include <QTimer>
+
 class KisTouchGestureAction : public KisAbstractInputAction
 {
 public:
@@ -28,17 +31,27 @@ public:
         KisToolMove,
         KisToolTransform,
         ToggleEraserPreset,
+        ClearLayer,
+        CopyPasteMenu,
+        RepeatUndo,
+        RepeatRedo,
     };
 
     KisTouchGestureAction();
 
     void begin(int shortcut, QEvent *event) override;
     void end(QEvent *event) override;
+    void inputEvent(QEvent *event) override;
 
     int priority() const override;
 
 private:
+    void trigger(const QString &actionName);
+    void showCopyPasteMenu(const QPoint &globalPosition);
+
     int m_shortcut{-1};
+    QPoint m_globalPosition;
+    QTimer m_repeatTimer;
 };
 
 #endif // __KISTOUCHGESTUREACTION_H_

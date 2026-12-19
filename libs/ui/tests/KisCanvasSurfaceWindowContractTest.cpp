@@ -3,6 +3,7 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <QMenu>
 #include <QApplication>
 #include <QEnterEvent>
 #include <QEvent>
@@ -200,6 +201,7 @@ private Q_SLOTS:
     void forwardsPointerEventsWithTheWidgetLocalPosition();
     void keepsForwardedOSInputSpontaneous();
     void keepsForwardedSyntheticInputNonSpontaneous();
+    void aPressClosesAnOpenPopup();
     void doesNotForwardExposeAndResize();
     void queuesOneExtraFrameForARequestDuringPaint();
     void reportsAFrameThatTheTargetDidNotTake();
@@ -208,7 +210,7 @@ private Q_SLOTS:
     void drawsImmediatelyOnWaylandOnly();
     void keepsSwapIntervalZeroForImmediateDraw();
     void pacesTheAndroidChildSurfaceWithSwapIntervalZero();
-    void appliesCanvasSwapIntervalFromEnvironment();
+    void pacingFollowsPlatformSwapInterval();
     void drawsRequestDuringImmediatePaintAfterIt();
     void doesNotDeferABusyCanvasForImmediateDraw();
     void retriesAFailedFrameOnce();
@@ -279,6 +281,48 @@ void KisCanvasSurfaceWindowContractTest::forwardsPointerEventsWithTheWidgetLocal
                                 position, position, position,
                                 0.5, QPointF(1.0, 1.0), 1);
     checkForwarded(gesture, true);
+}
+
+void KisCanvasSurfaceWindowContractTest::aPressClosesAnOpenPopup()
+{
+    QWidget target;
+    EventRecorder recorder;
+    target.installEventFilter(&recorder);
+
+    KisCanvasSurfaceWindow window;
+    window.setInputTarget(&target);
+
+    QMenu menu;
+    menu.addAction(QStringLiteral("action"));
+    menu.popup(QPoint());
+    QCOMPARE(QApplication::activePopupWidget(), &menu);
+
+    recorder.reset();
+    for (QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseMove, QEvent::MouseButtonRelease}) {
+        QMouseEvent event = mouseEvent(type);
+        QCoreApplication::sendEvent(&window, &event);
+    }
+    QVERIFY(!menu.isVisible());
+    QVERIFY(recorder.types.isEmpty());
+
+    QMouseEvent press = mouseEvent(QEvent::MouseButtonPress);
+    QCoreApplication::sendEvent(&window, &press);
+    QCOMPARE(recorder.types.size(), 1);
+
+    // The mouse events that Qt makes from a touch do not end its sequence.
+    const QPointingDevice device(QStringLiteral("test finger"), 1,
+                                 QInputDevice::DeviceType::TouchScreen,
+                                 QPointingDevice::PointerType::Finger,
+                                 QInputDevice::Capability::Position, 1, 1);
+    menu.popup(QPoint());
+    recorder.reset();
+    QTouchEvent begin(QEvent::TouchBegin, &device);
+    QCoreApplication::sendEvent(&window, &begin);
+    QCoreApplication::sendEvent(&window, &press);
+    QTouchEvent end(QEvent::TouchEnd, &device);
+    QCoreApplication::sendEvent(&window, &end);
+    QVERIFY(!menu.isVisible());
+    QVERIFY(recorder.types.isEmpty());
 }
 
 void KisCanvasSurfaceWindowContractTest::keepsForwardedOSInputSpontaneous()
@@ -503,18 +547,12 @@ void KisCanvasSurfaceWindowContractTest::pacesTheAndroidChildSurfaceWithSwapInte
         QStringLiteral("windows")));
 }
 
-void KisCanvasSurfaceWindowContractTest::appliesCanvasSwapIntervalFromEnvironment()
+void KisCanvasSurfaceWindowContractTest::pacingFollowsPlatformSwapInterval()
 {
-    // The switch is for the Windows child window, whose default interval is
-    // 1. It applies to a window that does not draw immediately, so the xcb
-    // name stands in for Windows on the offscreen platform.
-    qputenv("LIBREPAINT_CANVAS_SWAP_INTERVAL", "0");
-    KisCanvasSurfaceWindow zeroWindow(QStringLiteral("xcb"));
-    QVERIFY(!zeroWindow.drawsImmediately());
-    QCOMPARE(zeroWindow.format().swapInterval(), 0);
-    qunsetenv("LIBREPAINT_CANVAS_SWAP_INTERVAL");
-
+    // A window that does not draw immediately keeps the default swap
+    // interval, while Wayland and Android keep zero.
     KisCanvasSurfaceWindow defaultWindow(QStringLiteral("xcb"));
+    QVERIFY(!defaultWindow.drawsImmediately());
     QCOMPARE(defaultWindow.format().swapInterval(),
              QSurfaceFormat::defaultFormat().swapInterval());
 }

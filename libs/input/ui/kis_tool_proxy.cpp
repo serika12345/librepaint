@@ -252,6 +252,12 @@ void KisToolProxy::setHoverOutlineVisible(bool visible)
     }
 }
 
+bool KisToolProxy::touchDuringStroke(const KisTouchContact &contact)
+{
+    KisTool *activeTool = dynamic_cast<KisTool*>(priv()->activeTool);
+    return activeTool && activeTool->touchDuringStroke(contact);
+}
+
 void KisToolProxy::setActiveTool(KoToolBase *tool)
 {
     if (!tool) return;

@@ -163,32 +163,6 @@ struct KisAospModelStrokePredictor::Private
         , documentToWidget(widgetToDocument.inverted())
         , pixelScale(devicePixelRatio > 0.0 ? devicePixelRatio : 1.0)
     {
-        const QString scaleText = qEnvironmentVariable("LIBREPAINT_AOSP_PIXEL_SCALE").trimmed();
-        if (!scaleText.isEmpty()) {
-            bool ok = false;
-            const qreal value = scaleText.toDouble(&ok);
-            if (ok && value > 0.0) {
-                pixelScale = value;
-            }
-        }
-
-        const QString resampleText = qEnvironmentVariable("LIBREPAINT_AOSP_RESAMPLE_HZ").trimmed();
-        if (!resampleText.isEmpty()) {
-            bool ok = false;
-            const int value = resampleText.toInt(&ok);
-            if (ok && value >= 0) {
-                resampleHz = value;
-            }
-        }
-        if (resampleHz > 0) {
-            resampleIntervalMs = resampleHz == kDefaultResampleHz
-                ? kPredictionIntervalMs
-                : 1000.0 / qreal(resampleHz);
-        }
-
-        const QString pruningText = qEnvironmentVariable("LIBREPAINT_AOSP_JERK_PRUNING").trimmed();
-        jerkPruningEnabled = pruningText != QStringLiteral("0");
-
         model = KisAospModelStrokePredictor::sharedModel();
     }
 
@@ -258,16 +232,10 @@ struct KisAospModelStrokePredictor::Private
     {
         ModelState next = before;
 
-        if (resampleHz == 0) {
-            recordModelSample(next, timeMs, position, pressure);
-            next.lastReal = {true, timeMs, position, pressure};
-            return next;
-        }
-
         if (!before.lastReal.valid) {
             recordModelSample(next, timeMs, position, pressure);
             next.lastReal = {true, timeMs, position, pressure};
-            next.nextGridTimeMs = timeMs + resampleIntervalMs;
+            next.nextGridTimeMs = timeMs + kPredictionIntervalMs;
             return next;
         }
 
@@ -283,7 +251,7 @@ struct KisAospModelStrokePredictor::Private
                     previous.pressure + (pressure - previous.pressure) * fraction;
                 recordModelSample(next, nextGridTime, point, samplePressure);
                 ++next.resampledCount;
-                nextGridTime += resampleIntervalMs;
+                nextGridTime += kPredictionIntervalMs;
             }
         }
 
@@ -336,7 +304,7 @@ struct KisAospModelStrokePredictor::Private
             << " infer_us_p95=" << QString::number(inferenceP95, 'f', 1)
             << " infer_us_max=" << QString::number(inferenceMax, 'f', 1)
             << " pixel_scale=" << QString::number(pixelScale, 'g', 6)
-            << " resample_hz=" << resampleHz;
+            << " resample_hz=" << kDefaultResampleHz;
     }
 
     std::shared_ptr<KisTfliteMiniModel> model;
@@ -344,9 +312,6 @@ struct KisAospModelStrokePredictor::Private
     QTransform widgetToDocument;
     QTransform documentToWidget;
     qreal pixelScale = 1.0;
-    int resampleHz = kDefaultResampleHz;
-    qreal resampleIntervalMs = kPredictionIntervalMs;
-    bool jerkPruningEnabled = true;
 
     ModelState state;
     ModelState snapshot;
@@ -559,7 +524,7 @@ KisStrokePredictionResult KisAospModelStrokePredictor::predict(qreal horizonMs) 
             d.noiseCutCount += outputLength - i;
             break;
         }
-        if (d.jerkPruningEnabled && qreal(i) >= maxNum) {
+        if (qreal(i) >= maxNum) {
             d.prunedCount += outputLength - i;
             break;
         }

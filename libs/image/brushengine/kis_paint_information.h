@@ -7,6 +7,7 @@
 #ifndef _KIS_PAINT_INFORMATION_
 #define _KIS_PAINT_INFORMATION_
 
+#include <QTransform>
 #include <kis_debug.h>
 #include <QTime>
 
@@ -199,6 +200,11 @@ public:
     qreal currentTime() const;
     void setCurrentTime(qreal time) const;
 
+    /// Kernel event time in nanoseconds of the input sample this
+    /// information came from, or 0 when the sample has no input event time.
+    qint64 inputEventTimeNanos() const;
+    void setInputEventTimeNanos(qint64 eventTimeNanos);
+
     /// Number of dabs painted since the beginning of the stroke
     int currentDabSeqNo() const;
 
@@ -218,6 +224,12 @@ public:
     // the stroke should initialize per stroke random source of all the used
     // paint info objects, otherwise it shows a warning
     void setPerStrokeRandomSource(KisPerStrokeRandomSourceSP value);
+
+    /// Places the dab of a movable outline. The position and the angles of
+    /// this object belong to the outline before its placement. The dab and the
+    /// patterns of the brush follow the placement.
+    void setDabPlacement(const QTransform &placement);
+    const QTransform &dabPlacement() const;
 
     // set level of detail which info object has been generated for
     void setLevelOfDetail(int levelOfDetail);

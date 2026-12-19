@@ -67,15 +67,6 @@ KRITAUI_EXPORT QStringList renderersToTry(const QStringList &candidateNames,
                                          bool honorFailureMarks = true,
                                          const QString &configFilePath = QString());
 
-/// The environment variable of the contract test. It forces the check to
-/// fail, so the test can observe the mark and the skipped renderer without a
-/// broken graphics driver.
-///
-/// Removal condition: this seam exists only until the first frame check has
-/// been confirmed on Intel, AMD and NVIDIA Windows machines. Remove the
-/// variable, its read and the contract test case then.
-KRITAUI_EXPORT bool isForcedFailureForTesting();
-
 /// Write a failure mark by hand. The check uses it; the contract test uses it
 /// to build a mark for renderers that are not under test.
 KRITAUI_EXPORT void recordFailedRenderer(const QString &rendererName,

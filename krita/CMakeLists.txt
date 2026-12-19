@@ -15,6 +15,7 @@ if (IOS)
         KisIOSLifecycleHandler.mm
         KisIOSMemoryWarningHandler.mm
         KisIOSPencilInteraction.mm
+        KisIOSEditingGestures.mm
         KisIOSPredictedTouches.mm
     )
 endif()
@@ -190,8 +191,9 @@ if(IOS AND QT_MAJOR_VERSION STREQUAL "6")
         Qt6::QSvgPlugin_init
     )
 endif()
-if(WIN32)
-    # main.cc installs the canvas native filter from this library.
+if(WIN32 OR ANDROID OR IOS)
+    # main.cc installs the canvas native filter of Windows and chooses the
+    # input profile of a new tablet installation from this library.
     target_link_libraries(krita PRIVATE kritainputui)
 endif()
 if(IOS AND KRITA_IOS_BUILD_PLUGINS)

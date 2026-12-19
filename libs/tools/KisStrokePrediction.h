@@ -18,7 +18,6 @@
  * that use them.
  */
 struct KisStrokePredictionSettings {
-    qreal horizonMs = 16.7;
     qreal anchorMs = 24.0;           // 0 to 100
     qreal velocityWindowMs = 12.0;   // 4 to 50
     qreal gapResetMs = 20.0;         // 5 to 100

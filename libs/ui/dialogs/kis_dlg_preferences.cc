@@ -316,6 +316,9 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
 
     m_chkSeparateEraserCursor->setChecked(cfg.separateEraserCursor());
     m_chkStrokePrediction->setChecked(cfg.useStrokePrediction());
+    m_chkQuickShape->setChecked(cfg.useQuickShape());
+    m_chkQuickShapeBrushPreview->setChecked(cfg.quickShapeBrushPreview());
+    m_chkQuickShapeBrushRedraw->setChecked(cfg.quickShapeBrushRedraw());
 
     m_cmbEraserCursorShape->addItems(cursorItems);
     m_cmbEraserCursorShape->addItem(i18n("Eraser"));
@@ -759,6 +762,9 @@ void GeneralTab::setDefault()
     m_cmbOutlineShape->setCurrentIndex(cfg.newOutlineStyle(true));
     m_chkSeparateEraserCursor->setChecked(cfg.readEntry<bool>("separateEraserCursor", false));
     m_chkStrokePrediction->setChecked(cfg.useStrokePrediction(true));
+    m_chkQuickShape->setChecked(cfg.useQuickShape(true));
+    m_chkQuickShapeBrushPreview->setChecked(cfg.quickShapeBrushPreview(true));
+    m_chkQuickShapeBrushRedraw->setChecked(cfg.quickShapeBrushRedraw(true));
     m_cmbEraserCursorShape->setCurrentIndex(cfg.eraserCursorStyle(true));
     m_cmbEraserOutlineShape->setCurrentIndex(cfg.eraserOutlineStyle(true));
     setColorSamplerPreviewStyleIndexByValue(m_cmbColorSamplerPreviewStyle, cfg.colorSamplerPreviewStyle(true));
@@ -2508,7 +2514,7 @@ void DisplaySettingsTab::slotPreferredSurfaceFormatChanged(int index)
 }
 
 //---------------------------------------------------------------------------------------------------
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
 namespace {
 const QString iosTouchUICanvasOnlyStartupModeKey = QStringLiteral("iostouchui/canvasOnlyStartupMode");
 const QString iosTouchUIRememberLastMode = QStringLiteral("remember-last");
@@ -2528,9 +2534,9 @@ FullscreenSettingsTab::FullscreenSettingsTab(QWidget* parent) : WdgFullscreenSet
     chkTitlebar->setChecked(cfg.hideTitlebarFullscreen());
     chkToolbar->setChecked(cfg.hideToolbarFullscreen());
 
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
     cmbIOSTouchUIOnCanvasOnly->addItem(i18n("Restore previous state"), iosTouchUIRememberLastMode);
-    cmbIOSTouchUIOnCanvasOnly->addItem(i18n("Always show iPad drawing controls"), iosTouchUIShowControlsMode);
+    cmbIOSTouchUIOnCanvasOnly->addItem(i18n("Always show drawing controls"), iosTouchUIShowControlsMode);
     cmbIOSTouchUIOnCanvasOnly->addItem(i18n("Always show clean canvas"), iosTouchUIHideControlsMode);
 
     const QString startupMode = cfg.readEntry(iosTouchUICanvasOnlyStartupModeKey,
@@ -2555,7 +2561,7 @@ void FullscreenSettingsTab::setDefault()
     chkTitlebar->setChecked(cfg.hideTitlebarFullscreen(true));
     chkToolbar->setChecked(cfg.hideToolbarFullscreen(true));
 
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
     cmbIOSTouchUIOnCanvasOnly->setCurrentIndex(
         cmbIOSTouchUIOnCanvasOnly->findData(iosTouchUIShowControlsMode));
 #endif
@@ -3071,6 +3077,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setNewOutlineStyle(m_general->outlineStyle());
         cfg.setSeparateEraserCursor(m_general->m_chkSeparateEraserCursor->isChecked());
         cfg.setUseStrokePrediction(m_general->m_chkStrokePrediction->isChecked());
+        cfg.setUseQuickShape(m_general->m_chkQuickShape->isChecked());
+        cfg.setQuickShapeBrushPreview(m_general->m_chkQuickShapeBrushPreview->isChecked());
+        cfg.setQuickShapeBrushRedraw(m_general->m_chkQuickShapeBrushRedraw->isChecked());
         cfg.setEraserCursorStyle(m_general->eraserCursorStyle());
         cfg.setEraserOutlineStyle(m_general->eraserOutlineStyle());
         cfg.setColorSamplerPreviewStyle(m_general->colorSamplerPreviewStyle());
@@ -3279,7 +3288,7 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setHideStatusbarFullscreen(m_fullscreenSettings->chkStatusbar->checkState());
         cfg.setHideTitlebarFullscreen(m_fullscreenSettings->chkTitlebar->checkState());
         cfg.setHideToolbarFullscreen(m_fullscreenSettings->chkToolbar->checkState());
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
         cfg.writeEntry(iosTouchUICanvasOnlyStartupModeKey,
                        m_fullscreenSettings->cmbIOSTouchUIOnCanvasOnly->currentData().toString());
 #endif

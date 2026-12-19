@@ -46,6 +46,9 @@
 #include <KoConfig.h>
 #include <KoResourcePaths.h>
 #include <application/kis_config.h>
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+#include <input/ui/kis_input_profile_manager.h>
+#endif
 #include <kis_debug.h>
 #include <KisQpaPlatformChoice.h>
 #include <kis_image_config.h>
@@ -83,6 +86,7 @@
 #include "KisIOSLifecycleHandler.h"
 #include "KisIOSMemoryWarningHandler.h"
 #include "KisIOSPencilInteraction.h"
+#include "KisIOSEditingGestures.h"
 #include "KisIOSPredictedTouches.h"
 #endif
 
@@ -362,11 +366,19 @@ void handleKisIOSPencilTap(KisIOSPencilTapAction tapAction)
         toolManager->switchInputDeviceRequested(KoInputDevice::stylus());
     }
 
-    const QString actionName = tapAction == KisIOSPencilTapAction::SwitchEraser
-        ? QStringLiteral("eraser_preset_action")
-        : QStringLiteral("previous_preset");
-
     KisMainWindow *mainWindow = KisPart::instance()->currentMainwindow();
+
+    // The tap erases with the brush in use. When the eraser brush is in use,
+    // the tap returns to the paint brush instead.
+    QString actionName = QStringLiteral("previous_preset");
+    if (tapAction == KisIOSPencilTapAction::SwitchEraser) {
+        const QAction *eraserPreset = mainWindow
+            ? mainWindow->actionCollection()->action(QStringLiteral("eraser_preset_action")) : nullptr;
+        actionName = eraserPreset && eraserPreset->isChecked()
+            ? QStringLiteral("eraser_preset_action")
+            : QStringLiteral("erase_action");
+    }
+
     QAction *action = mainWindow ? mainWindow->actionCollection()->action(actionName) : nullptr;
     if (!action || !action->isEnabled()) {
         qWarning() << "Apple Pencil double tap action is unavailable:" << actionName;
@@ -612,6 +624,10 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
 
     const QDir configPath(KisBuildChannel::configLocation());
     QSettings kritarc(configPath.absoluteFilePath("kritadisplayrc"), QSettings::IniFormat);
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    // Checked before anything writes the configuration of this run.
+    const bool isNewInstallation = !QFile::exists(configPath.absoluteFilePath("kritarc"));
+#endif
 
     // KFI18N is broken on Android. See kswitchlanguagedialog_p.cpp for details.
     // If/when removing this, also remove the matching logic from there!
@@ -680,7 +696,8 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
         logUsage = kritarc.value("LogUsage", true).toBool();
 
 #ifdef Q_OS_WIN
-        const QString preferredRendererString = kritarc.value("OpenGLRenderer", "angle").toString();
+        const QString preferredRendererString =
+            kritarc.value("OpenGLRenderer", KisOpenGL::defaultRendererConfig()).toString();
 #else
         const QString preferredRendererString = kritarc.value("OpenGLRenderer", "auto").toString();
 #endif
@@ -1179,6 +1196,12 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
             .arg(KisSupportedArchitectures::supportedInstructionSets()));
     KisUsageLogger::writeSysInfo("");
 
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    if (isNewInstallation) {
+        KisConfig(false).setCurrentInputProfile(KisInputProfileManager::defaultProfileName());
+    }
+#endif
+
     KisConfig(true).logImportantSettings();
 
     KisApplication::setFont(KisUiFont::normalFont());
@@ -1194,6 +1217,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     void *nativeView = window ? reinterpret_cast<void *>(window->winId()) : nullptr;
     installKisIOSPencilInteraction(nativeView, handleKisIOSPencilTap);
     installKisIOSPredictedTouches(nativeView);
+    disableKisIOSEditingGestures(nativeView);
     installKisIOSCaptureHeartbeat(nativeView);
 #endif
 

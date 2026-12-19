@@ -25,6 +25,7 @@
 #include <kactioncollection.h>
 #include <application/ui/orchestration/kis_action.h>
 #include <kis_canvas2.h>
+#include <canvas/KisCanvasOverlay.h>
 #include <canvas/kis_canvas_resource_provider.h>
 #include <application/kis_config.h>
 #include <kis_icon_utils.h>
@@ -38,6 +39,7 @@
 #include <QEvent>
 #include <QFrame>
 #include <QGuiApplication>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -51,6 +53,8 @@
 #include <QSizePolicy>
 #include <QSlider>
 #include <QStringList>
+#include <QStyle>
+#include <QStyleOption>
 #include <QTimer>
 #include <QToolButton>
 #include <QVariant>
@@ -312,6 +316,10 @@ public:
             mainWindow->removeEventFilter(this);
         }
 
+        // The overlays drop their event filters before their content goes away.
+        qDeleteAll(overlays);
+        overlays.clear();
+
         delete restoreControlsButton.data();
         delete colorPanel.data();
         delete brushPanel.data();
@@ -333,10 +341,66 @@ public:
             scheduleLayout();
         }
 
+        if (event->type() == QEvent::Paint && watched->isWidgetType()) {
+            auto *widget = static_cast<QWidget *>(watched);
+            // Qt leaves out the styled background of a translucent window, so
+            // a control that is an own window paints it here.
+            if (overlays.contains(widget)
+                && widget->testAttribute(Qt::WA_StyledBackground)
+                && widget->testAttribute(Qt::WA_NoSystemBackground)) {
+                QStyleOption option;
+                option.initFrom(widget);
+                QPainter painter(widget);
+                widget->style()->drawPrimitive(QStyle::PE_Widget, &option, &painter, widget);
+            }
+        }
+
         return QObject::eventFilter(watched, event);
     }
 
 private:
+    /**
+     * The iPadOS canvas is composed with the widgets of the main window. Other
+     * platforms may draw the canvas on a native surface that covers these
+     * widgets, so every control goes through a canvas overlay there.
+     */
+    void addOverlay(QWidget *widget)
+    {
+#ifdef Q_OS_IOS
+        Q_UNUSED(widget)
+#else
+        auto *overlay = new KisCanvasOverlay(widget, this);
+        overlay->setContentOwner(mainWindow);
+        overlays.insert(widget, overlay);
+        widget->installEventFilter(this);
+        if (canvas) {
+            overlay->attach(canvas);
+        }
+#endif
+    }
+
+    void setOverlayGeometry(QWidget *widget, const QRect &mainWindowRect)
+    {
+        if (KisCanvasOverlay *overlay = overlays.value(widget)) {
+            widget->resize(mainWindowRect.size());
+            overlay->move(canvas->mapFrom(mainWindow, mainWindowRect.topLeft()));
+        } else {
+            widget->setGeometry(mainWindowRect);
+        }
+    }
+
+    void setOverlayVisible(QWidget *widget, bool visible)
+    {
+        if (!widget) {
+            return;
+        }
+        if (KisCanvasOverlay *overlay = overlays.value(widget)) {
+            overlay->setVisible(visible);
+        } else {
+            widget->setVisible(visible);
+        }
+    }
+
     void initialize()
     {
         if (initialized || !mainWindow) {
@@ -448,7 +512,7 @@ private:
 
         hideControlsButton = createCustomButton(topBar,
                                                 QStringLiteral("novisible"),
-                                                i18n("Hide iPad Drawing Controls"));
+                                                i18n("Hide Drawing Controls"));
         connect(hideControlsButton, &QToolButton::clicked, this, [this] {
             if (touchUiAction) {
                 touchUiAction->setChecked(false);
@@ -512,6 +576,14 @@ private:
                 syncToolButtons(viewManager->canvasResourceProvider()->currentPreset());
             });
         }
+        // The same brush can erase as well, for example after a double tap of
+        // the Apple Pencil.
+        eraseModeAction = findAction(QStringLiteral("erase_action"));
+        if (eraseModeAction) {
+            connect(eraseModeAction, &QAction::toggled, this, [this] {
+                syncToolButtons(viewManager->canvasResourceProvider()->currentPreset());
+            });
+        }
         layout->addWidget(eraserButton);
 
         layerButton = createCustomButton(topBar,
@@ -532,13 +604,14 @@ private:
         layout->addWidget(colorButton);
 
         topBar->hide();
+        addOverlay(topBar);
     }
 
     void createRestoreButton()
     {
         restoreControlsButton = createCustomButton(mainWindow,
                                                    QStringLiteral("visible"),
-                                                   i18n("Show iPad Drawing Controls"));
+                                                   i18n("Show Drawing Controls"));
         restoreControlsButton->setObjectName(QStringLiteral("KisIOSTouchRestoreButton"));
         restoreControlsButton->setFocusPolicy(Qt::NoFocus);
         restoreControlsButton->setStyleSheet(PanelStyle);
@@ -548,6 +621,7 @@ private:
             }
         });
         restoreControlsButton->hide();
+        addOverlay(restoreControlsButton);
     }
 
     void createSideBar()
@@ -612,6 +686,7 @@ private:
         });
 
         sideBar->hide();
+        addOverlay(sideBar);
     }
 
     void connectResourceState()
@@ -702,6 +777,7 @@ private:
             brushChooser->setCurrentResource(preset);
         }
         brushPanel->hide();
+        addOverlay(brushPanel);
     }
 
     void ensureColorPanel()
@@ -732,6 +808,7 @@ private:
                 provider,
                 &KisCanvasResourceProvider::slotSetFGColor);
         connect(colorPanel, &QDialog::finished, this, [this] {
+            setOverlayVisible(colorPanel, false);
             if (colorButton) {
                 colorButton->setChecked(false);
             }
@@ -740,6 +817,7 @@ private:
             }
         });
         colorPanel->hide();
+        addOverlay(colorPanel);
     }
 
     const KoColorDisplayRendererInterface *colorPanelDisplayRenderer() const
@@ -774,9 +852,10 @@ private:
 
         auto *layout = new QVBoxLayout(layerPanel);
         layout->setContentsMargins(8, 8, 8, 8);
-        layerHud = new KisDockerHud(i18n("iPad Touch UI"), QStringLiteral("iostouchui-layer"));
+        layerHud = new KisDockerHud(i18n("Touch UI"), QStringLiteral("iostouchui-layer"));
         layout->addWidget(layerHud);
         layerPanel->hide();
+        addOverlay(layerPanel);
     }
 
     void toggleBrushPanel()
@@ -792,7 +871,8 @@ private:
         }
 
         hidePanels();
-        brushPanel->show();
+        refreshCanvasAndLayout();
+        setOverlayVisible(brushPanel, true);
         popupAdapter->registerWith(viewManager->inputManager());
         scheduleLayout();
     }
@@ -810,7 +890,8 @@ private:
         }
 
         hidePanels();
-        layerPanel->show();
+        refreshCanvasAndLayout();
+        setOverlayVisible(layerPanel, true);
         layerButton->setChecked(true);
         popupAdapter->registerWith(viewManager->inputManager());
         scheduleLayout();
@@ -835,7 +916,7 @@ private:
         colorPanel->setPreviousColor(color);
         updateColorPanelDisplayRenderer();
         refreshCanvasAndLayout();
-        colorPanel->show();
+        setOverlayVisible(colorPanel, true);
         colorPanel->raise();
         colorButton->setChecked(true);
         popupAdapter->registerWith(viewManager->inputManager());
@@ -843,15 +924,9 @@ private:
 
     void hidePanels(bool finishPopup = true)
     {
-        if (brushPanel) {
-            brushPanel->hide();
-        }
-        if (layerPanel) {
-            layerPanel->hide();
-        }
-        if (colorPanel) {
-            colorPanel->hide();
-        }
+        setOverlayVisible(brushPanel, false);
+        setOverlayVisible(layerPanel, false);
+        setOverlayVisible(colorPanel, false);
         if (layerButton) {
             layerButton->setChecked(false);
         }
@@ -867,15 +942,9 @@ private:
     {
         hidePanels();
         clearAvailableViewport();
-        if (sideBar) {
-            sideBar->hide();
-        }
-        if (topBar) {
-            topBar->hide();
-        }
-        if (restoreControlsButton) {
-            restoreControlsButton->hide();
-        }
+        setOverlayVisible(sideBar, false);
+        setOverlayVisible(topBar, false);
+        setOverlayVisible(restoreControlsButton, false);
     }
 
     void applyCanvasOnlyStartupMode()
@@ -955,7 +1024,8 @@ private:
             viewManager->showFloatingMessage(i18n("No Color Smudge preset is available"), QIcon(), 2500);
             ensureBrushPanel();
             if (brushPanel) {
-                brushPanel->show();
+                refreshCanvasAndLayout();
+                setOverlayVisible(brushPanel, true);
                 scheduleLayout();
             }
             return;
@@ -969,6 +1039,9 @@ private:
     {
         if (eraserAction && eraserAction->isChecked() && eraserAction->isEnabled()) {
             triggerAction(QStringLiteral("brush_select_preset_action"));
+        }
+        if (eraseModeAction && eraseModeAction->isChecked()) {
+            eraseModeAction->trigger();
         }
     }
 
@@ -999,13 +1072,18 @@ private:
             return;
         }
 
-        const bool erasing = eraserAction && eraserAction->isChecked();
+        const bool erasing = (eraserAction && eraserAction->isChecked())
+            || (eraseModeAction && eraseModeAction->isChecked());
         const bool smudging = !erasing && preset
             && preset->paintOp().id() == QStringLiteral("colorsmudge");
         QSignalBlocker brushBlocker(brushButton);
         QSignalBlocker smudgeBlocker(smudgeButton);
         brushButton->setChecked(!erasing && !smudging);
         smudgeButton->setChecked(smudging);
+        if (eraserButton) {
+            QSignalBlocker eraserBlocker(eraserButton);
+            eraserButton->setChecked(erasing);
+        }
     }
 
     qreal maximumBrushSize() const
@@ -1104,6 +1182,9 @@ private:
             canvas = newCanvas;
             if (canvas) {
                 canvas->installEventFilter(this);
+                for (KisCanvasOverlay *overlay : std::as_const(overlays)) {
+                    overlay->attach(canvas);
+                }
             }
 
             QObject::disconnect(canvasEngineConnection);
@@ -1164,31 +1245,23 @@ private:
         if (!controlsVisible) {
             hidePanels();
             clearAvailableViewport();
-            if (sideBar) {
-                sideBar->hide();
-            }
-            if (topBar) {
-                topBar->hide();
-            }
+            setOverlayVisible(sideBar, false);
+            setOverlayVisible(topBar, false);
             if (restoreControlsButton) {
-                restoreControlsButton->setGeometry(inner.x(),
-                                                   inner.y(),
-                                                   ToolButtonExtent,
-                                                   ToolButtonExtent);
-                restoreControlsButton->show();
+                setOverlayGeometry(restoreControlsButton,
+                                   QRect(inner.x(), inner.y(), ToolButtonExtent, ToolButtonExtent));
+                setOverlayVisible(restoreControlsButton, true);
                 restoreControlsButton->raise();
             }
             return;
         }
 
-        if (restoreControlsButton) {
-            restoreControlsButton->hide();
-        }
+        setOverlayVisible(restoreControlsButton, false);
         const QRect topBarGeometry(contentRect.x(),
                                    contentRect.y(),
                                    contentRect.width(),
                                    TopBarHeight);
-        topBar->setGeometry(topBarGeometry);
+        setOverlayGeometry(topBar, topBarGeometry);
 
         QRect availableViewport = contentRect;
         availableViewport.setTop(topBarGeometry.bottom() + 1);
@@ -1207,8 +1280,8 @@ private:
 
         const int sideTop = topBarGeometry.bottom() + 1 + OverlayMargin;
         const int sideHeight = inner.bottom() - sideTop + 1;
-        sideBar->setGeometry(inner.x(), sideTop, SideBarWidth, qMax(0, sideHeight));
-        sideBar->setVisible(sideHeight >= 260);
+        setOverlayGeometry(sideBar, QRect(inner.x(), sideTop, SideBarWidth, qMax(0, sideHeight)));
+        setOverlayVisible(sideBar, sideHeight >= 260);
 
         if (sideHeight < 240) {
             hidePanels();
@@ -1217,30 +1290,24 @@ private:
         if (brushPanel) {
             const int panelWidth = qMin(inner.width(), qMin(480, qMax(340, inner.width() * 2 / 5)));
             const int panelHeight = qMin(650, qMax(0, sideHeight));
-            brushPanel->setGeometry(inner.right() - panelWidth + 1,
-                                    sideTop,
-                                    panelWidth,
-                                    panelHeight);
+            setOverlayGeometry(brushPanel,
+                               QRect(inner.right() - panelWidth + 1, sideTop, panelWidth, panelHeight));
         }
         if (layerPanel) {
             const int panelWidth = qMin(inner.width(), qMin(480, qMax(300, inner.width() / 2)));
             const int panelHeight = qMin(650, qMax(0, sideHeight));
-            layerPanel->setGeometry(inner.right() - panelWidth + 1,
-                                    sideTop,
-                                    panelWidth,
-                                    panelHeight);
+            setOverlayGeometry(layerPanel,
+                               QRect(inner.right() - panelWidth + 1, sideTop, panelWidth, panelHeight));
         }
         if (colorPanel) {
             const QSize preferredSize = colorPanel->sizeHint().expandedTo(QSize(360, 420));
             const int panelWidth = qMin(inner.width(), qMin(520, preferredSize.width()));
             const int panelHeight = qMin(qMax(0, sideHeight), qMin(650, preferredSize.height()));
-            colorPanel->setGeometry(inner.right() - panelWidth + 1,
-                                    sideTop,
-                                    panelWidth,
-                                    panelHeight);
+            setOverlayGeometry(colorPanel,
+                               QRect(inner.right() - panelWidth + 1, sideTop, panelWidth, panelHeight));
         }
 
-        topBar->show();
+        setOverlayVisible(topBar, true);
         topBar->raise();
         if (sideBar->isVisible()) {
             sideBar->raise();
@@ -1288,7 +1355,11 @@ private:
     QPointer<QAction> canvasOnlyAction;
     QPointer<QAction> touchUiAction;
     QPointer<QAction> eraserAction;
+    QPointer<QAction> eraseModeAction;
     QPointer<KisIOSTouchPopupAdapter> popupAdapter;
+
+    /// Empty on iPadOS, see addOverlay().
+    QHash<QWidget *, KisCanvasOverlay *> overlays;
 
     QPointer<QFrame> topBar;
     QPointer<QFrame> sideBar;

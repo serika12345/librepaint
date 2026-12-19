@@ -62,6 +62,19 @@ inline bool confirmLeaveAfterProximity(bool pointerInsideCanvas,
     return !cursorFollowsStylusHover || !pointerInsideCanvas;
 }
 
+/**
+ * Qt synthesizes a mouse event for every tablet event that stays unaccepted.
+ * The Linux desktop leaves the moves unaccepted on purpose, see the reference
+ * to Qt change 255384 in KisInputManager. Android also defines Q_OS_LINUX, but
+ * the synthesized moves of a stroke only travel through the parent widgets of
+ * the canvas there, because the input manager blocks mouse events while the
+ * pen draws. A hover keeps its mouse moves: QCursor::pos() follows them.
+ */
+inline bool leavesTabletMoveUnaccepted(bool isLinux, bool isAndroid, bool tabletPressed)
+{
+    return isLinux && !(isAndroid && tabletPressed);
+}
+
 } // namespace KisInputManagerDetail
 
 #endif // KIS_CANVAS_ENTER_LEAVE_GUARD_H

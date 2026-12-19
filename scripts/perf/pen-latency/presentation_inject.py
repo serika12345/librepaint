@@ -58,7 +58,8 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ui-check"))
 import virtual_tablet as vt  # noqa: E402
 
-PRESSURE = 0.5
+# INJECT_PRESSURE sets the pressure of the pressed stroke (0..1).
+PRESSURE = float(os.environ.get("INJECT_PRESSURE", "0.5"))
 DEFAULT_KRITARC = "newCursorStyle=0\nnewOutlineStyle=2\nfpsLimit=100\n"
 INK_MATCH_MS = 2.5
 
@@ -373,6 +374,10 @@ def analyze_probe(rows, probe_rows):
 
 def librepaint_environment(env, directory, work):
     """A fresh home with the kritarc of run-linux.sh, the canvas, and the probe log."""
+    # Qt ignores relative XDG_CONFIG_HOME and XDG_DATA_HOME values and then
+    # reads kritarc from HOME/.config, so every path is made absolute.
+    directory = os.path.abspath(directory)
+    work = os.path.abspath(work)
     home = os.path.join(work, "home")
     subprocess.run(["rm", "-rf", home], check=True)
     os.makedirs(os.path.join(home, "config"))

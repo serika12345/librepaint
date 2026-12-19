@@ -15,6 +15,9 @@
 
 #include "wintab/KisWintabPacketPeeker.h"
 
+#include <algorithm>
+#include <limits>
+#include <KisFingerHoldDetector.h>
 #include <QMap>
 #include <QApplication>
 #include <QScopedPointer>
@@ -205,6 +208,7 @@ KisInputManager::Private::Private(KisInputManager *qq)
     , priorityEventFilterSeqNo(0)
     , popupWidget(nullptr)
     , touchHoldTimer(new QTimer(qq))
+    , multiTouchHoldTimer(new QTimer(qq))
     , canvasSwitcher(this, qq)
     , eventSuppressor(KisInputConfig(true).useRightMiddleTabletButtonWorkaround(),
                       supportsSyntheticMouseSuppression())
@@ -244,6 +248,11 @@ KisInputManager::Private::Private(KisInputManager *qq)
     touchHoldTimer->setSingleShot(true);
     touchHoldTimer->setInterval(TOUCH_HOLD_DELAY_MS);
     connect(touchHoldTimer, &QTimer::timeout, qq, &KisInputManager::slotTouchHoldTriggered);
+
+    multiTouchHoldTimer->setTimerType(Qt::CoarseTimer);
+    multiTouchHoldTimer->setSingleShot(true);
+    multiTouchHoldTimer->setInterval(TOUCH_HOLD_DELAY_MS);
+    connect(multiTouchHoldTimer, &QTimer::timeout, qq, &KisInputManager::slotMultiTouchHoldTriggered);
 }
 
 static const int InputWidgetsThreshold = 2000;
@@ -648,6 +657,22 @@ void KisInputManager::Private::addTouchShortcut(KisAbstractInputAction* action, 
         type = KisTouchGestureType::Hold;
         touchPoints = 1;
         break;
+    case KisShortcutConfiguration::ThreeFingerScrub:
+        type = KisTouchGestureType::Scrub;
+        touchPoints = 3;
+        break;
+    case KisShortcutConfiguration::ThreeFingerSwipeDown:
+        type = KisTouchGestureType::SwipeDown;
+        touchPoints = 3;
+        break;
+    case KisShortcutConfiguration::TwoFingerHold:
+        type = KisTouchGestureType::Hold;
+        touchPoints = 2;
+        break;
+    case KisShortcutConfiguration::ThreeFingerHold:
+        type = KisTouchGestureType::Hold;
+        touchPoints = 3;
+        break;
     case KisShortcutConfiguration::TwoFingerTap:
         type = KisTouchGestureType::Tap;
         touchPoints = 2;
@@ -920,6 +945,44 @@ void KisInputManager::Private::cancelTouchHoldTimer()
     touchHoldTimer->stop();
 }
 
+void KisInputManager::Private::updateMultiTouchHold(QTouchEvent *touchEvent)
+{
+    const auto &points = touchEvent->touchPoints();
+    const int count = points.size();
+
+    const bool still = std::all_of(points.begin(), points.end(), [](const QTouchEvent::TouchPoint &point) {
+        const QPointF delta = point.pos() - point.startPos();
+        return point.state() != Qt::TouchPointReleased
+            && QPointF::dotProduct(delta, delta) <= KisShortcutMatcher::TOUCH_SLOP_SQUARED;
+    });
+
+    // A gesture that moved or lost a finger cannot become a hold any more.
+    if (!still || count < multiTouchHoldCount) {
+        multiTouchHoldCount = std::numeric_limits<int>::max();
+        multiTouchHoldTimer->stop();
+        return;
+    }
+
+    if (count > multiTouchHoldCount) {
+        multiTouchHoldCount = count;
+        multiTouchHoldTimer->stop();
+        if (count > 1 && matcher.hasTouchHoldShortcut(count)) {
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+            KoPointerEvent::copyQtPointerEvent(touchEvent, multiTouchHoldEvent);
+#else
+            multiTouchHoldEvent.reset(touchEvent->clone());
+#endif
+            multiTouchHoldTimer->start();
+        }
+    }
+}
+
+void KisInputManager::Private::cancelMultiTouchHold()
+{
+    multiTouchHoldTimer->stop();
+    multiTouchHoldCount = 0;
+}
+
 bool KisInputManager::Private::isPendingTouchHold() const
 {
     return touchHoldTimer->isActive();
@@ -941,6 +1004,41 @@ void KisInputManager::Private::bufferTouchEvent(QTouchEvent *touchEvent)
 #else
     bufferedTouchEvents.append(touchEvent->clone());
 #endif
+}
+
+bool KisInputManager::Private::notifyTouchDuringStroke(QTouchEvent *touchEvent)
+{
+    bool used = false;
+    if (toolProxy && matcher.hasRunningShortcut()) {
+        for (const QEventPoint &point : touchEvent->points()) {
+            KisTouchContact contact;
+            contact.id = point.id();
+            contact.position = point.position();
+            contact.timeMs = qint64(touchEvent->timestamp());
+            contact.majorAxis = qMax(point.ellipseDiameters().width(), point.ellipseDiameters().height());
+            if (touchEvent->type() == QEvent::TouchCancel) {
+                contact.phase = KisTouchContact::Cancel;
+            } else if (point.state() == QEventPoint::Pressed) {
+                contact.phase = KisTouchContact::Press;
+            } else if (point.state() == QEventPoint::Released) {
+                contact.phase = KisTouchContact::Release;
+            } else {
+                contact.phase = KisTouchContact::Move;
+            }
+            used = toolProxy->touchDuringStroke(contact) || used;
+        }
+    }
+
+    // A sequence belongs to the tool from its first event to its last one, so
+    // that the canvas gestures never see a part of a sequence.
+    if (touchEvent->type() == QEvent::TouchBegin) {
+        touchSequenceUsedByTool = used;
+    }
+    const bool consumed = touchSequenceUsedByTool;
+    if (touchEvent->type() == QEvent::TouchEnd || touchEvent->type() == QEvent::TouchCancel) {
+        touchSequenceUsedByTool = false;
+    }
+    return consumed;
 }
 
 void KisInputManager::Private::flushBufferedTouchEvents()

@@ -9,6 +9,7 @@
 
 
 #include <kis_paint_device.h>
+#include <QByteArray>
 #include <QSharedPointer>
 #include <QMutex>
 
@@ -42,6 +43,13 @@ public:
 
     QRect maskBounds() const;
 
+    /**
+     * The alpha8 mask as rows of maskBounds().width() bytes, so that a dab
+     * reads the pattern without a paint device of its own. It is empty when
+     * the mask keeps the colors of the pattern (preserveAlpha).
+     */
+    const QByteArray &alphaMask() const;
+
     bool fillProperties(const KisPropertiesConfiguration *setting, KisResourcesInterfaceSP resourcesInterface, bool invertAdditionally);
 
     void recalculateMask();
@@ -66,6 +74,7 @@ private:
 
     KisPaintDeviceSP m_mask;
     QRect m_maskBounds;
+    QByteArray m_alphaMask;
 
 };
 

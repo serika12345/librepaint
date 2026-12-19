@@ -28,11 +28,10 @@ inline bool isUpdateDue(qint64 elapsedNs, int periodMs, bool forceEnd, bool fram
 /// Whether the attempt restarts the period timer. The timer starts again only
 /// when the attempt added update work; an attempt that found no prepared dabs
 /// keeps the origin of the previous update, so the next attempt sees the whole
-/// elapsed time. `restartOnGo` false keeps the former behaviour, which
-/// restarted the timer on every due attempt, for the L1 comparison.
-inline bool restartsTimer(bool updateStarted, bool restartOnGo)
+/// elapsed time.
+inline bool restartsTimer(bool updateStarted)
 {
-    return !restartOnGo || updateStarted;
+    return updateStarted;
 }
 }
 

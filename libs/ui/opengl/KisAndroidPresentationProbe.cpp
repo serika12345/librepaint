@@ -7,12 +7,9 @@
 
 #ifdef Q_OS_ANDROID
 
-#include "KisL1Switches.h"
 #include <KisLatencyProbe.h>
 
 #include <QCoreApplication>
-#include <QJniEnvironment>
-#include <QJniObject>
 #include <QList>
 #include <QTimer>
 
@@ -50,34 +47,6 @@ bool hasTimestamp(EGLnsecsANDROID value)
     return value != EGL_TIMESTAMP_PENDING_ANDROID
         && value != EGL_TIMESTAMP_INVALID_ANDROID
         && value > 0;
-}
-
-// The top-level surface of the Qt Activity is the SurfaceView that Qt created
-// for the window. The frame rate vote and the buffer count belong to that
-// view, while the canvas itself renders into a framebuffer object.
-bool isSurfaceView(const QJniObject &view)
-{
-    QJniEnvironment environment;
-    jclass surfaceViewClass = environment.findClass("android/view/SurfaceView");
-    if (!surfaceViewClass) return false;
-    // QJniEnvironment::findClass returns a reference that Qt keeps for the
-    // class cache, so it must not be released as a local reference here.
-    return environment.jniEnv()->IsInstanceOf(view.object(), surfaceViewClass) == JNI_TRUE;
-}
-
-QJniObject findSurfaceView(const QJniObject &view)
-{
-    if (!view.isValid()) return QJniObject();
-    if (isSurfaceView(view)) return view;
-
-    const jint count = view.callMethod<jint>("getChildCount");
-    for (jint index = 0; index < count; ++index) {
-        QJniObject child = view.callObjectMethod(
-            "getChildAt", "(I)Landroid/view/View;", index);
-        QJniObject found = findSurfaceView(child);
-        if (found.isValid()) return found;
-    }
-    return QJniObject();
 }
 
 class Probe
@@ -233,7 +202,6 @@ private:
             m_settingsRecorded = true;
             recordCompositorTiming();
             recordSwapInterval();
-            recordFrameRate();
         }
 
         KisLatencyProbe::mark("android_present_available", 1, 0, 1);
@@ -260,18 +228,11 @@ private:
 
     void recordSwapInterval()
     {
-        const int requested = KisL1Switches::androidSwapInterval();
         EGLint behavior = -1;
         eglQuerySurface(m_display, m_surface, EGL_SWAP_BEHAVIOR, &behavior);
-        EGLBoolean result = EGL_FALSE;
-        if (requested >= 0) {
-            // The current context is the one that swaps this window surface.
-            result = eglSwapInterval(m_display, requested);
-        }
         // x = the requested interval (-1 when unset), y = EGL_SWAP_BEHAVIOR of
-        // the surface, extra = the eglSwapInterval result (0 when not called).
-        KisLatencyProbe::mark("android_swap_interval", requested, behavior,
-                              requested >= 0 ? qint64(result) : -1);
+        // the surface, extra = the eglSwapInterval result (-1 when not called).
+        KisLatencyProbe::mark("android_swap_interval", -1, behavior, -1);
 
         // The context query is not part of EGL 1.5. Log its result and error
         // when the driver happens to expose EGL_SWAP_INTERVAL_EXT here.
@@ -280,37 +241,6 @@ private:
         const EGLBoolean queried = eglQueryContext(m_display, context, EGL_SWAP_INTERVAL_EXT, &interval);
         KisLatencyProbe::mark("android_swap_interval_context", interval,
                               queried == EGL_TRUE ? 1 : 0, eglGetError());
-    }
-
-    void recordFrameRate()
-    {
-        const int rate = KisL1Switches::androidFrameRate();
-        if (rate <= 0) return;
-
-        // SurfaceView.setFrameRate(float, int) with
-        // FRAME_RATE_COMPATIBILITY_FIXED_SOURCE = 1. The call is made through
-        // JNI so the probe keeps working when the class changes without this
-        // experiment.
-        const QJniObject activity = QJniObject::callStaticObjectMethod(
-            "org/qtproject/qt/android/QtNative", "activity",
-            "()Landroid/app/Activity;");
-        const QJniObject window = activity.callObjectMethod(
-            "getWindow", "()Landroid/view/Window;");
-        const QJniObject decor = window.callObjectMethod(
-            "getDecorView", "()Landroid/view/View;");
-        const QJniObject view = findSurfaceView(decor);
-
-        bool called = false;
-        if (view.isValid()) {
-            view.callMethod<void>("setFrameRate", "(FI)V", float(rate), 1);
-            QJniEnvironment environment;
-            environment.checkAndClearExceptions();
-            called = true;
-        }
-        // x = the requested rate, y = 1 when the SurfaceView was found,
-        // extra = 1 when setFrameRate was called.
-        KisLatencyProbe::mark("android_frame_rate_request", rate, view.isValid() ? 1 : 0,
-                              called ? 1 : 0);
     }
 
     struct Pending {

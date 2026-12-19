@@ -6,6 +6,8 @@
 
 #include "kis_dab_cache_base.h"
 
+#include <cmath>
+#include <kis_global.h>
 #include <KoColor.h>
 #include "KisDabCacheUtils.h"
 #include "kis_color_source.h"
@@ -245,13 +247,26 @@ void KisDabCacheBase::fetchDabGenerationInfo(bool hasDabInCache,
         di->mirrorProperties = m_d->mirrorOption->apply(request.info);
     }
 
+    QPointF cursorPoint = request.cursorPoint;
+    KisDabShape shape = request.shape;
+    const QTransform &placement = request.info.dabPlacement();
+    if (!placement.isIdentity()) {
+        cursorPoint = placement.map(cursorPoint);
+        // The dab turns against the direction of Qt, and it is mirrored after
+        // it was turned.
+        const qreal angle = std::atan2(placement.m12(), placement.m11());
+        const bool mirrored = di->mirrorProperties.horizontalMirror != di->mirrorProperties.verticalMirror;
+        shape = KisDabShape(shape.scale(), shape.ratio(),
+                            normalizeAngle(shape.rotation() + (mirrored ? angle : -angle)));
+    }
+
     DabPosition position = calculateDabRect(resources->brush,
-                                            request.cursorPoint,
-                                            request.shape,
+                                            cursorPoint,
+                                            shape,
                                             request.info,
                                             di->mirrorProperties,
                                             resources->sharpnessOption.get());
-    di->shape = KisDabShape(request.shape.scale(), request.shape.ratio(), position.realAngle);
+    di->shape = KisDabShape(shape.scale(), shape.ratio(), position.realAngle);
     di->dstDabRect = position.rect;
     di->subPixel = position.subPixel;
 
