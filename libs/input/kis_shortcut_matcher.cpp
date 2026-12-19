@@ -523,7 +523,9 @@ bool KisShortcutMatcher::touchUpdateEvent(QTouchEvent *event)
         m_d->matchingIteration++;
         setMaxTouchPointEvent(event);
         DEBUG_TOUCH_ACTION("return best", event)
-        return matchTouchShortcut((QTouchEvent *)m_d->bestCandidateTouchEvent.data());
+        // An update without a begin and without touch points leaves no candidate.
+        auto *candidate = static_cast<QTouchEvent *>(m_d->bestCandidateTouchEvent.data());
+        return candidate && matchTouchShortcut(candidate);
     }
 
     if (m_d->isTouchDragDetected) {
@@ -1097,7 +1099,7 @@ void KisShortcutMatcher::forceDeactivateAllActions()
 void KisShortcutMatcher::setMaxTouchPointEvent(QTouchEvent *event)
 {
     int touchPointCount = event->touchPoints().size();
-    if (touchPointCount > m_d->maxTouchPoints) {
+    if (touchPointCount > m_d->maxTouchPoints || (touchPointCount > 0 && !m_d->bestCandidateTouchEvent)) {
         m_d->maxTouchPoints = touchPointCount;
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
         KoPointerEvent::copyQtPointerEvent(event, m_d->bestCandidateTouchEvent);

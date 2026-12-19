@@ -118,6 +118,7 @@ private Q_SLOTS:
     void cancelsTouchHoldLifecycle();
     void multiFingerHoldReplacesTheTap();
     void aTapCountsFingersThatLandAndLiftOneByOne();
+    void anUpdateWithoutABeginHasNoCandidate();
     void strokesFireWhenTheFingersLift();
     void replaysNativeGestureLifecycle();
 };
@@ -593,6 +594,30 @@ void TestInputShortcutMatcher::multiFingerHoldReplacesTheTap()
     matcher.touchEndEvent(&end);
     QCOMPARE(tapAction.events.count(QStringLiteral("begin:1")), 1);
     QCOMPARE(holdAction.events.count(QStringLiteral("begin:2")), 1);
+}
+
+void TestInputShortcutMatcher::anUpdateWithoutABeginHasNoCandidate()
+{
+    RecordingInputAction action;
+    KisShortcutMatcher matcher;
+    auto *tap = new KisTouchShortcut(&action, 2, KisTouchGestureType::Tap);
+    tap->setMinimumTouchPoints(2);
+    tap->setMaximumTouchPoints(2);
+    matcher.addShortcut(tap);
+    matcher.enterEvent();
+
+    QTouchEvent begin = touchEvent(QEvent::TouchBegin, 2);
+    QTouchEvent end = touchEvent(QEvent::TouchEnd, 2);
+    QVERIFY(matcher.touchBeginEvent(&begin));
+    matcher.touchEndEvent(&end);
+
+    // The sequence went on after its end: first without touch points, then
+    // with fingers that never began.
+    QTouchEvent empty = touchEvent(QEvent::TouchUpdate, 0);
+    QVERIFY(!matcher.touchUpdateEvent(&empty));
+    QTouchEvent late = touchEvent(QEvent::TouchUpdate, 2);
+    matcher.touchUpdateEvent(&late);
+    matcher.touchEndEvent(&end);
 }
 
 void TestInputShortcutMatcher::aTapCountsFingersThatLandAndLiftOneByOne()
