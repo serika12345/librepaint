@@ -1823,6 +1823,8 @@ nix build .#librepaint-ios-ipa --out-link build-ios/nix-results/librepaint-ios-i
 ```
 
 出力はそれぞれ`LibrePaint.app`と`LibrePaint-iOS-unsigned.ipa`。
+アプリの構築では、`config-gsl.h`の`HAVE_GSL`と`config_convolution.h`の`HAVE_FFTW3`の定義、
+`gsl-ios`と`fftw-ios`の静的ライブラリーの参照、実行ファイルに含まれるGSLとFFTWのシンボルが検査される。
 Apple ID、署名鍵、プロビジョニング、端末認証情報はローカルの署名環境で管理する。
 
 ### AltStoreへの配備

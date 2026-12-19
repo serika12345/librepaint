@@ -67,10 +67,12 @@
     "pystring",
     "minizip-ng",
     "OpenColorIO",
-    "Poppler"
+    "Poppler",
+    "GSL",
+    "FFTW3"
   ],
   "phase_one_optional": ["JPEG", "WebP", "TIFF"],
-  "deferred": ["FFTW3"],
+  "deferred": [],
   "excluded": [
     "QtPrintSupport",
     "Python",

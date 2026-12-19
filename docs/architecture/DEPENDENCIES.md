@@ -17,11 +17,11 @@
 | extra-cmake-modules | KDE の CMake 補助 | `find_package(ECM …)`（466 行） |
 | Boost 1.69 以上 | 数値、コンテナー | 1137 行 |
 | Immer、Zug、Lager | 保持データ構造、状態管理 | 1157〜1159 行 |
-| GSL | 数値 | 1164 行 |
+| GSL | 数値。変形ツールのハンドルによる拡大縮小、ベジェ曲線の計算、多角形のグラデーションで使う | 1164 行、`libs/global/kis_algebra_2d.cpp`、`libs/global/KisBezierUtils.cpp`、`libs/image/kis_polygonal_gradient_shape_strategy.cpp`、`plugins/tools/tool_transform2/kis_free_transform_strategy_gsl_helpers.cpp` |
 | Eigen3 | 行列 | 1387 行 |
 | LCMS2 | 色管理 | 1404 行 |
 | OpenColorIO | 色管理（OCIO の設定） | 1293 行 |
-| FFTW3 | フーリエ変換（G'MIC のプラグインも使う） | 1281 行 |
+| FFTW3 | フーリエ変換（G'MIC のプラグインも使う）。畳み込みの計算で使う | 1281 行、`libs/image/kis_convolution_worker_fft.h` |
 | libpng（APNG 版）、libjpeg-turbo、libtiff、giflib、libwebp、OpenEXR、OpenJPEG、libheif、libjxl、libraw（libkdcraw 経由） | 画像の読み書き | 1124、1230、1240、1216、1253、1179、1210、1267、1260、1274、1575 行 |
 | zlib | 圧縮 | 1202 行 |
 | exiv2 | メタデータ | 1399 行 |
