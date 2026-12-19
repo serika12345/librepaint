@@ -133,8 +133,8 @@ assert lib.assertMsg (
 ) "Krita iOS must consume the complete 46-package direct target dependency set";
 assert lib.assertMsg (pluginProfile.schema == 1) "unsupported Krita iOS plugin profile schema";
 assert lib.assertMsg (
-  builtins.length pluginProfile.targets == 162
-  && builtins.length (lib.unique pluginProfile.targets) == 162
+  builtins.length pluginProfile.targets == 163
+  && builtins.length (lib.unique pluginProfile.targets) == 163
 ) "Krita iOS initial plugin target inventory changed";
 mkIOSCMakePackage {
   pname = "krita-ios-app";

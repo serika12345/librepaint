@@ -320,6 +320,21 @@ Issueへの反映には、後述の「Issueによる作業管理」の依頼・�
 画像試験はキャンバス、色空間、ブラシ、入力列、乱数種、並列実行条件、比較方法と出典を固定する。
 基準画像は維持する契約、既知不具合、未確定事項へ分類して受け入れる。
 
+### `.procreate`の読み込みの確認
+
+`KisProcreateImportContractTest`では、テスト内で組み立てた`.procreate`の読み込みを検査している。
+実物のファイルで確認するときは、環境変数`LIBREPAINT_PROCREATE_SAMPLE`にファイルのパスを渡して
+`testImportSampleFile`を実行する。レイヤーの木が出力され、統合した画像が`<ファイル>.png`に書き出される。
+書き出された画像を、同じファイルの`QuickLook/Thumbnail.png`と比べる。
+色プロファイルの適用を確認するため、先に`kritalcmsengine`を構築する。
+
+```sh
+build-incremental native build kritalcmsengine
+build-incremental native build KisProcreateImportContractTest
+LIBREPAINT_PROCREATE_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
+  "$(build-incremental native path)/bin/KisProcreateImportContractTest" testImportSampleFile
+```
+
 ### 検証階層
 
 | 変更範囲 | 実行する検証 |
@@ -857,7 +872,7 @@ Wintabの対応範囲の差し替えは、正式版Qtがパケットを常に仮
 `KisInputManager`が同じ時刻の`QTabletEvent`の位置だけを差し替える。Wintabの時刻は
 1msの分解能なので、同じ時刻のパケットは届いた順に1つずつ使う。近接の最初の押下では、
 計算した位置と`QCursor::pos()`の差を`KisWintabTrust`が求め、2pxを超えるときはその近接の
-間は差し替えない（`docs/perf/q4-wintab-prior-art.md`）。Qtを更新したときは、実物のペンで
+間は差し替えない。Qtを更新したときは、実物のペンで
 次を確かめる。
 
 1. `LIBREPAINT_LATENCY_LOG`を出力先に設定し、タブレットの設定でWintabを選んで起動する

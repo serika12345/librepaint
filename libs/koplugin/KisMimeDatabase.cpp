@@ -232,6 +232,11 @@ void KisMimeDatabase::fillMimeData()
         mimeType.suffixes = QStringList() << "ora";
         s_mimeDatabase << mimeType;
 
+        mimeType.mimeType = "application/x-procreate";
+        mimeType.description = i18nc("description of a file type", "Procreate Image");
+        mimeType.suffixes = QStringList() << "procreate";
+        s_mimeDatabase << mimeType;
+
         mimeType.mimeType = "application/x-photoshop-style-library";
         mimeType.description = i18nc("description of a file type", "Photoshop Layer Style Library");
         mimeType.suffixes = QStringList() << "asl";

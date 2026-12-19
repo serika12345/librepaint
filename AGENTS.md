@@ -16,6 +16,8 @@ pen input and the displayed result. Before any performance work, read
 - Decide everything that the CHARTER and its primary metric leave open. Do
   not ask the user for confirmation. Record each non-trivial decision as one
   line in `docs/perf/DECISIONS.md`: date, decision, reason, affected metric.
+  Only decisions go there. Events such as merges and test passes, and
+  measurement results, go to Issue #108 comments.
 - Every work item names the metric it improves or the CHARTER clause it
   satisfies. Do not start work that can name neither.
 - Before deciding on document model, history, failure recovery, precision,
@@ -27,9 +29,14 @@ pen input and the displayed result. Before any performance work, read
 - These actions require the user's explicit approval: changing the CHARTER,
   merging into `develop` or `master`, force-pushing or rewriting history,
   deleting branches or tags, and publishing releases.
-- Commit and push working branches without asking. Keep the Issue #108
-  measurement and phase sections current. Before editing an Issue body, fetch
-  the latest body and replace only the lines you change.
+- Commit and push working branches without asking.
+- The Issue #108 body states only the current state. When something changes,
+  rewrite or delete the stale text; do not append dated sentences. Fetch the
+  latest body, edit a copy, and publish it with
+  `scripts/perf/issue_body.py publish --issue 108 --base <fetched> <edited>`.
+  The script rejects table cells over 300 characters or with more than one
+  date, and refuses when the live body changed after the fetch. Plans and
+  progress for a stage live in the Issue, not in tracked documents.
 - Close an Issue when every completion condition has recorded evidence and
   the change is in `develop`. An Issue without a code deliverable closes on
   the recorded evidence alone. Judge the evidence, not the checkboxes: a

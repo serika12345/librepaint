@@ -5,7 +5,7 @@
 
 """Judge the system predicted touches recorded during an iPad drawing session.
 
-Stage E of docs/perf/l2p-predictor-design.md requires two results from a
+The iPad delegation of stroke prediction requires two results from a
 drawing on the device:
 - Predicted points are captured, drawn, and cleared.
 - The keys of the real samples and the OS entries agree at 99% or more.

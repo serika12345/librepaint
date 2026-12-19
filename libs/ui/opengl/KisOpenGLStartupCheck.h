@@ -20,9 +20,8 @@
  * offscreen image and reads back one pixel. When it fails, the name of the
  * renderer is written to kritadisplayrc, and the next launch of
  * KisOpenGL::selectSurfaceConfig() skips that renderer and takes the next
- * candidate. A successful check removes the name again.
- *
- * See docs/perf/l2-renderer-choice.md conditions 2 and 7.
+ * candidate. A successful check removes the name again. A renderer named
+ * explicitly in OpenGLRenderer ignores the marks.
  */
 namespace KisOpenGLStartupCheck
 {
@@ -73,9 +72,8 @@ KRITAUI_EXPORT QStringList renderersToTry(const QStringList &candidateNames,
 /// broken graphics driver.
 ///
 /// Removal condition: this seam exists only until the first frame check has
-/// been confirmed on Intel, AMD and NVIDIA Windows machines
-/// (docs/perf/l2-renderer-choice.md condition 3). Remove the variable, its
-/// read and the contract test case then.
+/// been confirmed on Intel, AMD and NVIDIA Windows machines. Remove the
+/// variable, its read and the contract test case then.
 KRITAUI_EXPORT bool isForcedFailureForTesting();
 
 /// Write a failure mark by hand. The check uses it; the contract test uses it

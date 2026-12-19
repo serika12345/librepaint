@@ -372,7 +372,7 @@ void KisOpenGL::initializeContext(QOpenGLContext *ctx)
     // L2 condition 2: after the context is up, confirm that this renderer can
     // compile a shader, draw offscreen and read the pixels back. A failure is
     // written to kritadisplayrc and the next launch skips this renderer.
-    // See KisOpenGLStartupCheck.h and docs/perf/l2-renderer-choice.md.
+    // See KisOpenGLStartupCheck.h.
     static bool firstFrameChecked = false;
     if (!firstFrameChecked) {
         firstFrameChecked = true;
