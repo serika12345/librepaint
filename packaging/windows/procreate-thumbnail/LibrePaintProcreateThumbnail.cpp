@@ -26,6 +26,9 @@ namespace
 const CLSID CLSID_LibrePaintProcreateThumbnail =
     {0xc5328c2e, 0xc31d, 0x494f, {0xad, 0x54, 0xdd, 0x66, 0xdb, 0xa2, 0x07, 0xec}};
 
+// IID_IThumbnailProvider, which the MinGW-w64 import libraries lack.
+const IID thumbnailProviderIid = {0xe357fccd, 0xa995, 0x4576, {0xb0, 0x1f, 0x23, 0x46, 0x30, 0x15, 0x4e, 0x96}};
+
 const char *const thumbnailEntry = "QuickLook/Thumbnail.png";
 
 LONG objectCount = 0;
@@ -163,7 +166,7 @@ public:
         if (!object) {
             return E_POINTER;
         }
-        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IThumbnailProvider)) {
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, thumbnailProviderIid)) {
             *object = static_cast<IThumbnailProvider *>(this);
         } else if (IsEqualIID(riid, IID_IInitializeWithStream)) {
             *object = static_cast<IInitializeWithStream *>(this);
