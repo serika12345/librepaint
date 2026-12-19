@@ -165,6 +165,7 @@
     "kritawaveletdecompose",
     "kritasamplescreencolor",
     "kritadbexplorer",
+    "kritabuginfo",
     "kritaiostouchui"
   ],
   "excluded": [
@@ -185,7 +186,7 @@
       "reason": "They require QProcess/FFmpeg; snapshot recording and image composition export remain available."
     },
     {
-      "feature": "Python/PyQt, G'MIC, and the external bug-report workflow",
+      "feature": "Python/PyQt and G'MIC",
       "reason": "They are explicitly outside the self-contained iPadOS profile."
     }
   ]
