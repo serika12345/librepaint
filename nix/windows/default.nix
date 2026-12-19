@@ -415,7 +415,7 @@ let
       (cd test-run && python3 ../make_test_archives.py && ./archive-test)
       $CXX -std=c++17 -O2 -Wall -Werror -shared -static -static-libgcc -static-libstdc++ \
         -DUNICODE -D_UNICODE -I. LibrePaintProcreateThumbnail.cpp LibrePaintProcreateThumbnail.def \
-        -Wl,-Bstatic -lz -Wl,-Bdynamic -lole32 -luuid -lwindowscodecs -lgdi32 \
+        -l:libz.a -lole32 -luuid -lwindowscodecs -lgdi32 \
         -o librepaint-procreate-thumbnail64.dll
       runHook postBuild
     '';
