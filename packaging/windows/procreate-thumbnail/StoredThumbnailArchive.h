@@ -75,7 +75,7 @@ inline std::vector<unsigned char> readArchiveEntry(const ArchiveReader &read, ui
     if (tailSize < 22) {
         return none;
     }
-    std::vector<unsigned char> tail(size_t(tailSize));
+    std::vector<unsigned char> tail(static_cast<size_t>(tailSize));
     if (!read(archiveSize - tailSize, tail.data(), tail.size())) {
         return none;
     }
