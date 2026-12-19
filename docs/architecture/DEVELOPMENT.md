@@ -1260,21 +1260,27 @@ python3 <リポジトリー>/packaging/macos/macos-apptodmg.py \
 自動検査後、マウントしたアプリで起動・終了、主要画像形式の読込・保存、Python
 プラグインと映像機能を確認する。
 
-`.kra`、`.krz`、`.ora`のFinderのサムネイル、Quick Lookのプレビュー、Spotlightの
-取り込みは、`krita/integration/`の3つの部品で提供する。サムネイルとプレビューは
+`.kra`、`.krz`、`.ora`、`.procreate`のFinderのサムネイルとQuick Lookのプレビュー、
+`.kra`、`.krz`、`.ora`のSpotlightの取り込みは、`krita/integration/`の3つの部品で
+提供する。サムネイルとプレビューは
 アプリ拡張`Contents/PlugIns/LibrePaintThumbnail.appex`と
 `Contents/PlugIns/LibrePaintPreview.appex`で、文書の中の保存済みのプレビュー画像を
 返す。選び方は`krita/thumbnailer/`と同じで、256画素までは`preview.png`と
 `Thumbnails/thumbnail.png`を、それより大きい要求とプレビューでは`mergedimage.png`を
-先に読む。Spotlightの取り込みは`Contents/Library/Spotlight/LibrePaintSpotlight.mdimporter`
-で、`maindoc.xml`、`documentinfo.xml`、`stack.xml`から大きさ、色空間、解像度、
+先に読む。`.procreate`ではProcreateが保存した`QuickLook/Thumbnail.png`を読み、この画像を
+持たない文書にはサムネイルを返さない。`.procreate`の型には、Procreateが自分の型として
+宣言している識別子`si.savage.procreate.document`を`UTImportedTypeDeclarations`で借りる。
+`CFBundleDocumentTypes`には載せないため、既定のアプリの関連付けは変わらない。Spotlightの取り込みは
+`Contents/Library/Spotlight/LibrePaintSpotlight.mdimporter`で、`maindoc.xml`、`documentinfo.xml`、`stack.xml`から大きさ、色空間、解像度、
 レイヤー名、作者を返す。システムはサンドボックスの権限で署名されたアプリ拡張だけを
 読み込むため、`install-macos-incremental`と`macos-deploy.py`では
 `krita/integration/common/appex_sandbox.entitlements`を付けてアドホック署名する。
-保存済みのプレビューの選び方の契約テストと、展開したアプリでの確認は次のとおりである。
+保存済みのプレビューの選び方、Spotlightの作成者の欄、型の宣言の契約テストと、展開した
+アプリでの確認は次のとおりである。
 
 ```sh
-ctest --test-dir build/tdd-macos -R LibrePaintStoredPreviewContractTest
+ctest --test-dir build/tdd-macos -R 'LibrePaintStoredPreviewContractTest|LibrePaintSpotlightCreatorContractTest'
+python3 scripts/tests/test_thumbnail_type_declarations.py
 lsregister -f <展開先>/bin/LibrePaint.app
 pluginkit -a <展開先>/bin/LibrePaint.app/Contents/PlugIns/LibrePaintThumbnail.appex
 pluginkit -a <展開先>/bin/LibrePaint.app/Contents/PlugIns/LibrePaintPreview.appex
@@ -1285,6 +1291,9 @@ mdimport -t -d1 -o <出力のplist> <文書>
 
 `lsregister`は`/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/`
 にある。サムネイルは`QLThumbnailGenerator`で要求すると拡張機能が使われる。
+macOSのサムネイルのエージェントでは、型ごとに最初に選ばれた拡張が使い続けられる。
+アプリの登録より前に`.kra`などのサムネイルが要求された環境では、その後に登録しても
+システムの画像用の拡張が使われる。確認では、登録を済ませてから最初の要求を出す。
 `qlmanage -t`は拡張機能を探さずに止まり、`qlmanage -p -o`と`mdimport -t -d2`は
 システムの道具の側で例外を出して終了するため、確認には使わない。
 Spotlightの試験では`.mdimporter`を`~/Library/Spotlight`へ複写し、`mdimport -r`で知らせる。
@@ -1897,6 +1906,30 @@ build-incremental ios deploy [device-id]
 配備先は`KRITA_IOS_DEVICE`、版は`KRITA_IOS_BUNDLE_VERSION`、通信ポートは
 `KRITA_IOS_DEPLOY_PORT`、起動待機は`KRITA_IOS_LAUNCH_SETTLE_SECONDS`でも指定できる。
 配備の最後に使用中のNix入力を保護し、空き容量が閾値未満ならキャッシュ保守を行う。
+
+### サムネイルの拡張
+
+`.kra`、`.krz`、`.ora`の「ファイル」アプリのサムネイルは、Quick Lookのサムネイルの
+アプリ拡張`PlugIns/LibrePaintThumbnail.appex`で提供する。ソースは`krita/integration/`で
+macOSと共有し、`thumbnail/Info.ios.plist.in`だけを分けている。拡張は`krita`の
+ターゲットと一緒に構築され、アプリの中に直接リンクされる。IPAの検査では、拡張の実行
+ファイルの有無と実行の権限が確かめられる。
+
+iPadOSでは、拡張に書かれた型の識別子とファイルの型が完全に一致した場合に限って拡張が
+使われる。同じ型を書いた拡張が2つあると、どちらが使われるかは一定しない。`.procreate`の
+型はProcreateの拡張に任せるため、LibrePaintの拡張と型の宣言には入れない。
+
+アプリ拡張の署名には、アプリとは別のプロビジョニングプロファイルが要る。識別子は、
+アプリの識別子の後に`.thumbnail`を付けたものである。`install-dev.sh`では、拡張の
+プロファイルがない場合に警告が表示され、拡張を外したアプリが導入される。
+プロファイルは、Xcodeの自動署名でその識別子の拡張を含むアプリを端末向けに構築すると
+作られる。この操作でApple IDに新しいApp IDが登録される。
+
+シミュレーターでは署名のプロファイルが要らない。`krita/integration/`は、`krita`という
+名前のアプリのターゲットを持つCMakeのプロジェクトから`add_subdirectory`で読み込めるため、
+`-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator`で拡張だけを構築できる。
+そのアプリの`Info.plist`には`krita/Info.ios.plist.in`を使う。`simctl install`で導入し、
+別のアプリから`QLThumbnailGenerator`で要求した結果を、文書の中の画像と比べる。
 
 ### 予測の線の実機での確認
 
