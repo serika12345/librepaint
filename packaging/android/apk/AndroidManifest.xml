@@ -87,6 +87,7 @@
                 <!-- NOTE: if host and scheme aren't provided path attributes are ignored  -->
                 <data android:host="*" android:pathPattern=".*\\.kra.*"/>
                 <data android:host="*" android:pathPattern=".*\\.krz.*"/>
+                <data android:host="*" android:pathPattern=".*\\.procreate"/>
             </intent-filter>
 
             <!-- without mimeType -->
@@ -101,6 +102,7 @@
                 <!-- NOTE: if host and scheme aren't provided path attributes are ignored  -->
                 <data android:host="*" android:pathPattern=".*\\.kra.*"/>
                 <data android:host="*" android:pathPattern=".*\\.krz.*"/>
+                <data android:host="*" android:pathPattern=".*\\.procreate"/>
             </intent-filter>
 
             <meta-data
