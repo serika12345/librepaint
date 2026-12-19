@@ -699,6 +699,8 @@
         source-fontconfig = pkgs.fontconfig.src;
         source-fribidi = pkgs.fribidi.src;
         source-giflib = pkgs.giflib.src;
+        source-gsl = pkgs.gsl.src;
+        source-fftw = pkgs.fftw.src;
         source-brotli = pkgs.brotli.src;
         source-libhwy = pkgs.libhwy.src;
         source-libde265 = pkgs.libde265.src;
@@ -739,6 +741,8 @@
           json-c-ios
           brotli-ios
           giflib-ios
+          gsl-ios
+          fftw-ios
           libffi-ios
           libaom-ios
           libde265-ios
@@ -893,6 +897,8 @@
           json-c-ios
           brotli-ios
           giflib-ios
+          gsl-ios
+          fftw-ios
           libffi-ios
           libaom-ios
           libde265-ios

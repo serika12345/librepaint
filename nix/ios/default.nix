@@ -71,6 +71,8 @@ let
         "libintl"
         "fribidi"
         "giflib"
+        "gsl"
+        "fftw"
         "brotli"
         "libhwy"
         "libde265"
@@ -404,6 +406,16 @@ let
     packageSpec = dependencyByName.giflib;
   };
 
+  gsl-ios = pkgs.callPackage ./packages/gsl.nix {
+    inherit mkIOSAutotoolsPackage toolchain;
+    packageSpec = dependencyByName.gsl;
+  };
+
+  fftw-ios = pkgs.callPackage ./packages/fftw.nix {
+    inherit mkIOSAutotoolsPackage toolchain;
+    packageSpec = dependencyByName.fftw;
+  };
+
   brotli-ios = pkgs.callPackage ./packages/brotli.nix {
     inherit mkIOSCMakePackage;
     packageSpec = dependencyByName.brotli;
@@ -656,6 +668,8 @@ let
     libintl-ios
     fribidi-ios
     giflib-ios
+    gsl-ios
+    fftw-ios
     brotli-ios
     libhwy-ios
     libde265-ios
@@ -723,6 +737,8 @@ let
       lcms2-ios
       libdeflate-ios
       giflib-ios
+      gsl-ios
+      fftw-ios
       libheif-ios
       libintl-ios
       libjpeg-turbo-ios
@@ -829,9 +845,9 @@ assert lib.assertMsg (
   && lib.all (hook: (krita-ios-incremental-env.${hook} or null) == "") incrementalDiscardedHooks
 ) "incremental iOS environment must discard the app source and package-specific phase hooks";
 assert lib.assertMsg (
-  builtins.length allIOSPackages == 58
-  && builtins.length (lib.unique (map toString allIOSPackages)) == 58
-) "final iOS dependency aggregate must contain exactly 58 unique outputs";
+  builtins.length allIOSPackages == 60
+  && builtins.length (lib.unique (map toString allIOSPackages)) == 60
+) "final iOS dependency aggregate must contain exactly 60 unique outputs";
 assert lib.assertMsg (
   map (package: package.pname) allIOSPackages == [
     "zlib-ios"
@@ -864,6 +880,8 @@ assert lib.assertMsg (
     "libintl-ios"
     "fribidi-ios"
     "giflib-ios"
+    "gsl-ios"
+    "fftw-ios"
     "brotli-ios"
     "libhwy-ios"
     "libde265-ios"
@@ -908,6 +926,8 @@ assert lib.assertMsg (
     fribidi-consumer-check
     fribidi-ios
     giflib-ios
+    gsl-ios
+    fftw-ios
     fontconfig-consumer-check
     fontconfig-ios
     freetype-consumer-check

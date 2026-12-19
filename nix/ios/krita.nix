@@ -52,6 +52,8 @@
   libintl-ios,
   fribidi-ios,
   giflib-ios,
+  gsl-ios,
+  fftw-ios,
   kseexpr-ios,
   libheif-ios,
   libjxl-ios,
@@ -95,6 +97,8 @@ let
     libintl-ios
     fribidi-ios
     giflib-ios
+    gsl-ios
+    fftw-ios
     libheif-ios
     libjxl-ios
     libkdcraw-ios
@@ -128,9 +132,9 @@ let
   pluginProfile = builtins.fromJSON (builtins.readFile pluginProfileFile);
 in
 assert lib.assertMsg (
-  builtins.length targetDependencies == 46
-  && builtins.length (lib.unique (map toString targetDependencies)) == 46
-) "Krita iOS must consume the complete 46-package direct target dependency set";
+  builtins.length targetDependencies == 48
+  && builtins.length (lib.unique (map toString targetDependencies)) == 48
+) "Krita iOS must consume the complete 48-package direct target dependency set";
 assert lib.assertMsg (pluginProfile.schema == 1) "unsupported Krita iOS plugin profile schema";
 assert lib.assertMsg (
   builtins.length pluginProfile.targets == 163
@@ -170,8 +174,6 @@ mkIOSCMakePackage {
     "-DLIBREPAINT_CHANNEL:STRING=release"
     "-DBUILD_TESTING:BOOL=OFF"
     "-DBUILD_WITH_QT6:BOOL=ON"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_GSL:BOOL=TRUE"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_FFTW3:BOOL=TRUE"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Mlt7:BOOL=TRUE"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick:BOOL=TRUE"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6QuickWidgets:BOOL=TRUE"
@@ -277,6 +279,15 @@ mkIOSCMakePackage {
     check_cache_value Qt6LinguistTools_DIR \
       ${lib.escapeShellArg "${hostQtTools}/lib/cmake/Qt6LinguistTools"}
 
+    # The transform tool scales with handles through GSL, and the
+    # convolution worker uses FFTW; both must come from the target
+    # packages.
+    grep -Fx '#define HAVE_GSL 1' config-gsl.h
+    grep -Fx '#define HAVE_FFTW3 1' config_convolution.h
+    check_cache_value GSL_LIBRARY ${lib.escapeShellArg "${gsl-ios}/lib/libgsl.a"}
+    check_cache_value GSL_CBLAS_LIBRARY ${lib.escapeShellArg "${gsl-ios}/lib/libgslcblas.a"}
+    check_cache_value FFTW3_LIBRARY ${lib.escapeShellArg "${fftw-ios}/lib/libfftw3.a"}
+
     # KoConfig.h normally embeds CMAKE_BINARY_DIR for a developer-only
     # launch guard. Keep the guard while making the shipped binary independent
     # of Nix's per-build temporary directory.
@@ -332,6 +343,12 @@ mkIOSCMakePackage {
         for qt_svg_plugin in QSvgIconPlugin QSvgPlugin; do
           if ! grep -Fq "qt_static_plugin_$qt_svg_plugin" <<<"$binary_symbols"; then
             echo "error: Krita omits the static Qt SVG plugin $qt_svg_plugin" >&2
+            exit 1
+          fi
+        done
+        for numeric_symbol in _gsl_multimin_fminimizer_alloc _fftw_execute; do
+          if ! grep -Eq "[[:space:]][Tt][[:space:]]+$numeric_symbol$" <<<"$binary_symbols"; then
+            echo "error: LibrePaint does not link $numeric_symbol from the static GSL and FFTW archives" >&2
             exit 1
           fi
         done
