@@ -803,6 +803,9 @@
           qttools-host-contract-check
           quazip-ios
           kseexpr-ios
+          ffmpeg-ios
+          sdl2-ios
+          mlt-ios
           minizip-ng-ios
           xsimd-ios
           x265-ios
@@ -966,6 +969,9 @@
           qttools-host-contract-check
           quazip-ios
           kseexpr-ios
+          ffmpeg-ios
+          sdl2-ios
+          mlt-ios
           minizip-ng-ios
           xsimd-consumer-check
           xsimd-ios

@@ -69,7 +69,10 @@
     "OpenColorIO",
     "Poppler",
     "GSL",
-    "FFTW3"
+    "FFTW3",
+    "Mlt7",
+    "SDL2",
+    "FFmpeg libraries"
   ],
   "phase_one_optional": ["JPEG", "WebP", "TIFF"],
   "deferred": [],
@@ -78,9 +81,7 @@
     "Python",
     "SIP",
     "PyQt6",
-    "Mlt7",
-    "SDL2",
-    "FFmpeg",
+    "FFmpeg programs",
     "GMic"
   ]
 }

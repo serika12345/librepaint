@@ -55,6 +55,9 @@
   gsl-ios,
   fftw-ios,
   kseexpr-ios,
+  ffmpeg-ios,
+  sdl2-ios,
+  mlt-ios,
   libheif-ios,
   libjxl-ios,
   libkdcraw-ios,
@@ -105,6 +108,9 @@ let
     opencolorio-ios
     poppler-ios
     kseexpr-ios
+    ffmpeg-ios
+    sdl2-ios
+    mlt-ios
     qtbase-ios
     qtsvg-ios
     qt5compat-ios
@@ -132,9 +138,9 @@ let
   pluginProfile = builtins.fromJSON (builtins.readFile pluginProfileFile);
 in
 assert lib.assertMsg (
-  builtins.length targetDependencies == 48
-  && builtins.length (lib.unique (map toString targetDependencies)) == 48
-) "Krita iOS must consume the complete 48-package direct target dependency set";
+  builtins.length targetDependencies == 51
+  && builtins.length (lib.unique (map toString targetDependencies)) == 51
+) "Krita iOS must consume the complete 51-package direct target dependency set";
 assert lib.assertMsg (pluginProfile.schema == 1) "unsupported Krita iOS plugin profile schema";
 assert lib.assertMsg (
   builtins.length pluginProfile.targets == 164
@@ -174,7 +180,6 @@ mkIOSCMakePackage {
     "-DLIBREPAINT_CHANNEL:STRING=release"
     "-DBUILD_TESTING:BOOL=OFF"
     "-DBUILD_WITH_QT6:BOOL=ON"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_Mlt7:BOOL=TRUE"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick:BOOL=TRUE"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6QuickWidgets:BOOL=TRUE"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient:BOOL=TRUE"
@@ -284,6 +289,10 @@ mkIOSCMakePackage {
     # packages.
     grep -Fx '#define HAVE_GSL 1' config-gsl.h
     grep -Fx '#define HAVE_FFTW3 1' config_convolution.h
+    # Animation playback with audio uses MLT and the SDL2 audio output.
+    grep -Fx '#define HAVE_MLT 1' config-mlt.h
+    check_cache_value Mlt7_DIR ${lib.escapeShellArg "${mlt-ios}/lib/cmake/Mlt7"}
+    check_cache_value SDL2_DIR ${lib.escapeShellArg "${sdl2-ios}/lib/cmake/SDL2"}
     check_cache_value GSL_LIBRARY ${lib.escapeShellArg "${gsl-ios}/lib/libgsl.a"}
     check_cache_value GSL_CBLAS_LIBRARY ${lib.escapeShellArg "${gsl-ios}/lib/libgslcblas.a"}
     check_cache_value FFTW3_LIBRARY ${lib.escapeShellArg "${fftw-ios}/lib/libfftw3.a"}
@@ -314,6 +323,12 @@ mkIOSCMakePackage {
     # exist on iPadOS. Prune only that exact generated directory before the
     # runtime share tree is copied into the application bundle.
     rm -rf -- "$out/share/applications"
+
+    # MLT reads its profiles, presets and module descriptions from the
+    # application bundle; the static MLT sets the paths to this place.
+    mkdir -p "$out/share/mlt-7"
+    cp -R "${mlt-ios}/share/mlt/." "$out/share/mlt-7/"
+    chmod -R u+w "$out/share/mlt-7"
 
     cp -R bin/LibrePaint.app "$out/LibrePaint.app"
     cp -R "$out/share" "$out/LibrePaint.app/share"
@@ -346,9 +361,11 @@ mkIOSCMakePackage {
             exit 1
           fi
         done
-        for numeric_symbol in _gsl_multimin_fminimizer_alloc _fftw_execute; do
+        for numeric_symbol in _gsl_multimin_fminimizer_alloc _fftw_execute \
+          _mlt_factory_init _mlt_register_core _mlt_register_avformat \
+          _mlt_register_plus _mlt_register_sdl2 _avformat_open_input _SDL_OpenAudioDevice; do
           if ! grep -Eq "[[:space:]][Tt][[:space:]]+$numeric_symbol$" <<<"$binary_symbols"; then
-            echo "error: LibrePaint does not link $numeric_symbol from the static GSL and FFTW archives" >&2
+            echo "error: LibrePaint does not link $numeric_symbol from its static dependency archives" >&2
             exit 1
           fi
         done
@@ -411,6 +428,8 @@ mkIOSCMakePackage {
         test "$profile_count" -eq 31
         test "$action_count" -gt 0
         test -s "$app/share/krita/actions/iostouchui.action"
+        test -s "$app/share/mlt-7/profiles/dv_pal"
+        test -s "$app/share/mlt-7/core/loader.ini"
         test -s "$app/share/krita/bundles/Krita_4_Default_Resources.bundle"
         for notice in \
           CC-BY-3.0.txt \

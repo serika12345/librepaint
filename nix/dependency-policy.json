@@ -11,7 +11,7 @@
     "macos": {"target": 0, "host": 16},
     "windows": {"target": 97, "host": 31},
     "android": {"target": 114, "host": 10},
-    "ios": {"target": 60, "host": 2}
+    "ios": {"target": 63, "host": 2}
   },
   "own_patterns": ["^librepaint", "^krita-plugin-gmic", "^krita-ios", "^closure-info$"],
   "small_patterns": ["-hook$", "\\.sh$", "\\.bash$", "\\.patch$", "\\.pc$", "\\.conf$", "\\.cmake$", "-mkspec$", "^xcrun$", "-generated-[0-9]+$", "^git$", "^validate-pkg-config$"],

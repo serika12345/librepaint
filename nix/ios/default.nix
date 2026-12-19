@@ -566,6 +566,29 @@ let
     qtXcrunShim = qt-xcrun-shim;
   };
 
+  ffmpeg-ios = pkgs.callPackage ./packages/ffmpeg.nix {
+    inherit
+      libwebp-ios
+      mkIOSAutotoolsPackage
+      toolchain
+      zlib-ios
+      ;
+    ffmpeg = pkgs.ffmpeg_8;
+  };
+
+  sdl2-ios = pkgs.callPackage ./packages/sdl2.nix {
+    inherit mkIOSCMakePackage;
+  };
+
+  mlt-ios = pkgs.callPackage ./packages/mlt.nix {
+    inherit
+      ffmpeg-ios
+      mkIOSCMakePackage
+      sdl2-ios
+      toolchain
+      ;
+  };
+
   lcms2-ios = pkgs.callPackage ./packages/lcms2.nix {
     inherit mkIOSCMakePackage toolchain;
     packageSpec = dependencyByName.lcms2;
@@ -707,6 +730,9 @@ let
     poppler-ios
     libkdcraw-ios
     kseexpr-ios
+    ffmpeg-ios
+    sdl2-ios
+    mlt-ios
   ];
 
   allIOSPackages = baseIOSPackages ++ qtIOSPackages ++ kfIOSPackages ++ featureIOSPackages;
@@ -765,6 +791,9 @@ let
       zlib-ios
       zug-ios
       kseexpr-ios
+      ffmpeg-ios
+      sdl2-ios
+      mlt-ios
       ;
     kfHostTooling = kfHostTooling;
     qtXcrunShim = qt-xcrun-shim;
@@ -845,9 +874,9 @@ assert lib.assertMsg (
   && lib.all (hook: (krita-ios-incremental-env.${hook} or null) == "") incrementalDiscardedHooks
 ) "incremental iOS environment must discard the app source and package-specific phase hooks";
 assert lib.assertMsg (
-  builtins.length allIOSPackages == 60
-  && builtins.length (lib.unique (map toString allIOSPackages)) == 60
-) "final iOS dependency aggregate must contain exactly 60 unique outputs";
+  builtins.length allIOSPackages == 63
+  && builtins.length (lib.unique (map toString allIOSPackages)) == 63
+) "final iOS dependency aggregate must contain exactly 63 unique outputs";
 assert lib.assertMsg (
   map (package: package.pname) allIOSPackages == [
     "zlib-ios"
@@ -910,6 +939,9 @@ assert lib.assertMsg (
     "poppler-ios"
     "libkdcraw-ios"
     "kseexpr-ios"
+    "ffmpeg-ios"
+    "sdl2-ios"
+    "mlt-ios"
   ]
 ) "final iOS dependency aggregate package order changed";
 {
@@ -959,6 +991,9 @@ assert lib.assertMsg (
     krita-ios-incremental-env
     krita-ios-ipa
     kseexpr-ios
+    ffmpeg-ios
+    sdl2-ios
+    mlt-ios
     libaom-ios
     libde265-ios
     libheif-ios
