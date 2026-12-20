@@ -1,0 +1,7 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<!-- Catalogs of the libraries, for the packages that do not contain them. -->
+<qresource prefix="/bundled-translations">
+    <file>qtbase_ja.qm</file>
+    <file>kwidgetsaddons6_qt_ja.qm</file>
+</qresource>
+</RCC>

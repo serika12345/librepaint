@@ -2677,6 +2677,12 @@ KisDlgPreferences::KisDlgPreferences(QWidget *parent, const KisImportExportPrefe
 
     setFaceType(KPageDialog::List);
 
+    // The dialog has no pages yet, so this is the search field of the page
+    // view.  Its own catalog has no Japanese text for the placeholder.
+    if (QLineEdit *searchField = findChild<QLineEdit *>()) {
+        searchField->setPlaceholderText(i18nc("@info:placeholder", "Search..."));
+    }
+
     // General
     KoVBox *vbox = new KoVBox();
     KPageWidgetItem *page = new KPageWidgetItem(vbox, i18n("General"));

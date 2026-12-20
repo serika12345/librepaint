@@ -149,6 +149,7 @@ set(krita_QRCS
     ${CMAKE_SOURCE_DIR}/pics/icons.qrc
     ${CMAKE_SOURCE_DIR}/krita/data/aboutdata/aboutdata.qrc
     ${CMAKE_SOURCE_DIR}/krita/data/shaders/shaders.qrc
+    ${CMAKE_SOURCE_DIR}/krita/translations/translations.qrc
     ${CMAKE_SOURCE_DIR}/krita/data/cursors/cursors.qrc
     ${CMAKE_SOURCE_DIR}/krita/data/gamutmasks/gamutmasks.qrc
     ${CMAKE_SOURCE_DIR}/plugins/paintops/defaultpresets/defaultpresets.qrc
