@@ -4,6 +4,7 @@
  */
 
 #include <QCursor>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointingDevice>
@@ -33,6 +34,7 @@
 #include <kactioncollection.h>
 #include <kis_config_notifier.h>
 #include <kis_coordinates_converter.h>
+#include <kis_input_manager.h>
 #include <kis_tool.h>
 #include <kis_tool_proxy.h>
 
@@ -586,6 +588,7 @@ class KisToolProxyContractTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void movesTheFocusToTheCanvasWhenATouchEnds();
     void initTestCase();
     void cleanupTestCase();
     void forwardsMouseStrokeToCurrentTool();
@@ -912,6 +915,42 @@ void KisToolProxyContractTest::reportsIgnoredMousePress()
     QVERIFY(!proxy.forwardEvent(KisToolProxy::BEGIN, KisTool::Primary, press.get(), press.get()));
     QCOMPARE(tool.snapshots.size(), 1);
     QCOMPARE(tool.snapshots.constFirst().phase, QStringLiteral("begin"));
+}
+
+void KisToolProxyContractTest::movesTheFocusToTheCanvasWhenATouchEnds()
+{
+    QWidget window;
+    QLineEdit other(&window);
+    TestShapeController shapeController;
+    TestToolCanvas canvas(&shapeController);
+    QWidget *canvasWidget = canvas.canvasWidget();
+    canvasWidget->setParent(&window);
+    canvasWidget->setFocusPolicy(Qt::StrongFocus);
+    canvasWidget->setAttribute(Qt::WA_AcceptTouchEvents);
+
+    window.show();
+    window.activateWindow();
+    other.setFocus();
+    QTRY_VERIFY(other.hasFocus());
+
+    KisInputManager inputManager(nullptr);
+    inputManager.addTrackedCanvas(&canvas);
+
+    QPointingDevice device(QStringLiteral("touch screen"), 1, QInputDevice::DeviceType::TouchScreen,
+                           QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 1, 0);
+    const QPointF position(5.0, 5.0);
+    // Qt sends the end of a touch only to a widget that accepted its begin.
+    QTouchEvent press(QEvent::TouchBegin, &device, Qt::NoModifier,
+                      {QEventPoint(0, QEventPoint::State::Pressed, position, position)});
+    QCoreApplication::sendEvent(canvasWidget, &press);
+    QVERIFY(other.hasFocus());
+
+    QTouchEvent release(QEvent::TouchEnd, &device, Qt::NoModifier,
+                        {QEventPoint(0, QEventPoint::State::Released, position, position)});
+    QCoreApplication::sendEvent(canvasWidget, &release);
+
+    QVERIFY(canvasWidget->hasFocus());
+    inputManager.removeTrackedCanvas(&canvas);
 }
 
 QTEST_MAIN(KisToolProxyContractTest)

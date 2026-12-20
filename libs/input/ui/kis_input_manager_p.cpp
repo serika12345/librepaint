@@ -394,6 +394,15 @@ bool KisInputManager::Private::CanvasSwitcher::eventFilter(QObject* object, QEve
             widget->setFocus();
             break;
         }
+        case QEvent::TouchEnd: {
+            // Where the platform moves the focus on the release of a touch
+            // (iPadOS), Qt does not do it for a widget that accepts touches.
+            QWidget *widget = static_cast<QWidget*>(object);
+            if (!widget->hasFocus()) {
+                widget->setFocus();
+            }
+            break;
+        }
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonRelease:
         case QEvent::TabletPress:
