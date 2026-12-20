@@ -1417,12 +1417,12 @@ void installEcmTranslations(KisApplication &app)
             // KoResourcePaths::getAppDataLocation is correct here, because we
             // need to look into the installation folder, not the configured appdata
             // folder.
-            QString fullPath = QStandardPaths::locate(QStandardPaths::AppDataLocation, subPath);
+            QString fullPath = KisBuildChannel::locate(QStandardPaths::AppDataLocation, subPath);
 
             if (fullPath.isEmpty()) {
                 // ... but distro builds probably still use GenericDataLocation,
                 // so check that too.
-                fullPath = QStandardPaths::locate(QStandardPaths::GenericDataLocation, subPath);
+                fullPath = KisBuildChannel::locate(QStandardPaths::GenericDataLocation, subPath);
             }
 
             if (fullPath.isEmpty()) {

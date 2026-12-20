@@ -9,6 +9,8 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+#include <utility>
+
 namespace
 {
 #ifdef LIBREPAINT_CHANNEL_DEV
@@ -83,6 +85,47 @@ QString KisBuildChannel::appDataLocation()
 QString KisBuildChannel::appLocalDataLocation()
 {
     return applicationLocation(QStandardPaths::AppLocalDataLocation);
+}
+
+QStringList KisBuildChannel::locateAll(QStandardPaths::StandardLocation location,
+                                       const QString &fileName,
+                                       QStandardPaths::LocateOptions options)
+{
+    if (!separateLocations) {
+        return QStandardPaths::locateAll(location, fileName, options);
+    }
+
+    QStringList directories = QStandardPaths::standardLocations(location);
+    switch (location) {
+    case QStandardPaths::AppDataLocation:
+    case QStandardPaths::AppLocalDataLocation:
+        directories.removeAll(QStandardPaths::writableLocation(location));
+        directories.prepend(applicationLocation(location));
+        break;
+    case QStandardPaths::GenericDataLocation:
+    case QStandardPaths::GenericConfigLocation:
+        directories.prepend(sharedLocation(location));
+        break;
+    default:
+        break;
+    }
+
+    QStringList result;
+    for (const QString &directory : std::as_const(directories)) {
+        const QString path = directory + QLatin1Char('/') + fileName;
+        const QFileInfo info(path);
+        if (options & QStandardPaths::LocateDirectory ? info.isDir() : info.isFile()) {
+            result << path;
+        }
+    }
+    return result;
+}
+
+QString KisBuildChannel::locate(QStandardPaths::StandardLocation location,
+                                const QString &fileName,
+                                QStandardPaths::LocateOptions options)
+{
+    return locateAll(location, fileName, options).value(0);
 }
 
 QString KisBuildChannel::configFile(const QString &fileName)

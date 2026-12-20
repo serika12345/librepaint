@@ -400,11 +400,11 @@ QString KoResourcePaths::findResourceInternal(const QString &type, const QString
 {
     QStringList aliases = d->aliases(type);
     dbgResources<< "aliases" << aliases << getApplicationRoot();
-    QString resource = QStandardPaths::locate(QStandardPaths::AppDataLocation, fileName, QStandardPaths::LocateFile);
+    QString resource = KisBuildChannel::locate(QStandardPaths::AppDataLocation, fileName, QStandardPaths::LocateFile);
 
     if (resource.isEmpty()) {
         Q_FOREACH (const QString &alias, aliases) {
-            resource = QStandardPaths::locate(d->mapTypeToQStandardPaths(type), alias + '/' + fileName, QStandardPaths::LocateFile);
+            resource = KisBuildChannel::locate(d->mapTypeToQStandardPaths(type), alias + '/' + fileName, QStandardPaths::LocateFile);
             if (QFile::exists(resource)) {
                 break;
             }
@@ -493,13 +493,13 @@ QStringList KoResourcePaths::findDirsInternal(const QString &type)
 
     QStringList dirs;
     QStringList standardDirs =
-            QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), "", QStandardPaths::LocateDirectory);
+            KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), "", QStandardPaths::LocateDirectory);
 
     appendResources(&dirs, standardDirs, true);
 
     Q_FOREACH (const QString &alias, aliases) {
         QStringList aliasDirs =
-                QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias + '/', QStandardPaths::LocateDirectory);
+                KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias + '/', QStandardPaths::LocateDirectory);
         appendResources(&dirs, aliasDirs, true);
 
 #ifdef Q_OS_MACOS
@@ -552,7 +552,7 @@ QStringList KoResourcePaths::findAllResourcesInternal(const QString &type,
     QStringList resources;
     if (aliases.isEmpty()) {
         QStringList standardResources =
-                QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type),
+                KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type),
                                           filter, QStandardPaths::LocateFile);
         dbgResources << "standardResources" << standardResources;
         appendResources(&resources, standardResources, true);
@@ -585,7 +585,7 @@ QStringList KoResourcePaths::findAllResourcesInternal(const QString &type,
         if (dirInfo.exists() && dirInfo.isDir() && dirInfo.isAbsolute()) {
             dirs << alias;
         } else {
-            dirs << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory)
+            dirs << KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory)
                  << getInstallationPrefix() + "share/" + alias + "/"
                  << getInstallationPrefix() + "share/krita/" + alias + "/";
         }
@@ -622,12 +622,12 @@ QStringList KoResourcePaths::resourceDirsInternal(const QString &type)
     Q_FOREACH (const QString &alias, aliases) {
         QStringList aliasDirs;
 
-        aliasDirs << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
+        aliasDirs << KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
 
         aliasDirs << getInstallationPrefix() + "share/" + alias + "/"
-                  << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
+                  << KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
         aliasDirs << getInstallationPrefix() + "share/krita/" + alias + "/"
-                  << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
+                  << KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
 
         appendResources(&resourceDirs, aliasDirs, true);
     }
@@ -693,11 +693,11 @@ QString KoResourcePaths::locateInternal(const QString &type, const QString &file
 
     QStringList locations;
     if (aliases.isEmpty()) {
-        locations << QStandardPaths::locate(d->mapTypeToQStandardPaths(type), filename, QStandardPaths::LocateFile);
+        locations << KisBuildChannel::locate(d->mapTypeToQStandardPaths(type), filename, QStandardPaths::LocateFile);
     }
 
     Q_FOREACH (const QString &alias, aliases) {
-        locations << QStandardPaths::locate(d->mapTypeToQStandardPaths(type),
+        locations << KisBuildChannel::locate(d->mapTypeToQStandardPaths(type),
                                             (alias.endsWith('/') ? alias : alias + '/') + filename, QStandardPaths::LocateFile);
     }
     dbgResources << "locate: type" << type << "filename" << filename << "locations" << locations;

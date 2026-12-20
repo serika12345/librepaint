@@ -8,7 +8,9 @@
 
 #include "kritaglobal_export.h"
 
+#include <QStandardPaths>
 #include <QString>
+#include <QStringList>
 
 /**
  * The build channel separates a development build from a release build that
@@ -21,7 +23,9 @@
  * running instance get a channel suffix.
  *
  * Code that stores per-user files asks these functions for the directory
- * instead of asking QStandardPaths for a writable location.
+ * instead of asking QStandardPaths for a writable location. Code that reads
+ * them searches with locate() and locateAll() below, so that a development
+ * build finds its own files and leaves out those of the release build.
  */
 namespace KisBuildChannel
 {
@@ -45,6 +49,19 @@ KRITAGLOBAL_EXPORT QString appDataLocation();
 
 /// The writable local application data directory (swap, autosave).
 KRITAGLOBAL_EXPORT QString appLocalDataLocation();
+
+/// QStandardPaths::locateAll() for AppDataLocation, AppLocalDataLocation and
+/// the generic locations, with the directory of the channel in place of the
+/// release build's. A generic location keeps its shared directory as well,
+/// because other applications install files there.
+KRITAGLOBAL_EXPORT QStringList locateAll(QStandardPaths::StandardLocation location,
+                                         const QString &fileName,
+                                         QStandardPaths::LocateOptions options = QStandardPaths::LocateFile);
+
+/// The first result of locateAll(), or an empty string.
+KRITAGLOBAL_EXPORT QString locate(QStandardPaths::StandardLocation location,
+                                  const QString &fileName,
+                                  QStandardPaths::LocateOptions options = QStandardPaths::LocateFile);
 
 /// The canonical absolute path of a configuration file with the given name.
 /// KSharedConfig shares an open file only when it is asked for by this path.

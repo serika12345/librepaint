@@ -296,6 +296,9 @@ G'MICは初回に約2分で構築され、2回目以降の組み立ては約10�
 | Android | アプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint` | アプリ識別子は`io.github.serika12345.librepaint.dev`、表示名は`LibrePaint Dev` |
 | iPadOS | 識別子は`local.librepaint.ipad`、表示名は`LibrePaint` | 識別子は`local.librepaint.ipad.dev`、表示名は`LibrePaint Dev` |
 
+利用者ごとのファイルの置き場は`KisBuildChannel`で求める。書き込みには`appDataLocation()`などを、
+読み込みの検索には`locate()`と`locateAll()`を使う。`QStandardPaths`で直接検索すると、開発版でリリース版のファイルが読み込まれる。
+
 デスクトップでは、多重起動の判定の鍵にも開発版の接尾辞が付く。AndroidとiPadOSでは、
 OSがアプリ識別子ごとに設定とリソースの置き場を分ける。
 

@@ -197,7 +197,7 @@ void KisKXMLGUIClient::setComponentName(const QString &componentName, const QStr
 
 QString KisKXMLGUIClient::standardsXmlFileLocation()
 {
-    QString file = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, QStringLiteral("ui/ui_standards.xmlgui"));
+    QString file = KisBuildChannel::locate(QStandardPaths::GenericConfigLocation, QStringLiteral("ui/ui_standards.xmlgui"));
     if (file.isEmpty()) {
         // fallback to resource, to allow to use the rc file compiled into this framework, must exist!
         file = QStringLiteral(":/kxmlgui5/ui_standards.xmlgui");
@@ -230,7 +230,7 @@ void KisKXMLGUIClient::setXMLFile(const QString &_file, bool merge, bool setXMLD
         const QString filter = componentName() + QLatin1Char('/') + _file;
 
         // files on filesystem
-        allFiles << QStandardPaths::locateAll(QStandardPaths::AppDataLocation, QStringLiteral("kxmlgui5/") + filter); // KF >= 5.1
+        allFiles << KisBuildChannel::locateAll(QStandardPaths::AppDataLocation, QStringLiteral("kxmlgui5/") + filter); // KF >= 5.1
 
         // KF >= 5.4 (resource file)
         const QString qrcFile(QStringLiteral(":/kxmlgui5/") + filter);
@@ -240,8 +240,8 @@ void KisKXMLGUIClient::setXMLFile(const QString &_file, bool merge, bool setXMLD
 
         // then compat locations
         const QStringList compatFiles =
-                   QStandardPaths::locateAll(QStandardPaths::AppDataLocation, filter) + // kdelibs4, KF 5.0
-                   QStandardPaths::locateAll(QStandardPaths::AppDataLocation, _file); // kdelibs4, KF 5.0, caller passes component name
+                   KisBuildChannel::locateAll(QStandardPaths::AppDataLocation, filter) + // kdelibs4, KF 5.0
+                   KisBuildChannel::locateAll(QStandardPaths::AppDataLocation, _file); // kdelibs4, KF 5.0, caller passes component name
 
         if (allFiles.isEmpty() && !compatFiles.isEmpty()) {
             qWarning() << "kxmlguiclient: KisKXMLGUI file found at deprecated location" << compatFiles << "-- please use ${KisKXMLGUI_INSTALL_DIR} to install this file instead.";
