@@ -180,6 +180,7 @@ mkIOSCMakePackage {
   installScripts = [
     "krita/data/cmake_install.cmake"
     "plugins/cmake_install.cmake"
+    "libs/flake/styles/cmake_install.cmake"
   ];
 
   cmakeFlags = [
