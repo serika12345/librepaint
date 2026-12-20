@@ -9,23 +9,27 @@ and notices remain applicable.
 
 ## Installed on iOS
 
-`krita/data/CMakeLists.txt` installs only these data groups on iOS:
+`krita/data/CMakeLists.txt` installs these data groups on iOS:
 
 - action descriptions;
-- the restricted bundle set described below;
+- the bundles described below;
+- brushes, patterns, gradients, palettes, symbols, brush presets and their
+  tags, preset icons, gamut masks, and templates;
+- SeExpr scripts when the SeExpr generator is built;
 - ICC color profiles;
 - workspaces, themes, predefined image sizes, input profiles, and shortcuts;
 - metadata schemas;
 - the translations in `po`, under the license of the application as each file
   header states.
 
-These groups are kept because they provide functional configuration or required
-color-management data. Each group retains its applicable license. Existing
+These groups give the iPad the same drawing assets as the Android version. Each group retains its applicable license. Existing
 license and provenance notices for the ICC profiles are installed verbatim
 under `share/doc/librepaint/non-code-licenses/profiles`.
 
-The iOS bundle set is limited to `README` and
-`Krita_4_Default_Resources.bundle`. Its `meta.xml` explicitly declares `CC-0`
+The iOS bundle set is `README`, `Krita_4_Default_Resources.bundle`, and
+`RGBA_brushes.bundle`. The RGBA bundle by Ramon Miranda declares the license of
+the default brushes, which `krita/data/README` places under CC-BY-3.0. The
+`meta.xml` of the default bundle explicitly declares `CC-0`
 as the bundle license; Krita's resource-bundle editor reads and writes this
 field as the license of the bundle. The more-specific unmodified notice in
 `krita/data/README` takes precedence for the 31 GIH and six GBR brushes and
@@ -43,26 +47,27 @@ The bundle metadata records its historical generator, authorship, source
 website, and other provenance. Its root preview is a separate branding surface
 derived from the CC0 LibrePaint icon.
 
-## Source-only data groups
+## Drawing assets
 
-The iOS data CMake branch leaves the following source-tree directories outside
-the installed application:
+`packaging/ios/manifests/installed-asset-licenses.json` maps every file that iOS
+installs from the drawing asset directories to one license group, with its
+basis, attribution, and notices.
+`packaging/ios/notices/installed-drawing-assets.md` carries the credits. Both are
+installed with the app. `scripts/tests/test_ios_installed_asset_licenses.py`
+compares the manifest with the CMake install lists, so adding a file without a
+license group fails `verify-quick`.
 
-- `brushes`, `patterns`, `gradients`, and `paintoppresets`;
-- `templates`;
-- `palettes`, `symbols`, `preset_icons`, and `gamutmasks`;
-- `seexpr_scripts` and `windowlayouts`.
+Files without a notice of their own follow Krita's project-wide GPL-3.0-only
+declaration, as the functional images below do.
 
-Inclusion in the iOS application requires a complete file-to-license mapping
-and an explicit artwork and branding scope. These collections remain source-only
-because they fall outside the adopted scope documented by the manifests below.
-Separately compiled Qt resources carry explicit SPDX notices and have a separate
-adopted scope from this install-directory boundary.
+These assets stay outside the iOS application:
 
-The iOS bundle profile also leaves out `Krita_3_Default_Resources.bundle`,
-`Krita_Artists_SeExpr_examples.bundle`, and `RGBA_brushes.bundle`. In
-particular, the RGBA bundle's license field is scoped to the default brushes,
-and the SeExpr bundle records CC-BY-SA without a version.
+- `Krita_Artists_SeExpr_examples.bundle`, which declares CC-BY-SA without a
+  version;
+- the English animation template `Anim-Jp-EN`, where one layer embeds the
+  Hewlett-Packard sRGB profile without a license record;
+- `Krita_3_Default_Resources.bundle` and `windowlayouts`, as on Android;
+- `predictor`, because iPadOS predicts the touches itself.
 
 Splash, application icons, document icons, and bundle previews use the CC0
 LibrePaint artwork described in

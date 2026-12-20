@@ -78,6 +78,14 @@ for individual legal overrides.
 
 The complete CC-BY-3.0 and CC0-1.0 texts are distributed beside this index.
 
+## Drawing assets
+
+The brushes, patterns, gradients, palettes, presets, templates, symbols, icons,
+gamut masks, scripts, and workspaces installed from `krita/data` are mapped file
+by file in `installed-asset-licenses.json`. `installed-drawing-assets.md` names
+their authors. Both are distributed beside this index together with the notice
+of the dither patterns in `patterns/dith_license.txt`.
+
 ## Static dependency resources
 
 Twenty-five resource groups statically supplied by pinned QtBase, Qt Declarative

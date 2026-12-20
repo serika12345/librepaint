@@ -449,14 +449,19 @@ mkIOSCMakePackage {
         bundle_count="$(find "$app/share/krita/bundles" -type f -name '*.bundle' | wc -l | tr -d ' ')"
         profile_count="$(find "$app/share/color/icc/krita" -type f \( -name '*.icc' -o -name '*.icm' \) | wc -l | tr -d ' ')"
         action_count="$(find "$app/share/krita/actions" -type f -name '*.action' | wc -l | tr -d ' ')"
-        test "$bundle_count" -eq 1
+        test "$bundle_count" -eq 2
         test "$profile_count" -eq 31
         test "$action_count" -gt 0
         test -s "$app/share/krita/actions/iostouchui.action"
         test -s "$app/share/mlt-7/profiles/dv_pal"
         test -s "$app/share/mlt-7/core/loader.ini"
         test -s "$app/share/krita/bundles/Krita_4_Default_Resources.bundle"
+        test -s "$app/share/krita/bundles/RGBA_brushes.bundle"
+        test -s "$app/share/krita/patterns/01_canvas.png"
+        test -s "$app/share/krita/templates/comics/.directory"
         for notice in \
+          Apache-2.0.txt \
+          CC-PDDC.txt \
           CC-BY-3.0.txt \
           CC-BY-SA-3.0.txt \
           CC-BY-SA-4.0.txt \
@@ -473,6 +478,9 @@ mkIOSCMakePackage {
           qtbase-icc-attribution.json \
           retained-functional-assets.md \
           static-dependency-resources.json \
+          installed-asset-licenses.json \
+          installed-drawing-assets.md \
+          patterns/dith_license.txt \
           ios-image-licenses.json; do
           test -s "$app/share/doc/librepaint/non-code-licenses/$notice"
         done

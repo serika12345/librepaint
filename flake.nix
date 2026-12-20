@@ -519,9 +519,11 @@
       androidBuildSourceEntries = [ ];
       iosBuildSourceEntries = [
         "packaging/ios/manifests/default-resource-bundle-licenses.json"
+        "packaging/ios/manifests/installed-asset-licenses.json"
         "packaging/ios/manifests/ios-image-licenses.json"
         "packaging/ios/manifests/non-code-licenses.md"
         "packaging/ios/manifests/static-dependency-resources.json"
+        "packaging/ios/notices/installed-drawing-assets.md"
         "packaging/ios/notices/librepaint-brand-assets.md"
         "packaging/ios/notices/qtbase-icc-attribution.json"
         "packaging/ios/notices/retained-functional-assets.md"

@@ -5,13 +5,20 @@ DESTINATION
 ${KDE_INSTALL_DATADIR}/krita/pics
 )
 
-install( FILES  
-    Anim-Jp-EN.kra
-    Anim-Jp-JP.kra
+set(librepaint_ANIMATION_TEMPLATES Anim-Jp-JP)
+if(NOT IOS)
+    # One layer embeds the Hewlett-Packard sRGB profile, which has no license
+    # record in the iOS asset manifest.
+    list(APPEND librepaint_ANIMATION_TEMPLATES Anim-Jp-EN)
+endif()
+list(TRANSFORM librepaint_ANIMATION_TEMPLATES APPEND .kra OUTPUT_VARIABLE librepaint_ANIMATION_TEMPLATE_FILES)
+list(TRANSFORM librepaint_ANIMATION_TEMPLATES APPEND .desktop OUTPUT_VARIABLE librepaint_ANIMATION_TEMPLATE_ENTRIES)
+
+install( FILES
+    ${librepaint_ANIMATION_TEMPLATE_FILES}
 DESTINATION ${KDE_INSTALL_DATADIR}/krita/templates/animation/.source)
 
-install( FILES  
+install( FILES
     .directory
-    Anim-Jp-EN.desktop 
-    Anim-Jp-JP.desktop
+    ${librepaint_ANIMATION_TEMPLATE_ENTRIES}
 DESTINATION ${KDE_INSTALL_DATADIR}/krita/templates/animation)

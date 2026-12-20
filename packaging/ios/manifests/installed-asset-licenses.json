@@ -1,0 +1,183 @@
+{
+  "SPDX-License-Identifier": "CC0-1.0",
+  "schema": 1,
+  "definition": "License of every file in krita/data that the iOS build installs from these directories. Each file belongs to exactly one group; patterns are fnmatch patterns on the path below krita/data.",
+  "directories": [
+    "brushes",
+    "gamutmasks",
+    "gradients",
+    "paintoppresets",
+    "palettes",
+    "patterns",
+    "preset_icons",
+    "seexpr_scripts",
+    "symbols",
+    "templates",
+    "workspaces"
+  ],
+  "license_groups": [
+    {
+      "id": "bundle-identical",
+      "license_expression": "CC0-1.0",
+      "basis": "The file is byte-identical to an entry of a bundle whose meta.xml declares CC-0.",
+      "identical_to_entry_of": [
+        "krita/data/bundles/Krita_4_Default_Resources.bundle",
+        "krita/data/bundles/Krita_3_Default_Resources.bundle"
+      ],
+      "attribution": "Timothée Giet, Ramon Miranda, David Revoy and others",
+      "patterns": [
+        "brushes/triangle.svg",
+        "gradients/*.ggr",
+        "paintoppresets/a)_Eraser_Circle.kpp",
+        "paintoppresets/b)_Basic-5_Size_default.kpp",
+        "patterns/*.png",
+        "patterns/[!D]*.pat"
+      ],
+      "notice_paths": [
+        "LICENSES/CC0-1.0.txt"
+      ]
+    },
+    {
+      "id": "dither-patterns",
+      "license_expression": "CC-BY-SA-4.0",
+      "basis": "krita/data/patterns/dith_license.txt",
+      "attribution": "David Gowers",
+      "patterns": [
+        "patterns/DITH_*.pat"
+      ],
+      "notice_paths": [
+        "krita/data/patterns/dith_license.txt",
+        "LICENSES/CC-BY-SA-4.0.txt"
+      ]
+    },
+    {
+      "id": "gpl-palettes",
+      "license_expression": "CC-BY-3.0",
+      "basis": "krita/data/README",
+      "attribution": "David Revoy, Ramon Miranda, and the authors named in the palette files",
+      "patterns": [
+        "palettes/[!a]*.gpl"
+      ],
+      "notice_paths": [
+        "krita/data/README",
+        "LICENSES/CC-BY-3.0.txt"
+      ]
+    },
+    {
+      "id": "word-balloons",
+      "license_expression": "CC-PDDC",
+      "basis": "Embedded metadata",
+      "attribution": "Martin Owens, Tavmjong Bah",
+      "patterns": [
+        "symbols/BalloonSymbols.svg"
+      ],
+      "notice_paths": [
+        "LICENSES/CC-PDDC.txt"
+      ]
+    },
+    {
+      "id": "pepper-carrot-bubbles",
+      "license_expression": "CC-BY-SA-3.0",
+      "basis": "Embedded cc:license link; the cc:License block of the same file names version 4.0",
+      "attribution": "David Revoy; conversion by Wolthera van Hövell tot Westerflier",
+      "patterns": [
+        "symbols/pepper_carrot_speech_bubbles.svg"
+      ],
+      "notice_paths": [
+        "LICENSES/CC-BY-SA-3.0.txt",
+        "LICENSES/CC-BY-SA-4.0.txt"
+      ]
+    },
+    {
+      "id": "preset-icon-symbols",
+      "license_expression": "CC0-1.0",
+      "basis": "Embedded metadata",
+      "attribution": "Wolthera van Hövell tot Westerflier, Krita Foundation",
+      "patterns": [
+        "symbols/preset_icons.svg"
+      ],
+      "notice_paths": [
+        "LICENSES/CC0-1.0.txt"
+      ]
+    },
+    {
+      "id": "template-icons",
+      "license_expression": "CC-BY-SA-4.0",
+      "basis": "Embedded metadata of the SVG sources beside the images",
+      "sources": [
+        "krita/data/templates/animation/template_animation.svg",
+        "krita/data/templates/comics/template_comics_empty.svg",
+        "krita/data/templates/design/design-icons.svg",
+        "krita/data/templates/dslr/photo-camera.svg",
+        "krita/data/templates/texture/texture-icon.svg"
+      ],
+      "attribution": "Timothée Giet",
+      "patterns": [
+        "templates/*.png"
+      ],
+      "notice_paths": [
+        "LICENSES/CC-BY-SA-4.0.txt"
+      ]
+    },
+    {
+      "id": "seexpr-example",
+      "license_expression": "LicenseRef-SeExpr-Apache-2.0",
+      "basis": "Header of the script in the file: Apache License 2.0 with a modified section 6",
+      "attribution": "Disney Enterprises, Inc.",
+      "patterns": [
+        "seexpr_scripts/Disney_noisecolor2.kse"
+      ],
+      "notice_paths": [
+        "LICENSES/Apache-2.0.txt",
+        "packaging/ios/notices/installed-drawing-assets.md"
+      ]
+    },
+    {
+      "id": "project-gpl",
+      "license_expression": "GPL-3.0-only",
+      "basis": "Krita's project-wide license; no more specific notice exists",
+      "attribution": "packaging/ios/notices/installed-drawing-assets.md",
+      "patterns": [
+        "gamutmasks/*.kgm",
+        "paintoppresets/j)_WaterC_*.kpp",
+        "paintoppresets/*.tag",
+        "palettes/animation-color-set.gpl",
+        "preset_icons/*.png",
+        "templates/*.kra",
+        "templates/*.desktop",
+        "templates/*/.directory",
+        "workspaces/*.kws"
+      ],
+      "notice_paths": [
+        "LICENSES/GPL-3.0-only.txt",
+        "packaging/ios/notices/installed-drawing-assets.md"
+      ]
+    }
+  ],
+  "bundles": [
+    {
+      "path": "krita/data/bundles/RGBA_brushes.bundle",
+      "license_expression": "CC-BY-3.0",
+      "basis": "meta.xml: \"Same as default brushes in Krita\"; krita/data/README places those brushes under CC-BY-3.0",
+      "attribution": "Ramon Miranda",
+      "notice_paths": [
+        "krita/data/README",
+        "LICENSES/CC-BY-3.0.txt"
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "path": "krita/data/bundles/Krita_Artists_SeExpr_examples.bundle",
+      "reason": "meta.xml declares CC-BY-SA without a version"
+    },
+    {
+      "path": "krita/data/templates/animation/Anim-Jp-EN.kra",
+      "reason": "One layer embeds the Hewlett-Packard sRGB IEC61966-2.1 profile, whose license is not recorded"
+    },
+    {
+      "path": "krita/data/templates/animation/Anim-Jp-EN.desktop",
+      "reason": "Entry of Anim-Jp-EN.kra"
+    }
+  ]
+}

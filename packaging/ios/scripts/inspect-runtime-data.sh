@@ -61,11 +61,14 @@ profile_count="$(find "$app_path/share/color/icc/krita" -type f \( -name '*.icc'
 catalog_count="$(find "$app_path/share/locale" -type f -name krita.mo | wc -l | tr -d ' ')"
 action_count="$(find "$actions_dir" -type f -name '*.action' | wc -l | tr -d ' ')"
 
-if (( bundle_count != 1 )) || [[ ! -f "$bundles_dir/Krita_4_Default_Resources.bundle" ]]; then
-    echo "error: expected exactly the audited Krita_4_Default_Resources.bundle; found $bundle_count bundle(s)" >&2
+if (( bundle_count != 2 )) || [[ ! -f "$bundles_dir/Krita_4_Default_Resources.bundle" ]] ||
+    [[ ! -f "$bundles_dir/RGBA_brushes.bundle" ]]; then
+    echo "error: expected exactly the audited default and RGBA brush bundles; found $bundle_count bundle(s)" >&2
     exit 1
 fi
 for notice in \
+    Apache-2.0.txt \
+    CC-PDDC.txt \
     CC-BY-3.0.txt \
     CC-BY-SA-3.0.txt \
     CC-BY-SA-4.0.txt \
@@ -78,6 +81,8 @@ for notice in \
     LGPL-3.0-or-later.txt \
     LicenseRef-ICC-License.txt \
     default-resource-bundle-licenses.json \
+    installed-asset-licenses.json \
+    installed-drawing-assets.md \
     librepaint-brand-assets.md \
     non-code-licenses.md \
     qtbase-icc-attribution.json \
@@ -85,6 +90,7 @@ for notice in \
     static-dependency-resources.json \
     ios-image-licenses.json \
     bundles/README \
+    patterns/dith_license.txt \
     profiles/elles-icc-profiles/plain-text-README-for-elles-well-behaved-icc-profiles.txt \
     profiles/ycbcr-icc-profiles/LICENSE-PROFILES.txt; do
     if [[ ! -s "$license_dir/$notice" ]]; then
