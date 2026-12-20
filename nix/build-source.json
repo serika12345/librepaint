@@ -1,0 +1,44 @@
+{
+  "entries": [
+    "3rdparty_vendor",
+    "CMakeLists.txt",
+    "COPYING",
+    "COPYING-CMAKE-SCRIPTS",
+    "LICENSES",
+    "cmake",
+    "krita",
+    "libs",
+    "pch",
+    "pics",
+    "plugins",
+    "po",
+    "qmlmodules",
+    "sdk"
+  ],
+  "testDirectories": [
+    "autotests",
+    "benchmarks",
+    "tests"
+  ],
+  "platformEntries": {
+    "linux": [],
+    "windows": [
+      "winquirks"
+    ],
+    "macos": [
+      "packaging/macos/LibrePaint.icns"
+    ],
+    "android": [],
+    "ios": [
+      "packaging/ios/manifests/default-resource-bundle-licenses.json",
+      "packaging/ios/manifests/installed-asset-licenses.json",
+      "packaging/ios/manifests/ios-image-licenses.json",
+      "packaging/ios/manifests/non-code-licenses.md",
+      "packaging/ios/manifests/static-dependency-resources.json",
+      "packaging/ios/notices/installed-drawing-assets.md",
+      "packaging/ios/notices/librepaint-brand-assets.md",
+      "packaging/ios/notices/qtbase-icc-attribution.json",
+      "packaging/ios/notices/retained-functional-assets.md"
+    ]
+  }
+}

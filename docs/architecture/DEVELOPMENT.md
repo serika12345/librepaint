@@ -2263,13 +2263,20 @@ Nixは派生物の入力のハッシュで再構築を決める。入力にフ�
 - `packaging/ios/scripts/audit-static-dependency-resources.py`は、iOSのアプリ派生物の`postInstallCheck`が実行する。IPAの派生物へ移すには、Xcodeのツールチェーンを`__impureHostDeps`で渡す必要がある。
 - Krita本体のソースの中にある、プラットフォーム専用のディレクトリー（`libs/macosutils`など）と、`krita/data`・`po`・`pics`のデータは、コンパイルと同じ派生物に導入されるため、編集すると全プラットフォームのコンパイルが変わる。これらの残余は[#119](https://github.com/serika12345/librepaint/issues/119)で扱う。
 
-検査は次の3種類で、編集の対象に応じて実行する。
+コンパイルの入力に入るファイルの一覧は`nix/build-source.json`が正本である。`flake.nix`と`check-build-inputs.py`が同じファイルを読む。
+
+検査は次の4種類で、編集の対象に応じて実行する。
 
 ```sh
+python3 scripts/check-build-inputs.py             # 増分ビルドが読んだファイルがNixのソースに入るかの照合（verify-quick）
 python3 scripts/check-test-gating.py              # テストを読むCMake定義の静的検査（verify-quick）
 python3 scripts/check-test-gating.py --configure  # 構築用のLinuxソースをBUILD_TESTING=OFFで構成（verify）
 python3 scripts/check-rebuild-scope.py            # 代表の編集ごとにdrvPathを比べる（verify）
 ```
+
+`check-build-inputs.py`は、各OSの最新の増分ビルドの木から、コンパイラーが読んだヘッダー、`build.ninja`にあるソースとCMakeの入力、
+導入されるファイルを集める。選別の一覧から漏れたファイルと、`git add`をしていないファイルがあると失敗する。増分ビルドの木がないOSは、
+`no build tree`に表示する。意図して除くファイルは、スクリプトの`EXPECTED`へ理由とともに書く。
 
 `check-rebuild-scope.py`は、HEADの上に一時インデックスで編集を適用した使い捨てのコミットを作り、`git+file://…?rev=<コミット>`の
 Flakeを評価する。参照、ブランチ、作業ツリーは変わらない。未コミットの作業ツリーは評価しない。作業ツリーの評価では

@@ -455,38 +455,21 @@
           })
         ];
       };
-      # The Krita compilation of every platform reads only the entries below, so
+      # The Krita compilation of every platform reads only the listed entries, so
       # an edit anywhere else (docs, scripts, nix, the flake, other platforms'
       # packaging, tests, benchmarks) leaves the compilation derivations
       # unchanged.  A new top-level entry stays out of the build source until
-      # it is listed here, and scripts/check-test-gating.py configures the
-      # filtered Linux source to prove that the listed entries are enough.
-      buildSourceEntries = [
-        "3rdparty_vendor"
-        "CMakeLists.txt"
-        "COPYING"
-        "COPYING-CMAKE-SCRIPTS"
-        "LICENSES"
-        "cmake"
-        "krita"
-        "libs"
-        "pch"
-        "pics"
-        "plugins"
-        "po"
-        "qmlmodules"
-        "sdk"
-      ];
-      # Directories that exist only to test or benchmark the product.  Product
-      # builds set BUILD_TESTING=OFF, and the CMake configuration enters these
-      # directories only inside if(BUILD_TESTING).
-      buildSourceTestDirectories = [
-        "autotests"
-        "benchmarks"
-        "tests"
-      ];
+      # it is listed in nix/build-source.json.  Its testDirectories exist only to
+      # test or benchmark the product: product builds set BUILD_TESTING=OFF, and
+      # the CMake configuration enters them only inside if(BUILD_TESTING).  Its
+      # platformEntries name what the compilation of one platform reads in
+      # addition; packaging that only assembles, signs or deploys the result is a
+      # separate derivation and stays out.  scripts/check-build-inputs.py compares
+      # the same file with the files that the incremental builds read, and
+      # scripts/check-test-gating.py configures the filtered Linux source.
+      buildSource = builtins.fromJSON (builtins.readFile ./nix/build-source.json);
       mkLibrepaintBuildSource =
-        packageSet: platformEntries:
+        packageSet: platform:
         packageSet.lib.cleanSourceWith {
           name = "librepaint-source";
           src = ./.;
@@ -495,7 +478,7 @@
             let
               inherit (packageSet) lib;
               relativePath = lib.removePrefix "${toString ./.}/" (toString path);
-              entries = buildSourceEntries ++ platformEntries;
+              entries = buildSource.entries ++ buildSource.platformEntries.${platform};
               # An entry, a path below it, or a directory that leads to it.
               onEntry = lib.any (
                 entry:
@@ -504,30 +487,11 @@
                 || lib.hasPrefix "${relativePath}/" entry
               ) entries;
               inTestDirectory = lib.any (
-                component: lib.elem component buildSourceTestDirectories
+                component: lib.elem component buildSource.testDirectories
               ) (lib.splitString "/" relativePath);
             in
             toString path == toString ./. || (onEntry && !inTestDirectory);
         };
-      # Entries below packaging/ and platform-only directories that the
-      # compilation of one platform reads in addition.  Packaging that only
-      # assembles, signs or deploys the result is a separate derivation and
-      # stays out of these lists.
-      linuxBuildSourceEntries = [ ];
-      windowsBuildSourceEntries = [ "winquirks" ];
-      macosBuildSourceEntries = [ "packaging/macos/LibrePaint.icns" ];
-      androidBuildSourceEntries = [ ];
-      iosBuildSourceEntries = [
-        "packaging/ios/manifests/default-resource-bundle-licenses.json"
-        "packaging/ios/manifests/installed-asset-licenses.json"
-        "packaging/ios/manifests/ios-image-licenses.json"
-        "packaging/ios/manifests/non-code-licenses.md"
-        "packaging/ios/manifests/static-dependency-resources.json"
-        "packaging/ios/notices/installed-drawing-assets.md"
-        "packaging/ios/notices/librepaint-brand-assets.md"
-        "packaging/ios/notices/qtbase-icc-attribution.json"
-        "packaging/ios/notices/retained-functional-assets.md"
-      ];
       # Policy files use an independent source so policy-only edits preserve
       # the application compilation cache.
       mkLibrepaintPolicySource =
@@ -552,11 +516,11 @@
             ])
             && !(packageSet.lib.hasPrefix "result-" topLevel);
         };
-      macosBuildSource = mkLibrepaintBuildSource pkgs macosBuildSourceEntries;
-      linuxBuildSource = mkLibrepaintBuildSource linuxPkgs linuxBuildSourceEntries;
-      windowsBuildSource = mkLibrepaintBuildSource linuxPkgs windowsBuildSourceEntries;
-      androidBuildSource = mkLibrepaintBuildSource linuxPkgs androidBuildSourceEntries;
-      iosBuildSource = mkLibrepaintBuildSource pkgs iosBuildSourceEntries;
+      macosBuildSource = mkLibrepaintBuildSource pkgs "macos";
+      linuxBuildSource = mkLibrepaintBuildSource linuxPkgs "linux";
+      windowsBuildSource = mkLibrepaintBuildSource linuxPkgs "windows";
+      androidBuildSource = mkLibrepaintBuildSource linuxPkgs "android";
+      iosBuildSource = mkLibrepaintBuildSource pkgs "ios";
       librepaintPolicySource = mkLibrepaintPolicySource pkgs;
       linuxPolicySource = mkLibrepaintPolicySource linuxPkgs;
       linuxAppImageAppRun = import ./nix/linux/appimage-apprun.nix {
