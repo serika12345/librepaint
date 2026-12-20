@@ -178,6 +178,7 @@ mkIOSCMakePackage {
   pname = "qtbase-ios";
   inherit (packageSpec) version;
   src = qtbase.src;
+  patches = [ ../patches/qtbase-accessibility-destroyed-objects.patch ];
 
   targetDependencies = [
     zlib-ios
