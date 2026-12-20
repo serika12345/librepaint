@@ -21,8 +21,6 @@
 
 #include <KoCanvasBase.h>
 #include <KisResourceItemChooser.h>
-#include <KisResourceLoader.h>
-#include <KisResourceLoaderRegistry.h>
 #include <application/ui/workspace/KisViewManager.h>
 #include <kis_canvas2.h>
 #include <application/ui/workspace/KisMainWindow.h>
@@ -256,10 +254,3 @@ void TasksetDockerDock::resourceSelected(KoResourceSP resource)
         }
     }
 }
-
-static void addResourceLoader()
-{
-    KisResourceLoaderRegistry::instance()->registerLoader(new KisResourceLoader<TasksetResource>(ResourceType::TaskSets, ResourceType::TaskSets, i18n("Task sets"), QStringList() << "application/x-krita-taskset"));
-}
-
-Q_COREAPP_STARTUP_FUNCTION(addResourceLoader)

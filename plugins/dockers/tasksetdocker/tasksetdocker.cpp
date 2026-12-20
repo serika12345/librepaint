@@ -11,10 +11,14 @@
 
 #include <KoDockFactoryBase.h>
 #include <KoDockRegistry.h>
+#include <KisResourceLoader.h>
+#include <KisResourceLoaderRegistry.h>
 #include <qcontainerfwd.h>
 #include <qnamespace.h>
 #include <qobject.h>
 
+#include "KisResourceTypes.h"
+#include "taskset_resource.h"
 #include "tasksetdocker_dock.h"
 
 K_PLUGIN_FACTORY_WITH_JSON(TasksetDockerPluginFactory,
@@ -59,6 +63,9 @@ private:
 TasksetDockerPlugin::TasksetDockerPlugin(QObject *parent, const QVariantList &)
     : QObject(parent)
 {
+    KisResourceLoaderRegistry::instance()->registerLoader(
+        new KisResourceLoader<TasksetResource>(ResourceType::TaskSets, ResourceType::TaskSets, i18n("Task sets"),
+                                               QStringList() << "application/x-krita-taskset"));
     KoDockRegistry::instance()->add(new TasksetDockerDockFactory());
 }
 
