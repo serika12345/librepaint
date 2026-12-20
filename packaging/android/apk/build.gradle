@@ -84,6 +84,14 @@ tasks.register('copyMltPlugins', Copy) {
 
 tasks.register('copyAndroidRuntimeJars', Copy) {
     dependsOn('configure')
+    doFirst {
+        // androiddeployqt also copies the Qt jars read-only.
+        fileTree('libs').matching { include '*.jar' }.each {
+            if (!it.setWritable(true, true)) {
+                throw new GradleException("Could not make Android runtime jar writable: $it")
+            }
+        }
+    }
     from "$installPrefix/jar"
     into 'libs/'
     include 'Qt6Android*.jar', 'SDL2Android.jar'
