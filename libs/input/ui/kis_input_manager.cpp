@@ -1055,6 +1055,10 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     {
         d->debugEvent<QTouchEvent, false>(event);
         d->touchActive = true;
+        // A finger brings no Enter event, and on iPadOS it does not move
+        // QCursor::pos(), so the end of the last touch may have counted as a
+        // leave. The matcher starts no stroke before the pointer enters.
+        d->synthesizeCanvasEnter();
         // The popup was dismissed in previous TouchBegin->TouchEnd sequence. We now have a new TouchBegin.
         d->popupWasActive = false;
         if (startTouch(retval)) {

@@ -589,6 +589,7 @@ class KisToolProxyContractTest : public QObject
 
 private Q_SLOTS:
     void movesTheFocusToTheCanvasWhenATouchBegins();
+    void aTouchEntersTheCanvasAfterALeave();
     void initTestCase();
     void cleanupTestCase();
     void forwardsMouseStrokeToCurrentTool();
@@ -944,6 +945,36 @@ void KisToolProxyContractTest::movesTheFocusToTheCanvasWhenATouchBegins()
     QCoreApplication::sendEvent(canvasWidget, &press);
 
     QVERIFY(canvasWidget->hasFocus());
+    inputManager.removeTrackedCanvas(&canvas);
+}
+
+void KisToolProxyContractTest::aTouchEntersTheCanvasAfterALeave()
+{
+    TestShapeController shapeController;
+    TestToolCanvas canvas(&shapeController);
+    QWidget *canvasWidget = canvas.canvasWidget();
+    canvasWidget->setFocusPolicy(Qt::StrongFocus);
+    canvasWidget->setAttribute(Qt::WA_AcceptTouchEvents);
+    canvasWidget->show();
+    canvasWidget->activateWindow();
+    canvasWidget->setFocus();
+    QTRY_VERIFY(canvasWidget->hasFocus());
+
+    KisInputManager inputManager(nullptr);
+    inputManager.addTrackedCanvas(&canvas);
+
+    // The canvas keeps the focus, so no focus change brings the enter.
+    inputManager.notifyNonClientPointer(false);
+
+    QPointingDevice device(QStringLiteral("touch screen"), 1, QInputDevice::DeviceType::TouchScreen,
+                           QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 1, 0);
+    const QPointF position(5.0, 5.0);
+    QTouchEvent press(QEvent::TouchBegin, &device, Qt::NoModifier,
+                      {QEventPoint(0, QEventPoint::State::Pressed, position, position)});
+    QCoreApplication::sendEvent(canvasWidget, &press);
+
+    // The manager enters the canvas only when the pointer is still outside.
+    QVERIFY(!inputManager.notifyNonClientPointer(true));
     inputManager.removeTrackedCanvas(&canvas);
 }
 
