@@ -35,7 +35,11 @@
 @interface KisPredictedTouchesRecognizer : UIGestureRecognizer
 @end
 
-static UIView *s_applicationView = nil;
+// Qt replaces the native view, for example when the first document opens: the
+// weak reference then becomes nil instead of pointing to the released view.
+static __weak UIView *s_applicationView = nil;
+// The window outlives its views.
+static UIWindow *s_applicationWindow = nil;
 static KisPredictedTouchesRecognizer *s_recognizer = nil;
 static id s_windowDidBecomeVisibleObserver = nil;
 static id s_windowDidBecomeKeyObserver = nil;
@@ -147,11 +151,11 @@ static id s_applicationDidBecomeActiveObserver = nil;
 
 static bool attachPredictedTouchesRecognizer()
 {
-    if (!s_applicationView) {
-        return false;
+    if (UIWindow *current = s_applicationView.window; current && current != s_applicationWindow) {
+        [s_applicationWindow release];
+        s_applicationWindow = [current retain];
     }
-
-    UIView *window = s_applicationView.window;
+    UIWindow *window = s_applicationWindow;
     if (!window) {
         return false;
     }

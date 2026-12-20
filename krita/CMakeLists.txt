@@ -18,6 +18,13 @@ if (IOS)
         KisIOSEditingGestures.mm
         KisIOSPredictedTouches.mm
     )
+    # These files hold a weak reference to the native view that Qt replaces.
+    set_source_files_properties(
+        KisIOSCaptureHeartbeat.mm
+        KisIOSPencilInteraction.mm
+        KisIOSPredictedTouches.mm
+        PROPERTIES COMPILE_OPTIONS "-fobjc-weak"
+    )
 endif()
 
 # Set the application icon on the application. The iOS asset catalog is added
