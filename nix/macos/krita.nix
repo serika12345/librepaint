@@ -213,6 +213,12 @@ let
         nativeBuildInputs = [ qt.wrapQtAppsHook ];
         qtWrapperArgs = [
           "--set FONTCONFIG_FILE ${pkgs.fontconfig.out}/etc/fonts/fonts.conf"
+          "--prefix PYTHONPATH : ${
+            lib.makeSearchPath pythonPackages.python.sitePackages [
+              runtimePyQt
+              pythonPackages."pyqt6-sip"
+            ]
+          }"
         ];
         passthru = {
           inherit librepaintGmic librepaintUnwrapped;
@@ -239,6 +245,8 @@ let
         outputBin=out
         qtOwnPathsHook
         wrapQtApp "$app/Contents/MacOS/LibrePaint"
+        # The script runner stays outside the bundle, so name its prefix.
+        wrapQtApp "$out/bin/kritarunner" --set KIS_TEST_PREFIX_PATH "$out"
       '';
 in
 {
