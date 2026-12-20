@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 LibrePaint logo author
+SPDX-FileCopyrightText: 2026 serika12345
 SPDX-License-Identifier: CC0-1.0
 -->
 
