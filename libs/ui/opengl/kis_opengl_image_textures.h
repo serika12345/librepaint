@@ -191,7 +191,7 @@ protected:
                            KoColorConversionTransformation::Intent renderingIntent,
                            KoColorConversionTransformation::ConversionFlags conversionFlags);
 
-    void recreateImageTextureTiles();
+    void recreateImageTextureTiles(const QRect &imageBounds);
 
     void destroyImageTextureTiles();
 

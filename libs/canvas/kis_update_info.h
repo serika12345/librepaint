@@ -38,6 +38,9 @@ public:
         EndBatch,
         BlockLodUpdates,
         UnblockLodUpdates,
+        /// The image has a new size, given by dirtyImageRect(). The updates after
+        /// this marker belong to that size, the ones before it to an older one.
+        ResizeImage,
     };
 
     KisMarkerUpdateInfo(Type type, const QRect &dirtyImageRect);
