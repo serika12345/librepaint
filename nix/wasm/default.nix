@@ -60,7 +60,7 @@ let
   kde = pkgs.kdePackages;
   ecm = kde.extra-cmake-modules.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [
-      "${prebuilder}/patches/ecm/0001-skip-ELF-dtags-on-emscripten.patch"
+      ./patches/ecm/0001-skip-ELF-dtags-on-emscripten.patch
     ];
   });
   mkTarget =
@@ -138,10 +138,10 @@ let
       "-DENABLE_INOTIFY=OFF"
       "-DCMAKE_DISABLE_FIND_PACKAGE_UDev=ON"
     ];
-    patches = map (name: "${prebuilder}/patches/kcoreaddons/${name}") [
-      "0001-handle-failed-dladdr-check.patch"
-      "0002-disable-host-process-operations-on-wasm.patch"
-      "0003-report-unknown-browser-filesystem-type.patch"
+    patches = [
+      ./patches/kcoreaddons/0001-handle-failed-dladdr-check.patch
+      ./patches/kcoreaddons/0002-disable-host-process-operations-on-wasm.patch
+      ./patches/kcoreaddons/0003-report-unknown-browser-filesystem-type.patch
     ];
   };
   kconfig = mkTarget {
@@ -155,7 +155,7 @@ let
   kwidgetsaddons = mkTarget {
     package = kde.kwidgetsaddons;
     patches = [
-      "${prebuilder}/patches/kwidgetsaddons/0002-Report-MIME-editor-unavailable-without-process-API.patch"
+      ./patches/kwidgetsaddons/0002-Report-MIME-editor-unavailable-without-process-API.patch
     ];
   };
   kcodecs = mkTarget { package = kde.kcodecs; };
@@ -220,7 +220,7 @@ let
       url = "mirror://gnu/gettext/gettext-${attrs.version}.tar.xz";
       sha256 = "fe10c37353213d78a5b83d48af231e005c4da84db5ce88037d88355938259640";
     };
-    patches = [ "${prebuilder}/patches/gettext/0001-honor-LANGUAGE-on-Emscripten.patch" ];
+    patches = [ ./patches/gettext/0001-honor-LANGUAGE-on-Emscripten.patch ];
     nativeBuildInputs = [ emscripten ];
     strictDeps = true;
     dontStrip = true;
@@ -252,7 +252,7 @@ let
     ];
     hostModules = qmlHostModules;
     patches = [
-      "${prebuilder}/patches/ki18n/0002-probe-gettext-counter-without-ELF-linker-flags.patch"
+      ./patches/ki18n/0002-probe-gettext-counter-without-ELF-linker-flags.patch
     ];
     flags = [
       "-DLibIntl_INCLUDE_DIRS=${libintl}/include"
@@ -272,7 +272,7 @@ let
       qtsvg
     ];
     patches = [
-      "${prebuilder}/patches/kcolorscheme/0001-Discover-Qt-GuiPrivate-for-static-consumers.patch"
+      ./patches/kcolorscheme/0001-Discover-Qt-GuiPrivate-for-static-consumers.patch
     ];
   };
   dependencies = pkgs.symlinkJoin {

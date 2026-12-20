@@ -1820,7 +1820,7 @@ App Store向け配布・製品署名も対応する受入れ範囲を定めて�
 
 ## WebAssembly の Qt と KDE Frameworks
 
-x86_64 Linux 上で、ロック済みの nixpkgs の Emscripten とネイティブの Qt ツールを使い、Qt と KDE Frameworks の静的ライブラリーを wasm32 向けに構築する。依存物の定義とブラウザー固有のパッチは `nix/wasm/` にある。krita-prebuilder のパッチとブラウザー探針は、同じ定義で固定したコミットから取得する。
+x86_64 Linux 上で、ロック済みの nixpkgs の Emscripten とネイティブの Qt ツールを使い、Qt と KDE Frameworks の静的ライブラリーを wasm32 向けに構築する。SDK の構築には `nix/wasm/` にある定義とパッチを使う。`nix/wasm/patches/` のパッチは [krita-prebuilder の固定コミット](https://github.com/krita-port/krita-prebuilder/tree/e4162534939a9dcd07a812032159e999313e7235/patches) からコピーした。ブラウザー探針を構築するときだけ、同じコミットから探針のソースと検証用スクリプトを取得する。
 
 ```sh
 nix build .#wasm-dependencies --out-link result-wasm-sdk
