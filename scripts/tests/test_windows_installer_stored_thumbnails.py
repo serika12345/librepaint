@@ -75,6 +75,18 @@ class StoredThumbnailInstallerTest(unittest.TestCase):
         self.assertNotIn("UninstallShellExInstalled", removal)
         self.assertEqual(removal.count("${LibrePaint_UnregisterStoredThumbnail}"), 2)
 
+    def test_in_use_check_closes_the_file_it_opened(self) -> None:
+        # An error left by an earlier registry read must not skip FileClose:
+        # the uninstaller could then not delete LibrePaint.exe.
+        text = (ROOT / "packaging/windows/installer/include/IsFileInUse.nsh").read_text(encoding="utf-8")
+        body = macro(text, "_IsFileInUse")
+        steps = [line.split()[0] for line in body.splitlines() if line.strip()]
+        start = steps.index("IfFileExists")
+        self.assertEqual(
+            steps[start:], ["IfFileExists", "ClearErrors", "FileOpen", "IfErrors", "FileClose", "StrCmp"]
+        )
+        self.assertIn("`0` +5", body)
+
     def test_class_identifiers_match_the_sources(self) -> None:
         for name, source in (("PROCREATE", "Procreate"), ("CLIP", "Clip")):
             with self.subTest(format=source):

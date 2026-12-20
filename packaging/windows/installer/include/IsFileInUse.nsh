@@ -6,7 +6,8 @@
 !macro _IsFileInUse _a _b _t _f
 	!insertmacro _LOGICLIB_TEMP
 	StrCpy $_LOGICLIB_TEMP "0"
-	IfFileExists `${_b}` `0` +4 ; If file not exist then not in use
+	IfFileExists `${_b}` `0` +5 ; If file not exist then not in use
+	ClearErrors ; FileOpen keeps an earlier error, which would skip FileClose and leave the file open
 	FileOpen $_LOGICLIB_TEMP ${_b} a ; If file open failed then file is in use
 	IfErrors +2
 	FileClose $_LOGICLIB_TEMP
