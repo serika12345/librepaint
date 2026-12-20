@@ -11,6 +11,9 @@
 
 #include <QString>
 #include <QDir>
+#ifdef Q_OS_IOS
+#include <QStandardPaths>
+#endif
 
 namespace
 {
@@ -24,7 +27,29 @@ const QString keyThreads = "recorder/threads";
 const QString keyRealTimeCaptureMode = "recorder/realtimecapturemode";
 const QString keyRecordIsolateLayerMode = "recorder/recordisolatelayermode";
 const QString keyRecordAutomatically = "recorder/recordautomatically";
+#ifndef Q_OS_IOS
 const QString defaultSnapshotDirectory = QDir::homePath() % QDir::separator() % "KritaRecorder";
+#else
+// The home directory itself is not writable on iPadOS. The documents directory
+// is, and the user manages its content in the Files app.
+QString defaultDocumentsSnapshotDirectory()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) % QDir::separator() % "Recordings";
+}
+
+// An update of the application moves its home directory, so a path inside it
+// is stored relative to it.
+QString storedPath(const QString &path)
+{
+    const QDir home(QDir::homePath());
+    for (const QString &root : {home.absolutePath(), home.canonicalPath()}) {
+        if (path.startsWith(root + QLatin1Char('/'))) {
+            return path.mid(root.size() + 1);
+        }
+    }
+    return path;
+}
+#endif
 }
 
 RecorderConfig::RecorderConfig(bool readOnly)
@@ -42,17 +67,26 @@ QString RecorderConfig::snapshotDirectory() const
 {
     // On Android, there's no user-visible directory we can write to, so we
     // default to nothing here.
+#ifdef Q_OS_IOS
+    const QString stored = config->readEntry(keySnapshotDirectory, QString());
+    return stored.isEmpty() ? defaultDocumentsSnapshotDirectory() : QDir::home().absoluteFilePath(stored);
+#else
 #ifdef Q_OS_ANDROID
     const QString defaultValue;
 #else
     const QString &defaultValue = defaultSnapshotDirectory;
 #endif
     return config->readEntry(keySnapshotDirectory, defaultValue);
+#endif
 }
 
 void RecorderConfig::setSnapshotDirectory(const QString &value)
 {
+#ifdef Q_OS_IOS
+    config->writeEntry(keySnapshotDirectory, storedPath(value));
+#else
     config->writeEntry(keySnapshotDirectory, value);
+#endif
 }
 
 
