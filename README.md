@@ -16,6 +16,18 @@ LibrePaint is an independently maintained, cross-platform digital painting appli
 
 Release-specific downloads, installation requirements, and changes are documented in [GitHub Releases](https://github.com/serika12345/librepaint/releases).
 
+## Features Unavailable by Platform
+
+The following table lists the features that are unavailable on each platform. Features specific to one operating system or device, such as Spotlight and the S Pen, are out of its scope.
+
+| Platform | Unavailable features |
+| --- | --- |
+| Linux | File thumbnails with the AppImage |
+| Windows | File thumbnails with the ZIP package |
+| macOS | None |
+| Android | Python plugins, G'MIC filters, the small color selector docker, display color management with OpenColorIO, PDF and camera raw import, HEIF import and export, video import, video export in formats other than MP4, WebM, and GIF, and thumbnails outside the LibrePaint documents folder |
+| iPadOS | Python plugins, G'MIC filters, the small color selector docker, video import, video export in formats other than MP4 and GIF, and thumbnails of `.procreate` and `.clip` files |
+
 ## Documentation
 
 The [development manual (Japanese)](docs/architecture/DEVELOPMENT.md) covers environment setup, platform builds, testing, and maintenance.
