@@ -1,0 +1,20 @@
+Map the stylus position to global coordinates
+
+tabletEvent() maps the window-local position with mapFromGlobalF(), which
+subtracts the window position instead of adding it. In a window away from
+(0, 0), such as a combo box list, the position lies outside the window and
+the stylus cannot choose an item. This is the change of qtbase d956d8c98f24;
+remove the patch and qt-platform-plugin.nix with the first Qt release that
+contains it.
+
+--- a/src/plugins/platforms/android/androidjniinput.cpp
++++ b/src/plugins/platforms/android/androidjniinput.cpp
+@@ -391,7 +391,7 @@
+         const QPointF localPos(x, y);
+         QWindow *window = windowFromId(winId);
+         const QPointF globalPosF = window && window->handle() ?
+-                                    window->handle()->mapFromGlobalF(localPos) : localPos;
++                                    window->handle()->mapToGlobalF(localPos) : localPos;
+ 
+         // Galaxy Note with plain Android:
+         // 0 1 0    stylus press

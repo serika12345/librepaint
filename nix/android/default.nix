@@ -47,6 +47,8 @@ let
     pkgs = androidHost;
   };
 
+  qtPlatformPlugin = import ./qt-platform-plugin.nix { inherit androidAbi qtbase; };
+
   qtsvg = import ./qt-module.nix {
     inherit
       androidAbi
@@ -763,7 +765,7 @@ let
       # application derivation own or rebuild those dependencies.
       gradleInstallPrefix="$NIX_BUILD_TOP/gradle-install-prefix"
       mkdir -p "$gradleInstallPrefix"
-      for runtimePrefix in ${dependencyPrefix} ${nativeBuild}; do
+      for runtimePrefix in ${dependencyPrefix} ${nativeBuild} ${qtPlatformPlugin}; do
         for runtimeTree in lib share etc translations jar plugins qml; do
           if test -e "$runtimePrefix/$runtimeTree"; then
             mkdir -p "$gradleInstallPrefix/$runtimeTree"
@@ -863,6 +865,7 @@ let
       export LIBREPAINT_ANDROID_DEPENDENCY_PREFIX=${dependencyPrefix}
       export LIBREPAINT_ANDROID_GRADLE_WRAPPER=${androidTestGradleWrapper}
       export LIBREPAINT_ANDROID_PROFILE=${androidAbi}
+      export LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN=${qtPlatformPlugin}
       export ANDROID_ABI=${androidAbi}
       export ANDROID_HOME=${androidSdkRoot}
       export ANDROID_NDK_HOME=${androidNdkRoot}
@@ -900,6 +903,7 @@ in
     qtdeclarative
     qtimageformats
     qtlanguageserver
+    qtPlatformPlugin
     qtshadertools
     qtsvg
     ;

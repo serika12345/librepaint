@@ -1613,6 +1613,12 @@ nix build .#librepaint-android-x86_64
 x86_64版は順に`android-x86_64-source-dependencies`、`qtbase-android-x86_64`、
 `android-x86_64-kf6`、`android-x86_64-application-dependencies`、`android-x86_64-dependencies`。
 
+Qtのプラットフォームプラグイン`qtforandroid`は、`nix/android/qt-platform-plugin.nix`で
+パッチを当てて単独で構築し、APKとAABの組み立てでqtbaseのプラグインと置き換える。
+プラグインの修正は`nix/android/patches`に置き、この派生物の`patches`に加える。
+この分け方により、プラグインの修正でQtのモジュール、依存物、アプリのライブラリは
+再構築されない。`package-test`の試験用APKには、qtbaseのプラグインがそのまま入る。
+
 ### 文書フォルダーとサムネイル
 
 `LibrePaintDocumentsProvider`で、アプリの文書フォルダーがシステムのファイル選択と
