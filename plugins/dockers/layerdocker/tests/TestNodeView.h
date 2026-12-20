@@ -24,6 +24,8 @@ private Q_SLOTS:
 
     void testLayers();
     void testColorLabels();
+    void twoRestingFingersHold_data();
+    void twoRestingFingersHold();
 
 private:
     KisDocument *m_doc;
