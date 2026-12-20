@@ -61,9 +61,10 @@ profile_count="$(find "$app_path/share/color/icc/krita" -type f \( -name '*.icc'
 catalog_count="$(find "$app_path/share/locale" -type f -name krita.mo | wc -l | tr -d ' ')"
 action_count="$(find "$actions_dir" -type f -name '*.action' | wc -l | tr -d ' ')"
 
-if (( bundle_count != 2 )) || [[ ! -f "$bundles_dir/Krita_4_Default_Resources.bundle" ]] ||
+if (( bundle_count != 3 )) || [[ ! -f "$bundles_dir/Krita_4_Default_Resources.bundle" ]] ||
+    [[ ! -f "$bundles_dir/Krita_Artists_SeExpr_examples.bundle" ]] ||
     [[ ! -f "$bundles_dir/RGBA_brushes.bundle" ]]; then
-    echo "error: expected exactly the audited default and RGBA brush bundles; found $bundle_count bundle(s)" >&2
+    echo "error: expected exactly the audited default, SeExpr and RGBA brush bundles; found $bundle_count bundle(s)" >&2
     exit 1
 fi
 for notice in \
@@ -79,6 +80,7 @@ for notice in \
     LGPL-2.0-or-later.txt \
     LGPL-3.0-only.txt \
     LGPL-3.0-or-later.txt \
+    LicenseRef-HP-sRGB.txt \
     LicenseRef-ICC-License.txt \
     default-resource-bundle-licenses.json \
     installed-asset-licenses.json \
@@ -98,16 +100,14 @@ for notice in \
         exit 1
     fi
 done
-if (( profile_count != 31 )); then
-    echo "error: expected exactly 31 audited ICC color profiles; found $profile_count" >&2
+if (( profile_count != 34 )); then
+    echo "error: expected exactly 34 audited ICC color profiles; found $profile_count" >&2
     exit 1
 fi
-for excluded_profile in \
-    scRGB.icm \
-    cmyk.icm \
-    krita25_lcms-builtin-sRGB_g100-truegamma.icc; do
-    if [[ -e "$app_path/share/color/icc/krita/$excluded_profile" ]]; then
-        echo "error: ambiguous ICC profile was packaged: $excluded_profile" >&2
+# cmyk.icm is the default CMYK and soft proofing profile.
+for data_file in color/icc/krita/cmyk.icm krita/styles/markers.svg; do
+    if [[ ! -s "$app_path/share/$data_file" ]]; then
+        echo "error: runtime data was not packaged: $data_file" >&2
         exit 1
     fi
 done

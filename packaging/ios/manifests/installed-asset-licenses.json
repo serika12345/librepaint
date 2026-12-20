@@ -151,6 +151,18 @@
       "notice_paths": [
         "LICENSES/GPL-3.0-only.txt",
         "packaging/ios/notices/installed-drawing-assets.md"
+      ],
+      "embedded_files": [
+        {
+          "path": "krita/data/templates/animation/Anim-Jp-EN.kra",
+          "entry": "Anim-Jp-EN/layers/layer5.icc",
+          "sha256": "2b3aa1645779a9e634744faf9b01e9102b0c9b88fd6deced7934df86b949af7e",
+          "license_expression": "LicenseRef-HP-sRGB",
+          "attribution": "Hewlett-Packard Company",
+          "notice_paths": [
+            "LICENSES/LicenseRef-HP-sRGB.txt"
+          ]
+        }
       ]
     }
   ],
@@ -164,20 +176,53 @@
         "krita/data/README",
         "LICENSES/CC-BY-3.0.txt"
       ]
-    }
-  ],
-  "excluded": [
+    },
     {
       "path": "krita/data/bundles/Krita_Artists_SeExpr_examples.bundle",
-      "reason": "meta.xml declares CC-BY-SA without a version"
+      "license_expression": "CC-BY-SA-4.0",
+      "basis": "meta.xml declares CC-BY-SA without a version. The KDE licensing policy in force when upstream commit 2fb0bf9f91 added it on 2020-08-06 accepts version 4.0 and excludes 3.0",
+      "source_url": "https://community.kde.org/index.php?title=Policies/Licensing_Policy&oldid=88391",
+      "attribution": "Wolthera van Hövell, David Revoy",
+      "notice_paths": [
+        "LICENSES/CC-BY-SA-4.0.txt",
+        "packaging/ios/notices/installed-drawing-assets.md"
+      ]
+    }
+  ],
+  "excluded": [],
+  "profiles": [
+    {
+      "path": "krita/data/profiles/cmyk.icm",
+      "license_expression": "LicenseRef-Public-Domain",
+      "basis": "Copyright tag of the profile; upstream commit 7ee06d023b",
+      "copyright_tag": "Created by Graeme W. Gill. Released into the public domain.",
+      "attribution": "Graeme W. Gill"
     },
     {
-      "path": "krita/data/templates/animation/Anim-Jp-EN.kra",
-      "reason": "One layer embeds the Hewlett-Packard sRGB IEC61966-2.1 profile, whose license is not recorded"
+      "path": "krita/data/profiles/scRGB.icm",
+      "license_expression": "GPL-3.0-only",
+      "basis": "krita/data/profiles/licenses.txt; the copyright tag grants free use and redistribution; the author added the file in upstream commit 084d16cb30",
+      "copyright_tag": "2009 - Cyrille Berger, free for use and redistribution",
+      "attribution": "Cyrille Berger"
     },
     {
-      "path": "krita/data/templates/animation/Anim-Jp-EN.desktop",
-      "reason": "Entry of Anim-Jp-EN.kra"
+      "path": "krita/data/profiles/krita25_lcms-builtin-sRGB_g100-truegamma.icc",
+      "license_expression": "GPL-3.0-only",
+      "basis": "krita/data/profiles/licenses.txt; the copyright tag waives copyright; upstream commit 4b3c9c13b0",
+      "copyright_tag": "No copyright, use freely",
+      "attribution": "Elle Stone"
+    }
+  ],
+  "other_files": [
+    {
+      "path": "libs/flake/styles/markers.svg",
+      "license_expression": "GPL-3.0-only",
+      "basis": "Stock markers of Inkscape under GPL-2.0-or-later, adapted by Krita in upstream commits f05bebfb48 and 0ffed8a5c6",
+      "attribution": "Inkscape authors, Dmitry Kazakov",
+      "notice_paths": [
+        "LICENSES/GPL-2.0-or-later.txt",
+        "LICENSES/GPL-3.0-only.txt"
+      ]
     }
   ]
 }

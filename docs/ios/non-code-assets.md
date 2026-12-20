@@ -60,14 +60,16 @@ license group fails `verify-quick`.
 Files without a notice of their own follow Krita's project-wide GPL-3.0-only
 declaration, as the functional images below do.
 
-These assets stay outside the iOS application:
+`Krita_Artists_SeExpr_examples.bundle` declares CC-BY-SA without a version. It is
+distributed under version 4.0, the version that the KDE licensing policy accepted
+when upstream published the bundle. The English animation template embeds the
+Hewlett-Packard sRGB profile unchanged, with its license text.
 
-- `Krita_Artists_SeExpr_examples.bundle`, which declares CC-BY-SA without a
-  version;
-- the English animation template `Anim-Jp-EN`, where one layer embeds the
-  Hewlett-Packard sRGB profile without a license record;
-- `Krita_3_Default_Resources.bundle` and `windowlayouts`, as on Android;
-- `predictor`, because iPadOS predicts the touches itself.
+`libs/flake/styles/markers.svg` supplies the line markers.
+
+Two groups stay outside, as on Android: `Krita_3_Default_Resources.bundle` and
+`windowlayouts`. `predictor` stays outside because iPadOS predicts the touches
+itself.
 
 Splash, application icons, document icons, and bundle previews use the CC0
 LibrePaint artwork described in
@@ -134,12 +136,14 @@ database whose pinned KF6 archive lacks a self-contained file-to-license
 mapping. The final-binary check requires zero `KCharSelect` symbols, keeping
 future use of this data behind an explicit boundary update.
 
-The profile set is restricted to 23 Elle Stone profiles under CC-BY-SA-3.0 and
-eight YCbCr profiles under CC-BY-SA-4.0. Three legacy profiles with ambiguous or
-conflicting local license records (`scRGB.icm`, `cmyk.icm`, and
-`krita25_lcms-builtin-sRGB_g100-truegamma.icc`) are excluded on iOS. The
-original profile documentation and both Creative Commons license texts are
-installed unchanged.
+The profile set is 23 Elle Stone profiles under CC-BY-SA-3.0, eight YCbCr
+profiles under CC-BY-SA-4.0, and three profiles recorded in
+`installed-asset-licenses.json`: `cmyk.icm`, the default CMYK and soft proofing
+profile, `scRGB.icm`, and `krita25_lcms-builtin-sRGB_g100-truegamma.icc`. The
+license evidence of the three is the copyright tag inside each file, the upstream
+commit that added it, and `krita/data/profiles/licenses.txt`. The remark in
+`krita/data/profiles/README` dates from 2004 and describes earlier files. The
+original profile documentation and the license texts are installed unchanged.
 
 Seven MyPaint brush definitions installed by the static plugin retain their own
 embedded comments: five state CC0-1.0 and two state GPL-2.0-or-later. Their

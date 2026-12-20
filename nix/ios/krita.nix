@@ -449,8 +449,8 @@ mkIOSCMakePackage {
         bundle_count="$(find "$app/share/krita/bundles" -type f -name '*.bundle' | wc -l | tr -d ' ')"
         profile_count="$(find "$app/share/color/icc/krita" -type f \( -name '*.icc' -o -name '*.icm' \) | wc -l | tr -d ' ')"
         action_count="$(find "$app/share/krita/actions" -type f -name '*.action' | wc -l | tr -d ' ')"
-        test "$bundle_count" -eq 2
-        test "$profile_count" -eq 31
+        test "$bundle_count" -eq 3
+        test "$profile_count" -eq 34
         test "$action_count" -gt 0
         test -s "$app/share/krita/actions/iostouchui.action"
         test -s "$app/share/mlt-7/profiles/dv_pal"
@@ -472,6 +472,7 @@ mkIOSCMakePackage {
           LGPL-2.0-or-later.txt \
           LGPL-3.0-only.txt \
           LGPL-3.0-or-later.txt \
+          LicenseRef-HP-sRGB.txt \
           LicenseRef-ICC-License.txt \
           default-resource-bundle-licenses.json \
           non-code-licenses.md \
@@ -487,9 +488,8 @@ mkIOSCMakePackage {
         test -s "$app/share/doc/librepaint/non-code-licenses/bundles/README"
         test -s "$app/share/doc/librepaint/non-code-licenses/profiles/elles-icc-profiles/plain-text-README-for-elles-well-behaved-icc-profiles.txt"
         test -s "$app/share/doc/librepaint/non-code-licenses/profiles/ycbcr-icc-profiles/LICENSE-PROFILES.txt"
-        test ! -e "$app/share/color/icc/krita/scRGB.icm"
-        test ! -e "$app/share/color/icc/krita/cmyk.icm"
-        test ! -e "$app/share/color/icc/krita/krita25_lcms-builtin-sRGB_g100-truegamma.icc"
+        test -s "$app/share/color/icc/krita/cmyk.icm"
+        test -s "$app/share/krita/styles/markers.svg"
         grep -q '<Action name="copy_merged">' "$app/share/krita/actions/kritamenu.action"
         grep -q '<Action name="view_show_ios_touch_ui">' "$app/share/krita/actions/iostouchui.action"
 

@@ -116,17 +116,15 @@ dependency change.
 
 ## ICC profiles
 
-The iOS application includes exactly 31 profiles with explicit local license
-records:
+The iOS application includes exactly 34 profiles with explicit license records:
 
 - 23 profiles from Elle Stone's Well Behaved Profiles, CC-BY-SA-3.0;
-- eight YCbCr profiles by Amyspark, CC-BY-SA-4.0.
+- eight YCbCr profiles by Amyspark, CC-BY-SA-4.0;
+- `cmyk.icm`, `scRGB.icm`, and `krita25_lcms-builtin-sRGB_g100-truegamma.icc`,
+  whose evidence is recorded in `installed-asset-licenses.json`.
 
-The original README and license documents for both groups are distributed in
-the `profiles` subdirectory. Three legacy profiles with ambiguous or
-conflicting local license records (`scRGB.icm`, `cmyk.icm`, and
-`krita25_lcms-builtin-sRGB_g100-truegamma.icc`) are deliberately excluded from
-the iOS installation.
+The original README and license documents are distributed in the `profiles`
+subdirectory.
 
 ## MyPaint brush definitions and functional configuration
 

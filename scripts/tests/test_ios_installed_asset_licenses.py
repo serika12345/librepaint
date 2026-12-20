@@ -12,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 DATA = ROOT / "krita/data"
 MANIFEST = json.loads((ROOT / "packaging/ios/manifests/installed-asset-licenses.json").read_text("utf-8"))
 EXCLUDED = {entry["path"] for entry in MANIFEST["excluded"]}
+EMBEDDED = [entry for group in MANIFEST["license_groups"] for entry in group.get("embedded_files", [])]
 
 
 def installed_files():
@@ -56,7 +57,7 @@ class InstalledAssetLicenses(unittest.TestCase):
 
     def test_notices_are_installed(self):
         cmake = (DATA / "CMakeLists.txt").read_text("utf-8")
-        for entry in MANIFEST["license_groups"] + MANIFEST["bundles"]:
+        for entry in MANIFEST["license_groups"] + MANIFEST["bundles"] + MANIFEST["other_files"] + EMBEDDED:
             for notice in entry["notice_paths"]:
                 self.assertTrue((ROOT / notice).is_file(), notice)
                 self.assertIn(notice.removeprefix("krita/data/"), cmake, notice)
@@ -69,8 +70,18 @@ class InstalledAssetLicenses(unittest.TestCase):
         for path in EXCLUDED:
             self.assertTrue((ROOT / path).is_file(), path)
             self.assertNotIn(pathlib.PurePath(path).name, ios)
-        animation = (DATA / "templates/animation/CMakeLists.txt").read_text("utf-8")
-        self.assertIn("if(NOT IOS)", animation.split("Anim-Jp-EN")[0])
+
+    def test_embedded_files_are_unchanged(self):
+        for entry in EMBEDDED:
+            with zipfile.ZipFile(ROOT / entry["path"]) as archive:
+                data = archive.read(entry["entry"])
+            self.assertEqual(hashlib.sha256(data).hexdigest(), entry["sha256"])
+
+    def test_profiles_carry_their_permission(self):
+        for entry in MANIFEST["profiles"]:
+            data = (ROOT / entry["path"]).read_bytes()
+            tag = entry["copyright_tag"]
+            self.assertTrue(tag.encode() in data or tag.encode("utf-16-be") in data, entry["path"])
 
 
 if __name__ == "__main__":

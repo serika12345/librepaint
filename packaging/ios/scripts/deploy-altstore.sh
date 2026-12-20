@@ -177,11 +177,13 @@ if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
     cat "$runtime_install_log" >&2
     exit 1
 fi
-if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
-    -P "$build_dir/plugins/cmake_install.cmake" >>"$runtime_install_log" 2>&1; then
-    cat "$runtime_install_log" >&2
-    exit 1
-fi
+for install_script in plugins libs/flake/styles; do
+    if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
+        -P "$build_dir/$install_script/cmake_install.cmake" >>"$runtime_install_log" 2>&1; then
+        cat "$runtime_install_log" >&2
+        exit 1
+    fi
+done
 
 # The application target leaves the translations out, and the top-level install
 # script owns them. CMAKE_INSTALL_LOCAL_ONLY skips the subdirectories.

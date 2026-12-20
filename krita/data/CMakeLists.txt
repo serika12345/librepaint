@@ -44,6 +44,7 @@ if(IOS)
         "${CMAKE_SOURCE_DIR}/LICENSES/LGPL-2.0-or-later.txt"
         "${CMAKE_SOURCE_DIR}/LICENSES/LGPL-3.0-only.txt"
         "${CMAKE_SOURCE_DIR}/LICENSES/LGPL-3.0-or-later.txt"
+        "${CMAKE_SOURCE_DIR}/LICENSES/LicenseRef-HP-sRGB.txt"
         "${CMAKE_SOURCE_DIR}/LICENSES/LicenseRef-ICC-License.txt"
         "${CMAKE_SOURCE_DIR}/packaging/ios/manifests/default-resource-bundle-licenses.json"
         "${CMAKE_SOURCE_DIR}/packaging/ios/manifests/installed-asset-licenses.json"
@@ -61,6 +62,9 @@ if(IOS)
     install(FILES
         "${CMAKE_CURRENT_SOURCE_DIR}/patterns/dith_license.txt"
         DESTINATION "${librepaint_NON_CODE_LICENSE_DIR}/patterns")
+    install(FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/profiles/licenses.txt"
+        DESTINATION "${librepaint_NON_CODE_LICENSE_DIR}/profiles")
     install(FILES
         "${CMAKE_CURRENT_SOURCE_DIR}/profiles/elles-icc-profiles/README"
         "${CMAKE_CURRENT_SOURCE_DIR}/profiles/elles-icc-profiles/gpl-2.0.txt"
