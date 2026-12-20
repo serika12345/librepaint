@@ -31,7 +31,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "nix" / "dependency-policy.json"
 
-PLATFORMS = ("linux", "macos", "windows", "android", "ios")
+PLATFORMS = ("linux", "macos", "windows", "android", "ios", "wasm")
 CACHE_PREFIX = "https://cache.nixos.org"
 CACHE_WORKERS = 16
 CACHE_TIMEOUT = 30
@@ -1289,7 +1289,7 @@ def main(
     else:
         cache_lookup = network_lookup
 
-    platforms = list(PLATFORMS) if args.platform == "all" else [args.platform]
+    platforms = list(policy["targets"]) if args.platform == "all" else [args.platform]
     results: dict[str, dict[str, Any]] = {}
     reported_snapshot: dict[str, bool] = {}
     overall = 0
