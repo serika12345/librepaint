@@ -2502,6 +2502,22 @@ target_link_libraries(kritaapplicationui
         kritaxmlserialization
 )
 
+# The recent documents and the file dialog show the preview stored in a .clip
+# document, which is an SQLite database. A build without SQLite has no .clip
+# import either.
+find_package(SQLite3)
+if(SQLite3_FOUND)
+    target_sources(kritaapplicationui PRIVATE utils/clipstoredpreview/clipstoredpreview.c)
+    set_source_files_properties(utils/KisFileIconCreator.cpp
+        TARGET_DIRECTORY kritaapplicationui
+        PROPERTIES COMPILE_DEFINITIONS LIBREPAINT_CLIP_PREVIEW
+    )
+    # The target belongs to libs/application, where the imported target of this
+    # find_package call is not visible.
+    target_include_directories(kritaapplicationui PRIVATE ${SQLite3_INCLUDE_DIRS})
+    target_link_libraries(kritaapplicationui PRIVATE ${SQLite3_LIBRARIES})
+endif()
+
 if (KRITA_USE_SURFACE_COLOR_MANAGEMENT_API)
     target_link_libraries(kritaapplicationui
         PRIVATE

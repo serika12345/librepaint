@@ -39,6 +39,19 @@ kis_add_test(
 )
 
 kis_add_test(
+    KisFileIconCreatorContractTest.cpp
+    LINK_LIBRARIES
+        kritaapplicationui
+        kritaresourcestorage
+        kritatestsdk
+)
+if(SQLite3_FOUND)
+    target_compile_definitions(KisFileIconCreatorContractTest PRIVATE
+        CLIP_SAMPLE="${CMAKE_SOURCE_DIR}/plugins/impex/clip/tests/data/emptyimage.clip"
+    )
+endif()
+
+kis_add_test(
     KisTextPropertiesManagerContractTest.cpp
     LINK_LIBRARIES
         kritaapplicationui

@@ -11,6 +11,7 @@
 #include <resources/kis_favorite_resource_manager.h>
 #include <resources/kis_popup_palette.h>
 #include <theme/KisUiFont.h>
+#include <utils/clipstoredpreview/clipstoredpreview.h>
 
 class TestRemainingUiRootPublicHeaders : public QObject
 {

@@ -447,7 +447,7 @@ let
       sqlite = import ../sqlite-amalgamation.nix { pkgs = buildPkgs; };
       sqliteFlags = "-w -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1";
       # The macOS extensions compile the same reader.
-      reader = ../../plugins/impex/clip/storedpreview;
+      reader = ../../libs/ui/utils/clipstoredpreview;
     in
     mkThumbnailProvider {
       format = "clip";

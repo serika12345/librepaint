@@ -41,7 +41,7 @@ if(NOT IOS)
     # header comes from the dependency closure: like zlib, the library is the
     # one of the operating system.
     find_package(SQLite3 REQUIRED)
-    set(_clip_preview ${CMAKE_SOURCE_DIR}/plugins/impex/clip/storedpreview)
+    set(_clip_preview ${CMAKE_SOURCE_DIR}/libs/ui/utils/clipstoredpreview)
     target_sources(librepaintstoredpreview PRIVATE ${_clip_preview}/clipstoredpreview.c)
     target_include_directories(librepaintstoredpreview PRIVATE ${_clip_preview} ${SQLite3_INCLUDE_DIRS})
     target_compile_definitions(librepaintstoredpreview PRIVATE LIBREPAINT_CLIP_PREVIEW)
