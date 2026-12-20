@@ -189,6 +189,19 @@ let
     };
   };
 
+  # As on Linux, G'MIC builds against this application and keeps the nixpkgs
+  # recipe. clang needs the OpenMP runtime as a separate input.
+  librepaintGmic =
+    (pkgs.krita-plugin-gmic.override {
+      krita-unwrapped = librepaintUnwrapped;
+      kdePackages = pkgs.kdePackages // {
+        inherit (frameworks) kcoreaddons;
+      };
+    }).overrideAttrs
+      (old: {
+        buildInputs = old.buildInputs ++ [ pkgs.llvmPackages.openmp ];
+      });
+
   # The runtime links and the Qt launcher live here, outside the compilation
   # derivation.  The launcher embeds this output's own path, so the bundle is
   # a copy of the application and not a link farm.
@@ -202,12 +215,14 @@ let
           "--set FONTCONFIG_FILE ${pkgs.fontconfig.out}/etc/fonts/fonts.conf"
         ];
         passthru = {
-          inherit librepaintUnwrapped;
+          inherit librepaintGmic librepaintUnwrapped;
           inherit (librepaintUnwrapped) macosDependencyMembers;
         };
       }
       ''
         cp -a ${librepaintUnwrapped} "$out"
+        chmod -R u+w "$out"
+        cp -a ${librepaintGmic}/. "$out/"
         chmod -R u+w "$out"
 
         app="$out/bin/LibrePaint.app"
@@ -227,5 +242,5 @@ let
       '';
 in
 {
-  inherit librepaint librepaintUnwrapped;
+  inherit librepaint librepaintGmic librepaintUnwrapped;
 }

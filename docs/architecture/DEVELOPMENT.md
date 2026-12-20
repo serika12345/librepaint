@@ -1250,7 +1250,7 @@ python3 scripts/platform/audit-macos-bundle.py \
 実行時閉包の監査は署名前と署名後に自動実行され、署名の検証は署名後の成果物監査が
 担当する。全Mach-Oのarm64種別、アプリ内の
 依存解決、RPATH、インストール名の衝突、iconvのApple／GNU ABI、シンボリックリンク、
-開発・試験用部品の不在、Krita画像プラグイン、Python／PyQt、FFmpeg／MLT、frei0r、
+開発・試験用部品の不在、Krita画像プラグイン、Python／PyQt、FFmpeg／MLT、frei0r、G'MIC、
 sdl2-compatが動的に読み込むSDL3、フォント、アイコン、翻訳、および最終署名を検査する。
 依存収集は元のMach-Oが参照する絶対パスからライブラリーをコピーし、同じ走査で
 参照先をバンドル内の相対パスへ変更する。別名リンクを実体へ解決し、追加した部品も

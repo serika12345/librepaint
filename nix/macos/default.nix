@@ -67,7 +67,7 @@ let
       pythonRuntime
       ;
   };
-  inherit (krita) librepaint librepaintUnwrapped;
+  inherit (krita) librepaint librepaintGmic librepaintUnwrapped;
   macosDependencyMembers = librepaintUnwrapped.macosDependencyMembers;
   # Keep a source-independent reference to every direct input used by the
   # macOS app recipe. The manifest makes the members part of this output's
@@ -98,6 +98,7 @@ in
     frameworks
     kseexpr
     librepaint
+    librepaintGmic
     librepaintUnwrapped
     macosDependencies
     ;

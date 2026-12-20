@@ -8,6 +8,8 @@
 #include "QMic.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <memory>
 
@@ -28,6 +30,21 @@
 #include <kis_image.h>
 
 K_PLUGIN_FACTORY_WITH_JSON(QMicFactory, "kritaqmic.json", registerPlugin<QMic>();)
+
+#ifndef Q_OS_WIN
+/**
+ * G'MIC looks for its color tables and networks in the user's folders, in
+ * /usr/share/gmic and in GMIC_SYSTEM_PATH, and downloads them otherwise. Name
+ * the copies installed next to the plugin. On Windows the plugin does this.
+ */
+static void registerGmicDataDirectory(const QString &pluginFileName)
+{
+    const QDir dataDir(QFileInfo(pluginFileName).absoluteDir().absoluteFilePath(QStringLiteral("../../share/gmic")));
+    if (!qEnvironmentVariableIsSet("GMIC_SYSTEM_PATH") && dataDir.exists()) {
+        qputenv("GMIC_SYSTEM_PATH", QFile::encodeName(QDir::cleanPath(dataDir.path())));
+    }
+}
+#endif
 
 QMic::QMic(QObject *parent, const QVariantList &)
     : KisActionPlugin(parent)
@@ -69,6 +86,9 @@ void QMic::slotQMic(bool again)
             continue;
         }
 
+#ifndef Q_OS_WIN
+        registerGmicDataDirectory(loader.fileName());
+#endif
         auto *pluginBase = factory->create<QObject>();
 
         plugin.reset(qobject_cast<KisQmicPluginInterface *>(pluginBase));
