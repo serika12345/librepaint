@@ -1571,6 +1571,13 @@ if(ANDROID OR IOS)
         libswscale
     )
     if(TARGET PkgConfig::LibAV)
+        if(APPLE AND LibAV_LDFLAGS_OTHER)
+            # CMake removes repeated link options, which leaves one -framework
+            # for several names. Keep the options together as one item.
+            list(JOIN LibAV_LDFLAGS_OTHER " " LIBAV_LINK_OPTIONS)
+            set_property(TARGET PkgConfig::LibAV PROPERTY
+                INTERFACE_LINK_OPTIONS "SHELL:${LIBAV_LINK_OPTIONS}")
+        endif()
         add_library(LibAV ALIAS PkgConfig::LibAV)
     endif()
 
