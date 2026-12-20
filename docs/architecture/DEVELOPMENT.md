@@ -264,16 +264,19 @@ direnv exec . env LD_LIBRARY_PATH=<展開先>/lib <展開先>/bin/krita
 
 展開した実行ファイルはRPATHを持たないため、`LD_LIBRARY_PATH`で展開先の`lib`を指す。Qtなどの依存は開発シェルの環境から得る。性能計測（`scripts/perf/run.py`）の対象にするときは、開発シェルの環境変数を読み込み、`HOME`、`XDG_*`、`DISPLAY`を計測の値へ戻してから起動する小さな起動スクリプトを、対象の起動コマンドにする。製品のnix構築（`packages.<system>.librepaint-linux`）はKrita本体を全部コンパイルし直す（約1.5時間）ため、依存や配布物を変えるときだけ使う。
 
-macOSでは、`cmake --install`のあとにQtのプラグインを`LibrePaint.app/Contents/PlugIns`へ置き、
-`Contents/Resources/qt.conf`の`Plugins`でその場所を示す。`scripts/platform/install-macos-incremental`が
-展開と配置をまとめて行う。SVGの画像形式とアイコンエンジンのプラグインがツールボックスの
-アイコンとSVGのカーソルの描画を担う。
+macOSでは、`scripts/platform/install-macos-incremental`で増分構築の木から起動できる`LibrePaint.app`を組み立てる。
+G'MIC、Python、MLT、FFmpeg、Qtのプラグインの場所を示す起動用のプログラムは、`nix/macos/bundle-tools.nix`の2つのプログラムが加える。
+配布用の`nix build .#librepaint-macos`も同じプログラムで組み立てるため、実行時の部品や起動時の環境変数を加えるときは、このファイルだけを変更する。
+開発シェルの環境変数`LIBREPAINT_MACOS_BUNDLE_TOOLS`がプログラムの場所を示す。
 
 ```sh
-direnv exec . scripts/platform/install-macos-incremental \
-  --build-dir build/tdd-macos --prefix "$HOME/.local/state/librepaint/macchild-install"
-"$HOME/.local/state/librepaint/macchild-install/bin/LibrePaint.app/Contents/MacOS/LibrePaint"
+build-incremental native build
+scripts/platform/install-macos-incremental
+open build/macos-app/LibrePaint/bin/LibrePaint.app
 ```
+
+G'MICは初回に約2分で構築され、2回目以降の組み立ては約10秒で終わる。出力先は実行のたびに作り直される。
+別の出力先は`--prefix`で指定する。アドホック署名は開発機での起動に使い、配布用の署名は`macos-deploy.py`が行う。
 
 `krita`ターゲットはQMLのコンポーネント`kritaqmlcomponents`を依存に含むため、
 `build-incremental native build krita`で構築した木を展開するとそのQMLモジュールも入る。
@@ -2265,10 +2268,11 @@ Nixは派生物の入力のハッシュで再構築を決める。入力にフ�
 
 コンパイルの入力に入るファイルの一覧は`nix/build-source.json`が正本である。`flake.nix`と`check-build-inputs.py`が同じファイルを読む。
 
-検査は次の4種類で、編集の対象に応じて実行する。
+検査は次の5種類で、編集の対象に応じて実行する。
 
 ```sh
 python3 scripts/check-build-inputs.py             # 増分ビルドが読んだファイルがNixのソースに入るかの照合（verify-quick）
+python3 scripts/check-build-configuration.py      # 増分ビルドとNixの設定の差の検査（verify-quick、LinuxとmacOS）
 python3 scripts/check-test-gating.py              # テストを読むCMake定義の静的検査（verify-quick）
 python3 scripts/check-test-gating.py --configure  # 構築用のLinuxソースをBUILD_TESTING=OFFで構成（verify）
 python3 scripts/check-rebuild-scope.py            # 代表の編集ごとにdrvPathを比べる（verify）
@@ -2277,6 +2281,20 @@ python3 scripts/check-rebuild-scope.py            # 代表の編集ごとにdrvP
 `check-build-inputs.py`は、各OSの最新の増分ビルドの木から、コンパイラーが読んだヘッダー、`build.ninja`にあるソースとCMakeの入力、
 導入されるファイルを集める。選別の一覧から漏れたファイルと、`git add`をしていないファイルがあると失敗する。増分ビルドの木がないOSは、
 `no build tree`に表示する。意図して除くファイルは、スクリプトの`EXPECTED`へ理由とともに書く。
+
+`check-build-configuration.py`は、CMakeが解決した後の設定を増分ビルドとNixの間で比べる。対象は、オプション、見つかったパッケージと機能、
+生成された設定のヘッダー、製品のターゲット、導入先のフォルダーである。Nixの設定は`nix/build-configuration/<OS>.json`に記録してあり、
+日常の検査ではNixを呼び出さない。意図した差は`nix/build-configuration/expected-differences.json`へ理由とともに書く。
+一覧にない差、理由のない項目、実際の差がなくなった項目があると失敗する。依存、オプション、ターゲットを変更したときは、
+変更したOSの開発機で次を実行して記録を更新する。Nixの構築のうち設定だけが実行され、約1分で終わる。
+
+```sh
+python3 scripts/check-build-configuration.py --update  # Nixの設定を記録し、増分ビルドと比べる
+python3 scripts/check-build-configuration.py --nix     # 記録がNixの設定と一致するかを確かめる（verify）
+```
+
+iPadOSのIPAは、Nixの構築と`deploy-altstore.sh`のどちらでも`packaging/ios/scripts/check-ipa-assets.py`で検査される。
+`installed-asset-licenses.json`の素材がすべて入っていることと、一覧にない素材が入っていないことを、ファイルの内容で照合する。
 
 `check-rebuild-scope.py`は、HEADの上に一時インデックスで編集を適用した使い捨てのコミットを作り、`git+file://…?rev=<コミット>`の
 Flakeを評価する。参照、ブランチ、作業ツリーは変わらない。未コミットの作業ツリーは評価しない。作業ツリーの評価では

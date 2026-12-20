@@ -1784,6 +1784,8 @@ if(APPLE AND NOT IOS)
     macos_test_fixrpath(${KRITA_TESTS_TARGET})
 endif()
 
+# scripts/check-build-configuration.py compares this file between the builds.
+feature_summary(FILENAME "${CMAKE_BINARY_DIR}/feature-summary.txt" WHAT ALL)
 feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)
 
 if(ANDROID)

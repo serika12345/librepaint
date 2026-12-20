@@ -69,6 +69,15 @@ class BuildTree(NamedTuple):
     build: Path
 
 
+class DamagedLog(Exception):
+    """A dependency log whose path ids are out of sequence."""
+
+    def __init__(self, path: Path, offset: int) -> None:
+        super().__init__(path, offset)
+        self.path = path
+        self.offset = offset
+
+
 class Finding(NamedTuple):
     platform: str
     path: str
@@ -105,6 +114,12 @@ def read_ninja_deps(path: Path) -> Iterator[Tuple[str, List[str]]]:
             # The output id and its 64 bit time precede the dependency ids.
             latest[output] = (offset + 12, offset + size)
         else:
+            # Ninja stores the complement of the path id.  Two ninja processes
+            # in one tree write an id twice.  Ninja 1.13.2 truncates the log
+            # behind that record, so every later run stops there again.
+            (checksum,) = struct.unpack_from("<I", data, offset + size - 4)
+            if ~checksum & 0xFFFFFFFF != len(paths):
+                raise DamagedLog(path, offset - 4)
             paths.append(data[offset : offset + size - 4].rstrip(b"\0").decode("utf-8", "replace"))
         offset += size
 
@@ -176,12 +191,27 @@ def check(
     tracked: Set[str],
 ) -> List[Finding]:
     expected = [entry for platforms, entry, _reason in EXPECTED if tree.platform in platforms]
+    folded = {name.casefold(): name for name in tracked}
     findings = []
-    for path in sorted(files_read(tree, test_directories)):
+    try:
+        read = files_read(tree, test_directories)
+    except DamagedLog as damage:
+        problem = (
+            "two builds wrote this log at the same time, and ninja rebuilds the files"
+            " behind the damage on every run; with no build running, run"
+            f" truncate -s {damage.offset} {damage.path} and build again"
+        )
+        return [Finding(tree.platform, ".ninja_deps", problem)]
+    for path in sorted(read):
         # The records of an older build name files that no longer exist, and the
         # Windows tree compiles a copy of the work tree.
         if not (repository / path).is_file() or matches(path, expected):
             continue
+        # CMake finds FindHarfBuzz.cmake as Findharfbuzz.cmake on a volume that
+        # ignores case, and records the name it asked for.
+        known = folded.get(path.casefold())
+        if known and (repository / known).samefile(repository / path):
+            path = known
         if has_test_component(path, test_directories):
             problem = "a product file reads it from a test directory, which the Nix source leaves out"
         elif not matches(path, entries):

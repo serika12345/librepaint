@@ -2,6 +2,7 @@
 """Every drawing asset that the iOS build installs has exactly one license."""
 import fnmatch
 import hashlib
+import importlib.util
 import json
 import pathlib
 import re
@@ -15,20 +16,22 @@ EXCLUDED = {entry["path"] for entry in MANIFEST["excluded"]}
 EMBEDDED = [entry for group in MANIFEST["license_groups"] for entry in group.get("embedded_files", [])]
 
 
+SPEC = importlib.util.spec_from_file_location("check_ipa_assets", ROOT / "packaging/ios/scripts/check-ipa-assets.py")
+CHECK = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(CHECK)
+
+
 def installed_files():
-    """Files of the asset directories that their CMakeLists.txt names."""
-    files = set()
-    for directory in MANIFEST["directories"]:
-        for cmake in (DATA / directory).rglob("CMakeLists.txt"):
-            text = re.sub(r"#.*", "", cmake.read_text("utf-8")).replace("\\)", "\0")
-            names = {name.replace("\0", ")").strip('"') for name in re.findall(r'"[^"]+"|[^\s()]+', text)}
-            # The animation templates are listed without their suffixes.
-            names |= {name + suffix for name in names for suffix in (".kra", ".desktop")}
-            for name in names:
-                path = cmake.parent / name
-                if path.is_file() and str(path.relative_to(ROOT)) not in EXCLUDED:
-                    files.add(path.relative_to(DATA).as_posix())
-    return files
+    return CHECK.installed_files(ROOT, MANIFEST)
+
+
+def packaged_files():
+    """The application files of an IPA that holds every asset once."""
+    data = {f"share/krita/{name}": (DATA / name).read_bytes() for name in installed_files()}
+    for kind in ("bundles", "profiles", "other_files"):
+        for entry in MANIFEST[kind]:
+            data[f"share/{entry['path']}"] = (ROOT / entry["path"]).read_bytes()
+    return data
 
 
 def groups_of(name):
@@ -82,6 +85,26 @@ class InstalledAssetLicenses(unittest.TestCase):
             data = (ROOT / entry["path"]).read_bytes()
             tag = entry["copyright_tag"]
             self.assertTrue(tag.encode() in data or tag.encode("utf-16-be") in data, entry["path"])
+
+    def test_a_complete_application_passes(self):
+        count, problems = CHECK.check(ROOT, packaged_files())
+        self.assertEqual(problems, [])
+        self.assertGreater(count, 350)
+
+    def test_a_renamed_asset_is_found_by_its_content(self):
+        files = packaged_files()
+        name = next(name for name in files if name.endswith(".kra"))
+        files[str(pathlib.PurePath(name).parent / ".source" / pathlib.PurePath(name).name)] = files.pop(name)
+        self.assertEqual(CHECK.check(ROOT, files)[1], [])
+
+    def test_a_missing_and_an_unknown_asset_fail(self):
+        files = packaged_files()
+        del files["share/krita/brushes/triangle.svg"]
+        files["share/krita/brushes/unlisted.gbr"] = b"unlisted"
+        self.assertEqual(
+            CHECK.check(ROOT, files)[1],
+            ["missing: krita/data/brushes/triangle.svg", "unknown: share/krita/brushes/unlisted.gbr"],
+        )
 
 
 if __name__ == "__main__":

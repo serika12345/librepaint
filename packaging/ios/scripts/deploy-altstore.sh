@@ -260,6 +260,7 @@ entry_list="$stage_dir/ipa-entries"
 unzip -tq "$staged_ipa"
 python3 "$ipa_permissions" check-ipa "$staged_ipa" \
     --staged-app "$stage_dir/Payload/LibrePaint.app"
+python3 "$scripts_dir/check-ipa-assets.py" "$staged_ipa" --source "$repo_root"
 mv -f "$staged_ipa" "$ipa_path"
 if [[ "$ipa_only" == 1 ]]; then
     echo "ipa: $ipa_path"

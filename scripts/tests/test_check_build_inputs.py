@@ -1,4 +1,5 @@
 import importlib.util
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -81,6 +82,14 @@ class CheckBuildInputsTest(unittest.TestCase):
         self.record("libs/a.o", "libs/new.h")
         self.assertIn("git add", self.problems()["libs/new.h"])
 
+    def test_accepts_the_name_a_case_insensitive_volume_resolves(self):
+        self.write_source("libs/b.h")
+        if not (self.root / "libs/B.h").exists():
+            os.link(self.root / "libs/b.h", self.root / "libs/B.h")
+        self.record("libs/a.o", "libs/B.h")
+        tracked = ("libs/a.cpp", "libs/a.h", "libs/b.h")
+        self.assertEqual(self.problems(tracked), {})
+
     def test_resolves_paths_relative_to_the_build_tree(self):
         self.write_source("libs/new.h")
         (self.build / ".ninja_deps").write_bytes(
@@ -108,6 +117,25 @@ class CheckBuildInputsTest(unittest.TestCase):
         self.record("libs/a.o", "libs/a.h")
         path = self.build / ".ninja_deps"
         path.write_bytes(path.read_bytes() + struct.pack("<I", 4096) + b"abc")
+        self.assertEqual(self.problems(), {})
+
+    def test_reports_a_damaged_log_and_where_to_cut_it(self):
+        self.write_source("config/updater.h")
+        self.record("libs/a.o", "libs/a.h")
+        path = self.build / ".ninja_deps"
+        intact = path.stat().st_size
+        name = str(self.root / "config/updater.h").encode()
+        name += b"\0" * (-len(name) % 4)
+        path.write_bytes(
+            path.read_bytes()
+            + struct.pack("<I", len(name) + 4)
+            + name
+            + struct.pack("<I", ~7 & 0xFFFFFFFF)
+            + struct.pack("<I", 16 | 0x80000000)
+            + struct.pack("<iqi", 0, 1, 2)
+        )
+        self.assertIn(f"truncate -s {intact} ", self.problems()[".ninja_deps"])
+        os.truncate(path, intact)
         self.assertEqual(self.problems(), {})
 
     def test_reports_sources_and_installed_files(self):

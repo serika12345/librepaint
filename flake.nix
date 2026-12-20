@@ -582,9 +582,13 @@
             echo "  render: scripts/docs/render-architecture.sh"
           '';
         };
+      # The programs that the incremental macOS build shares with the package.
+      macosTestEnvironment = {
+        LIBREPAINT_MACOS_BUNDLE_TOOLS = macosPackages.bundleTools;
+      };
       mkTestShell =
-        packageSet: application:
-        packageSet.mkShell {
+        packageSet: application: environment:
+        packageSet.mkShell (environment // {
           inputsFrom = [ application ];
           packages = policyTools packageSet ++ (with packageSet; [
             ccache
@@ -612,7 +616,7 @@
             echo "  target: ./scripts/run-test <target> [ctest-regex]"
             echo "  full:   ./scripts/verify"
           '';
-        };
+        });
       mkGovernanceCheck =
         packageSet: policySource:
         packageSet.runCommand "librepaint-governance" {
@@ -966,8 +970,8 @@
         default = macosPackages.devShell;
         docs = mkDocsShell pkgs;
         librepaint-macos = macosPackages.devShell;
-        librepaint-test = mkTestShell pkgs macosPackages.librepaintUnwrapped;
-        test = mkTestShell pkgs macosPackages.librepaintUnwrapped;
+        librepaint-test = mkTestShell pkgs macosPackages.librepaintUnwrapped macosTestEnvironment;
+        test = mkTestShell pkgs macosPackages.librepaintUnwrapped macosTestEnvironment;
 
         librepaint-ios = pkgs.mkShellNoCC {
           packages = with pkgs; [
@@ -1012,8 +1016,8 @@
         docs = mkDocsShell linuxPkgs;
         android-release = import ./nix/android/release-shell.nix { pkgs = linuxPkgs; };
         librepaint-linux = linuxPackages.devShell;
-        librepaint-test = mkTestShell linuxPkgs linuxPackages.librepaintUnwrapped;
-        test = mkTestShell linuxPkgs linuxPackages.librepaintUnwrapped;
+        librepaint-test = mkTestShell linuxPkgs linuxPackages.librepaintUnwrapped { };
+        test = mkTestShell linuxPkgs linuxPackages.librepaintUnwrapped { };
         librepaint-android = linuxAndroidPackages.devShell;
         librepaint-android-x86_64 = linuxAndroidX86_64Packages.devShell;
         librepaint-windows = windowsPackages.devShell;
@@ -1021,14 +1025,24 @@
 
       # The filtered sources that the compilation derivations read.  The test
       # gating check configures the Linux one (scripts/check-test-gating.py).
-      legacyPackages.${system}.buildSources = {
-        macos = macosBuildSource;
-        ios = iosBuildSource;
+      legacyPackages.${system} = {
+        buildConfigurations.macos = import ./nix/build-configuration.nix {
+          application = macosPackages.librepaintUnwrapped;
+        };
+        buildSources = {
+          macos = macosBuildSource;
+          ios = iosBuildSource;
+        };
       };
-      legacyPackages.${linuxSystem}.buildSources = {
-        linux = linuxBuildSource;
-        windows = windowsBuildSource;
-        android = androidBuildSource;
+      legacyPackages.${linuxSystem} = {
+        buildConfigurations.linux = import ./nix/build-configuration.nix {
+          application = linuxPackages.librepaintUnwrapped;
+        };
+        buildSources = {
+          linux = linuxBuildSource;
+          windows = windowsBuildSource;
+          android = androidBuildSource;
+        };
       };
 
       formatter.${system} = pkgs.nixfmt;

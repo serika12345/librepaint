@@ -18,5 +18,6 @@ python3 scripts/architecture/check_package_boundaries.py
 python3 scripts/architecture/check_public_contracts.py
 python3 scripts/check-test-gating.py
 python3 scripts/check-build-inputs.py
+python3 scripts/check-build-configuration.py
 
 echo "verify-quick: OK"

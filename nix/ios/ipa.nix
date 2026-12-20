@@ -70,6 +70,9 @@ stdenvNoCC.mkDerivation {
         ${python3}/bin/python3 ${./ipa-permissions.py} check-ipa "$ipa" \
           --staged-app "$NIX_BUILD_TOP/ipa-stage/${appArchiveRoot}"
 
+        ${python3}/bin/python3 ${../../packaging/ios/scripts/check-ipa-assets.py} \
+          "$ipa" --source ${krita-ios-app.src}
+
         ${python3}/bin/python3 - "$ipa" <<'PY'
     import hashlib
     import sys

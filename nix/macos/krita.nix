@@ -144,10 +144,6 @@ let
 
     postInstall = ''
       app="$out/bin/LibrePaint.app"
-      test -x "$app/Contents/MacOS/LibrePaint"
-      test -f "$app/Contents/Resources/LibrePaint.icns"
-      rm -f "$out/bin/krita_version"
-      rm -rf "$out/share/applications" "$out/share/metainfo"
       ${pkgs.python3}/bin/python3 - "$app/Contents/Info.plist" <<'PY'
       import plistlib
       import sys
@@ -202,53 +198,43 @@ let
         buildInputs = old.buildInputs ++ [ pkgs.llvmPackages.openmp ];
       });
 
-  # The runtime links and the Qt launcher live here, outside the compilation
-  # derivation.  The launcher embeds this output's own path, so the bundle is
-  # a copy of the application and not a link farm.
+  bundleTools = import ./bundle-tools.nix {
+    inherit
+      pkgs
+      ffmpeg
+      frei0r
+      mlt
+      pythonRuntime
+      ;
+    inherit (librepaintUnwrapped) buildInputs;
+    gmicPlugin = librepaintGmic;
+    pythonSearchPath = lib.makeSearchPath pythonPackages.python.sitePackages [
+      runtimePyQt
+      pythonPackages."pyqt6-sip"
+    ];
+  };
+
+  # The assembly is a derivation of its own, so an edit to it does not
+  # recompile the application.
   librepaint =
     pkgs.runCommand "librepaint-macos-${librepaintUnwrapped.version}"
       {
-        inherit (librepaintUnwrapped) buildInputs meta;
-        strictDeps = true;
-        nativeBuildInputs = [ qt.wrapQtAppsHook ];
-        qtWrapperArgs = [
-          "--set FONTCONFIG_FILE ${pkgs.fontconfig.out}/etc/fonts/fonts.conf"
-          "--prefix PYTHONPATH : ${
-            lib.makeSearchPath pythonPackages.python.sitePackages [
-              runtimePyQt
-              pythonPackages."pyqt6-sip"
-            ]
-          }"
-        ];
+        inherit (librepaintUnwrapped) meta;
         passthru = {
-          inherit librepaintGmic librepaintUnwrapped;
+          inherit bundleTools librepaintGmic librepaintUnwrapped;
           inherit (librepaintUnwrapped) macosDependencyMembers;
         };
       }
       ''
-        cp -a ${librepaintUnwrapped} "$out"
-        chmod -R u+w "$out"
-        cp -a ${librepaintGmic}/. "$out/"
-        chmod -R u+w "$out"
-
-        app="$out/bin/LibrePaint.app"
-        mkdir -p "$out/lib"
-        ln -s ${pythonRuntime} "$out/lib/Python.framework"
-        mkdir -p "$app/Contents/PlugIns"
-        ln -s ${mlt}/lib/mlt "$app/Contents/PlugIns/mlt"
-        ln -s ${frei0r}/lib/frei0r-1 "$app/Contents/PlugIns/frei0r-1"
-        ln -s ${mlt}/share/mlt "$app/Contents/Resources/mlt"
-        ln -s ${lib.getExe ffmpeg} "$app/Contents/MacOS/ffmpeg"
-        ln -s ${lib.getExe' ffmpeg "ffprobe"} "$app/Contents/MacOS/ffprobe"
-
-        # wrapQtAppsHook runs in the fixup phase, which runCommand skips.
-        outputBin=out
-        qtOwnPathsHook
-        wrapQtApp "$app/Contents/MacOS/LibrePaint"
-        # The script runner stays outside the bundle, so name its prefix.
-        wrapQtApp "$out/bin/kritarunner" --set KIS_TEST_PREFIX_PATH "$out"
+        ${bundleTools}/bin/librepaint-macos-assemble-app \
+          ${librepaintUnwrapped} ${librepaintGmic} "$out"
       '';
 in
 {
-  inherit librepaint librepaintGmic librepaintUnwrapped;
+  inherit
+    bundleTools
+    librepaint
+    librepaintGmic
+    librepaintUnwrapped
+    ;
 }

@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stderr
 from importlib.machinery import SourceFileLoader
 import importlib.util
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -22,30 +24,52 @@ LOADER.exec_module(install)
 
 
 class InstallMacOSIncrementalTest(unittest.TestCase):
-    def test_restaging_qt_plugins_keeps_application_extensions(self) -> None:
+    def test_the_previous_output_is_replaced(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            plugins = Path(directory) / "PlugIns"
-            (plugins / "LibrePaintThumbnail.appex/Contents/MacOS").mkdir(parents=True)
-            (plugins / "LibrePaintThumbnail.appex/Contents/MacOS/LibrePaintThumbnail").write_text("x")
-            (plugins / "imageformats").mkdir()
-            (plugins / "imageformats/libqsvg.dylib").write_text("stale")
-            (plugins / "stale.txt").write_text("stale")
+            prefix = Path(directory) / "LibrePaint"
+            (prefix / "bin/LibrePaint.app").mkdir(parents=True)
+            (prefix / "share").mkdir()
 
-            install.clear_qt_plugins(plugins)
+            install.remove_previous(prefix)
 
-            self.assertEqual(
-                sorted(path.name for path in plugins.iterdir()),
-                ["LibrePaintThumbnail.appex"],
-            )
-            self.assertTrue(
-                (plugins / "LibrePaintThumbnail.appex/Contents/MacOS/LibrePaintThumbnail").is_file()
-            )
+            self.assertFalse(prefix.exists())
 
-    def test_first_staging_creates_the_plugin_directory(self) -> None:
+    def test_another_directory_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            plugins = Path(directory) / "PlugIns"
-            install.clear_qt_plugins(plugins)
-            self.assertTrue(plugins.is_dir())
+            prefix = Path(directory) / "documents"
+            prefix.mkdir()
+            (prefix / "drawing.kra").write_text("x")
+
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                install.remove_previous(prefix)
+
+            self.assertTrue((prefix / "drawing.kra").is_file())
+
+    def test_the_package_programs_assemble_the_staged_application(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / "tools"
+            with mock.patch.object(install.subprocess, "run") as run:
+                install.assemble(root / "build", root / "work", root / "out/LibrePaint", tools)
+
+        self.assertEqual(
+            [call.args[0] for call in run.call_args_list],
+            [
+                ["cmake", "--install", str(root / "build"), "--prefix", str(root / "work/application")],
+                [
+                    str(tools / "bin/librepaint-macos-build-gmic"),
+                    str(root / "work/application"),
+                    str(root / "work/gmic-build"),
+                    str(root / "work/gmic"),
+                ],
+                [
+                    str(tools / "bin/librepaint-macos-assemble-app"),
+                    str(root / "work/application"),
+                    str(root / "work/gmic"),
+                    str(root / "out/LibrePaint"),
+                ],
+            ],
+        )
 
     def test_application_extensions_are_signed_with_the_sandbox_entitlement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
