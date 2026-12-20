@@ -56,6 +56,7 @@ let
     pkgs.openexr
     pkgs.openjpeg
     pkgs.SDL2
+    pkgs.sqlite
     pkgs.xsimd
     pkgs.zlib
     pkgs.zug
@@ -109,6 +110,7 @@ let
 
     cmakeBuildType = "Release";
     cmakeFlags = [
+      "-DLIBREPAINT_CHANNEL:STRING=release"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
       "-DBUILD_TESTING=OFF"
       "-DBUILD_WITH_QT6=ON"
@@ -118,6 +120,7 @@ let
       "-DCMAKE_REQUIRE_FIND_PACKAGE_PyQt6=TRUE"
       "-DCMAKE_REQUIRE_FIND_PACKAGE_PythonLibrary=TRUE"
       "-DCMAKE_REQUIRE_FIND_PACKAGE_SIP=TRUE"
+      "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
       "-DKRITA_MACOS_USE_XCODE_TOOLS=OFF"
       "-DMACOS_MINIMUM_VERSION=${deploymentTarget}"
     ];
@@ -141,10 +144,6 @@ let
 
     postInstall = ''
       app="$out/bin/LibrePaint.app"
-      test -x "$app/Contents/MacOS/LibrePaint"
-      test -f "$app/Contents/Resources/LibrePaint.icns"
-      rm -f "$out/bin/krita_version"
-      rm -rf "$out/share/applications" "$out/share/metainfo"
       ${pkgs.python3}/bin/python3 - "$app/Contents/Info.plist" <<'PY'
       import plistlib
       import sys
@@ -186,43 +185,56 @@ let
     };
   };
 
-  # The runtime links and the Qt launcher live here, outside the compilation
-  # derivation.  The launcher embeds this output's own path, so the bundle is
-  # a copy of the application and not a link farm.
+  # As on Linux, G'MIC builds against this application and keeps the nixpkgs
+  # recipe. clang needs the OpenMP runtime as a separate input.
+  librepaintGmic =
+    (pkgs.krita-plugin-gmic.override {
+      krita-unwrapped = librepaintUnwrapped;
+      kdePackages = pkgs.kdePackages // {
+        inherit (frameworks) kcoreaddons;
+      };
+    }).overrideAttrs
+      (old: {
+        buildInputs = old.buildInputs ++ [ pkgs.llvmPackages.openmp ];
+      });
+
+  bundleTools = import ./bundle-tools.nix {
+    inherit
+      pkgs
+      ffmpeg
+      frei0r
+      mlt
+      pythonRuntime
+      ;
+    inherit (librepaintUnwrapped) buildInputs;
+    gmicPlugin = librepaintGmic;
+    pythonSearchPath = lib.makeSearchPath pythonPackages.python.sitePackages [
+      runtimePyQt
+      pythonPackages."pyqt6-sip"
+    ];
+  };
+
+  # The assembly is a derivation of its own, so an edit to it does not
+  # recompile the application.
   librepaint =
     pkgs.runCommand "librepaint-macos-${librepaintUnwrapped.version}"
       {
-        inherit (librepaintUnwrapped) buildInputs meta;
-        strictDeps = true;
-        nativeBuildInputs = [ qt.wrapQtAppsHook ];
-        qtWrapperArgs = [
-          "--set FONTCONFIG_FILE ${pkgs.fontconfig.out}/etc/fonts/fonts.conf"
-        ];
+        inherit (librepaintUnwrapped) meta;
         passthru = {
-          inherit librepaintUnwrapped;
+          inherit bundleTools librepaintGmic librepaintUnwrapped;
           inherit (librepaintUnwrapped) macosDependencyMembers;
         };
       }
       ''
-        cp -a ${librepaintUnwrapped} "$out"
-        chmod -R u+w "$out"
-
-        app="$out/bin/LibrePaint.app"
-        mkdir -p "$out/lib"
-        ln -s ${pythonRuntime} "$out/lib/Python.framework"
-        mkdir -p "$app/Contents/PlugIns"
-        ln -s ${mlt}/lib/mlt "$app/Contents/PlugIns/mlt"
-        ln -s ${frei0r}/lib/frei0r-1 "$app/Contents/PlugIns/frei0r-1"
-        ln -s ${mlt}/share/mlt "$app/Contents/Resources/mlt"
-        ln -s ${lib.getExe ffmpeg} "$app/Contents/MacOS/ffmpeg"
-        ln -s ${lib.getExe' ffmpeg "ffprobe"} "$app/Contents/MacOS/ffprobe"
-
-        # wrapQtAppsHook runs in the fixup phase, which runCommand skips.
-        outputBin=out
-        qtOwnPathsHook
-        wrapQtApp "$app/Contents/MacOS/LibrePaint"
+        ${bundleTools}/bin/librepaint-macos-assemble-app \
+          ${librepaintUnwrapped} ${librepaintGmic} "$out"
       '';
 in
 {
-  inherit librepaint librepaintUnwrapped;
+  inherit
+    bundleTools
+    librepaint
+    librepaintGmic
+    librepaintUnwrapped
+    ;
 }

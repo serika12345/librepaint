@@ -22,6 +22,9 @@ if [[ "$(uname -s)" == "Linux" ]]; then
     python3 "$repo_root/scripts/check-test-gating.py" --configure
 fi
 python3 "$repo_root/scripts/check-rebuild-scope.py"
+# verify-quick compares the incremental build with a record of the Nix
+# configuration; this run compares the record with Nix.
+python3 "$repo_root/scripts/check-build-configuration.py" --nix
 
 case "$(uname -s)" in
     Darwin)

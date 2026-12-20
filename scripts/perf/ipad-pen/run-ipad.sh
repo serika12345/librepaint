@@ -77,6 +77,9 @@ while IFS= read -r line; do run_envs+=("$line"); done <<< "$app_env_json"
 if [ -n "${IPAD_APP_ENV_ROUNDS:-}" ]; then
   [ "$runs" -eq "${#run_envs[@]}" ] ||
     { echo "IPAD_APP_ENV_ROUNDS has ${#run_envs[@]} entries but RUNS is $runs" >&2; exit 2; }
+else
+  # Without per-run pairs every run uses the same environment.
+  while [ "${#run_envs[@]}" -lt "$runs" ]; do run_envs+=("${run_envs[0]}"); done
 fi
 # The CoreDevice connection drops now and then; each devicectl call is tried
 # three times.

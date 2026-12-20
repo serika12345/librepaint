@@ -6,6 +6,7 @@
 
 
 #include <QString>
+#include <KisBuildChannel.h>
 #include <QGlobalStatic>
 #include <QFile>
 #include <QFileInfo>
@@ -460,7 +461,7 @@ void KisActionRegistry::Private::loadActionFiles()
 
 void KisActionRegistry::Private::loadCustomShortcuts(QString filename)
 {
-    const KConfigGroup localShortcuts(KSharedConfig::openConfig(filename),
+    const KConfigGroup localShortcuts(KSharedConfig::openConfig(KisBuildChannel::configFile(filename)),
                                       QStringLiteral("Shortcuts"));
 
     if (!localShortcuts.exists()) {

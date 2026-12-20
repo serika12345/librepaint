@@ -4,6 +4,7 @@
  */
 
 #include "KisOpenGLStartupCheck.h"
+#include <KisBuildChannel.h>
 
 #include <QByteArray>
 #include <QOpenGLContext>
@@ -52,7 +53,7 @@ QStringList normalizedRendererNames(const QStringList &names)
 QString resolvedConfigFilePath(const QString &configFilePath)
 {
     if (!configFilePath.isEmpty()) return configFilePath;
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+    return KisBuildChannel::configLocation()
         + QStringLiteral("/kritadisplayrc");
 }
 

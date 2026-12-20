@@ -575,6 +575,13 @@ class NixGuardTests(unittest.TestCase):
         self.run_nix(["build", "path:%s#x" % self.repo])
         self.assertEqual(len(self.logged_lines()), 2)
 
+    def test_multi_line_parent_command_logs_one_line(self):
+        command = "true first\ntrue second\nnix --version\ntrue last\n"
+        subprocess.run(["bash", "-c", command], cwd=self.repo, env=self.env, check=True)
+        lines = self.logged_lines()
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("true first true second nix --version", lines[0])
+
     def assert_rejected(self, expression):
         result = self.run_nix(["eval", "--impure", "--expr", expression])
         self.assertEqual(result.returncode, 2, result.stderr)

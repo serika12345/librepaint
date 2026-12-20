@@ -193,6 +193,7 @@ target_include_directories(TestImportExportPublicHeaders
         ${CMAKE_SOURCE_DIR}/libs/image
         ${CMAKE_BINARY_DIR}/libs/image
         ${CMAKE_CURRENT_SOURCE_DIR}/..
+        ${CMAKE_CURRENT_SOURCE_DIR}/../animation
 )
 
 kis_add_tests(

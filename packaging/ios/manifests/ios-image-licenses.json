@@ -728,7 +728,7 @@
       "source_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "notice_path": "packaging/ios/notices/librepaint-brand-assets.md",
       "paths": [
-        "krita/data/splash/electrichearts_20250824A_kiki_4K.png",
+        "krita/data/splash/librepaint-splash-4K.png",
         "krita/pics/Breeze-dark/dark_application-pdf.svg",
         "krita/pics/Breeze-light/light_application-pdf.svg",
         "krita/pics/branding/Next/sc-apps-krita.svgz",

@@ -16,6 +16,8 @@
 */
 
 #include <KisLatencyProbe.h>
+#include <KisBuildChannel.h>
+#include <KConfig>
 #include <KisL1Switches.h>
 #include <KLocalizedTranslator>
 #include <klocalizedstring.h>
@@ -55,6 +57,9 @@
 #include <opengl/KisOpenGLStartupCheck.h>
 
 #include "application/ui/orchestration/KisApplicationArguments.h"
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <utils/KisAppimageThumbnails.h>
+#endif
 #include "document/KisDocument.h"
 #include "application/ui/orchestration/KisPart.h"
 #include "theme/KisUiFont.h"
@@ -148,7 +153,7 @@ void tryInitDrMingw()
     }
 
     // Set the log file path to %LocalAppData%\kritacrash.log
-    const QString logFile = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)).absoluteFilePath("kritacrash.log");
+    const QString logFile = QDir(KisBuildChannel::configLocation()).absoluteFilePath("kritacrash.log");
     const QByteArray logFilePath = QDir::toNativeSeparators(logFile).toLocal8Bit();
     myExcHndlSetLogFileNameA(logFilePath.data());
 }
@@ -165,7 +170,7 @@ void persistKisIOSCanvasSuccessMarker()
 {
     // Keep the same successful-canvas marker used by Android. This lets the
     // normal startup path distinguish a suspended app from a prior GL failure.
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     if (!configPath.isEmpty()) {
         QSettings displayConfig(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
         displayConfig.setValue("canvasState", "OPENGL_SUCCESS");
@@ -428,7 +433,7 @@ Java_org_krita_android_JNIWrappers_saveState(JNIEnv* /*env*/,
         doc->autoSaveOnPause();
     }
 
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
     kritarc.setValue("canvasState", "OPENGL_SUCCESS");
 }
@@ -516,7 +521,7 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
     qputenv("QT_BEARER_POLL_TIMEOUT", QByteArray::number(-1));
 
     // A per-user unique string, without /, because QLocalServer cannot use names with a / in it
-    QString key = "Krita5" + QStandardPaths::writableLocation(QStandardPaths::HomeLocation).replace("/", "_");
+    QString key = "Krita5" + KisBuildChannel::identitySuffix() + QStandardPaths::writableLocation(QStandardPaths::HomeLocation).replace("/", "_");
     key = key.replace(":", "_").replace("\\","_");
 
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts, true);
@@ -620,7 +625,7 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
     }
 #endif
 
-    const QDir configPath(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
+    const QDir configPath(KisBuildChannel::configLocation());
     QSettings kritarc(configPath.absoluteFilePath("kritadisplayrc"), QSettings::IniFormat);
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     // Checked before anything writes the configuration of this run.
@@ -799,6 +804,40 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     dbgKrita << "Setting XDG_DATA_DIRS" << qgetenv("XDG_DATA_DIRS");
 
+#ifdef Q_OS_IOS
+    // iPadOS has no Fontconfig configuration. The text tool finds the system
+    // fonts through the one in the application and keeps their index in the
+    // cache directory of the application.
+    qputenv("FONTCONFIG_PATH", QFile::encodeName(root + "share/etc/fonts"));
+    qputenv("XDG_CACHE_HOME", QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)));
+#endif
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS || defined Q_OS_ANDROID || defined Q_OS_IOS
+    /**
+     * In Qt5 version of Krita we used to patch ki18n to look for translations
+     * in QStandardPaths::AppLocalDataLocation and then manually move them
+     * into this location in the AppImage creation script. It meant that
+     * translations wouldn't work for undeployed builds, e.g. the one in
+     * the docker, where the translations were automatically installed
+     * into the default location, i.e. krita.appdir/usr/share/locale.
+     *
+     * In Qt6 we dropped this patch over ki18n and it now searches
+     * translations in the correct location, i.e.
+     * in QStandardPaths::GenericDataLocation.
+     *
+     * On MacOS and Windows we should still be able to fetch translations
+     * without deploying the entire package
+     *
+     * On Android ki18n looks in assets:/share/locale, while the package
+     * extracts its catalogs to share/locale in the files directory. On iOS
+     * they are in the application bundle.
+     *
+     * ki18n looks the directory up once, at the first translated string, so
+     * register it before anything can ask for one.
+     */
+    KLocalizedString::addDomainLocaleDir("krita", QDir(root + "share/locale").absolutePath());
+#endif
+
     // Now that the paths are set, set the language. First check the override from the language
     // selection dialog.
 
@@ -919,6 +958,11 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 #endif
 
     // first create the application so we can create a pixmap
+    // The main configuration file follows the build channel, so a development
+    // build keeps its own kritarc beside the release's.
+    if (KisBuildChannel::isDevelopment()) {
+        KConfig::setMainConfigName(KisBuildChannel::configFile(QStringLiteral("kritarc")));
+    }
     KisApplication app(key, argc, argv);
 
     if (!QImageReader::supportedImageFormats().contains("svg")) {
@@ -942,7 +986,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     // Recovery files are private app state, not user documents. Do not place
     // them in Documents, Caches, tmp, or the system-managed Inbox directory.
-    const QString autosavePath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+    const QString autosavePath = KisBuildChannel::appLocalDataLocation()
         + QStringLiteral("/krita-autosave");
     if (autosavePath.isEmpty() || !QDir().mkpath(autosavePath)) {
         qWarning() << "Could not initialize the iOS autosave directory:" << autosavePath;
@@ -1014,25 +1058,6 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     }
 #ifdef Q_OS_ANDROID
     KisApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
-#endif
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS
-    /**
-     * In Qt5 version of Krita we used to patch ki18n to look for translations
-     * in QStandardPaths::AppLocalDataLocation and then manually move them
-     * into this location in the AppImage creation script. It meant that
-     * translations wouldn't work for undeployed builds, e.g. the one in
-     * the docker, where the translations were automatically installed
-     * into the default location, i.e. krita.appdir/usr/share/locale.
-     *
-     * In Qt6 we dropped this patch over ki18n and it now searches
-     * translations in the correct location, i.e.
-     * in QStandardPaths::GenericDataLocation.
-     *
-     * On MacOS and Windows we should still be able to fetch translations
-     * without deploying the entire package
-     */
-    KLocalizedString::addDomainLocaleDir("krita", QDir(root + "share/locale").absolutePath());
 #endif
 
     KLocalizedString::setApplicationDomain("krita");
@@ -1110,6 +1135,19 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 #endif
     KisApplicationArguments args(app);
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (args.addThumbnails() || args.removeThumbnails()) {
+        KisAppimageThumbnails thumbnails;
+        // Outside an AppImage the package brings the thumbnailer.
+        const bool success = args.removeThumbnails() ? thumbnails.remove()
+                                                     : KisAppimageThumbnails::isAppimage() && thumbnails.install();
+        if (!success) {
+            qWarning("LibrePaint could not change the thumbnails of the file manager.");
+        }
+        return success ? 0 : 1;
+    }
+#endif
+
     if (app.isRunning()) {
         // only pass arguments to main instance if they are not for batch processing
         // any batch processing would be done in this separate instance
@@ -1138,7 +1176,9 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     KisApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #endif
     app.installEventFilter(KisQtWidgetsTweaker::instance());
-    app.setDesktopFileName(QStringLiteral("org.kde.krita"));
+    app.setDesktopFileName(KisBuildChannel::isDevelopment()
+                               ? QStringLiteral("org.kde.krita.dev")
+                               : QStringLiteral("org.kde.krita"));
 
     if (!args.noSplash()) {
         QWidget *splash = new KisSplashScreen();
@@ -1393,12 +1433,12 @@ void installEcmTranslations(KisApplication &app)
             // KoResourcePaths::getAppDataLocation is correct here, because we
             // need to look into the installation folder, not the configured appdata
             // folder.
-            QString fullPath = QStandardPaths::locate(QStandardPaths::AppDataLocation, subPath);
+            QString fullPath = KisBuildChannel::locate(QStandardPaths::AppDataLocation, subPath);
 
             if (fullPath.isEmpty()) {
                 // ... but distro builds probably still use GenericDataLocation,
                 // so check that too.
-                fullPath = QStandardPaths::locate(QStandardPaths::GenericDataLocation, subPath);
+                fullPath = KisBuildChannel::locate(QStandardPaths::GenericDataLocation, subPath);
             }
 
             if (fullPath.isEmpty()) {

@@ -16,6 +16,18 @@ LibrePaintは、Krita由来のコードベースを独立して開発・保守�
 
 公開版の取得方法、導入条件、変更点は[GitHub Releases](https://github.com/serika12345/librepaint/releases)を参照してください。
 
+## プラットフォームごとに利用できない機能
+
+次の表は、プラットフォームによって利用できない機能の一覧です。SpotlightやSペンのような、特定のOSや機器に固有の機能は対象外です。
+
+| プラットフォーム | 利用できない機能 |
+| --- | --- |
+| Linux | システムにPython 3がない環境での、AppImageによるファイルのサムネイル表示 |
+| Windows | ZIP版でのファイルのサムネイル表示 |
+| macOS | なし |
+| Android | Pythonプラグイン、G'MICのフィルター、小型の色選択ドッカー、OpenColorIOによる表示の色管理、PDFとカメラのRAWの読み込み、HEIFの読み書き、動画の読み込み、MP4、WebM、GIF以外の形式での動画の書き出し、LibrePaintの文書フォルダーの外でのサムネイル表示 |
+| iPadOS | Pythonプラグイン、G'MICのフィルター、小型の色選択ドッカー、動画の読み込み、MP4とGIF以外の形式での動画の書き出し、`.procreate`と`.clip`のサムネイル表示 |
+
 ## ドキュメント
 
 [日本語の開発マニュアル](docs/architecture/DEVELOPMENT.md)に、環境構築、各OSのビルド、検証、保守の手順をまとめています。

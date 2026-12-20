@@ -1,0 +1,8 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+<qresource prefix="/appimage-thumbnails">
+    <file>appimage-thumbnailer.py</file>
+    <file>librepaint-clip.xml</file>
+    <file>librepaint-procreate.xml</file>
+</qresource>
+</RCC>

@@ -2,15 +2,24 @@
 
 # SPDX-FileCopyrightText: 2026 LibrePaint contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Install an incremental macOS build and stage the Qt plugins it needs.
+"""Assemble a runnable LibrePaint.app from an incremental macOS build.
 
-The incremental build links the Qt frameworks from the Nix store, where the
-plugin trees live in separate store paths. ``cmake --install`` copies neither
-the plugins nor a ``qt.conf`` that points at them, so the installed
-application cannot load the SVG image format and icon engine plugins unless
-``QT_PLUGIN_PATH`` is set. This command installs the build tree, copies the Qt
-plugin trees referenced by the installed Mach-O files into
-``Contents/PlugIns``, and writes ``Contents/Resources/qt.conf`` for them.
+``cmake --install`` places the application alone. G'MIC, Python, the media
+libraries and the launcher that names the Qt plugins come from the programs of
+nix/macos/bundle-tools.nix, which also assemble ``nix build
+.#librepaint-macos``. The development shell names them in
+``LIBREPAINT_MACOS_BUNDLE_TOOLS``, so a command in that shell runs the
+assembly of the package on the incremental build.
+
+The output prefix is replaced as a whole: a file that the build no longer
+installs does not survive in the application. The G'MIC build persists in the
+work directory and recompiles only what changed.
+
+The application extensions receive an ad-hoc signature with the sandbox
+entitlement, which the system requires before it loads an extension. The
+Spotlight importer in ``Contents/Library/Spotlight`` receives an ad-hoc bundle
+signature, which replaces the linker signature that covers only its
+executable. macos-deploy.py signs the distributed application instead.
 """
 
 from __future__ import annotations
@@ -23,24 +32,13 @@ import subprocess
 import sys
 
 
-MACH_O_MAGICS = frozenset(
-    {
-        b"\xca\xfe\xba\xbe",
-        b"\xbe\xba\xfe\xca",
-        b"\xca\xfe\xba\xbf",
-        b"\xbf\xba\xfe\xca",
-        b"\xce\xfa\xed\xfe",
-        b"\xcf\xfa\xed\xfe",
-        b"\xfe\xed\xfa\xce",
-        b"\xfe\xed\xfa\xcf",
-    }
+REPOSITORY = Path(__file__).resolve().parents[2]
+APP_EXTENSION_ENTITLEMENTS = (
+    REPOSITORY / "krita" / "integration" / "common" / "appex_sandbox.entitlements"
 )
-QT_PLUGIN_SUBDIR = Path("lib") / "qt-6" / "plugins"
-
-REQUIRED_PLUGINS = (
-    Path("imageformats") / "libqsvg.dylib",
-    Path("iconengines") / "libqsvgicon.dylib",
-)
+CODESIGN = "/usr/bin/codesign"
+TOOLS_VARIABLE = "LIBREPAINT_MACOS_BUNDLE_TOOLS"
+APP = Path("bin") / "LibrePaint.app"
 
 
 def fail(message: str) -> None:
@@ -48,136 +46,125 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
-def is_mach_o(path: Path) -> bool:
-    try:
-        with path.open("rb") as stream:
-            return stream.read(4) in MACH_O_MAGICS
-    except OSError:
-        return False
+def remove_previous(prefix: Path) -> None:
+    """Remove the previous output and refuse any other directory."""
+    if not prefix.exists():
+        return
+    if not (prefix / APP).is_dir():
+        fail(f"{prefix} exists and holds no {APP}")
+    shutil.rmtree(prefix)
 
 
-def store_roots_of(binary: Path) -> set[str]:
-    result = subprocess.run(
-        ["otool", "-L", str(binary)],
-        capture_output=True,
-        text=True,
+def sign_app_extensions(plugins: Path, entitlements: Path) -> tuple[Path, ...]:
+    """Sign each application extension ad hoc with the sandbox entitlement."""
+    extensions = tuple(sorted(plugins.glob("*.appex")))
+    for extension in extensions:
+        subprocess.run(
+            [
+                CODESIGN,
+                "--force",
+                "--sign",
+                "-",
+                "--entitlements",
+                str(entitlements),
+                str(extension),
+            ],
+            check=True,
+        )
+    return extensions
+
+
+def sign_spotlight_importers(app_contents: Path) -> tuple[Path, ...]:
+    """Sign each Spotlight importer bundle ad hoc."""
+    importers = tuple(sorted((app_contents / "Library" / "Spotlight").glob("*.mdimporter")))
+    for importer in importers:
+        subprocess.run(
+            [CODESIGN, "--force", "--sign", "-", str(importer)],
+            check=True,
+        )
+    return importers
+
+
+def assemble(build_dir: Path, work_dir: Path, prefix: Path, tools: Path) -> None:
+    """Install the build tree, build G'MIC against it and assemble both."""
+    application = work_dir / "application"
+    gmic = work_dir / "gmic"
+    for path in (application, gmic):
+        if path.exists():
+            shutil.rmtree(path)
+    remove_previous(prefix)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+
+    subprocess.run(
+        ["cmake", "--install", str(build_dir), "--prefix", str(application)],
+        check=True,
+        stdout=subprocess.DEVNULL,
     )
-    if result.returncode != 0:
-        return set()
-    roots: set[str] = set()
-    for line in result.stdout.splitlines()[1:]:
-        token = line.strip().split(" ", 1)[0]
-        if token.startswith("/nix/store/"):
-            # Keep /nix/store/<hash>-<name>, the own root of the reference.
-            roots.add("/".join(token.split("/")[:4]))
-    return roots
-
-
-def referenced_store_roots(prefix: Path) -> set[str]:
-    roots: set[str] = set()
-    for directory in (prefix / "bin", prefix / "lib"):
-        if not directory.is_dir():
-            continue
-        for path in directory.rglob("*"):
-            if path.is_symlink() or not path.is_file():
-                continue
-            if is_mach_o(path):
-                roots.update(store_roots_of(path))
-    return roots
-
-
-def find_qt_plugin_roots(store_roots: set[str]) -> list[Path]:
-    if not store_roots:
-        fail("no Nix store references found in the installed application")
-    result = subprocess.run(
-        ["nix-store", "-qR", *sorted(store_roots)],
-        capture_output=True,
-        text=True,
+    subprocess.run(
+        [
+            str(tools / "bin" / "librepaint-macos-build-gmic"),
+            str(application),
+            str(work_dir / "gmic-build"),
+            str(gmic),
+        ],
+        check=True,
     )
-    if result.returncode != 0:
-        fail(f"nix-store -qR failed: {result.stderr.strip()}")
-    candidates: set[Path] = set()
-    for store_path in result.stdout.splitlines():
-        plugins = Path(store_path) / QT_PLUGIN_SUBDIR
-        if plugins.joinpath("platforms", "libqcocoa.dylib").is_file():
-            candidates.add(plugins)
-        if plugins.joinpath("imageformats", "libqsvg.dylib").is_file():
-            candidates.add(plugins)
-    if not candidates:
-        fail("no Qt plugin tree found in the runtime closure")
-    return sorted(candidates)
-
-
-def make_writable(root: Path) -> None:
-    for path in [root, *root.rglob("*")]:
-        if path.is_symlink():
-            continue
-        mode = path.stat().st_mode
-        if path.is_dir():
-            os.chmod(path, mode | 0o700)
-        else:
-            os.chmod(path, mode | 0o600)
-
-
-def copy_plugins(source: Path, destination: Path) -> None:
-    for entry in source.iterdir():
-        target = destination / entry.name
-        if entry.is_dir() and not entry.is_symlink():
-            if target.exists():
-                make_writable(target)
-            shutil.copytree(entry, target, dirs_exist_ok=True, symlinks=True)
-        else:
-            shutil.copy2(entry, target, follow_symlinks=False)
+    subprocess.run(
+        [
+            str(tools / "bin" / "librepaint-macos-assemble-app"),
+            str(application),
+            str(gmic),
+            str(prefix),
+        ],
+        check=True,
+    )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Install an incremental macOS build with its Qt plugins.",
+        description="Assemble a runnable LibrePaint.app from an incremental macOS build.",
     )
     parser.add_argument(
         "--build-dir",
         type=Path,
-        default=Path("build") / "tdd-macos",
+        default=REPOSITORY / "build" / "tdd-macos",
         help="Ninja build tree (default: build/tdd-macos)",
+    )
+    parser.add_argument(
+        "--work-dir",
+        type=Path,
+        default=REPOSITORY / "build" / "macos-app",
+        help="directory of the G'MIC build and the staged files (default: build/macos-app)",
     )
     parser.add_argument(
         "--prefix",
         type=Path,
-        required=True,
-        help="installation prefix that contains bin/LibrePaint.app",
+        help="output prefix, replaced by each run (default: <work dir>/LibrePaint)",
     )
     args = parser.parse_args()
 
-    if not (args.build_dir / "CMakeCache.txt").is_file():
-        fail(f"no CMake build tree at {args.build_dir}")
-    app_contents = args.prefix / "bin" / "LibrePaint.app" / "Contents"
-    if not (app_contents / "MacOS" / "LibrePaint").is_file():
-        fail(f"no LibrePaint.app at {args.prefix / 'bin'}")
+    build_dir = args.build_dir.resolve()
+    work_dir = args.work_dir.resolve()
+    prefix = (args.prefix or work_dir / "LibrePaint").resolve()
 
-    subprocess.run(
-        ["cmake", "--install", str(args.build_dir), "--prefix", str(args.prefix)],
-        check=True,
-    )
+    if not (build_dir / "CMakeCache.txt").is_file():
+        fail(f"no CMake build tree at {build_dir}")
+    # krita/main.cc refuses to start from a path that contains the build tree.
+    if str(prefix).startswith(str(build_dir)):
+        fail(f"the application does not start from a path below {build_dir}")
+    tools = os.environ.get(TOOLS_VARIABLE)
+    if not tools:
+        fail(f"{TOOLS_VARIABLE} is unset; run inside: nix develop .#test")
 
-    plugin_roots = find_qt_plugin_roots(referenced_store_roots(args.prefix))
-    plugins = app_contents / "PlugIns"
-    if plugins.exists():
-        make_writable(plugins)
-        shutil.rmtree(plugins)
-    plugins.mkdir()
-    for root in plugin_roots:
-        copy_plugins(root, plugins)
-    make_writable(plugins)
+    assemble(build_dir, work_dir, prefix, Path(tools))
 
-    resources = app_contents / "Resources"
-    resources.mkdir(exist_ok=True)
-    (resources / "qt.conf").write_text("[Paths]\nPlugins = PlugIns\n")
+    contents = prefix / APP / "Contents"
+    extensions = sign_app_extensions(contents / "PlugIns", APP_EXTENSION_ENTITLEMENTS)
+    importers = sign_spotlight_importers(contents)
 
-    missing = [str(path) for path in REQUIRED_PLUGINS if not (plugins / path).is_file()]
-    if missing:
-        fail(f"missing Qt plugins after staging: {', '.join(missing)}")
-
-    print(f"Staged Qt plugins from {len(plugin_roots)} store trees into {plugins}")
+    print(f"Signed {len(extensions)} application extensions and {len(importers)} Spotlight importers")
+    print(prefix / APP)
     return 0
 
 

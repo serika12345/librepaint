@@ -455,38 +455,21 @@
           })
         ];
       };
-      # The Krita compilation of every platform reads only the entries below, so
+      # The Krita compilation of every platform reads only the listed entries, so
       # an edit anywhere else (docs, scripts, nix, the flake, other platforms'
       # packaging, tests, benchmarks) leaves the compilation derivations
       # unchanged.  A new top-level entry stays out of the build source until
-      # it is listed here, and scripts/check-test-gating.py configures the
-      # filtered Linux source to prove that the listed entries are enough.
-      buildSourceEntries = [
-        "3rdparty_vendor"
-        "CMakeLists.txt"
-        "COPYING"
-        "COPYING-CMAKE-SCRIPTS"
-        "LICENSES"
-        "cmake"
-        "krita"
-        "libs"
-        "pch"
-        "pics"
-        "plugins"
-        "po"
-        "qmlmodules"
-        "sdk"
-      ];
-      # Directories that exist only to test or benchmark the product.  Product
-      # builds set BUILD_TESTING=OFF, and the CMake configuration enters these
-      # directories only inside if(BUILD_TESTING).
-      buildSourceTestDirectories = [
-        "autotests"
-        "benchmarks"
-        "tests"
-      ];
+      # it is listed in nix/build-source.json.  Its testDirectories exist only to
+      # test or benchmark the product: product builds set BUILD_TESTING=OFF, and
+      # the CMake configuration enters them only inside if(BUILD_TESTING).  Its
+      # platformEntries name what the compilation of one platform reads in
+      # addition; packaging that only assembles, signs or deploys the result is a
+      # separate derivation and stays out.  scripts/check-build-inputs.py compares
+      # the same file with the files that the incremental builds read, and
+      # scripts/check-test-gating.py configures the filtered Linux source.
+      buildSource = builtins.fromJSON (builtins.readFile ./nix/build-source.json);
       mkLibrepaintBuildSource =
-        packageSet: platformEntries:
+        packageSet: platform:
         packageSet.lib.cleanSourceWith {
           name = "librepaint-source";
           src = ./.;
@@ -495,7 +478,7 @@
             let
               inherit (packageSet) lib;
               relativePath = lib.removePrefix "${toString ./.}/" (toString path);
-              entries = buildSourceEntries ++ platformEntries;
+              entries = buildSource.entries ++ buildSource.platformEntries.${platform};
               # An entry, a path below it, or a directory that leads to it.
               onEntry = lib.any (
                 entry:
@@ -504,28 +487,11 @@
                 || lib.hasPrefix "${relativePath}/" entry
               ) entries;
               inTestDirectory = lib.any (
-                component: lib.elem component buildSourceTestDirectories
+                component: lib.elem component buildSource.testDirectories
               ) (lib.splitString "/" relativePath);
             in
             toString path == toString ./. || (onEntry && !inTestDirectory);
         };
-      # Entries below packaging/ and platform-only directories that the
-      # compilation of one platform reads in addition.  Packaging that only
-      # assembles, signs or deploys the result is a separate derivation and
-      # stays out of these lists.
-      linuxBuildSourceEntries = [ ];
-      windowsBuildSourceEntries = [ "winquirks" ];
-      macosBuildSourceEntries = [ "packaging/macos/LibrePaint.icns" ];
-      androidBuildSourceEntries = [ ];
-      iosBuildSourceEntries = [
-        "packaging/ios/manifests/default-resource-bundle-licenses.json"
-        "packaging/ios/manifests/ios-image-licenses.json"
-        "packaging/ios/manifests/non-code-licenses.md"
-        "packaging/ios/manifests/static-dependency-resources.json"
-        "packaging/ios/notices/librepaint-brand-assets.md"
-        "packaging/ios/notices/qtbase-icc-attribution.json"
-        "packaging/ios/notices/retained-functional-assets.md"
-      ];
       # Policy files use an independent source so policy-only edits preserve
       # the application compilation cache.
       mkLibrepaintPolicySource =
@@ -550,11 +516,11 @@
             ])
             && !(packageSet.lib.hasPrefix "result-" topLevel);
         };
-      macosBuildSource = mkLibrepaintBuildSource pkgs macosBuildSourceEntries;
-      linuxBuildSource = mkLibrepaintBuildSource linuxPkgs linuxBuildSourceEntries;
-      windowsBuildSource = mkLibrepaintBuildSource linuxPkgs windowsBuildSourceEntries;
-      androidBuildSource = mkLibrepaintBuildSource linuxPkgs androidBuildSourceEntries;
-      iosBuildSource = mkLibrepaintBuildSource pkgs iosBuildSourceEntries;
+      macosBuildSource = mkLibrepaintBuildSource pkgs "macos";
+      linuxBuildSource = mkLibrepaintBuildSource linuxPkgs "linux";
+      windowsBuildSource = mkLibrepaintBuildSource linuxPkgs "windows";
+      androidBuildSource = mkLibrepaintBuildSource linuxPkgs "android";
+      iosBuildSource = mkLibrepaintBuildSource pkgs "ios";
       librepaintPolicySource = mkLibrepaintPolicySource pkgs;
       linuxPolicySource = mkLibrepaintPolicySource linuxPkgs;
       linuxAppImageAppRun = import ./nix/linux/appimage-apprun.nix {
@@ -616,9 +582,13 @@
             echo "  render: scripts/docs/render-architecture.sh"
           '';
         };
+      # The programs that the incremental macOS build shares with the package.
+      macosTestEnvironment = {
+        LIBREPAINT_MACOS_BUNDLE_TOOLS = macosPackages.bundleTools;
+      };
       mkTestShell =
-        packageSet: application:
-        packageSet.mkShell {
+        packageSet: application: environment:
+        packageSet.mkShell (environment // {
           inputsFrom = [ application ];
           packages = policyTools packageSet ++ (with packageSet; [
             ccache
@@ -646,7 +616,7 @@
             echo "  target: ./scripts/run-test <target> [ctest-regex]"
             echo "  full:   ./scripts/verify"
           '';
-        };
+        });
       mkGovernanceCheck =
         packageSet: policySource:
         packageSet.runCommand "librepaint-governance" {
@@ -699,6 +669,8 @@
         source-fontconfig = pkgs.fontconfig.src;
         source-fribidi = pkgs.fribidi.src;
         source-giflib = pkgs.giflib.src;
+        source-gsl = pkgs.gsl.src;
+        source-fftw = pkgs.fftw.src;
         source-brotli = pkgs.brotli.src;
         source-libhwy = pkgs.libhwy.src;
         source-libde265 = pkgs.libde265.src;
@@ -719,6 +691,7 @@
         source-qtbase = pkgs.qt6Packages.qtbase.src;
         source-qtsvg = pkgs.qt6Packages.qtsvg.src;
         source-qt5compat = pkgs.qt6Packages.qt5compat.src;
+        source-qtdeclarative = pkgs.qt6Packages.qtdeclarative.src;
         source-ecm = pkgs.kdePackages.extra-cmake-modules.src;
         source-kconfig = pkgs.kdePackages.kconfig.src;
         source-kcodecs = pkgs.kdePackages.kcodecs.src;
@@ -731,6 +704,7 @@
         source-kcolorscheme = pkgs.kdePackages.kcolorscheme.src;
 
         host-qtbase = pkgs.qt6Packages.qtbase;
+        host-qtdeclarative = pkgs.qt6Packages.qtdeclarative;
         host-qttools = pkgs.qt6Packages.qttools;
         host-ecm = pkgs.kdePackages.extra-cmake-modules;
 
@@ -739,6 +713,8 @@
           json-c-ios
           brotli-ios
           giflib-ios
+          gsl-ios
+          fftw-ios
           libffi-ios
           libaom-ios
           libde265-ios
@@ -792,6 +768,7 @@
           pystring-ios
           libpng-ios
           qt5compat-ios
+          qtdeclarative-ios
           qt-ios-dependencies
           qtbase-ios
           qtsvg-ios
@@ -799,6 +776,9 @@
           qttools-host-contract-check
           quazip-ios
           kseexpr-ios
+          ffmpeg-ios
+          sdl2-ios
+          mlt-ios
           minizip-ng-ios
           xsimd-ios
           x265-ios
@@ -817,6 +797,7 @@
         default = linuxPackages.librepaint;
         librepaint-linux = linuxPackages.librepaint;
         librepaint-linux-appimage = linuxPackages.librepaintAppImage;
+        librepaint-linux-appimage-zsync = linuxPackages.librepaintAppImage.zsync;
         linux-dependencies = linuxPackages.linuxDependencies;
         librepaint-android = linuxAndroidPackages.librepaint;
         librepaint-android-native = linuxAndroidPackages.nativeBuild;
@@ -850,6 +831,9 @@
         zlib-android-x86_64 = linuxAndroidX86_64Packages.zlib;
         librepaint-windows = windowsPackages.librepaint;
         librepaint-windows-archive = windowsPackages.librepaintArchive;
+        librepaint-windows-installer = windowsPackages.librepaintInstaller;
+        librepaint-windows-clip-thumbnail = windowsPackages.clipThumbnailProvider;
+        librepaint-windows-procreate-thumbnail = windowsPackages.procreateThumbnailProvider;
         librepaint-windows-unwrapped = windowsPackages.librepaintUnwrapped;
         windows-dependencies = windowsPackages.dependencyInputs;
         pyqt6-612-check =
@@ -891,6 +875,8 @@
           json-c-ios
           brotli-ios
           giflib-ios
+          gsl-ios
+          fftw-ios
           libffi-ios
           libaom-ios
           libde265-ios
@@ -952,12 +938,16 @@
           pystring-ios
           libpng-ios
           qt5compat-ios
+          qtdeclarative-ios
           qt-ios-dependencies
           qtbase-ios
           qtsvg-ios
           qttools-host-contract-check
           quazip-ios
           kseexpr-ios
+          ffmpeg-ios
+          sdl2-ios
+          mlt-ios
           minizip-ng-ios
           xsimd-consumer-check
           xsimd-ios
@@ -980,8 +970,8 @@
         default = macosPackages.devShell;
         docs = mkDocsShell pkgs;
         librepaint-macos = macosPackages.devShell;
-        librepaint-test = mkTestShell pkgs macosPackages.librepaintUnwrapped;
-        test = mkTestShell pkgs macosPackages.librepaintUnwrapped;
+        librepaint-test = mkTestShell pkgs macosPackages.librepaintUnwrapped macosTestEnvironment;
+        test = mkTestShell pkgs macosPackages.librepaintUnwrapped macosTestEnvironment;
 
         librepaint-ios = pkgs.mkShellNoCC {
           packages = with pkgs; [
@@ -1026,8 +1016,8 @@
         docs = mkDocsShell linuxPkgs;
         android-release = import ./nix/android/release-shell.nix { pkgs = linuxPkgs; };
         librepaint-linux = linuxPackages.devShell;
-        librepaint-test = mkTestShell linuxPkgs linuxPackages.librepaintUnwrapped;
-        test = mkTestShell linuxPkgs linuxPackages.librepaintUnwrapped;
+        librepaint-test = mkTestShell linuxPkgs linuxPackages.librepaintUnwrapped { };
+        test = mkTestShell linuxPkgs linuxPackages.librepaintUnwrapped { };
         librepaint-android = linuxAndroidPackages.devShell;
         librepaint-android-x86_64 = linuxAndroidX86_64Packages.devShell;
         librepaint-windows = windowsPackages.devShell;
@@ -1035,14 +1025,24 @@
 
       # The filtered sources that the compilation derivations read.  The test
       # gating check configures the Linux one (scripts/check-test-gating.py).
-      legacyPackages.${system}.buildSources = {
-        macos = macosBuildSource;
-        ios = iosBuildSource;
+      legacyPackages.${system} = {
+        buildConfigurations.macos = import ./nix/build-configuration.nix {
+          application = macosPackages.librepaintUnwrapped;
+        };
+        buildSources = {
+          macos = macosBuildSource;
+          ios = iosBuildSource;
+        };
       };
-      legacyPackages.${linuxSystem}.buildSources = {
-        linux = linuxBuildSource;
-        windows = windowsBuildSource;
-        android = androidBuildSource;
+      legacyPackages.${linuxSystem} = {
+        buildConfigurations.linux = import ./nix/build-configuration.nix {
+          application = linuxPackages.librepaintUnwrapped;
+        };
+        buildSources = {
+          linux = linuxBuildSource;
+          windows = windowsBuildSource;
+          android = androidBuildSource;
+        };
       };
 
       formatter.${system} = pkgs.nixfmt;

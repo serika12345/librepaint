@@ -14,11 +14,11 @@ add_subdirectory( layersplit )
 add_subdirectory( waveletdecompose )
 add_subdirectory( samplescreencolor )
 add_subdirectory( dbexplorer )
+add_subdirectory( buginfo )
 
 if (NOT IOS)
     add_subdirectory( pykrita )
     add_subdirectory( qmic )
-    add_subdirectory( buginfo )
 endif()
 
 if (ANDROID)

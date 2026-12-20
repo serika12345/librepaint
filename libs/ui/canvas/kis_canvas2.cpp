@@ -17,6 +17,7 @@
 #endif
 #include "kis_canvas2.h"
 
+#include <QThread>
 #include <QMetaMethod>
 #include <klocalizedstring.h>
 
@@ -1210,10 +1211,24 @@ void KisCanvas2::startResizingImage()
     qint32 w = image->width();
     qint32 h = image->height();
 
-    Q_EMIT sigContinueResizeImage(w, h);
+    const QRect imageBounds(0, 0, w, h);
 
-    QRect imageBounds(0, 0, w, h);
+    if (QThread::currentThread() == thread()) {
+        Q_EMIT sigContinueResizeImage(w, h);
+        startUpdateInPatches(imageBounds);
+        return;
+    }
+
+    /**
+     * The GUI thread can take the pending updates at any moment, e.g. when the
+     * frame pacer issues a frame. Put the new size into the same queue as the
+     * updates, so the canvas storage is always resized right before it gets the
+     * first update of the new size.
+     */
+    m_d->projectionUpdatesCompressor.putUpdateInfo(
+        new KisMarkerUpdateInfo(KisMarkerUpdateInfo::ResizeImage, imageBounds));
     startUpdateInPatches(imageBounds);
+    notifyCanvasCacheUpdated();
 }
 
 void KisCanvas2::finishResizingImage(qint32 w, qint32 h)
@@ -1333,6 +1348,20 @@ bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
     KisUpdateInfoList originalInfoObjects;
     m_d->projectionUpdatesCompressor.takeUpdateInfo(originalInfoObjects);
 
+    // A full update follows every resize, so the updates before the last one
+    // would only be written for an image size that does not exist anymore.
+    auto lastResize = originalInfoObjects.constEnd();
+    for (auto it = originalInfoObjects.constBegin();
+         it != originalInfoObjects.constEnd();
+         ++it) {
+
+        const KisMarkerUpdateInfo *marker = dynamic_cast<const KisMarkerUpdateInfo*>(it->data());
+        if (marker && marker->type() == KisMarkerUpdateInfo::ResizeImage) {
+            lastResize = it;
+        }
+    }
+    bool isStaleSize = lastResize != originalInfoObjects.constEnd();
+
     for (auto it = originalInfoObjects.constBegin();
          it != originalInfoObjects.constEnd();
          ++it) {
@@ -1340,6 +1369,20 @@ bool KisCanvas2::uploadPendingProjectionUpdates(bool dispatch)
         KisUpdateInfoSP info = *it;
 
         const KisMarkerUpdateInfo *batchInfo = dynamic_cast<const KisMarkerUpdateInfo*>(info.data());
+
+        if (it == lastResize) {
+            isStaleSize = false;
+            const QSize imageSize = batchInfo->dirtyImageRect().size();
+            Q_EMIT sigContinueResizeImage(imageSize.width(), imageSize.height());
+            shouldExplicitlyIssueUpdates = true;
+            continue;
+        }
+
+        if (isStaleSize &&
+            (!batchInfo || batchInfo->type() == KisMarkerUpdateInfo::ResizeImage)) {
+            continue;
+        }
+
         if (batchInfo) {
             if (!infoObjects.isEmpty()) {
                 uploadData(infoObjects);

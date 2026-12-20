@@ -8,6 +8,7 @@
  */
 
 #include "kis_dlg_preferences.h"
+#include <KisBuildChannel.h>
 #include "KisQStringListFwd.h"
 #include "KisScreenMigrationTracker.h"
 #include "KoColorimetryUtils.h"
@@ -40,6 +41,9 @@
 #include <QLineEdit>
 #include <QMdiArea>
 #include <QMessageBox>
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <utils/KisAppimageThumbnails.h>
+#endif
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
@@ -410,7 +414,7 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
 
     m_chkCanvasMessages->setChecked(cfg.showCanvasMessages());
 
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
     m_chkHiDPI->setChecked(kritarc.value("EnableHiDPI", true).toBool());
 #if defined(Q_OS_WIN) && defined(HAVE_HIGH_DPI_SCALE_FACTOR_ROUNDING_POLICY)
@@ -443,6 +447,19 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
     chkZoomHorizontally->setChecked(cfg.zoomHorizontal());
 
     chkEnableLongPress->setChecked(cfg.longPressEnabled());
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    {
+        // A package installs its own thumbnailer.
+        const KisAppimageThumbnails thumbnails;
+        const bool isRegistered = thumbnails.isRegistered();
+        chkFileManagerThumbnails->setVisible(KisAppimageThumbnails::isAppimage());
+        chkFileManagerThumbnails->setChecked(isRegistered);
+        chkFileManagerThumbnails->setEnabled(isRegistered || thumbnails.isAvailable());
+    }
+#else
+    chkFileManagerThumbnails->setVisible(false);
+#endif
 
     m_groupBoxKineticScrollingSettings->setChecked(cfg.kineticScrollingEnabled());
 
@@ -605,7 +622,7 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
         m_urlResourceFolder->setFileName(resourceLocation);
     }
     else {
-        m_urlResourceFolder->setFileName(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        m_urlResourceFolder->setFileName(KisBuildChannel::appDataLocation());
     }
     QValidator *writableValidator = new WritableLocationValidator(m_urlResourceFolder);
     m_urlResourceFolder->setValidator(writableValidator);
@@ -3133,7 +3150,7 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setUseZip64(m_general->useZip64());
         cfg.setPasteFormat(m_general->m_pasteFormatGroup.checkedId());
 
-        const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        const QString configPath = KisBuildChannel::configLocation();
         QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
         kritarc.setValue("EnableHiDPI", m_general->m_chkHiDPI->isChecked());
 #if defined(Q_OS_WIN) && defined(HAVE_HIGH_DPI_SCALE_FACTOR_ROUNDING_POLICY)
@@ -3148,6 +3165,17 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
 
         cfg.setZoomSteps(m_general->zoomSteps());
         cfg.setLongPressEnabled(m_general->longPressEnabled());
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+        if (KisAppimageThumbnails::isAppimage()) {
+            KisAppimageThumbnails thumbnails;
+            const bool wanted = m_general->chkFileManagerThumbnails->isChecked();
+            if (wanted != thumbnails.isRegistered() && !(wanted ? thumbnails.install() : thumbnails.remove())) {
+                QMessageBox::warning(qApp->activeWindow(), i18nc("@title:window", "LibrePaint"),
+                                     wanted ? i18n("LibrePaint could not add the thumbnails. Another application may already provide them.")
+                                            : i18n("LibrePaint could not remove the thumbnails."));
+            }
+        }
+#endif
         cfg.setKineticScrollingEnabled(m_general->kineticScrollingEnabled());
         cfg.setKineticScrollingGesture(m_general->kineticScrollingGesture());
         cfg.setKineticScrollingSensitivity(m_general->kineticScrollingSensitivity());

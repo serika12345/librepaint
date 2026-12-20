@@ -155,10 +155,13 @@ private:
     void updateSelectedCheckboxColumn();
 
     void trackTouch(QTouchEvent *event);
+    void updateTouchHoldTimer();
     void finishTouchGesture(int gesture, const QPoint &globalPos);
 
     std::optional<QModelIndex> getActiveItem();
     void setExclusiveActiveItem(QModelIndex index);
+
+    friend class NodeViewTest;
 
     bool m_draggingFlag;
 

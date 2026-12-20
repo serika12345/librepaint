@@ -11,6 +11,7 @@
 #include "KoCanvasBase.h"
 #include "StoryboardModel.h"
 #include "StoryboardDelegate.h"
+#include "StoryboardUtils.h"
 #include "StoryboardView.h"
 #include "DlgExportStoryboard.h"
 #include "KisAddRemoveStoryboardCommand.h"
@@ -22,7 +23,7 @@
 #include <QListView>
 #include <QItemSelection>
 #include <QSize>
-#include <QPrinter>
+#include <QPdfWriter>
 #include <QTextDocument>
 #include <QAbstractTextDocumentLayout>
 #include <QSvgGenerator>
@@ -411,7 +412,10 @@ void StoryboardDockerDock::slotExport(ExportFormat format)
         KisCursorOverrideLock cursorLock(Qt::WaitCursor);
 
         ExportPage layoutPage;
-        QPrinter printer(QPrinter::HighResolution);
+        // The SVG export uses the same device for the page geometry only; the
+        // output file is opened when a painter begins on the writer.
+        QPdfWriter pdfWriter(dlg.saveFileName());
+        setupStoryboardPdfWriter(&pdfWriter);
 
         // Setup export parameters...
         QPainter painter;
@@ -426,22 +430,18 @@ void StoryboardDockerDock::slotExport(ExportFormat format)
         bool layoutSpecifiedBySvg = dlg.layoutSpecifiedBySvgFile();
         if (layoutSpecifiedBySvg) {
             QString svgFileName = dlg.layoutSvgFile();
-            layoutPage = getPageLayout(svgFileName, &printer);
+            layoutPage = getPageLayout(svgFileName, &pdfWriter);
         }
         else {
             int rows = dlg.rows();
             int columns = dlg.columns();
-            printer.setOutputFileName(dlg.saveFileName());
-            printer.setPageSize(dlg.pageSize());
-            printer.setPageOrientation(dlg.pageOrientation());
-            painter.begin(&printer); // We need to begin the painter temporarily for font metrics.
-            painter.setFont(font);
+            pdfWriter.setPageSize(dlg.pageSize());
+            pdfWriter.setPageOrientation(dlg.pageOrientation());
             layoutPage = getPageLayout(rows,
                                        columns,
                                        QRect(0, 0, m_canvas->image()->width(), m_canvas->image()->height()),
-                                       printer.pageLayout().paintRectPixels(printer.resolution()),
-                                       painter.fontMetrics());
-            painter.end(); // End temporary painter begin.
+                                       pdfWriter.pageLayout().paintRectPixels(pdfWriter.resolution()),
+                                       QFontMetrics(font, &pdfWriter));
         }
 
         KIS_SAFE_ASSERT_RECOVER_RETURN(layoutPage.elements.length() > 0);
@@ -466,18 +466,16 @@ void StoryboardDockerDock::slotExport(ExportFormat format)
 
         if (dlg.format() == ExportFormat::SVG) {
             generator.setFileName(dlg.saveFileName() + "/" + imageFileName + "0.svg");
-            QSize sz = printer.pageLayout().paintRectPixels(printer.resolution()).size();
+            QSize sz = pdfWriter.pageLayout().paintRectPixels(pdfWriter.resolution()).size();
             generator.setSize(sz);
             generator.setViewBox(QRect(0, 0, sz.width(), sz.height()));
-            generator.setResolution(printer.resolution());
+            generator.setResolution(pdfWriter.resolution());
             painter.begin(&generator);
             painter.setBrush(QBrush(QColor(255,255,255)));
             painter.drawRect(QRect(0,0, sz.width(), sz.height()));
         }
         else {
-            printer.setOutputFileName(dlg.saveFileName());
-            printer.setOutputFormat(QPrinter::PdfFormat);
-            painter.begin(&printer);
+            painter.begin(&pdfWriter);
             painter.setFont(font);
             painter.setBackgroundMode(Qt::BGMode::OpaqueMode);
         }
@@ -491,18 +489,18 @@ void StoryboardDockerDock::slotExport(ExportFormat format)
                 if (dlg.format() == ExportFormat::SVG) {
                     if (currentBoard != 0) {
                         painter.end();
-                        painter.eraseRect(printer.pageLayout().paintRectPixels(printer.resolution()));
+                        painter.eraseRect(pdfWriter.pageLayout().paintRectPixels(pdfWriter.resolution()));
                         generator.setFileName(dlg.saveFileName() + "/" + imageFileName + QString::number(currentBoard / layoutPage.elements.length()) + ".svg");
-                        QSize sz = printer.pageLayout().paintRectPixels(printer.resolution()).size();
+                        QSize sz = pdfWriter.pageLayout().paintRectPixels(pdfWriter.resolution()).size();
                         generator.setSize(sz);
                         generator.setViewBox(QRect(0, 0, sz.width(), sz.height()));
-                        generator.setResolution(printer.resolution());
+                        generator.setResolution(pdfWriter.resolution());
                         painter.begin(&generator);
                     }
                 }
                 else {
                     if (currentBoard != 0 ) { // New page!
-                        printer.newPage();
+                        pdfWriter.newPage();
 
                         pageNumber++;
                         pageDurationInFrames = 0;
@@ -811,7 +809,7 @@ StoryboardDockerDock::ExportPage StoryboardDockerDock::getPageLayout(int rows, i
     return layout;
 }
 
-StoryboardDockerDock::ExportPage StoryboardDockerDock::getPageLayout(QString layoutSvgFileName, QPrinter *printer)
+StoryboardDockerDock::ExportPage StoryboardDockerDock::getPageLayout(QString layoutSvgFileName, QPdfWriter *pdfWriter)
 {
     QDomDocument svgDoc;
     ExportPage page;
@@ -832,8 +830,8 @@ StoryboardDockerDock::ExportPage StoryboardDockerDock::getPageLayout(QString lay
 
     QStringList lst = eroot.attribute("viewBox").split(" ");
     QSizeF sizeMM(lst.at(2).toDouble(), lst.at(3).toDouble());
-    printer->setPageSize(QPageSize(sizeMM, QPageSize::Millimeter));
-    QSizeF size = printer->pageLayout().paintRectPixels(printer->resolution()).size();
+    pdfWriter->setPageSize(QPageSize(sizeMM, QPageSize::Millimeter));
+    QSizeF size = pdfWriter->pageLayout().paintRectPixels(pdfWriter->resolution()).size();
     QSizeF scaling = QSizeF( size.width() / sizeMM.width(), size.height() / sizeMM.height());
 
     QVector<QString> commentLayers;

@@ -14,6 +14,7 @@
         "CMAKE_CXX_COMPILER_LAUNCHER": "ccache",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CRASH_ON_SAFE_ASSERTS": "ON",
+        "KDE_INSTALL_QMLDIR": "lib/qt-6/qml",
         "KRITA_ENABLE_BROKEN_TESTS": "OFF",
         "LIMIT_LONG_TESTS": "ON"
       }
@@ -29,10 +30,15 @@
         "rhs": "Darwin"
       },
       "cacheVariables": {
-        "CMAKE_DISABLE_FIND_PACKAGE_PythonLibrary": "TRUE",
         "CMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient": "TRUE",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "$env{MACOSX_DEPLOYMENT_TARGET}",
         "CMAKE_REQUIRE_FIND_PACKAGE_Mlt7": "TRUE",
-        "KRITA_MACOS_USE_XCODE_TOOLS": "OFF"
+        "CMAKE_REQUIRE_FIND_PACKAGE_PyQt6": "TRUE",
+        "CMAKE_REQUIRE_FIND_PACKAGE_PythonLibrary": "TRUE",
+        "CMAKE_REQUIRE_FIND_PACKAGE_SIP": "TRUE",
+        "CMAKE_REQUIRE_FIND_PACKAGE_SQLite3": "TRUE",
+        "KRITA_MACOS_USE_XCODE_TOOLS": "OFF",
+        "MACOS_MINIMUM_VERSION": "$env{MACOSX_DEPLOYMENT_TARGET}"
       }
     },
     {

@@ -6,6 +6,7 @@
  */
 
 #include "application/ui/orchestration/KisApplication.h"
+#include <KisBuildChannel.h>
 #include "KisQStringListFwd.h"
 #include "KisResourceTypes.h"
 #include "KoColorSpaceConstants.h"
@@ -102,6 +103,9 @@
 #include <input/ui/kis_extended_modifiers_mapper.h>
 #include <input/ui/kis_input_profile_manager.h>
 #include <KisUsageLogger.h>
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <utils/KisAppimageThumbnails.h>
+#endif
 
 namespace
 {
@@ -282,10 +286,12 @@ KisApplication::KisApplication(const QString &key, int &argc, char **argv)
     : QtSingleApplication(key, argc, argv)
     , d(new Private)
 {
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     // The hardware renderer backend on Android doesn't support proper stacking,
     // causing windows with QtQuick widgets to always stack behind everything
-    // else, including our own dialog decorations.
+    // else, including our own dialog decorations. On iPadOS a hardware rendered
+    // QQuickWidget would switch the main window from raster flushing to RHI
+    // composition, which adds a step between the canvas and the display.
     qputenv("QT_QUICK_BACKEND", "software");
 #endif
 #ifdef Q_OS_MACOS
@@ -500,7 +506,7 @@ bool KisApplication::registerResources()
     QString databaseLocation = KoResourcePaths::getAppDataLocation();
 #else
     // Sqlite doesn't support content URIs (obviously). So, we make database location unconfigurable on android.
-    QString databaseLocation = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QString databaseLocation = KisBuildChannel::appDataLocation();
 #endif
 
     if (!KisResourceCacheDb::initialize(databaseLocation)) {
@@ -531,6 +537,47 @@ void KisApplication::loadPlugins()
     KoDockRegistry::instance();
     KoPluginLoader::instance()->load("Krita/Metadata");
 }
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+/// Asks once whether to add thumbnails to the file manager.
+static void offerAppimageThumbnails(QWidget *parent, bool mayAsk)
+{
+    KisAppimageThumbnails thumbnails;
+    if (thumbnails.isRegistered()) {
+        thumbnails.refresh();
+        return;
+    }
+
+    KConfigGroup group(KSharedConfig::openConfig(), "AppimageThumbnails");
+    if (!mayAsk || !thumbnails.isAvailable() || group.readEntry("Asked", false)) {
+        return;
+    }
+    if (thumbnails.offeredTypes().isEmpty()) {
+        // The settings still offer the entry, should that change.
+        group.writeEntry("Asked", true);
+        return;
+    }
+
+    auto *question = new QMessageBox(QMessageBox::Question,
+                                     i18nc("@title:window", "LibrePaint"),
+                                     i18n("Show thumbnails of your documents in the file manager?"),
+                                     QMessageBox::Yes | QMessageBox::No,
+                                     parent);
+    question->setInformativeText(i18n("LibrePaint adds an entry to your home folder. Formats that another application already handles stay as they are. "
+                                      "You can change this later in the general settings."));
+    question->setAttribute(Qt::WA_DeleteOnClose);
+    QObject::connect(question, &QMessageBox::finished, parent, [parent](int answer) {
+        KConfigGroup group(KSharedConfig::openConfig(), "AppimageThumbnails");
+        group.writeEntry("Asked", true);
+        // Written right away, so that a session that ends abnormally does not ask again.
+        group.sync();
+        if (answer == QMessageBox::Yes && !KisAppimageThumbnails().install()) {
+            QMessageBox::warning(parent, i18nc("@title:window", "LibrePaint"), i18n("LibrePaint could not add the thumbnails."));
+        }
+    });
+    question->open();
+}
+#endif
 
 bool KisApplication::start(const KisApplicationArguments &args)
 {
@@ -863,6 +910,15 @@ bool KisApplication::start(const KisApplicationArguments &args)
     }
 
     verifyMetatypeRegistration();
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    // Measurement launches skip every dialog, as above.
+    if (!d->batchRun && d->mainWindow && KisAppimageThumbnails::isAppimage()
+        && !qEnvironmentVariableIsSet("LIBREPAINT_SKIP_AUTOSAVE_RECOVERY")) {
+        const bool opensDocument = doNewImage || argsCount > 0 || !d->earlyFileOpenEvents.isEmpty();
+        offerAppimageThumbnails(d->mainWindow, !opensDocument);
+    }
+#endif
 
     // not calling this before since the program will quit there.
     return true;
@@ -1265,7 +1321,7 @@ void KisApplication::resetConfig()
     config->markAsClean();
     
     // find user settings file
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     QString kritarcPath = configPath + QStringLiteral("/kritarc");
     
     QFile kritarcFile(kritarcPath);

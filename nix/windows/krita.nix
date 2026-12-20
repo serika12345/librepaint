@@ -581,6 +581,7 @@ class PyQtBindings(_PyQtBindings):
     targetPython
     targetPyQt6
     pkgs.SDL2
+    pkgs.sqlite
     pkgs.xsimd
     pkgs.zug
     pkgs.zlib
@@ -715,6 +716,7 @@ pkgs.stdenv.mkDerivation {
   '';
 
   cmakeFlags = [
+    "-DLIBREPAINT_CHANNEL:STRING=release"
     "-DALLOW_UNSTABLE=QT6"
     "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=ON"
     "-DBUILD_TESTING=OFF"
@@ -744,6 +746,7 @@ pkgs.stdenv.mkDerivation {
     "-DCMAKE_REQUIRE_FIND_PACKAGE_Qt6QuickControls2=TRUE"
     "-DCMAKE_REQUIRE_FIND_PACKAGE_Qt6QuickWidgets=TRUE"
     "-DCMAKE_REQUIRE_FIND_PACKAGE_SIP=TRUE"
+    "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
     "-DCMAKE_REQUIRE_FIND_PACKAGE_TIFF=TRUE"
     "-DCMAKE_REQUIRE_FIND_PACKAGE_WebP=TRUE"
     "-DCMAKE_REQUIRE_FIND_PACKAGE_libjpeg-turbo=TRUE"

@@ -12,16 +12,16 @@
 
 | 依存 | 用途 | 根拠 |
 | --- | --- | --- |
-| Qt（Core、Gui、Widgets、Xml、Network、Svg、Test、Concurrent、Sql、Core5Compat、OpenGL、OpenGLWidgets、SvgWidgets、Quick、QuickWidgets） | 画面とアプリ本体 | `CMakeLists.txt` の KRITA_REQUIRED_QT_COMPONENTS（556〜575 行）、`find_package(Qt…Quick)`（723 行）、`QuickWidget`（732 行）。Qt の各モジュールが連れる qtshadertools と qtlanguageserver は qtdeclarative の入力で、nixpkgs の定義が要求する |
+| Qt（Core、Gui、Widgets、Xml、Network、Svg、Test、Concurrent、Sql、Core5Compat、OpenGL、OpenGLWidgets、SvgWidgets、Quick、QuickWidgets） | 画面とアプリ本体 | `CMakeLists.txt` の KRITA_REQUIRED_QT_COMPONENTS（556〜575 行）、`find_package(Qt…Quick)`（723 行）、`QuickWidget`（732 行）。Qt の各モジュールが連れる qtshadertools と qtlanguageserver は qtdeclarative の入力で、nixpkgs の定義が要求する。iPadOSでは、テキストツールとテキストのプロパティのドッカーがqtdeclarativeを使う。シェーダーの変換は構築機側の`qsb`で済むため、iPadOS向けにはqtshadertoolsを構築しない |
 | KDE Frameworks（Config、WidgetsAddons、Completion、CoreAddons、GuiAddons、I18n、ItemViews） | 設定、補完、多言語など | `find_package(KF6 …)`（544 行）。kcodecs は kcompletion の入力 |
 | extra-cmake-modules | KDE の CMake 補助 | `find_package(ECM …)`（466 行） |
 | Boost 1.69 以上 | 数値、コンテナー | 1137 行 |
 | Immer、Zug、Lager | 保持データ構造、状態管理 | 1157〜1159 行 |
-| GSL | 数値 | 1164 行 |
+| GSL | 数値。変形ツールのハンドルによる拡大縮小、ベジェ曲線の計算、多角形のグラデーションで使う | 1164 行、`libs/global/kis_algebra_2d.cpp`、`libs/global/KisBezierUtils.cpp`、`libs/image/kis_polygonal_gradient_shape_strategy.cpp`、`plugins/tools/tool_transform2/kis_free_transform_strategy_gsl_helpers.cpp` |
 | Eigen3 | 行列 | 1387 行 |
 | LCMS2 | 色管理 | 1404 行 |
 | OpenColorIO | 色管理（OCIO の設定） | 1293 行 |
-| FFTW3 | フーリエ変換（G'MIC のプラグインも使う） | 1281 行 |
+| FFTW3 | フーリエ変換（G'MIC のプラグインも使う）。畳み込みの計算で使う | 1281 行、`libs/image/kis_convolution_worker_fft.h` |
 | libpng（APNG 版）、libjpeg-turbo、libtiff、giflib、libwebp、OpenEXR、OpenJPEG、libheif、libjxl、libraw（libkdcraw 経由） | 画像の読み書き | 1124、1230、1240、1216、1253、1179、1210、1267、1260、1274、1575 行 |
 | zlib | 圧縮 | 1202 行 |
 | exiv2 | メタデータ | 1399 行 |
@@ -32,10 +32,10 @@
 | xsimd | ベクトル演算 | 1442 行 |
 | FreeType、HarfBuzz、Fontconfig、expat、libunibreak | 文字の描画と配置 | 1595、1607、1622、1631、1640 行 |
 | fribidi | 双方向文字の配置（同梱の raqm が使う） | `3rdparty_vendor/raqm/CMakeLists.txt` |
-| MLT 7 | アニメーションの再生の基盤 | 1353 行 |
+| MLT 7 | アニメーションの再生の基盤。iPadOSでは`nix/ios/patches/mlt-static-modules.patch`でモジュールを静的に登録する | 1353 行 |
 | SDL2（sdl2-compat） | 音声の出力（MLT の sdl2_audio） | 1358 行、`libs/ui/animation/KisPlaybackEngineMLT.cpp` の `sdl2_audio`（232 行） |
 | Python 3、PyQt6、PyQt6-sip、sip | Python プラグイン | 1315〜1339 行 |
-| FFmpeg の ffmpeg、ffprobe | アニメーションの書き出しと、MLT が読む動画 | `libs/impex/animation/VideoExportOptionsDialog.cpp`（符号化器の一覧）、`libs/ui/animation/KisMLTProducerKrita.cpp`（avformat） |
+| FFmpeg の ffmpeg、ffprobe | アニメーションの書き出しと、MLT が読む動画。AndroidとiPadOSではプログラムを使わず、GIF、WebP、APNGの書き出しにライブラリーを使う | `libs/impex/animation/VideoExportOptionsDialog.cpp`（符号化器の一覧）、`libs/ui/animation/KisMLTProducerKrita.cpp`（avformat） |
 
 ## 2. 直接依存の機能の範囲（間接依存を削る方針）
 

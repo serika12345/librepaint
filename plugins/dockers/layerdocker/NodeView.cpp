@@ -122,7 +122,9 @@ NodeView::NodeView(QWidget *parent)
     d->touchHoldTimer.setInterval(KisLayerTouchGesture::HoldMs);
     connect(&d->touchHoldTimer, &QTimer::timeout, this, [this]() {
         if (d->touchGesture.canHold()) {
-            d->touchGesture.cancel();
+            // The gesture stays active until the fingers lift, so a long press
+            // of the first finger opens no context menu on top.
+            d->touchGesture.finishHold();
             finishTouchGesture(KisLayerTouchGesture::TwoFingerHold, d->touchPosition);
         }
     });
@@ -422,6 +424,8 @@ void NodeView::trackTouch(QTouchEvent *event)
             d->selectionBeforeTouch.append(row);
         }
         d->touchGesture.begin(contacts, timeMs);
+        // Two fingers that land together give no update while they rest.
+        updateTouchHoldTimer();
         return;
     }
 
@@ -430,14 +434,7 @@ void NodeView::trackTouch(QTouchEvent *event)
     }
 
     d->touchGesture.update(contacts, timeMs);
-
-    if (d->touchGesture.canHold()) {
-        if (!d->touchHoldTimer.isActive()) {
-            d->touchHoldTimer.start();
-        }
-    } else {
-        d->touchHoldTimer.stop();
-    }
+    updateTouchHoldTimer();
 
     if (event->type() == QEvent::TouchEnd) {
         const int gesture = d->touchGesture.result();
@@ -447,6 +444,15 @@ void NodeView::trackTouch(QTouchEvent *event)
             d->touchGesture.cancel();
             finishTouchGesture(gesture, position);
         });
+    }
+}
+
+void NodeView::updateTouchHoldTimer()
+{
+    if (!d->touchGesture.canHold()) {
+        d->touchHoldTimer.stop();
+    } else if (!d->touchHoldTimer.isActive()) {
+        d->touchHoldTimer.start();
     }
 }
 

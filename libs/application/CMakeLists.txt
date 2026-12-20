@@ -183,6 +183,23 @@ if(ANDROID)
     )
 endif()
 
+if(ENABLE_UPDATERS)
+    list(APPEND kritaapplicationui_LIB_SRCS
+        ui/update/KisManualUpdater.cpp
+        ui/update/KisManualUpdater.h
+        ui/update/KisUpdaterBase.cpp
+        ui/update/KisUpdaterBase.h
+        ui/update/KisUpdaterStatus.cpp
+        ui/update/KisUpdaterStatus.h
+    )
+    if(UNIX AND NOT APPLE AND NOT ANDROID)
+        list(APPEND kritaapplicationui_LIB_SRCS
+            ui/update/KisAppimageUpdater.cpp
+            ui/update/KisAppimageUpdater.h
+        )
+    endif()
+endif()
+
 kis_add_library(kritaapplicationui SHARED ${kritaapplicationui_LIB_SRCS})
 generate_export_header(kritaapplicationui
     BASE_NAME kritaui
@@ -199,6 +216,7 @@ target_include_directories(kritaapplicationui
         $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/libs>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
     PRIVATE
+        ${CMAKE_SOURCE_DIR}/libs/application/ui/update
         ${CMAKE_SOURCE_DIR}/libs/impex/ui
         ${CMAKE_SOURCE_DIR}/libs/impex/animation
         ${CMAKE_SOURCE_DIR}/libs/ui

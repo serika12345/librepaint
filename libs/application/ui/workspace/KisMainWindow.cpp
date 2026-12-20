@@ -155,10 +155,8 @@
 #include "kis_custom_image_widget.h"
 #include <KisMpl.h>
 #include <KisUsageLogger.h>
-#ifndef Q_OS_IOS
 #include <KisAnimationRender.h>
 #include <KisDlgAnimationRenderer.h>
-#endif
 #include <document/KisDocument.h>
 #include <KisImportExportFilter.h>
 #include "KisImportExportManager.h"
@@ -2303,7 +2301,6 @@ void KisMainWindow::importVideoAnimation()
 
 void KisMainWindow::renderAnimation()
 {
-#ifndef Q_OS_IOS
     if (!activeView()) return;
 
     KisDocument *doc = viewManager()->document();
@@ -2315,12 +2312,10 @@ void KisMainWindow::renderAnimation()
         KisAnimationRenderingOptions encoderOptions = dlgAnimationRenderer.getEncoderOptions();
         KisAnimationRender::render(doc, viewManager(), encoderOptions);
     }
-#endif
 }
 
 void KisMainWindow::renderAnimationAgain()
 {
-#ifndef Q_OS_IOS
     if (!activeView()) return;
 
     KisDocument *doc = viewManager()->document();
@@ -2329,7 +2324,6 @@ void KisMainWindow::renderAnimationAgain()
     const KisAnimationRenderingOptions encoderOptions = KisAnimationRenderingOptions::loadLastUsed();
 
     KisAnimationRender::render(doc, viewManager(), encoderOptions);
-#endif
 }
 
 void KisMainWindow::slotConfigureToolbars()
@@ -3108,7 +3102,6 @@ void KisMainWindow::createActions()
     connect(d->importVideoAnimation, SIGNAL(triggered()), this, SLOT(importVideoAnimation()));
 #endif
 
-#ifndef Q_OS_IOS
     d->renderAnimation = actionManager->createAction("render_animation");
     d->renderAnimation->setActivationFlags(KisAction::IMAGE_HAS_ANIMATION);
     connect( d->renderAnimation, SIGNAL(triggered()), this, SLOT(renderAnimation()));
@@ -3116,7 +3109,6 @@ void KisMainWindow::createActions()
     d->renderAnimationAgain = actionManager->createAction("render_animation_again");
     d->renderAnimationAgain->setActivationFlags(KisAction::IMAGE_HAS_ANIMATION);
     connect( d->renderAnimationAgain, SIGNAL(triggered()), this, SLOT(renderAnimationAgain()));
-#endif
 
     d->closeAll = actionManager->createAction("file_close_all");
     connect(d->closeAll, SIGNAL(triggered()), this, SLOT(slotFileCloseAll()));

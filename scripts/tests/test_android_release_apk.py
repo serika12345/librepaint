@@ -76,6 +76,7 @@ class AndroidReleaseApkTest(unittest.TestCase):
                 "'SHA256SUMS.android' "
                 "'LibrePaint-1.0.3-x86_64-windows.zip' "
                 "'LibrePaint-1.0.3-x86_64.AppImage' "
+                "'LibrePaint-1.0.3-x86_64.AppImage.zsync' "
                 "'LibrePaint-iOS-v1.0.3-unsigned.ipa' "
                 "'LibrePaint-1.0.3-aarch64-macos.dmg' "
                 f"'{extra_asset}'\n"

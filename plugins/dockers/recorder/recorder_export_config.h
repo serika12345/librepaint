@@ -7,6 +7,7 @@
 #ifndef RECORDER_EXPORT_CONFIG_H
 #define RECORDER_EXPORT_CONFIG_H
 
+#include <KisMediaEncoderPlatform.h>
 #include <QString>
 #include <QList>
 #include "recorder_export_settings.h"
@@ -53,7 +54,7 @@ public:
     bool lockFps() const;
     void setLockFps(bool value);
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     QString selectedFormat() const;
     void setSelectedFormat(const QString &value);
 
@@ -83,7 +84,7 @@ private:
     mutable KisConfig *config;
 };
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
 bool operator==(const RecorderProfile &left, const RecorderProfile &right);
 bool operator!=(const RecorderProfile &left, const RecorderProfile &right);
 #endif

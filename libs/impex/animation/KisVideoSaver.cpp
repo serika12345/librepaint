@@ -6,6 +6,7 @@
 
 #include "KisVideoSaver.h"
 
+#include <KisMediaEncoderPlatform.h>
 #include <QDebug>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -34,13 +35,60 @@
 #include "application/ui/orchestration/KisPart.h"
 #include "kis_debug.h"
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
 #include <KisMediaEncoderWrapper.h>
-#include <KisAndroidUtils.h>
 #include <QJsonDocument>
 #include <QTemporaryFile>
+#ifdef Q_OS_ANDROID
+#include <KisAndroidUtils.h>
+#endif
 #else
 #include "KisFFMpegWrapper.h"
+#endif
+
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
+namespace
+{
+/// MLT opens the audio file by its path. An Android content URI has no path,
+/// and iPadOS grants access to a chosen file only through QFile, so MLT reads
+/// a copy from the temporary directory.
+bool copyAudioToTemporary(const QString &inputPath, QTemporaryFile &outputFile, QString *outErrorMessage)
+{
+#ifdef Q_OS_ANDROID
+    return KisAndroidUtils::copyFileToTemporary(inputPath, outputFile, outErrorMessage);
+#else
+    QFile inputFile(inputPath);
+    if (!inputFile.open(QIODevice::ReadOnly)) {
+        *outErrorMessage = inputFile.errorString();
+        return false;
+    }
+    if (!outputFile.open()) {
+        *outErrorMessage = outputFile.errorString();
+        return false;
+    }
+    QByteArray buffer(1 << 16, Qt::Uninitialized);
+    while (true) {
+        const qint64 size = inputFile.read(buffer.data(), buffer.size());
+        if (size < 0) {
+            *outErrorMessage = inputFile.errorString();
+            return false;
+        }
+        if (size == 0) {
+            break;
+        }
+        if (outputFile.write(buffer.constData(), size) != size) {
+            *outErrorMessage = outputFile.errorString();
+            return false;
+        }
+    }
+    if (!outputFile.flush()) {
+        *outErrorMessage = outputFile.errorString();
+        return false;
+    }
+    return true;
+#endif
+}
+}
 #endif
 
 KisAnimationVideoSaver::KisAnimationVideoSaver(KisDocument *doc, bool batchMode)
@@ -64,7 +112,7 @@ KisImportExportErrorCode KisAnimationVideoSaver::encode(const QString &framesDir
                                                         const QStringList &savedFiles,
                                                         const KisAnimationRenderingOptions &options)
 {
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     Q_UNUSED(savedFilesMask);
 
     KisMediaEncoderFormat *format = KisMediaEncoderWrapper::getFormatByKey(options.videoFormatKey);
@@ -100,15 +148,13 @@ KisImportExportErrorCode KisAnimationVideoSaver::encode(const QString &framesDir
         settings.inputFiles.append(inputDir + savedFile);
     }
 
-    // MLT can't read from Android content URIs, so we have to copy the file
-    // into temporary storage and get a real path for it.
     QTemporaryFile audioFile;
     if (format->supportsAudio() && options.includeAudio) {
         QVector<QFileInfo> audioFiles = m_doc->getAudioTracks();
         if (!audioFiles.isEmpty()) {
             QString audioPath = audioFiles.first().filePath();
             QString errorMessage;
-            if (KisAndroidUtils::copyFileToTemporary(audioPath, audioFile, &errorMessage)) {
+            if (copyAudioToTemporary(audioPath, audioFile, &errorMessage)) {
                 settings.audioFile = audioFile.fileName();
                 settings.audioSeekFrame = options.firstFrame;
             } else {

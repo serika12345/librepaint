@@ -138,6 +138,24 @@ endif()
 ######################
 set(LIBREPAINT_VERSION_STRING "1.0.3" CACHE STRING "LibrePaint release version")
 
+# The channel separates a development build from an installed release: the
+# application identifier, display name, per-user settings and data locations,
+# and the single-instance name follow it. Release packaging sets "release".
+set(LIBREPAINT_CHANNEL "dev" CACHE STRING "LibrePaint build channel: release or dev")
+set_property(CACHE LIBREPAINT_CHANNEL PROPERTY STRINGS release dev)
+if(LIBREPAINT_CHANNEL STREQUAL "dev")
+    set(LIBREPAINT_CHANNEL_DEV 1)
+    set(LIBREPAINT_CHANNEL_ID_SUFFIX ".dev")
+    set(LIBREPAINT_CHANNEL_NAME_SUFFIX " Dev")
+elseif(LIBREPAINT_CHANNEL STREQUAL "release")
+    unset(LIBREPAINT_CHANNEL_DEV)
+    set(LIBREPAINT_CHANNEL_ID_SUFFIX "")
+    set(LIBREPAINT_CHANNEL_NAME_SUFFIX "")
+else()
+    message(FATAL_ERROR "LIBREPAINT_CHANNEL must be release or dev, not ${LIBREPAINT_CHANNEL}")
+endif()
+message(STATUS "LibrePaint build channel: ${LIBREPAINT_CHANNEL}")
+
 if (BUILD_WITH_QT6)
 set(KRITA_VERSION_STRING "6.1.0-prealpha")
 set(KRITA_STABLE_VERSION_MAJOR 6)
@@ -315,6 +333,18 @@ endif ()
 
 option(HIDE_SAFE_ASSERTS "Don't show message box for \"safe\" asserts, just ignore them automatically and dump a message to the terminal." ON)
 add_feature_info("Hide safe asserts" HIDE_SAFE_ASSERTS "Don't show message box for \"safe\" asserts, just ignore them automatically and dump a message to the terminal.")
+
+# Update notifications: the welcome page can ask GitHub for the latest
+# LibrePaint release, and an AppImage can update itself. Android and iPadOS
+# update through their own installation channels.
+if(ANDROID OR IOS)
+    set(ENABLE_UPDATERS_DEFAULT OFF)
+else()
+    set(ENABLE_UPDATERS_DEFAULT ON)
+endif()
+option(ENABLE_UPDATERS "Enable updaters/update notifications" ${ENABLE_UPDATERS_DEFAULT})
+add_feature_info("Enable updaters" ENABLE_UPDATERS "Enable updaters/update notifications.")
+configure_file(libs/application/ui/update/config-updaters.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-updaters.h)
 
 option(KRITA_INSTALL_NSIS_INSTALLER "Install the NSIS installer definition with the application on Windows" ON)
 add_feature_info("Install NSIS installer definition" KRITA_INSTALL_NSIS_INSTALLER "Install the NSIS installer definition with the application on Windows")
@@ -1522,15 +1552,15 @@ set_package_properties(Poppler PROPERTIES
     PURPOSE "Required by the Krita PDF filter.")
 
 ##
-## Test for libav on Android
+## Test for libav on Android and iPadOS
 ##
-if(ANDROID)
+if(ANDROID OR IOS)
     find_package(PkgConfig REQUIRED)
     set_package_properties(PkgConfig PROPERTIES
         DESCRIPTION "pkg-config"
         URL "https://www.freedesktop.org/wiki/Software/pkg-config/"
         TYPE REQUIRED
-        PURPOSE "Needed to find ffmpeg libraries on Android."
+        PURPOSE "Needed to find ffmpeg libraries on Android and iPadOS."
     )
 
     pkg_check_modules(LibAV REQUIRED IMPORTED_TARGET GLOBAL
@@ -1541,6 +1571,13 @@ if(ANDROID)
         libswscale
     )
     if(TARGET PkgConfig::LibAV)
+        if(APPLE AND LibAV_LDFLAGS_OTHER)
+            # CMake removes repeated link options, which leaves one -framework
+            # for several names. Keep the options together as one item.
+            list(JOIN LibAV_LDFLAGS_OTHER " " LIBAV_LINK_OPTIONS)
+            set_property(TARGET PkgConfig::LibAV PROPERTY
+                INTERFACE_LINK_OPTIONS "SHELL:${LIBAV_LINK_OPTIONS}")
+        endif()
         add_library(LibAV ALIAS PkgConfig::LibAV)
     endif()
 
@@ -1556,7 +1593,7 @@ if(ANDROID)
         DESCRIPTION "FFmpeg libraries"
         URL "https://ffmpeg.org/"
         TYPE REQUIRED
-        PURPOSE "Needed to render animations and timelapses on Android."
+        PURPOSE "Needed to render animations and timelapses on Android and iPadOS."
     )
 endif()
 
@@ -1747,6 +1784,8 @@ if(APPLE AND NOT IOS)
     macos_test_fixrpath(${KRITA_TESTS_TARGET})
 endif()
 
+# scripts/check-build-configuration.py compares this file between the builds.
+feature_summary(FILENAME "${CMAKE_BINARY_DIR}/feature-summary.txt" WHAT ALL)
 feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)
 
 if(ANDROID)

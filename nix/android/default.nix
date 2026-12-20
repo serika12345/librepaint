@@ -47,6 +47,8 @@ let
     pkgs = androidHost;
   };
 
+  qtPlatformPlugin = import ./qt-platform-plugin.nix { inherit androidAbi qtbase; };
+
   qtsvg = import ./qt-module.nix {
     inherit
       androidAbi
@@ -193,6 +195,7 @@ let
       openexr
       openjpeg
       pcre2
+      sqlite
       xsimd
       zlib
       zug
@@ -444,6 +447,7 @@ let
     "Qt6Quick"
     "Qt6QuickControls2"
     "Qt6QuickWidgets"
+    "SQLite3"
     "TIFF"
   ];
 
@@ -481,6 +485,7 @@ let
     cmakeBuildDir = "build";
     cmakeBuildType = "Release";
     cmakeFlags = [
+      "-DLIBREPAINT_CHANNEL:STRING=release"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS:BOOL=OFF"
       "-DBUILD_TESTING:BOOL=OFF"
       "-DBUILD_WITH_QT6:BOOL=ON"
@@ -596,9 +601,11 @@ let
     "postInstallCheck"
   ];
 
+  # The incremental tree builds with tests and the default development
+  # channel; the Nix outputs are the release channel.
   incrementalCmakeFlags = map (
     flag: if flag == "-DBUILD_TESTING:BOOL=OFF" then "-DBUILD_TESTING:BOOL=ON" else flag
-  ) nativeBuild.cmakeFlags;
+  ) (lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") nativeBuild.cmakeFlags);
   androidCmakeFlagsFile = androidHost.writeText "librepaint-android-cmake-flags" (
     lib.concatStringsSep "\n" incrementalCmakeFlags + "\n"
   );
@@ -758,7 +765,7 @@ let
       # application derivation own or rebuild those dependencies.
       gradleInstallPrefix="$NIX_BUILD_TOP/gradle-install-prefix"
       mkdir -p "$gradleInstallPrefix"
-      for runtimePrefix in ${dependencyPrefix} ${nativeBuild}; do
+      for runtimePrefix in ${dependencyPrefix} ${nativeBuild} ${qtPlatformPlugin}; do
         for runtimeTree in lib share etc translations jar plugins qml; do
           if test -e "$runtimePrefix/$runtimeTree"; then
             mkdir -p "$gradleInstallPrefix/$runtimeTree"
@@ -769,6 +776,7 @@ let
         done
       done
       export KRITA_INSTALL_PREFIX="$gradleInstallPrefix"
+      export ORG_GRADLE_PROJECT_librepaintChannel=release
       export GRADLE_OPTS="''${GRADLE_OPTS-} -Dhttp.proxyHost=$MITM_CACHE_HOST -Dhttp.proxyPort=$MITM_CACHE_PORT -Dhttps.proxyHost=$MITM_CACHE_HOST -Dhttps.proxyPort=$MITM_CACHE_PORT -Djavax.net.ssl.trustStore=$MITM_CACHE_KEYSTORE -Djavax.net.ssl.trustStorePassword=$MITM_CACHE_KS_PWD"
     '';
 
@@ -857,6 +865,7 @@ let
       export LIBREPAINT_ANDROID_DEPENDENCY_PREFIX=${dependencyPrefix}
       export LIBREPAINT_ANDROID_GRADLE_WRAPPER=${androidTestGradleWrapper}
       export LIBREPAINT_ANDROID_PROFILE=${androidAbi}
+      export LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN=${qtPlatformPlugin}
       export ANDROID_ABI=${androidAbi}
       export ANDROID_HOME=${androidSdkRoot}
       export ANDROID_NDK_HOME=${androidNdkRoot}
@@ -894,6 +903,7 @@ in
     qtdeclarative
     qtimageformats
     qtlanguageserver
+    qtPlatformPlugin
     qtshadertools
     qtsvg
     ;
@@ -930,6 +940,7 @@ in
     openjpeg
     pcre2
     quazip
+    sqlite
     xsimd
     zlib
     zug

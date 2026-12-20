@@ -14,6 +14,15 @@
 #include <QWidget>
 #include "ui_KisWelcomePage.h"
 
+#include "config-updaters.h"
+#ifdef ENABLE_UPDATERS
+#include <QScopedPointer>
+#include "application/ui/update/KisUpdaterBase.h"
+class QCheckBox;
+class QFrame;
+class QPushButton;
+#endif
+
 class QAction;
 class KisMainWindow;
 
@@ -52,6 +61,13 @@ private Q_SLOTS:
 
     bool isDevelopmentBuild();
 
+#ifdef ENABLE_UPDATERS
+    void slotToggleUpdateChecks(bool state);
+    void slotRunVersionUpdate();
+    void slotSetUpdateStatus(KisUpdaterStatus updateStatus);
+    void slotShowUpdaterErrorDetails();
+#endif
+
 protected:
 
     // QWidget overrides
@@ -75,6 +91,20 @@ private:
     QColor blendedColor;
     QString blendedStyle;
 
+#ifdef ENABLE_UPDATERS
+    void setupUpdater();
+    void updateVersionUpdaterFrame();
+
+    QScopedPointer<KisUpdaterBase> m_versionUpdater;
+    KisUpdaterStatus m_updaterStatus;
+    bool m_updateChecksAllowed {false};
+
+    QCheckBox *m_chkCheckForUpdates {nullptr};
+    QFrame *m_updaterFrame {nullptr};
+    QLabel *m_versionNotificationLabel {nullptr};
+    QPushButton *m_bnVersionUpdate {nullptr};
+    QPushButton *m_bnErrorDetails {nullptr};
+#endif
 };
 
 #endif // KISWELCOMEPAGEWIDGET_H

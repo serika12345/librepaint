@@ -742,6 +742,12 @@
       "initial_profile": "review"
     },
     {
+      "target": "kritaclipimport",
+      "category": "impex",
+      "cmake_file": "plugins/impex/clip/CMakeLists.txt",
+      "initial_profile": "review"
+    },
+    {
       "target": "kritapsdexport",
       "category": "impex",
       "cmake_file": "plugins/impex/psd/CMakeLists.txt",

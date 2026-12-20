@@ -85,7 +85,8 @@ if [ -z "$serial" ]; then
     exit 1
 fi
 
-if "$adb" -s "$serial" shell pidof io.github.serika12345.librepaint >/dev/null 2>&1; then
+if "$adb" -s "$serial" shell pidof io.github.serika12345.librepaint >/dev/null 2>&1 \
+    || "$adb" -s "$serial" shell pidof io.github.serika12345.librepaint.dev >/dev/null 2>&1; then
     echo "error: LibrePaint is running on the device; not touching it" >&2
     exit 1
 fi

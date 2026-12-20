@@ -150,6 +150,24 @@ class CleanAppImageRpathsTest(unittest.TestCase):
             stat.S_IMODE(executable.stat().st_mode), 0o555
         )
 
+    def test_updater_rpaths_are_absolutised(self):
+        self.elf(self.store / OCIO_ITEM / OCIO_LIB)
+        for item, name in (
+            (f"{HASH}-appimageupdate-2.0.0", "bin/appimageupdatetool"),
+            (f"{HASH}-zsync2-2.0.0", "bin/zsync2"),
+        ):
+            with self.subTest(item=item):
+                executable = self.elf(self.store / item / name, 0o555)
+                self.set_rpath(
+                    executable, f"{MALFORMED_PREFIX}{item}/lib:{EXTERNAL_RPATH}"
+                )
+                result = self.run_script()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    self.current_rpath(executable),
+                    f"/nix/store/{item}/lib:{EXTERNAL_RPATH}",
+                )
+
     def test_later_duplicate_entry_is_removed(self):
         library = self.elf(self.store / OCIO_ITEM / OCIO_LIB)
         absolute = f"/nix/store/{OCIO_ITEM}/lib"

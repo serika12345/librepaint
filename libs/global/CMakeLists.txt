@@ -904,10 +904,16 @@ if (UNIX AND NOT IOS)
     )
 endif()
 
+# KisBuildChannel.cpp reads the channel chosen by LIBREPAINT_CHANNEL.
+if(LIBREPAINT_CHANNEL_DEV)
+    set_source_files_properties(KisBuildChannel.cpp PROPERTIES COMPILE_DEFINITIONS LIBREPAINT_CHANNEL_DEV=1)
+endif()
+
 set(kritaglobal_LIB_SRCS
     kis_assert.cpp
     kis_algebra_2d.cpp
     KisUsageLogger.cpp
+    KisBuildChannel.cpp
     KisNodeAdditionFlags.h
     KisMessageBoxWrapper.cpp
 )

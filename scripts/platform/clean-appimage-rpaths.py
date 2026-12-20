@@ -23,6 +23,8 @@ ERASED_MARKER_PATTERNS = (
 )
 ORIGIN_ABSOLUTE_PREFIX = "$ORIGIN/..//"
 OPENCOLORIO_PATTERN = "*-opencolorio-*"
+# The AppImage updater and its zsync library build the same malformed entries.
+UPDATER_PATTERNS = ("*-appimageupdate-*", "*-zsync2-*")
 
 
 def is_elf(path: Path) -> bool:
@@ -139,7 +141,10 @@ def clean(root: Path) -> None:
     )
     if not opencolorio:
         raise ValueError("OpenColorIO is missing from the AppImage root")
-    for path, entries in opencolorio:
+    updater = apply_rule(
+        store, root, UPDATER_PATTERNS, absolutise_origin_entries, seen
+    )
+    for path, entries in opencolorio + updater:
         for entry in entries:
             if entry.startswith(ORIGIN_ABSOLUTE_PREFIX):
                 raise ValueError(

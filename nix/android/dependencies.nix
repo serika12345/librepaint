@@ -89,6 +89,32 @@ let
       EOF
     '';
   };
+  # The .clip import links SQLite. Its symbols stay hidden in the plugin,
+  # apart from the copy inside the SQL driver of Qt.
+  sqlite = mkCMakePackage {
+    pname = "sqlite-android-${androidAbi}";
+    inherit (pkgs.sqlite) version;
+    src = import ../sqlite-amalgamation.nix { inherit pkgs; };
+    preConfigureCommands = ''
+      cat > CMakeLists.txt <<'EOF'
+      cmake_minimum_required(VERSION 3.22)
+      project(sqlite C)
+      add_library(sqlite3 STATIC sqlite3.c)
+      target_compile_definitions(sqlite3 PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1)
+      set_target_properties(sqlite3 PROPERTIES C_VISIBILITY_PRESET hidden)
+      install(TARGETS sqlite3 ARCHIVE DESTINATION lib)
+      install(FILES sqlite3.h DESTINATION include)
+      EOF
+    '';
+    requiredPaths = [
+      "include/sqlite3.h"
+      "lib/libsqlite3.a"
+    ];
+    meta = {
+      description = "SQLite built from source for Android ${androidAbi}";
+      inherit (pkgs.sqlite.meta) license;
+    };
+  };
   libdeflate = cmakePackage "libdeflate" pkgs.libdeflate [ ] { };
   expat = cmakePackage "expat" pkgs.expat [ ] { };
   libpng = cmakePackage "libpng" pkgs.libpng [ zlib ] { };
@@ -529,6 +555,7 @@ in
     openjpeg
     pcre2
     quazip
+    sqlite
     xsimd
     zlib
     zug

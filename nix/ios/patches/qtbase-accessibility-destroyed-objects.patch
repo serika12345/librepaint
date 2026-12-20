@@ -1,0 +1,30 @@
+Do not read the role of a destroyed object
+
+With VoiceOver or UI automation active, deleting a button calls
+QAccessibleButton::role() on the remaining QWidget and crashes: LibrePaint
+then ends while it loads the color selector docker. This is the part of the
+change in the qtbase development branch that fixes the crash; remove the patch
+with the first Qt release that contains it.
+
+--- a/src/plugins/platforms/ios/qiosplatformaccessibility.mm
++++ b/src/plugins/platforms/ios/qiosplatformaccessibility.mm
+@@ -89,7 +89,6 @@
+     case QAccessible::ObjectCreated:
+     case QAccessible::ObjectShow:
+     case QAccessible::ObjectHide:
+-    case QAccessible::ObjectDestroyed:
+         invalidateCache(accessibleInterface);
+         switch (accessibleInterface->role()) {
+         case QAccessible::Window:
+@@ -102,6 +101,11 @@
+             UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, nil);
+         }
+         break;
++    case QAccessible::ObjectDestroyed:
++        // The object is already partly destroyed: asking the interface for its
++        // role reads it. Whatever is destroyed was hidden before.
++        invalidateCache(accessibleInterface);
++        break;
+     default:
+         break;
+     }

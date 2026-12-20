@@ -5,6 +5,7 @@
  */
 
 #include "KisAnimationRenderingOptions.h"
+#include <KisMediaEncoderPlatform.h>
 #include "kis_assert.h"
 
 #include <QFileInfo>
@@ -16,7 +17,7 @@ KisAnimationRenderingOptions::KisAnimationRenderingOptions()
 {
 }
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
 QString KisAnimationRenderingOptions::resolveAbsoluteDocumentFilePath(const QString &documentPath) const
 {
     return !documentPath.isEmpty() ? documentPath : QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
@@ -51,7 +52,7 @@ QString KisAnimationRenderingOptions::resolveAbsoluteFramesDirectory() const
 
 KisAnimationRenderingOptions::RenderMode KisAnimationRenderingOptions::renderMode() const
 {
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     if (shouldEncodeVideo) {
         return RENDER_VIDEO_ONLY;
     } else {

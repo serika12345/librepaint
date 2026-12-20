@@ -267,19 +267,61 @@ direnv exec . env LD_LIBRARY_PATH=<展開先>/lib <展開先>/bin/krita
 
 展開した実行ファイルはRPATHを持たないため、`LD_LIBRARY_PATH`で展開先の`lib`を指す。Qtなどの依存は開発シェルの環境から得る。性能計測（`scripts/perf/run.py`）の対象にするときは、開発シェルの環境変数を読み込み、`HOME`、`XDG_*`、`DISPLAY`を計測の値へ戻してから起動する小さな起動スクリプトを、対象の起動コマンドにする。製品のnix構築（`packages.<system>.librepaint-linux`）はKrita本体を全部コンパイルし直す（約1.5時間）ため、依存や配布物を変えるときだけ使う。
 
-macOSでは、`cmake --install`のあとにQtのプラグインを`LibrePaint.app/Contents/PlugIns`へ置き、
-`Contents/Resources/qt.conf`の`Plugins`でその場所を示す。`scripts/platform/install-macos-incremental`が
-展開と配置をまとめて行う。SVGの画像形式とアイコンエンジンのプラグインがツールボックスの
-アイコンとSVGのカーソルの描画を担う。
+macOSでは、`scripts/platform/install-macos-incremental`で増分構築の木から起動できる`LibrePaint.app`を組み立てる。
+G'MIC、Python、MLT、FFmpeg、Qtのプラグインの場所を示す起動用のプログラムは、`nix/macos/bundle-tools.nix`の2つのプログラムが加える。
+配布用の`nix build .#librepaint-macos`も同じプログラムで組み立てるため、実行時の部品や起動時の環境変数を加えるときは、このファイルだけを変更する。
+開発シェルの環境変数`LIBREPAINT_MACOS_BUNDLE_TOOLS`がプログラムの場所を示す。
 
 ```sh
-direnv exec . scripts/platform/install-macos-incremental \
-  --build-dir build/tdd-macos --prefix "$HOME/.local/state/librepaint/macchild-install"
-"$HOME/.local/state/librepaint/macchild-install/bin/LibrePaint.app/Contents/MacOS/LibrePaint"
+build-incremental native build
+scripts/platform/install-macos-incremental
+open build/macos-app/LibrePaint/bin/LibrePaint.app
 ```
+
+G'MICは初回に約2分で構築され、2回目以降の組み立ては約10秒で終わる。出力先は実行のたびに作り直される。
+別の出力先は`--prefix`で指定する。アドホック署名は開発機での起動に使い、配布用の署名は`macos-deploy.py`が行う。
 
 `krita`ターゲットはQMLのコンポーネント`kritaqmlcomponents`を依存に含むため、
 `build-incremental native build krita`で構築した木を展開するとそのQMLモジュールも入る。
+
+### 開発版とリリース版の同居
+
+構築時の設定`LIBREPAINT_CHANNEL`で開発版とリリース版を分ける。値は`dev`と`release`で、
+既定は`dev`である。増分構築とCMakeのプリセットでは開発版が作られ、Nixの配布物の出力では
+`-DLIBREPAINT_CHANNEL:STRING=release`を指定してリリース版が作られる。
+開発版とリリース版は同じ端末に導入でき、設定とリソースを分けて同時に起動できる。
+
+| OS | リリース版 | 開発版 |
+| --- | --- | --- |
+| Linux | 設定は`~/.config`、リソースは`~/.local/share/krita`、デスクトップファイル名は`org.kde.krita` | 設定は`~/.config/librepaint-dev`、リソースは`~/.local/share/krita-dev`、ログは`~/.local/share/librepaint-dev`、デスクトップファイル名は`org.kde.krita.dev` |
+| macOS | 識別子は`local.librepaint.macos`、表示名は`LibrePaint` | 識別子は`local.librepaint.macos.dev`、表示名は`LibrePaint Dev`、設定とリソースの置き場にはLinuxと同じ接尾辞が付く |
+| Windows | 設定は`%LOCALAPPDATA%`、リソースは`%APPDATA%\krita` | 設定は`%LOCALAPPDATA%\librepaint-dev`、リソースは`%APPDATA%\krita-dev` |
+| Android | アプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint` | アプリ識別子は`io.github.serika12345.librepaint.dev`、表示名は`LibrePaint Dev` |
+| iPadOS | 識別子は`local.librepaint.ipad`、表示名は`LibrePaint` | 識別子は`local.librepaint.ipad.dev`、表示名は`LibrePaint Dev` |
+
+利用者ごとのファイルの置き場は`KisBuildChannel`で求める。書き込みには`appDataLocation()`などを、
+読み込みの検索には`locate()`と`locateAll()`を使う。`QStandardPaths`で直接検索すると、開発版でリリース版のファイルが読み込まれる。
+
+デスクトップでは、多重起動の判定の鍵にも開発版の接尾辞が付く。AndroidとiPadOSでは、
+OSがアプリ識別子ごとに設定とリソースの置き場を分ける。
+
+Androidの開発版のAPKは、`scripts/platform/android-dev-keystore`が返す開発用の鍵で署名する。
+この鍵は初回の実行で状態ディレクトリーに作られ、以後の構築で使い回されるので、
+開発版は端末のデータを保ったまま上書きで導入できる。
+`scripts/perf/android-predict/check.sh`と`latency.sh`は開発版のアプリ識別子を対象にし、
+リリース版のパッケージを端末に残す。
+
+iPadOSの開発版を`scripts/perf/ipad-pen/install-dev.sh`で導入すると、識別子は
+開発用のプロビジョニングプロファイルの識別子に置き換わる。
+
+リリース版の設定を開発版へ引き継ぐ場合は、開発版を起動する前に設定ファイルを複写する。
+Linuxでは次のコマンドを使う。
+
+```sh
+mkdir -p ~/.config/librepaint-dev
+cp ~/.config/kritarc ~/.config/kritadisplayrc ~/.config/kritashortcutsrc ~/.config/librepaint-dev/
+cp -a ~/.local/share/krita ~/.local/share/krita-dev
+```
 
 ### 実装前の構築範囲監査
 
@@ -336,6 +378,24 @@ build-incremental native build kritalcmsengine
 build-incremental native build KisProcreateImportContractTest
 LIBREPAINT_PROCREATE_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
   "$(build-incremental native path)/bin/KisProcreateImportContractTest" testImportSampleFile
+```
+
+### `.clip`の読み込みの確認
+
+`KisClipImportContractTest`では、CLIP STUDIO PAINTの`.clip`の読み込みを検査している。
+検査に使うファイルは、`plugins/impex/clip/tests/data/emptyimage.clip`に画素とレイヤーを加えて
+テスト内で作る。実物のファイルで確認するときは、環境変数`LIBREPAINT_CLIP_SAMPLE`にファイルのパスを
+渡して`testImportSampleFile`を実行する。キャンバスの大きさ、種類ごとのレイヤーの数、統合した画像と
+ファイルに保存済みのプレビューとの画素の差が出力される。レイヤー名の出力と画像の書き出しは行わない。
+構築にはSQLiteが要る。Linux、macOS、Windowsではnixpkgsの`sqlite`を、Androidでは
+`nix/sqlite-amalgamation.nix`のソースから作る静的ライブラリーを、iPadOSではシステムの
+`libsqlite3`を使う。配布用の構築では、SQLiteが見つからない場合に構成の段階で失敗する。
+それ以外の構築では、プラグインが対象から外れて警告が出る。
+
+```sh
+build-incremental native build KisClipImportContractTest
+LIBREPAINT_CLIP_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
+  "$(build-incremental native path)/bin/KisClipImportContractTest" testImportSampleFile
 ```
 
 ### 検証階層
@@ -1150,6 +1210,25 @@ Androidでは、ペンを離した直後に次の線を描き始め、線の始�
 
 ## デスクトップ
 
+### 更新の確認
+
+デスクトップ版のようこそ画面には「Check for new releases」の切り替えがある。
+既定は無効で、有効にするまで通信は発生しない。設定は`kritarc`の
+`CheckForUpdates`に保存される。有効にすると、起動のたびにGitHub Releasesの
+最新のリリースが照会され、タグの版番号が`LIBREPAINT_VERSION_STRING`より新しい
+場合に、ようこそ画面へリリースのページへのリンクが表示される。照会の失敗と
+最新である場合は、画面に何も表示されない。結果は利用記録のログに1行で残る。
+
+実装は`libs/application/ui/update/`にあり、CMakeの設定`ENABLE_UPDATERS`で
+構築に含める。既定はデスクトップで有効、AndroidとiPadOSで無効である。
+`KisManualUpdater`では照会と通知だけを行う。AppImageから起動した場合は、
+同梱の更新ツールがあれば`KisAppimageUpdater`が使われ、ようこそ画面から
+AppImageを更新できる。
+
+```sh
+run-test KisManualUpdaterContractTest
+```
+
 ### macOS
 
 Apple Silicon上で次を実行する。ツールチェーンと機能の定義は
@@ -1180,7 +1259,7 @@ python3 scripts/platform/audit-macos-bundle.py \
 実行時閉包の監査は署名前と署名後に自動実行され、署名の検証は署名後の成果物監査が
 担当する。全Mach-Oのarm64種別、アプリ内の
 依存解決、RPATH、インストール名の衝突、iconvのApple／GNU ABI、シンボリックリンク、
-開発・試験用部品の不在、Krita画像プラグイン、Python／PyQt、FFmpeg／MLT、frei0r、
+開発・試験用部品の不在、Krita画像プラグイン、Python／PyQt、FFmpeg／MLT、frei0r、G'MIC、
 sdl2-compatが動的に読み込むSDL3、フォント、アイコン、翻訳、および最終署名を検査する。
 依存収集は元のMach-Oが参照する絶対パスからライブラリーをコピーし、同じ走査で
 参照先をバンドル内の相対パスへ変更する。別名リンクを実体へ解決し、追加した部品も
@@ -1208,6 +1287,52 @@ python3 <リポジトリー>/packaging/macos/macos-apptodmg.py \
 自動検査後、マウントしたアプリで起動・終了、主要画像形式の読込・保存、Python
 プラグインと映像機能を確認する。
 
+`.kra`、`.krz`、`.ora`、`.procreate`、`.clip`のFinderのサムネイルとQuick Lookのプレビュー、
+`.kra`、`.krz`、`.ora`のSpotlightの取り込みは、`krita/integration/`の3つの部品で
+提供する。サムネイルとプレビューは
+アプリ拡張`Contents/PlugIns/LibrePaintThumbnail.appex`と
+`Contents/PlugIns/LibrePaintPreview.appex`で、文書の中の保存済みのプレビュー画像を
+返す。選び方は`krita/thumbnailer/`と同じで、256画素までは`preview.png`と
+`Thumbnails/thumbnail.png`を、それより大きい要求とプレビューでは`mergedimage.png`を
+先に読む。`.procreate`ではProcreateが保存した`QuickLook/Thumbnail.png`を読み、この画像を
+持たない文書にはサムネイルを返さない。`.procreate`の型には、Procreateが自分の型として
+宣言している識別子`si.savage.procreate.document`を`UTImportedTypeDeclarations`で借りる。
+`CFBundleDocumentTypes`には載せないため、既定のアプリの関連付けは変わらない。Spotlightの取り込みは
+`Contents/Library/Spotlight/LibrePaintSpotlight.mdimporter`で、`maindoc.xml`、`documentinfo.xml`、`stack.xml`から大きさ、色空間、解像度、
+レイヤー名、作者を返す。システムはサンドボックスの権限で署名されたアプリ拡張だけを
+読み込むため、`install-macos-incremental`と`macos-deploy.py`では
+`krita/integration/common/appex_sandbox.entitlements`を付けてアドホック署名する。
+保存済みのプレビューの選び方、Spotlightの作成者の欄、型の宣言の契約テストと、展開した
+アプリでの確認は次のとおりである。
+
+```sh
+ctest --test-dir build/tdd-macos -R 'LibrePaintStoredPreviewContractTest|LibrePaintSpotlightCreatorContractTest'
+python3 scripts/tests/test_thumbnail_type_declarations.py
+lsregister -f <展開先>/bin/LibrePaint.app
+pluginkit -a <展開先>/bin/LibrePaint.app/Contents/PlugIns/LibrePaintThumbnail.appex
+pluginkit -a <展開先>/bin/LibrePaint.app/Contents/PlugIns/LibrePaintPreview.appex
+pluginkit -m -A -vv -i local.librepaint.macos.dev.thumbnail
+qlmanage -p <文書>
+mdimport -t -d1 -o <出力のplist> <文書>
+```
+
+`lsregister`は`/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/`
+にある。サムネイルは`QLThumbnailGenerator`で要求すると拡張機能が使われる。
+macOSのサムネイルのエージェントでは、型ごとに最初に選ばれた拡張が使い続けられる。
+アプリの登録より前に`.kra`などのサムネイルが要求された環境では、その後に登録しても
+システムの画像用の拡張が使われる。確認では、登録を済ませてから最初の要求を出す。
+`qlmanage -t`は拡張機能を探さずに止まり、`qlmanage -p -o`と`mdimport -t -d2`は
+システムの道具の側で例外を出して終了するため、確認には使わない。
+Spotlightの試験では`.mdimporter`を`~/Library/Spotlight`へ複写し、`mdimport -r`で知らせる。
+確認の後は`pluginkit -r`、`lsregister -u`、複写の削除で登録を戻す。
+
+`.clip`の型の持ち主はCLIP STUDIO PAINTで、`jp.co.celsys.CLIPSTUDIOPAINT.clip`を書き出し、
+サムネイルとプレビューの拡張も持つ。同じ型の拡張が2つになると、どちらが使われるかが定まらない。
+このためLibrePaintは、別の識別子`io.github.serika12345.librepaint.clip-document`を
+`UTImportedTypeDeclarations`だけで宣言し、拡張の対象にする。CLIP STUDIO PAINTがあるMacでは、
+書き出された型が優先され、CLIP STUDIO PAINTの拡張が使われる。LibrePaintの拡張は、
+表`CanvasPreview`のPNGをシステムの`libsqlite3`で読む。`common/libsqlite3.tbd`で、使う関数だけを宣言している。
+
 ### Linux
 
 x86_64 Linux上で、依存物の準備、アプリ構築、起動を行う。
@@ -1219,10 +1344,77 @@ nix run .#librepaint-linux
 ```
 
 アプリは`result/bin/LibrePaint`。個別の初回環境は`nix develop .#librepaint-linux`。
+`.kra`、`.krz`、`.ora`、`.procreate`、`.clip`のサムネイルは、`krita/thumbnailer/`の実行
+ファイル`librepaint-thumbnailer`で作る。文書の中に保存済みのプレビュー画像を取り出して
+縮小するため、文書の描画は行わない。`.procreate`では、Procreateが保存した
+`QuickLook/Thumbnail.png`を使う。`.clip`では、ファイルの中のSQLiteの表`CanvasPreview`にある
+PNGを使う。`share/thumbnailers/librepaint.thumbnailer`
+がサムネイルの登録で、この形式を読むファイルマネージャーで使われる。共有のMIMEの
+定義では`.krz`は`application/x-krita`に含まれ、`.procreate`と`.clip`の型はない。
+`share/mime/packages/librepaint-procreate.xml`で`application/x-procreate`と
+拡張子の対応を宣言し、`librepaint-clip.xml`で、IANAに登録されている型`image/vnd.clip`と
+拡張子、先頭の8バイト`CSFCHUNK`の対応を宣言する。デスクトップのエントリーには載せないため、既定のアプリは
+変わらない。登録は導入先の`share`がデスクトップの検索の対象に入る導入方法で
+有効になる。KDEのDolphinでは、KDEが提供するサムネイルの部品で`.kra`が表示される。
+
+```sh
+run-test LibrePaintThumbnailContractTest
+librepaint-thumbnailer <入力の.kra、.krz、.ora、.procreate、.clip> <出力のPNG> <大きさ>
+```
+
+AppImageでは、`libs/ui/utils/KisAppimageThumbnails.cpp`が利用者の同意を得て、
+`~/.local/share/thumbnailers/librepaint-appimage.thumbnailer`を書く。GNOMEのサムネイルの
+作成は`/usr`だけが見える隔離環境で動き、ホームにあるAppImageを呼び出せない。そのため、
+`krita/thumbnailer/appimage-thumbnailer.py`の内容を`Exec`の行に埋め込み、システムの
+`/usr/bin/python3`で保存済みのプレビュー画像を取り出す。画像は縮小せずに渡す。
+`Exec`の行はGNOMEとKDEで分割の規則が異なるため、スクリプトには二重引用符、逆斜線、
+`$`、逆引用符、`%`を書かない。スクリプトか登録の形を変えたときは`entryRevision`を
+増やす。番号が違う登録は、次の起動時に書き直される。
+
+同意の確認は、文書を指定しない最初の起動で1回だけ表示する。後からの変更は、一般設定の
+「その他」の項目か、次の引数で行う。
+
+```sh
+LibrePaint-<版番号>-x86_64.AppImage --add-thumbnails
+LibrePaint-<版番号>-x86_64.AppImage --remove-thumbnails
+run-test KisAppimageThumbnailsContractTest
+```
+
+次の形式は登録の対象から外す。
+
+- ほかのサムネイルの登録がすでにある形式
+- 関連付けられたアプリがある`.procreate`と`.clip`
+- PythonにSQLiteの部品がない環境での`.clip`
+- `update-mime-database`がなく、型の宣言もない環境での`.procreate`と`.clip`
+
+登録はAppImageを削除した後も動き続ける。解除では、LibrePaintが書いた登録と型の宣言だけを
+削除する。
+
 配布用AppImageは完成済みアプリと依存物から作成する。
 
 ```sh
 nix build .#librepaint-linux-appimage --out-link LibrePaint-x86_64.AppImage
+```
+
+AppImageには更新ツールの`appimageupdatetool`と、更新元を示す更新情報
+`gh-releases-zsync|serika12345|librepaint|latest|LibrePaint-*-x86_64.AppImage.zsync`
+が入る。AppImageから起動してようこそ画面の更新の確認を有効にすると、GitHub
+Releasesの最新のリリースの`.zsync`と照合され、差分のダウンロードで新しい
+AppImageが元のファイルの隣に作られる。リリースには`.zsync`を一緒に載せる。
+
+```sh
+nix build .#librepaint-linux-appimage-zsync --out-link LibrePaint-x86_64.AppImage.zsync
+```
+
+署名する場合は、GPGの鍵を指定して`scripts/platform/sign-appimage`を実行する。
+署名と公開鍵がAppImageの中の`.sha256_sig`と`.sig_key`の区画へ書き込まれ、
+署名後の内容に合わせて`.zsync`が作り直される。署名したAppImageからの更新では、
+ダウンロードしたAppImageの署名が同じ鍵で検証される。必要なコマンドは`gpg`、
+`objdump`、`zsyncmake`である。
+
+```sh
+scripts/platform/sign-appimage LibrePaint-<版番号>-x86_64.AppImage <GPGの鍵のID>
+scripts/platform/sign-appimage --verify LibrePaint-<版番号>-x86_64.AppImage
 ```
 
 AppImageの作成段階は`scripts/platform/audit-linux-appimage.py`を実行し、同梱した
@@ -1279,11 +1471,59 @@ x86_64 Linuxから`x86_64-w64-mingw32`向けに構築する。
 nix build .#windows-dependencies --no-link
 nix build .#librepaint-windows
 nix build .#librepaint-windows-archive
+nix build .#librepaint-windows-installer
 ```
 
 アプリ出力は`result/bin/LibrePaint.exe`を含む可搬ディレクトリー。
 アーカイブ出力は`result/LibrePaint-<version>-x86_64-windows.zip`。
+ZIPの最上位には、展開したフォルダーから起動するショートカットが入る。
+`LibrePaint.lnk`で通常の起動、`LibrePaint-animation.lnk`でアニメーション用の
+作業領域、`LibrePaint-minimal.lnk`で最小構成の作業領域が開く。展開先に依存
+しないよう、`scripts/platform/make-windows-shortcut.py`で`%COMSPEC%`を対象に
+したショートカットを作り、ショートカットを開いたフォルダーの
+`bin\LibrePaint.exe`を起動する。インストーラーでは、同じ2つの作業領域の
+ショートカットがスタートメニューに作られる。
+インストーラー出力は`result/LibrePaint-<version>-x86_64-windows-setup.exe`。
 DLL、Qtプラグイン、QML、Python／PyQt、G'MIC、媒体処理、翻訳、フォント、`qt.conf`を同梱する。
+
+インストーラーは、可搬ディレクトリーの内容を[NSISの定義](../../packaging/windows/installer/installer_krita.nsi)で
+まとめたものである。構築ホストの`makensis`で作るので、Windowsの機器は要らない。
+導入先の既定は`C:\Program Files\LibrePaint (x64)`で、スタートメニューとデスクトップの
+ショートカット、アンインストーラー、`HKLM\Software\LibrePaint`の登録が作られる。
+導入には管理者権限が要る。
+
+エクスプローラーでの`.kra`、`.krz`、`.ora`のサムネイルとプロパティの表示は、
+Kritaプロジェクトが配布している構築済みのシェル拡張のDLLが担う。Nixの定義がこのDLLを
+SHA256で固定して取得し、インストーラーに同梱する。
+
+`.procreate`と`.clip`のサムネイルは、`packaging/windows/thumbnails/`から作る64ビットの
+DLLが形式ごとに1つずつ担う。Procreateが文書の中に保存した`QuickLook/Thumbnail.png`と、
+CLIP STUDIO PAINTがファイルの中のSQLiteの表`CanvasPreview`に保存したPNGを、WICで縮小して
+エクスプローラーへ渡す。zlib、SQLite、C++の実行時ライブラリーは静的にリンクし、DLLが
+読み込むのはWindowsのシステムのDLLだけである。インストーラーは拡張子の
+`shellex`のサムネイルの項目だけを書き込み、既定のプログラムは登録しない。
+拡張子に既定のプログラムか、ほかのサムネイルの処理がすでにある機器では、その形式の
+DLLも登録も書き込まない。アンインストーラーは、その項目が自分のDLLを指している場合に
+限って削除する。
+Nixの構築では、保存済みの画像の読み取り処理の試験を構築機で実行してからDLLを作る。
+
+```sh
+nix build .#librepaint-windows-procreate-thumbnail
+nix build .#librepaint-windows-clip-thumbnail
+```
+
+インストーラーは、導入先の機器にあるほかの製品の登録を残す。
+
+- `.kra`、`.krz`、`.ora`に既定のプログラムが登録されている場合は、その登録を残し、
+  「プログラムから開く」の一覧にLibrePaintを加える。
+- KritaまたはKritaのシェル拡張がサムネイルを提供している場合は、シェル拡張の部品を
+  導入の対象から外す。`.procreate`と`.clip`のサムネイルは、この場合も形式ごとに判定して
+  登録する。
+- アンインストーラーは、このインストーラーが書き込んだ登録だけを削除する。
+
+`makensis`に`-DLIBREPAINT_DEV`、`-DLIBREPAINT_APPNAME="LibrePaint Dev"`、
+`-DLIBREPAINT_PROGID=LibrePaintDev`を渡すと、開発版のインストーラーになる。
+開発版は別の導入先と登録名を使い、ファイルの種類とシェル拡張を登録しない。
 
 増分構築では、依存は`windows-dependencies`の構築結果を再利用し、`krita.dll`と
 `libkrita*.dll`、実行時に読み込むプラグインをまとめて作り直す。
@@ -1408,6 +1648,29 @@ nix build .#librepaint-android-x86_64
 `android-kf6`、`android-application-dependencies`、`android-dependencies`のNix出力を使う。
 x86_64版は順に`android-x86_64-source-dependencies`、`qtbase-android-x86_64`、
 `android-x86_64-kf6`、`android-x86_64-application-dependencies`、`android-x86_64-dependencies`。
+
+Qtのプラットフォームプラグイン`qtforandroid`は、`nix/android/qt-platform-plugin.nix`で
+パッチを当てて単独で構築し、APKとAABの組み立てでqtbaseのプラグインと置き換える。
+プラグインの修正は`nix/android/patches`に置き、この派生物の`patches`に加える。
+この分け方により、プラグインの修正でQtのモジュール、依存物、アプリのライブラリは
+再構築されない。`package-test`の試験用APKには、qtbaseのプラグインがそのまま入る。
+
+### 文書フォルダーとサムネイル
+
+`LibrePaintDocumentsProvider`で、アプリの文書フォルダーがシステムのファイル選択と
+「Files」アプリにアプリ名の保存先として表示される。対象は`getExternalFilesDir`の
+フォルダーで、`.kra`、`.krz`、`.ora`には文書の中の保存済みのプレビュー画像が、
+`.procreate`にはProcreateが保存した`QuickLook/Thumbnail.png`が、`.clip`には
+CLIP STUDIO PAINTが表`CanvasPreview`に保存したPNGがサムネイル
+として表示される。「Files」アプリのリスト表示では画像と動画の種類だけに
+サムネイルが表示されるため、これらの文書のサムネイルはグリッド表示で確認する。Androidではファイルを持つプロバイダーにサムネイルが問い合わせ
+られるため、共有ストレージに置いた文書のサムネイルは、その保存先を持つシステム
+側の提供になる。実機では次のコマンドで保存先と一覧を確認する。
+
+```sh
+adb shell content query --uri content://io.github.serika12345.librepaint.dev.documents/root
+adb shell content query --uri content://io.github.serika12345.librepaint.dev.documents/document/root/children
+```
 
 ### 端末試験と導入
 
@@ -1692,6 +1955,10 @@ nix build .#librepaint-ios-ipa --out-link build-ios/nix-results/librepaint-ios-i
 ```
 
 出力はそれぞれ`LibrePaint.app`と`LibrePaint-iOS-unsigned.ipa`。
+アプリの構築では、`config-gsl.h`の`HAVE_GSL`と`config_convolution.h`の`HAVE_FFTW3`の定義、
+`gsl-ios`と`fftw-ios`の静的ライブラリーの参照、実行ファイルに含まれるGSLとFFTWのシンボルが検査される。
+MLTについても`config-mlt.h`の`HAVE_MLT`、`mlt-ios`と`sdl2-ios`の参照、MLTの4つのモジュールの登録関数、
+FFmpegとSDL2のシンボル、アプリの`share/mlt-7`のプロファイルが検査される。
 Apple ID、署名鍵、プロビジョニング、端末認証情報はローカルの署名環境で管理する。
 
 ### AltStoreへの配備
@@ -1712,6 +1979,31 @@ build-incremental ios deploy [device-id]
 配備先は`KRITA_IOS_DEVICE`、版は`KRITA_IOS_BUNDLE_VERSION`、通信ポートは
 `KRITA_IOS_DEPLOY_PORT`、起動待機は`KRITA_IOS_LAUNCH_SETTLE_SECONDS`でも指定できる。
 配備の最後に使用中のNix入力を保護し、空き容量が閾値未満ならキャッシュ保守を行う。
+
+### サムネイルの拡張
+
+`.kra`、`.krz`、`.ora`の「ファイル」アプリのサムネイルは、Quick Lookのサムネイルの
+アプリ拡張`PlugIns/LibrePaintThumbnail.appex`で提供する。ソースは`krita/integration/`で
+macOSと共有し、`thumbnail/Info.ios.plist.in`だけを分けている。拡張は`krita`の
+ターゲットと一緒に構築され、アプリの中に直接リンクされる。IPAの検査では、拡張の実行
+ファイルの有無と実行の権限が確かめられる。
+
+iPadOSでは、拡張に書かれた型の識別子とファイルの型が完全に一致した場合に限って拡張が
+使われる。同じ型を書いた拡張が2つあると、どちらが使われるかは一定しない。`.procreate`の
+型はProcreateの拡張に任せるため、LibrePaintの拡張と型の宣言には入れない。`.clip`の
+型もCLIP STUDIO PAINTのiPad版が書き出しているため、読み込みだけに対応する。
+
+アプリ拡張の署名には、アプリとは別のプロビジョニングプロファイルが要る。識別子は、
+アプリの識別子の後に`.thumbnail`を付けたものである。`install-dev.sh`では、拡張の
+プロファイルがない場合に警告が表示され、拡張を外したアプリが導入される。
+プロファイルは、Xcodeの自動署名でその識別子の拡張を含むアプリを端末向けに構築すると
+作られる。この操作でApple IDに新しいApp IDが登録される。
+
+シミュレーターでは署名のプロファイルが要らない。`krita/integration/`は、`krita`という
+名前のアプリのターゲットを持つCMakeのプロジェクトから`add_subdirectory`で読み込めるため、
+`-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator`で拡張だけを構築できる。
+そのアプリの`Info.plist`には`krita/Info.ios.plist.in`を使う。`simctl install`で導入し、
+別のアプリから`QLThumbnailGenerator`で要求した結果を、文書の中の画像と比べる。
 
 ### 予測の線の実機での確認
 
@@ -1872,6 +2164,20 @@ python3 packaging/ios/scripts/inventory-plugins.py
 これらはiOSで実行環境や製品側対応が必要なため、専用作業として扱う。iPhone専用画面と
 App Store向け配布・製品署名も対応する受入れ範囲を定めて進める。
 
+iPadOSの制約に合わせて実装を選んだ機能は次のとおりである。
+
+- ストーリーボードのドッカーは、PDFをQtGuiの`QPdfWriter`で書き出す。
+- テキストツールとテキストのプロパティのドッカーはQt Quickで動く。QMLのモジュールは実行ファイルに静的に組み込まれ、描画は`QT_QUICK_BACKEND=software`で行われる。QMLのモジュールを追加した場合は、`krita/CMakeLists.txt`の`QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS`にソースのディレクトリーを加える。
+- テキストのフォントは、アプリに同梱した`krita/data/fontconfig/fonts-ios.conf`をFontconfigが読んで`/System/Library/Fonts`から探す。索引はアプリのキャッシュのディレクトリーに保存される。
+- アニメーションのレンダリングとレコーダーの動画の書き出しでは、MP4/H.264を`KisAppleVideoWriter`が`AVAssetWriter`で符号化し、GIFをFFmpegのライブラリーで符号化する。レコーダーの途中の画像は、書類フォルダーの`Recordings`に保存する。
+
+`KisAppleVideoWriter`の契約テストは、起動中のiPadOSのシミュレーターで実行する。書き出したMP4が`AVAssetReader`で読み戻され、寸法、フレーム数、時刻、色、音声の長さが検査される。
+
+```sh
+packaging/ios/scripts/check-video-writer.sh simulator [device]
+packaging/ios/scripts/check-video-writer.sh macos
+```
+
 ## 保守
 
 ### Nix環境とキャッシュ
@@ -1993,13 +2299,35 @@ Nixは派生物の入力のハッシュで再構築を決める。入力にフ�
 - `packaging/ios/scripts/audit-static-dependency-resources.py`は、iOSのアプリ派生物の`postInstallCheck`が実行する。IPAの派生物へ移すには、Xcodeのツールチェーンを`__impureHostDeps`で渡す必要がある。
 - Krita本体のソースの中にある、プラットフォーム専用のディレクトリー（`libs/macosutils`など）と、`krita/data`・`po`・`pics`のデータは、コンパイルと同じ派生物に導入されるため、編集すると全プラットフォームのコンパイルが変わる。これらの残余は[#119](https://github.com/serika12345/librepaint/issues/119)で扱う。
 
-検査は次の3種類で、編集の対象に応じて実行する。
+コンパイルの入力に入るファイルの一覧は`nix/build-source.json`が正本である。`flake.nix`と`check-build-inputs.py`が同じファイルを読む。
+
+検査は次の5種類で、編集の対象に応じて実行する。
 
 ```sh
+python3 scripts/check-build-inputs.py             # 増分ビルドが読んだファイルがNixのソースに入るかの照合（verify-quick）
+python3 scripts/check-build-configuration.py      # 増分ビルドとNixの設定の差の検査（verify-quick、LinuxとmacOS）
 python3 scripts/check-test-gating.py              # テストを読むCMake定義の静的検査（verify-quick）
 python3 scripts/check-test-gating.py --configure  # 構築用のLinuxソースをBUILD_TESTING=OFFで構成（verify）
 python3 scripts/check-rebuild-scope.py            # 代表の編集ごとにdrvPathを比べる（verify）
 ```
+
+`check-build-inputs.py`は、各OSの最新の増分ビルドの木から、コンパイラーが読んだヘッダー、`build.ninja`にあるソースとCMakeの入力、
+導入されるファイルを集める。選別の一覧から漏れたファイルと、`git add`をしていないファイルがあると失敗する。増分ビルドの木がないOSは、
+`no build tree`に表示する。意図して除くファイルは、スクリプトの`EXPECTED`へ理由とともに書く。
+
+`check-build-configuration.py`は、CMakeが解決した後の設定を増分ビルドとNixの間で比べる。対象は、オプション、見つかったパッケージと機能、
+生成された設定のヘッダー、製品のターゲット、導入先のフォルダーである。Nixの設定は`nix/build-configuration/<OS>.json`に記録してあり、
+日常の検査ではNixを呼び出さない。意図した差は`nix/build-configuration/expected-differences.json`へ理由とともに書く。
+一覧にない差、理由のない項目、実際の差がなくなった項目があると失敗する。依存、オプション、ターゲットを変更したときは、
+変更したOSの開発機で次を実行して記録を更新する。Nixの構築のうち設定だけが実行され、約1分で終わる。
+
+```sh
+python3 scripts/check-build-configuration.py --update  # Nixの設定を記録し、増分ビルドと比べる
+python3 scripts/check-build-configuration.py --nix     # 記録がNixの設定と一致するかを確かめる（verify）
+```
+
+iPadOSのIPAは、Nixの構築と`deploy-altstore.sh`のどちらでも`packaging/ios/scripts/check-ipa-assets.py`で検査される。
+`installed-asset-licenses.json`の素材がすべて入っていることと、一覧にない素材が入っていないことを、ファイルの内容で照合する。
 
 `check-rebuild-scope.py`は、HEADの上に一時インデックスで編集を適用した使い捨てのコミットを作り、`git+file://…?rev=<コミット>`の
 Flakeを評価する。参照、ブランチ、作業ツリーは変わらない。未コミットの作業ツリーは評価しない。作業ツリーの評価では

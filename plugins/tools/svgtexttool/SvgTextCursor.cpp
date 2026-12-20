@@ -207,6 +207,9 @@ struct Q_DECL_HIDDEN SvgTextCursor::Private {
                 }
 
                 if (m_changeVisibility) {
+                    // Qt::ImQueryInput does not cover this state, and iPadOS
+                    // shows the keyboard from it alone.
+                    inputMethod->update(Qt::ImEnabled);
                     inputMethod->setVisible(m_d->shape != nullptr);
                 }
             }

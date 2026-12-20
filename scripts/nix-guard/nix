@@ -42,6 +42,9 @@ log_call() {
         if [[ -z "$cmd" ]]; then
             cmd="$(ps -o args= -p "$pid" 2>/dev/null)"
         fi
+        # A shell started with a multi-line command keeps the line breaks in its
+        # arguments; one call stays one line in the log.
+        cmd="${cmd//[$'\n\r']/ }"
         cmd="${cmd% }"
         parent_line+="${parent_line:+ <- }$pid:$cmd"
         ppid=""

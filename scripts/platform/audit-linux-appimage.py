@@ -109,6 +109,7 @@ REQUIRED_FEATURES = {
     "JPEG XL export plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritajxlexport.so",
     "OpenRaster import plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaoraimport.so",
     "OpenRaster export plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaoraexport.so",
+    "CLIP STUDIO PAINT import plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaclipimport.so",
     "XCF import plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaxcfimport.so",
     "G'MIC plugin": "nix/store/*/lib/kritaplugins/krita_gmic_qt.so",
     "G'MIC runtime data": "nix/store/*/share/gmic/gmic_cluts.gmz",
@@ -122,6 +123,7 @@ REQUIRED_FEATURES = {
     "Qt Wayland platform plugin": "nix/store/*/lib/qt-6/plugins/platforms/libqwayland.so",
     "Breeze icon theme": "nix/store/*/share/icons/breeze/index.theme",
     "fontconfig configuration": "nix/store/*/etc/fonts/fonts.conf",
+    "AppImage update tool": "nix/store/*/bin/appimageupdatetool",
     "Krita translation catalog": "nix/store/*-librepaint-linux-unwrapped-*/share/locale/*/LC_MESSAGES/krita.mo",
 }
 

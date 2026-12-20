@@ -31341,6 +31341,53 @@ msgstr "貼り付けられたレイヤに「(貼り付け)」と付加する"
 msgid "Long-press to open context menus"
 msgstr ""
 
+#. i18n: ectx: property (toolTip), widget (QCheckBox, chkFileManagerThumbnails)
+#: libs/ui/forms/wdggeneralsettings.ui
+#, kde-format
+msgid "Adds an entry to your home folder that lets the file manager show the picture stored in a document. Formats that another application already handles stay as they are."
+msgstr "ファイルマネージャーで文書の中の画像を表示するための登録を、ホームフォルダーに追加します。ほかのアプリケーションがすでに扱っている形式は変更しません。"
+
+#. i18n: ectx: property (text), widget (QCheckBox, chkFileManagerThumbnails)
+#: libs/ui/forms/wdggeneralsettings.ui
+#, kde-format
+msgid "Show thumbnails of documents in the file manager"
+msgstr "ファイルマネージャーに文書のサムネイルを表示"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "LibrePaint could not add the thumbnails. Another application may already provide them."
+msgstr "サムネイルを追加できませんでした。ほかのアプリケーションがすでに提供している可能性があります。"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "LibrePaint could not remove the thumbnails."
+msgstr "サムネイルを解除できませんでした。"
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid "LibrePaint could not add the thumbnails."
+msgstr "サムネイルを追加できませんでした。"
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid "Show thumbnails of your documents in the file manager?"
+msgstr "ファイルマネージャーに文書のサムネイルを表示しますか？"
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid "LibrePaint adds an entry to your home folder. Formats that another application already handles stay as they are. You can change this later in the general settings."
+msgstr "LibrePaintがホームフォルダーに登録を追加します。ほかのアプリケーションがすでに扱っている形式は変更しません。後から一般設定で変更できます。"
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "Show thumbnails of documents in the file manager, for the AppImage, and exit"
+msgstr "AppImageの文書のサムネイルをファイルマネージャーに表示するようにして終了します"
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "Remove what --add-thumbnails added and exit"
+msgstr "--add-thumbnailsで追加したものを解除して終了します"
+
 #. i18n: ectx: property (title), widget (QGroupBox, m_groupBoxKineticScrollingSettings)
 #: libs/ui/forms/wdggeneralsettings.ui:1688
 #, kde-format

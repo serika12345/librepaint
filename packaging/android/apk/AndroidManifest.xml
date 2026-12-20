@@ -5,7 +5,7 @@
 
     <application android:hardwareAccelerated="true"
                  android:name="org.qtproject.qt.android.bindings.QtApplication"
-                 android:label="LibrePaint"
+                 android:label="${librepaintLabel}"
                  android:icon="@mipmap/ic_launcher"
                  android:roundIcon="@mipmap/ic_launcher"
                  android:enableOnBackInvokedCallback="false"
@@ -13,7 +13,7 @@
 
         <activity android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
                   android:name="org.krita.android.MainActivity"
-                  android:label="LibrePaint"
+                  android:label="${librepaintLabel}"
                   android:screenOrientation="unspecified"
                   android:resizeableActivity="true"
                   android:theme="@style/DefaultTheme"
@@ -88,6 +88,7 @@
                 <data android:host="*" android:pathPattern=".*\\.kra.*"/>
                 <data android:host="*" android:pathPattern=".*\\.krz.*"/>
                 <data android:host="*" android:pathPattern=".*\\.procreate"/>
+                <data android:host="*" android:pathPattern=".*\\.clip"/>
             </intent-filter>
 
             <!-- without mimeType -->
@@ -103,6 +104,7 @@
                 <data android:host="*" android:pathPattern=".*\\.kra.*"/>
                 <data android:host="*" android:pathPattern=".*\\.krz.*"/>
                 <data android:host="*" android:pathPattern=".*\\.procreate"/>
+                <data android:host="*" android:pathPattern=".*\\.clip"/>
             </intent-filter>
 
             <meta-data
@@ -126,6 +128,19 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/qtprovider_paths"/>
+        </provider>
+
+        <!-- The document folder of the application in the system file picker,
+             with thumbnails for .kra and .ora documents. -->
+        <provider
+            android:name="io.github.serika12345.librepaint.LibrePaintDocumentsProvider"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
         </provider>
 
     </application>

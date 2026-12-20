@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  */
 #include "KoResourcePaths.h"
+#include <KisBuildChannel.h>
 
 #include <QGlobalStatic>
 #include <QString>
@@ -41,9 +42,9 @@ static QStringList cleanup(const QStringList &pathList)
 {
     QStringList cleanedPathList;
 
-    bool getRidOfAppDataLocation = KoResourcePaths::getAppDataLocation() != QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    bool getRidOfAppDataLocation = KoResourcePaths::getAppDataLocation() != KisBuildChannel::appDataLocation();
     const QString writableLocation = []() {
-        QString location = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        QString location = KisBuildChannel::appDataLocation();
         // we have to ensure that the location has a trailing separator, because otherwise when we'll do startsWith
         // check it will skip paths that start have the same path but different directory name. E.g:
         // ~/.local/share/krita -> AppDataLocation
@@ -69,8 +70,8 @@ static QStringList cleanupDirs(const QStringList &pathList)
 {
     QStringList cleanedPathList;
 
-    bool getRidOfAppDataLocation = KoResourcePaths::getAppDataLocation() != QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    const QString writableLocation = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    bool getRidOfAppDataLocation = KoResourcePaths::getAppDataLocation() != KisBuildChannel::appDataLocation();
+    const QString writableLocation = KisBuildChannel::appDataLocation();
 
     Q_FOREACH(const QString &path, pathList) {
         QString cleanPath = QDir::cleanPath(path) + '/';
@@ -153,7 +154,7 @@ QString getInstallationPrefix() {
 #elif defined(Q_OS_ANDROID)
     // ConfigsManager extracts packaged assets into Activity.getFilesDir().
     // Qt exposes that private directory as the writable AppDataLocation.
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/";
+    return KisBuildChannel::appDataLocation() + "/";
 #else
     return qApp->applicationDirPath() + "/../";
 #endif
@@ -233,7 +234,7 @@ QString KoResourcePaths::getAppDataLocation()
     QString path;
 
     KConfigGroup cfg(KSharedConfig::openConfig(), "");
-    path = cfg.readEntry(KisResourceLocator::resourceLocationKey, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    path = cfg.readEntry(KisResourceLocator::resourceLocationKey, KisBuildChannel::appDataLocation());
 
     QFileInfo fi(path);
 
@@ -246,8 +247,8 @@ QString KoResourcePaths::getAppDataLocation()
         warnResources << "WARNING: KoResourcePaths::getAppDataLocation(): path appears to be a Windows path! Resetting to default..."
             << path
             << "->"
-            << QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-        path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+            << KisBuildChannel::appDataLocation();
+        path = KisBuildChannel::appDataLocation();
         fi.setFile(path);
         cfg.writeEntry(KisResourceLocator::resourceLocationKey, path);
     }
@@ -259,8 +260,8 @@ QString KoResourcePaths::getAppDataLocation()
         warnResources << "WARNING: KoResourcePaths::getAppDataLocation(): path appears to be a Unix path! Resetting to default..."
             << path
             << "->"
-            << QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-        path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+            << KisBuildChannel::appDataLocation();
+        path = KisBuildChannel::appDataLocation();
         fi.setFile(path);
         cfg.writeEntry(KisResourceLocator::resourceLocationKey, path);
     }
@@ -279,12 +280,12 @@ QString KoResourcePaths::getAppDataLocation()
 
     // Check whether an existing location is writable
     if (fi.exists() && !fi.isWritable()) {
-        path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        path = KisBuildChannel::appDataLocation();
     }
     else if (!fi.exists()) {
         // Check whether a non-existing location can be created
         if (!QDir().mkpath(path)) {
-            path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+            path = KisBuildChannel::appDataLocation();
         }
         QDir().rmpath(path);
     }
@@ -399,11 +400,11 @@ QString KoResourcePaths::findResourceInternal(const QString &type, const QString
 {
     QStringList aliases = d->aliases(type);
     dbgResources<< "aliases" << aliases << getApplicationRoot();
-    QString resource = QStandardPaths::locate(QStandardPaths::AppDataLocation, fileName, QStandardPaths::LocateFile);
+    QString resource = KisBuildChannel::locate(QStandardPaths::AppDataLocation, fileName, QStandardPaths::LocateFile);
 
     if (resource.isEmpty()) {
         Q_FOREACH (const QString &alias, aliases) {
-            resource = QStandardPaths::locate(d->mapTypeToQStandardPaths(type), alias + '/' + fileName, QStandardPaths::LocateFile);
+            resource = KisBuildChannel::locate(d->mapTypeToQStandardPaths(type), alias + '/' + fileName, QStandardPaths::LocateFile);
             if (QFile::exists(resource)) {
                 break;
             }
@@ -492,13 +493,13 @@ QStringList KoResourcePaths::findDirsInternal(const QString &type)
 
     QStringList dirs;
     QStringList standardDirs =
-            QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), "", QStandardPaths::LocateDirectory);
+            KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), "", QStandardPaths::LocateDirectory);
 
     appendResources(&dirs, standardDirs, true);
 
     Q_FOREACH (const QString &alias, aliases) {
         QStringList aliasDirs =
-                QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias + '/', QStandardPaths::LocateDirectory);
+                KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias + '/', QStandardPaths::LocateDirectory);
         appendResources(&dirs, aliasDirs, true);
 
 #ifdef Q_OS_MACOS
@@ -551,7 +552,7 @@ QStringList KoResourcePaths::findAllResourcesInternal(const QString &type,
     QStringList resources;
     if (aliases.isEmpty()) {
         QStringList standardResources =
-                QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type),
+                KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type),
                                           filter, QStandardPaths::LocateFile);
         dbgResources << "standardResources" << standardResources;
         appendResources(&resources, standardResources, true);
@@ -584,7 +585,7 @@ QStringList KoResourcePaths::findAllResourcesInternal(const QString &type,
         if (dirInfo.exists() && dirInfo.isDir() && dirInfo.isAbsolute()) {
             dirs << alias;
         } else {
-            dirs << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory)
+            dirs << KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory)
                  << getInstallationPrefix() + "share/" + alias + "/"
                  << getInstallationPrefix() + "share/krita/" + alias + "/";
         }
@@ -621,12 +622,12 @@ QStringList KoResourcePaths::resourceDirsInternal(const QString &type)
     Q_FOREACH (const QString &alias, aliases) {
         QStringList aliasDirs;
 
-        aliasDirs << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
+        aliasDirs << KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
 
         aliasDirs << getInstallationPrefix() + "share/" + alias + "/"
-                  << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
+                  << KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
         aliasDirs << getInstallationPrefix() + "share/krita/" + alias + "/"
-                  << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
+                  << KisBuildChannel::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
 
         appendResources(&resourceDirs, aliasDirs, true);
     }
@@ -650,14 +651,20 @@ QString KoResourcePaths::saveLocationInternal(const QString &type, const QString
     }
 
     if (path.isEmpty()) {
-        path = QStandardPaths::writableLocation(location);
+        if (location == QStandardPaths::AppDataLocation) {
+            path = KisBuildChannel::appDataLocation();
+        } else if (location == QStandardPaths::GenericDataLocation) {
+            path = KisBuildChannel::genericDataLocation();
+        } else {
+            path = QStandardPaths::writableLocation(location);
+        }
         useStandardLocation = true;
     }
 
 #ifndef Q_OS_ANDROID
     // on Android almost all config locations we save to are app specific,
     // and don't end with "krita".
-    if (!path.endsWith("krita") && useStandardLocation) {
+    if (!path.endsWith("krita") && !path.endsWith("krita" + KisBuildChannel::identitySuffix()) && useStandardLocation) {
         path += "/krita";
     }
 #endif
@@ -686,11 +693,11 @@ QString KoResourcePaths::locateInternal(const QString &type, const QString &file
 
     QStringList locations;
     if (aliases.isEmpty()) {
-        locations << QStandardPaths::locate(d->mapTypeToQStandardPaths(type), filename, QStandardPaths::LocateFile);
+        locations << KisBuildChannel::locate(d->mapTypeToQStandardPaths(type), filename, QStandardPaths::LocateFile);
     }
 
     Q_FOREACH (const QString &alias, aliases) {
-        locations << QStandardPaths::locate(d->mapTypeToQStandardPaths(type),
+        locations << KisBuildChannel::locate(d->mapTypeToQStandardPaths(type),
                                             (alias.endsWith('/') ? alias : alias + '/') + filename, QStandardPaths::LocateFile);
     }
     dbgResources << "locate: type" << type << "filename" << filename << "locations" << locations;
@@ -722,7 +729,7 @@ QStringList KoResourcePaths::findExtraResourceDirs() const
         extraResourceDirs << customPath;
     }
 
-    if (getAppDataLocation() != QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)) {
+    if (getAppDataLocation() != KisBuildChannel::appDataLocation()) {
         extraResourceDirs << getAppDataLocation();
     }
 

@@ -67,7 +67,9 @@ static void handlePencilTap()
 
 static KritaIOSPencilInteractionDelegate *s_delegate = nil;
 static UIPencilInteraction *s_interaction = nil;
-static UIView *s_applicationView = nil;
+// Qt replaces the native view, for example when the first document opens: the
+// weak reference then becomes nil instead of pointing to the released view.
+static __weak UIView *s_applicationView = nil;
 static UIWindow *s_applicationWindow = nil;
 static id s_windowDidBecomeVisibleObserver = nil;
 static id s_windowDidBecomeKeyObserver = nil;
@@ -76,7 +78,7 @@ static id s_applicationDidBecomeActiveObserver = nil;
 static bool attachPencilInteraction()
 {
     if (!s_applicationWindow && s_applicationView.window) {
-        s_applicationWindow = s_applicationView.window;
+        s_applicationWindow = [s_applicationView.window retain];
     }
     if (!s_applicationWindow) {
         return false;

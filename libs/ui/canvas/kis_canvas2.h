@@ -265,6 +265,9 @@ Q_SIGNALS:
 
     /// The canvas shows the new pixels of these image rects from its next frame.
     void sigProjectionRectsUploaded(const QVector<QRect> &imageRects);
+
+    /// Emitted in the GUI thread when the canvas reaches a new image size in
+    /// its update queue, before it takes the updates of that size.
     void sigContinueResizeImage(qint32 w, qint32 h);
 
     void sigCanvasStateChanged();

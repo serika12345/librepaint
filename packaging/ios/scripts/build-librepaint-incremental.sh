@@ -445,11 +445,18 @@ build_target() {
         echo "error: LibrePaint build omitted the expected app bundle or executable" >&2
         exit 1
     fi
+    # The bundle identity follows the build channel recorded in the cache.
+    local channel id_suffix="" name_suffix=""
+    channel="$(sed -n 's/^LIBREPAINT_CHANNEL:[^=]*=//p' "$build_dir/CMakeCache.txt")"
+    if [[ "$channel" != "release" ]]; then
+        id_suffix=".dev"
+        name_suffix=" Dev"
+    fi
     for contract in \
-        CFBundleDisplayName=LibrePaint \
+        "CFBundleDisplayName=LibrePaint$name_suffix" \
         CFBundleExecutable=LibrePaint \
-        CFBundleIdentifier=local.librepaint.ipad \
-        CFBundleName=LibrePaint; do
+        "CFBundleIdentifier=local.librepaint.ipad$id_suffix" \
+        "CFBundleName=LibrePaint$name_suffix"; do
         key="${contract%%=*}"
         expected="${contract#*=}"
         actual="$(/usr/bin/plutil -extract "$key" raw -o - "$plist" 2>/dev/null || true)"

@@ -82,7 +82,9 @@ REQUIRED_PATHS = (
     "Contents/Frameworks/PyKrita.framework/PyKrita",
     "Contents/Frameworks/Python.framework/Python",
     "Contents/Frameworks/libSDL3.dylib",
+    "Contents/PlugIns/kritaplugins/krita_gmic_qt.so",
     "Contents/PlugIns/kritaplugins/kritaqmic.so",
+    "Contents/PlugIns/kritaplugins/kritaclipimport.so",
     "Contents/PlugIns/kritaplugins/kritaexrimport.so",
     "Contents/PlugIns/kritaplugins/kritaheifimport.so",
     "Contents/PlugIns/kritaplugins/kritajpegimport.so",
@@ -100,8 +102,12 @@ REQUIRED_PATHS = (
     "Contents/PlugIns/mlt/libmltsdl2.so",
     "Contents/PlugIns/frei0r-1/brightness.so",
     "Contents/PlugIns/platforms/libqcocoa.dylib",
+    "Contents/PlugIns/LibrePaintThumbnail.appex/Contents/MacOS/LibrePaintThumbnail",
+    "Contents/PlugIns/LibrePaintPreview.appex/Contents/MacOS/LibrePaintPreview",
+    "Contents/Library/Spotlight/LibrePaintSpotlight.mdimporter/Contents/MacOS/LibrePaintSpotlight",
     "Contents/Resources/fontconfig/fonts.conf",
     "Contents/Resources/mlt/profiles/atsc_1080p_25",
+    "Contents/Resources/share/gmic/gmic_cluts.gmz",
     "Contents/Resources/qt.conf",
     "Contents/Resources/qml/QtQml/qmldir",
     "Contents/Resources/qml/QtQuick/qmldir",
@@ -448,6 +454,31 @@ def _verify_signature(root: Path, codesign: str) -> None:
         raise AuditError(f"invalid macOS code signature: {diagnostic}")
 
 
+def _verify_extension_entitlements(root: Path, codesign: str) -> None:
+    """Require the sandbox entitlement on each application extension.
+
+    The system refuses to load an extension whose signature lacks it.
+    """
+    unsandboxed = []
+    for extension in sorted((root / "Contents/PlugIns").glob("*.appex")):
+        result = subprocess.run(
+            [codesign, "-d", "--entitlements", "-", "--xml", str(extension)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if (
+            result.returncode != 0
+            or "com.apple.security.app-sandbox" not in result.stdout
+        ):
+            unsandboxed.append(extension.name)
+    if unsandboxed:
+        raise AuditError(
+            "application extensions signed without the sandbox entitlement: "
+            + ", ".join(unsandboxed)
+        )
+
+
 def inspect_bundle(
     root: Path,
     *,
@@ -585,6 +616,7 @@ def inspect_bundle(
         raise AuditError("\n".join(diagnostics))
     if verify_signature:
         _verify_signature(root, codesign)
+        _verify_extension_entitlements(root, codesign)
 
     krita_plugin_count = len(
         tuple((root / "Contents/PlugIns/kritaplugins").glob("*.so"))

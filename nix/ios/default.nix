@@ -71,6 +71,8 @@ let
         "libintl"
         "fribidi"
         "giflib"
+        "gsl"
+        "fftw"
         "brotli"
         "libhwy"
         "libde265"
@@ -106,6 +108,7 @@ let
         "qtbase"
         "qtsvg"
         "qt5compat"
+        "qtdeclarative"
       ]
     ) "iOS Qt manifest must contain exactly the pinned Qt module sequence";
     builtins.listToAttrs (
@@ -404,6 +407,16 @@ let
     packageSpec = dependencyByName.giflib;
   };
 
+  gsl-ios = pkgs.callPackage ./packages/gsl.nix {
+    inherit mkIOSAutotoolsPackage toolchain;
+    packageSpec = dependencyByName.gsl;
+  };
+
+  fftw-ios = pkgs.callPackage ./packages/fftw.nix {
+    inherit mkIOSAutotoolsPackage toolchain;
+    packageSpec = dependencyByName.fftw;
+  };
+
   brotli-ios = pkgs.callPackage ./packages/brotli.nix {
     inherit mkIOSCMakePackage;
     packageSpec = dependencyByName.brotli;
@@ -512,6 +525,12 @@ let
     qtXcrunShim = qt-xcrun-shim;
   };
 
+  qtdeclarative-ios = pkgs.callPackage ./packages/qtdeclarative.nix {
+    inherit mkIOSCMakePackage qtbase-ios zlib-ios;
+    packageSpec = qtModuleByName.qtdeclarative;
+    qtXcrunShim = qt-xcrun-shim;
+  };
+
   quazip-ios = pkgs.callPackage ./packages/quazip.nix {
     inherit
       mkIOSCMakePackage
@@ -552,6 +571,29 @@ let
     libkdcraw = pkgs.kdePackages.libkdcraw;
     packageSpec = dependencyByName.libkdcraw;
     qtXcrunShim = qt-xcrun-shim;
+  };
+
+  ffmpeg-ios = pkgs.callPackage ./packages/ffmpeg.nix {
+    inherit
+      libwebp-ios
+      mkIOSAutotoolsPackage
+      toolchain
+      zlib-ios
+      ;
+    ffmpeg = pkgs.ffmpeg_8;
+  };
+
+  sdl2-ios = pkgs.callPackage ./packages/sdl2.nix {
+    inherit mkIOSCMakePackage;
+  };
+
+  mlt-ios = pkgs.callPackage ./packages/mlt.nix {
+    inherit
+      ffmpeg-ios
+      mkIOSCMakePackage
+      sdl2-ios
+      toolchain
+      ;
   };
 
   lcms2-ios = pkgs.callPackage ./packages/lcms2.nix {
@@ -656,6 +698,8 @@ let
     libintl-ios
     fribidi-ios
     giflib-ios
+    gsl-ios
+    fftw-ios
     brotli-ios
     libhwy-ios
     libde265-ios
@@ -674,6 +718,7 @@ let
     qtbase-ios
     qtsvg-ios
     qt5compat-ios
+    qtdeclarative-ios
     quazip-ios
   ];
 
@@ -693,6 +738,9 @@ let
     poppler-ios
     libkdcraw-ios
     kseexpr-ios
+    ffmpeg-ios
+    sdl2-ios
+    mlt-ios
   ];
 
   allIOSPackages = baseIOSPackages ++ qtIOSPackages ++ kfIOSPackages ++ featureIOSPackages;
@@ -723,6 +771,8 @@ let
       lcms2-ios
       libdeflate-ios
       giflib-ios
+      gsl-ios
+      fftw-ios
       libheif-ios
       libintl-ios
       libjpeg-turbo-ios
@@ -742,6 +792,7 @@ let
       poppler-ios
       qt5compat-ios
       qtbase-ios
+      qtdeclarative-ios
       qtsvg-ios
       quazip-ios
       toolchain
@@ -749,6 +800,9 @@ let
       zlib-ios
       zug-ios
       kseexpr-ios
+      ffmpeg-ios
+      sdl2-ios
+      mlt-ios
       ;
     kfHostTooling = kfHostTooling;
     qtXcrunShim = qt-xcrun-shim;
@@ -786,6 +840,8 @@ let
       src = null;
       patches = [ ];
       nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.ccache ];
+      # The incremental tree builds the default development channel.
+      cmakeFlags = lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") (old.cmakeFlags or [ ]);
       dontUnpack = true;
       phases = [ "installPhase" ];
       installPhase = ''
@@ -827,9 +883,9 @@ assert lib.assertMsg (
   && lib.all (hook: (krita-ios-incremental-env.${hook} or null) == "") incrementalDiscardedHooks
 ) "incremental iOS environment must discard the app source and package-specific phase hooks";
 assert lib.assertMsg (
-  builtins.length allIOSPackages == 58
-  && builtins.length (lib.unique (map toString allIOSPackages)) == 58
-) "final iOS dependency aggregate must contain exactly 58 unique outputs";
+  builtins.length allIOSPackages == 64
+  && builtins.length (lib.unique (map toString allIOSPackages)) == 64
+) "final iOS dependency aggregate must contain exactly 64 unique outputs";
 assert lib.assertMsg (
   map (package: package.pname) allIOSPackages == [
     "zlib-ios"
@@ -862,6 +918,8 @@ assert lib.assertMsg (
     "libintl-ios"
     "fribidi-ios"
     "giflib-ios"
+    "gsl-ios"
+    "fftw-ios"
     "brotli-ios"
     "libhwy-ios"
     "libde265-ios"
@@ -877,6 +935,7 @@ assert lib.assertMsg (
     "qtbase-ios"
     "qtsvg-ios"
     "qt5compat-ios"
+    "qtdeclarative-ios"
     "quazip-ios"
     "kconfig-ios"
     "kwidgetsaddons-ios"
@@ -890,6 +949,9 @@ assert lib.assertMsg (
     "poppler-ios"
     "libkdcraw-ios"
     "kseexpr-ios"
+    "ffmpeg-ios"
+    "sdl2-ios"
+    "mlt-ios"
   ]
 ) "final iOS dependency aggregate package order changed";
 {
@@ -906,6 +968,8 @@ assert lib.assertMsg (
     fribidi-consumer-check
     fribidi-ios
     giflib-ios
+    gsl-ios
+    fftw-ios
     fontconfig-consumer-check
     fontconfig-ios
     freetype-consumer-check
@@ -937,6 +1001,9 @@ assert lib.assertMsg (
     krita-ios-incremental-env
     krita-ios-ipa
     kseexpr-ios
+    ffmpeg-ios
+    sdl2-ios
+    mlt-ios
     libaom-ios
     libde265-ios
     libheif-ios
@@ -962,6 +1029,7 @@ assert lib.assertMsg (
     qt5compat-ios
     qt-ios-dependencies
     qtbase-ios
+    qtdeclarative-ios
     qtsvg-ios
     qt-xcrun-shim
     qttools-host-contract-check

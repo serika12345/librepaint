@@ -21,7 +21,9 @@
 - (void)tick:(CADisplayLink *)link;
 @end
 
-static UIView *s_applicationView = nil;
+// Qt replaces the native view, for example when the first document opens: the
+// weak reference then becomes nil instead of pointing to the released view.
+static __weak UIView *s_applicationView = nil;
 static UIView *s_square = nil;
 static KisIOSCaptureHeartbeatDriver *s_driver = nil;
 static CADisplayLink *s_link = nil;

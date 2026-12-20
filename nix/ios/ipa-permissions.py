@@ -9,6 +9,7 @@ import zipfile
 
 
 PAYLOAD_ARCHIVE_ROOT = "Payload"
+EXTENSIONS_DIRECTORY = "PlugIns"
 MAX_REPORTED_ERRORS = 20
 FORBIDDEN_METADATA_COMPONENTS = {
     "__MACOSX",
@@ -108,19 +109,30 @@ def read_bundle_executable(bundle):
     return validate_executable_name(info.get("CFBundleExecutable"), "staged")
 
 
+def is_extension_bundle(relative_path):
+    """Whether a path relative to the application is an application extension."""
+    parent, name = os.path.split(relative_path)
+    return parent == EXTENSIONS_DIRECTORY and name.endswith(".appex")
+
+
 def normalize_app(bundle):
     bundle = os.path.abspath(bundle)
     directories, regular_files = inventory_app(bundle)
-    executable = read_bundle_executable(bundle)
-    executable_path = os.path.join(bundle, executable)
-    if executable_path not in regular_files:
-        raise ValidationError(f"main executable is not a regular file: {executable_path}")
+    executable_paths = set()
+    for path in directories:
+        if path == bundle or is_extension_bundle(os.path.relpath(path, bundle)):
+            executable_path = os.path.join(path, read_bundle_executable(path))
+            if executable_path not in regular_files:
+                raise ValidationError(
+                    f"main executable is not a regular file: {executable_path}"
+                )
+            executable_paths.add(executable_path)
 
     executable_files = {
         path for path, mode in regular_files.items() if stat.S_IMODE(mode) & 0o111
     }
     unexpected_executables = sorted(
-        executable_files.difference({executable_path}), key=os.fsencode
+        executable_files.difference(executable_paths), key=os.fsencode
     )
     if unexpected_executables:
         raise ValidationError(
@@ -132,7 +144,7 @@ def normalize_app(bundle):
         for path in directories:
             os.chmod(path, 0o755)
         for path in regular_files:
-            os.chmod(path, 0o755 if path == executable_path else 0o644)
+            os.chmod(path, 0o755 if path in executable_paths else 0o644)
     except OSError as error:
         raise ValidationError(f"cannot normalize IPA stage permissions: {error}") from error
 
@@ -144,7 +156,7 @@ def normalize_app(bundle):
                 errors.append(f"{path}: mode {mode:#05o}; expected 0o755")
         for path in regular_files:
             mode = stat.S_IMODE(os.lstat(path).st_mode)
-            expected = 0o755 if path == executable_path else 0o644
+            expected = 0o755 if path in executable_paths else 0o644
             if mode != expected:
                 errors.append(f"{path}: mode {mode:#05o}; expected {expected:#05o}")
     except OSError as error:
@@ -155,7 +167,8 @@ def normalize_app(bundle):
     print(
         "normalized IPA stage permissions: "
         f"{len(directories)} directories, "
-        f"{len(regular_files) - 1} data files, 1 executable file"
+        f"{len(regular_files) - len(executable_paths)} data files, "
+        f"{len(executable_paths)} executable files"
     )
 
 
@@ -300,11 +313,20 @@ def check_ipa(ipa, staged_app=None):
             ):
                 errors.append(f"signing or Finder metadata is present: {name}")
 
-        executable_entry = None
+        executable_entries = set()
+        bundle_roots = []
         if app_archive_root is not None:
-            info_plist_entry = f"{app_archive_root}/Info.plist"
+            bundle_roots.append(app_archive_root)
+            bundle_roots.extend(
+                name.rstrip("/")
+                for name in names
+                if name.endswith("/")
+                and name.startswith(f"{app_archive_root}/")
+                and is_extension_bundle(name[len(app_archive_root) + 1 : -1])
+            )
+        for bundle_root in bundle_roots:
             try:
-                info = plistlib.loads(archive.read(info_plist_entry))
+                info = plistlib.loads(archive.read(f"{bundle_root}/Info.plist"))
                 if not isinstance(info, dict):
                     raise ValidationError(
                         "archived Info.plist root is not a dictionary"
@@ -312,7 +334,12 @@ def check_ipa(ipa, staged_app=None):
                 executable = validate_executable_name(
                     info.get("CFBundleExecutable"), "archived"
                 )
-                executable_entry = f"{app_archive_root}/{executable}"
+                executable_entry = f"{bundle_root}/{executable}"
+                executable_entries.add(executable_entry)
+                if executable_entry not in name_set:
+                    errors.append(
+                        f"main executable entry is missing: {executable_entry}"
+                    )
             except (
                 KeyError,
                 OSError,
@@ -323,9 +350,6 @@ def check_ipa(ipa, staged_app=None):
                 errors.append(f"cannot read archived Info.plist: {error}")
             except ValidationError as error:
                 errors.append(str(error))
-
-        if executable_entry is not None and executable_entry not in name_set:
-            errors.append(f"main executable entry is missing: {executable_entry}")
 
         for entry in entries:
             archive_mode = entry.external_attr >> 16
@@ -343,7 +367,7 @@ def check_ipa(ipa, staged_app=None):
                     )
             else:
                 expected_permission = (
-                    0o755 if entry.filename == executable_entry else 0o644
+                    0o755 if entry.filename in executable_entries else 0o644
                 )
                 if not stat.S_ISREG(archive_mode):
                     errors.append(
@@ -371,8 +395,9 @@ def check_ipa(ipa, staged_app=None):
         print(
             "IPA permissions verified: "
             f"{directory_count} directories at 0o755, "
-            f"{file_count - 1} data files at 0o644, "
-            "1 executable file at 0o755, DOS read-only clear"
+            f"{file_count - len(executable_entries)} data files at 0o644, "
+            f"{len(executable_entries)} executable files at 0o755, "
+            "DOS read-only clear"
         )
 
 

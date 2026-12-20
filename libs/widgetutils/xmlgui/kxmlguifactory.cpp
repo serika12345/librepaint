@@ -6,6 +6,7 @@
 */
 
 #include "kxmlguifactory.h"
+#include <KisBuildChannel.h>
 
 #include "config-xmlgui.h"
 
@@ -120,7 +121,7 @@ QString KisKXMLGUIFactory::readConfigFile(const QString &filename, const QString
         xml_file = filename;
     } else {
         // KF >= 5.1 (KisKXMLGUI_INSTALL_DIR)
-        xml_file = QStandardPaths::locate(QStandardPaths::AppDataLocation, QStringLiteral("kxmlgui5/") + componentName + QLatin1Char('/') + filename);
+        xml_file = KisBuildChannel::locate(QStandardPaths::AppDataLocation, QStringLiteral("kxmlgui5/") + componentName + QLatin1Char('/') + filename);
         if (!QFile::exists(xml_file)) {
             // KF >= 5.4 (resource file)
             xml_file = QStringLiteral(":/kxmlgui5/") + componentName + QLatin1Char('/') + filename;
@@ -129,7 +130,7 @@ QString KisKXMLGUIFactory::readConfigFile(const QString &filename, const QString
         bool warn = false;
         if (!QFile::exists(xml_file)) {
             // kdelibs4 / KF 5.0 solution
-            xml_file = QStandardPaths::locate(QStandardPaths::AppDataLocation, componentName + QLatin1Char('/') + filename);
+            xml_file = KisBuildChannel::locate(QStandardPaths::AppDataLocation, componentName + QLatin1Char('/') + filename);
             warn = true;
         }
 
@@ -137,7 +138,7 @@ QString KisKXMLGUIFactory::readConfigFile(const QString &filename, const QString
             // kdelibs4 / KF 5.0 solution, and the caller includes the component name
             // This was broken (lead to component/component/ in kdehome) and unnecessary
             // (they can specify it with setComponentName instead)
-            xml_file = QStandardPaths::locate(QStandardPaths::AppDataLocation, filename);
+            xml_file = KisBuildChannel::locate(QStandardPaths::AppDataLocation, filename);
             warn = true;
         }
 
@@ -163,7 +164,7 @@ bool KisKXMLGUIFactory::saveConfigFile(const QDomDocument &doc,
     QString xml_file(filename);
 
     if (QDir::isRelativePath(xml_file))
-        xml_file = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+        xml_file = KisBuildChannel::appDataLocation() +
             QStringLiteral("/kxmlgui5/") + componentName + QLatin1Char('/') + filename;
 
     QFileInfo fileInfo(xml_file);

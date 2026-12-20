@@ -7,6 +7,7 @@
 #include "KisFileIconCreator.h"
 #include "kis_types.h"
 
+#include <QFile>
 #include <QFileInfo>
 #include <QApplication>
 
@@ -29,6 +30,12 @@
 #include <qsize.h>
 #include <qstringview.h>
 #include <QtGlobal>
+
+#ifdef LIBREPAINT_CLIP_PREVIEW
+#include <cstdlib>
+
+#include "clipstoredpreview/clipstoredpreview.h"
+#endif
 
 namespace
 {
@@ -89,6 +96,28 @@ QIcon createIcon(const QImage &source, const QSize &iconSize)
     return QIcon(QPixmap::fromImage(result));
 }
 
+#ifdef LIBREPAINT_CLIP_PREVIEW
+int readClipAt(void *context, uint64_t offset, void *buffer, size_t size)
+{
+    QFile *file = static_cast<QFile *>(context);
+    return file->seek(qint64(offset)) && file->read(static_cast<char *>(buffer), qint64(size)) == qint64(size);
+}
+
+// The preview that CLIP STUDIO PAINT stored in the document.
+QImage readClipPreview(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return QImage();
+    }
+    size_t size = 0;
+    unsigned char *png = clipStoredPreview(readClipAt, &file, uint64_t(file.size()), &size);
+    const QImage image = png ? QImage::fromData(png, int(size), "PNG") : QImage();
+    std::free(png);
+    return image;
+}
+#endif
+
 }
 
 
@@ -100,7 +129,8 @@ bool KisFileIconCreator::createFileIcon(QString path, QIcon &icon, qreal deviceP
         QString mimeType = KisMimeDatabase::mimeTypeForFile(path);
         if (mimeType == KisDocument::nativeFormatMimeType()
                || mimeType == "application/x-krita-archive"
-               || mimeType == "image/openraster") {
+               || mimeType == "image/openraster"
+               || mimeType == "application/x-procreate") {
 
             QScopedPointer<KoStore> store(KoStore::createStore(path, KoStore::Read));
             if (store) {
@@ -114,12 +144,18 @@ bool KisFileIconCreator::createFileIcon(QString path, QIcon &icon, qreal deviceP
                 else if (store->hasFile(QString("preview.png"))) {
                     thumbnailpath = QString("preview.png");
                 }
+                else if (store->hasFile(QString("QuickLook/Thumbnail.png"))) {
+                    // written by Procreate
+                    thumbnailpath = QString("QuickLook/Thumbnail.png");
+                }
                 if (!thumbnailpath.isEmpty() && store->open(thumbnailpath)) {
 
                     QByteArray bytes = store->read(store->size());
                     store->close();
                     QImage img;
-                    img.loadFromData(bytes);
+                    if (!img.loadFromData(bytes)) {
+                        return false;
+                    }
 
                     icon = createIcon(img, iconSize);
                     return true;
@@ -130,6 +166,15 @@ bool KisFileIconCreator::createFileIcon(QString path, QIcon &icon, qreal deviceP
             } else {
                 return false;
             }
+#ifdef LIBREPAINT_CLIP_PREVIEW
+        } else if (mimeType == "image/vnd.clip") {
+            const QImage img = readClipPreview(path);
+            if (img.isNull()) {
+                return false;
+            }
+            icon = createIcon(img, iconSize);
+            return true;
+#endif
         } else if (mimeType == "image/tiff" || mimeType == "image/x-tiff" || mimeType == "image/jxl") {
             // Workaround for a bug in Qt tiff QImageIO plugin
             // XXX: Also for JPEG-XL if KImageFormats haven't updated to accommodate libjxl >= v0.9.0 API changes.

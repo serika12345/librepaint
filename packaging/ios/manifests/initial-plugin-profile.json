@@ -18,6 +18,7 @@
     "kritaqimageioexport",
     "kritaxcfimport",
     "kritaprocreateimport",
+    "kritaclipimport",
     "kritapsdimport",
     "kritapsdexport",
     "kritaqmlexport",
@@ -103,6 +104,7 @@
     "kritaseexprgenerator",
     "kritaassistanttool",
     "kritadefaulttools",
+    "krita_tool_svgtext",
     "krita_flaketools",
     "kritaselectiontools",
     "kritatoolcrop",
@@ -141,6 +143,8 @@
     "kritasnapshotdocker",
     "kritawgcolorselector",
     "kritabrushhud",
+    "kritastoryboarddocker",
+    "kritatextproperties",
     "kritalutdocker",
     "kritalcmsengine",
     "krita_colorspaces_extensions",
@@ -165,27 +169,20 @@
     "kritawaveletdecompose",
     "kritasamplescreencolor",
     "kritadbexplorer",
+    "kritabuginfo",
     "kritaiostouchui"
   ],
   "excluded": [
-    {
-      "feature": "SVG Text tool and Text Properties docker",
-      "reason": "Their Qt Quick/QML static integration and iOS platform enablement require Krita changes beyond dependency resolution and linking."
-    },
-    {
-      "feature": "Storyboard docker",
-      "reason": "Its unconditional Qt PrintSupport use must be separated in Krita code; dependency resolution and linking alone are insufficient."
-    },
     {
       "feature": "Small Color Selector docker",
       "reason": "This OpenEXR-based docker is also excluded by Krita's Android build configuration."
     },
     {
-      "feature": "Recorder video export and Composition animation export",
-      "reason": "They require QProcess/FFmpeg; snapshot recording and image composition export remain available."
+      "feature": "WebM/VP8 and MP4/AV1 video export, and video import",
+      "reason": "AVAssetWriter encodes neither WebM, VP8 nor AV1, and the video import starts the FFmpeg program, which is also excluded on Android."
     },
     {
-      "feature": "Python/PyQt, G'MIC, and the external bug-report workflow",
+      "feature": "Python/PyQt and G'MIC",
       "reason": "They are explicitly outside the self-contained iPadOS profile."
     }
   ]

@@ -73,11 +73,21 @@ fi
 
 "$scripts_dir/inspect-apple-binary.sh" device "$binary"
 plutil -lint "$app_path/Info.plist"
+thumbnail_extension="PlugIns/LibrePaintThumbnail.appex"
+"$scripts_dir/inspect-apple-binary.sh" device "$app_path/$thumbnail_extension/LibrePaintThumbnail"
+plutil -lint "$app_path/$thumbnail_extension/Info.plist"
+# The bundle identity follows the build channel recorded in the cache.
+bundle_id_suffix=""
+bundle_name_suffix=""
+if [[ "$(sed -n 's/^LIBREPAINT_CHANNEL:[^=]*=//p' "$build_dir/CMakeCache.txt")" != "release" ]]; then
+    bundle_id_suffix=".dev"
+    bundle_name_suffix=" Dev"
+fi
 for bundle_contract in \
-    CFBundleDisplayName=LibrePaint \
+    "CFBundleDisplayName=LibrePaint$bundle_name_suffix" \
     CFBundleExecutable=LibrePaint \
-    CFBundleIdentifier=local.librepaint.ipad \
-    CFBundleName=LibrePaint; do
+    "CFBundleIdentifier=local.librepaint.ipad$bundle_id_suffix" \
+    "CFBundleName=LibrePaint$bundle_name_suffix"; do
     bundle_key="${bundle_contract%%=*}"
     bundle_expected="${bundle_contract#*=}"
     bundle_actual="$(plutil -extract "$bundle_key" raw -o - "$app_path/Info.plist" 2>/dev/null || true)"
@@ -104,6 +114,13 @@ for document_type in org.krita.kra org.krita.openraster public.png public.jpeg; 
         exit 1
     fi
 done
+
+# The system loads an extension only under the identifier of its application.
+extension_id="$(plutil -extract CFBundleIdentifier raw -o - "$app_path/$thumbnail_extension/Info.plist")"
+if [[ "$extension_id" != "local.librepaint.ipad$bundle_id_suffix.thumbnail" ]]; then
+    echo "error: thumbnail extension identifier is '$extension_id'" >&2
+    exit 1
+fi
 
 # KRITA_IOS_IPA_ONLY=1 stops after the IPA is written to build-ios/deploy, for
 # installers that sign the IPA themselves (scripts/perf/ipad-pen/install-dev.sh).
@@ -160,8 +177,20 @@ if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
     cat "$runtime_install_log" >&2
     exit 1
 fi
-if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
-    -P "$build_dir/plugins/cmake_install.cmake" >>"$runtime_install_log" 2>&1; then
+for install_script in plugins libs/flake/styles; do
+    if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
+        -P "$build_dir/$install_script/cmake_install.cmake" >>"$runtime_install_log" 2>&1; then
+        cat "$runtime_install_log" >&2
+        exit 1
+    fi
+done
+
+# The application target leaves the translations out, and the top-level install
+# script owns them. CMAKE_INSTALL_LOCAL_ONLY skips the subdirectories.
+if ! "$cmake_command" --build "$build_dir" --target pofiles >>"$runtime_install_log" 2>&1 \
+    || ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
+        -DCMAKE_INSTALL_LOCAL_ONLY=TRUE \
+        -P "$build_dir/cmake_install.cmake" >>"$runtime_install_log" 2>&1; then
     cat "$runtime_install_log" >&2
     exit 1
 fi
@@ -180,6 +209,18 @@ core_actions_dir="$runtime_prefix/share/krita/actions"
     "$repo_root/krita/kritamenu.action" \
     "$core_actions_dir"
 
+# MLT reads its profiles, presets and module descriptions from the application
+# bundle, as in nix/ios/krita.nix.
+mlt_cmake_dir="$(awk -F= '$1 ~ /^Mlt7_DIR:/ { print $2; exit }' "$build_dir/CMakeCache.txt")"
+if [[ -z "$mlt_cmake_dir" || ! -d "$mlt_cmake_dir/../../../share/mlt" ]]; then
+    echo "error: could not find the MLT data used to configure the build" >&2
+    exit 1
+fi
+mkdir -p "$runtime_prefix/share/mlt-7"
+COPYFILE_DISABLE=1 /bin/cp -RX \
+    "$mlt_cmake_dir/../../../share/mlt/." "$runtime_prefix/share/mlt-7"
+chmod -R u+w "$runtime_prefix/share/mlt-7"
+
 if [[ ! -d "$runtime_prefix/share" ]]; then
     echo "error: the iPadOS runtime data install produced no share directory" >&2
     exit 1
@@ -191,7 +232,9 @@ COPYFILE_DISABLE=1 /bin/cp -RX \
     "$stage_dir/Payload/LibrePaint.app" "$runtime_prefix"
 
 bundle_version="${KRITA_IOS_BUNDLE_VERSION:-$(date -u +%Y%m%d%H%M%S)}"
-plutil -replace CFBundleVersion -string "$bundle_version" "$stage_dir/Payload/LibrePaint.app/Info.plist"
+for info_plist in Info.plist "$thumbnail_extension/Info.plist"; do
+    plutil -replace CFBundleVersion -string "$bundle_version" "$stage_dir/Payload/LibrePaint.app/$info_plist"
+done
 
 # Normalize again after every staged mutation so CMake install modes and
 # plutil's replacement behavior cannot leak into the completed IPA.
@@ -217,6 +260,7 @@ entry_list="$stage_dir/ipa-entries"
 unzip -tq "$staged_ipa"
 python3 "$ipa_permissions" check-ipa "$staged_ipa" \
     --staged-app "$stage_dir/Payload/LibrePaint.app"
+python3 "$scripts_dir/check-ipa-assets.py" "$staged_ipa" --source "$repo_root"
 mv -f "$staged_ipa" "$ipa_path"
 if [[ "$ipa_only" == 1 ]]; then
     echo "ipa: $ipa_path"

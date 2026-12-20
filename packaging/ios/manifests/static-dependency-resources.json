@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "scope": "Static QtBase and KF6 non-code resources linked into LibrePaint for iOS",
+  "scope": "Static QtBase, Qt Declarative and KF6 non-code resources linked into LibrePaint for iOS",
   "sources": {
     "qtbase": {
       "version": "6.12.0",
@@ -22,6 +22,13 @@
       "archive_name": "kwidgetsaddons-6.31.0.tar.xz",
       "archive_sha256": "94d1a1ba334a383c38b7f4238d93895ddd2b40f3d6511b16937bc951b542b5a5",
       "canonical_manifest": "packaging/ios/frameworks/frameworks.json"
+    },
+    "qtdeclarative": {
+      "version": "6.12.0",
+      "flake_attr": "source-qtdeclarative",
+      "archive_name": "qtdeclarative-everywhere-src-6.12.0.tar.xz",
+      "archive_sha256": "311f3a2603e1973bb59baef9dfa740a376de713157d4782ee043681e889c9260",
+      "canonical_manifest": "packaging/ios/qt/modules.json"
     }
   },
   "license_evidence": [
@@ -80,6 +87,20 @@
       "path": "src/kcharselect-generate-datafile.py",
       "sha256": "8d6cc202622e0aae07b09b67be2c0a8114176e1c8f6429a673d1f2640dfbc0b5",
       "kind": "generator LGPL header and Unicode-derived input references; insufficient distribution provenance"
+    },
+    {
+      "id": "qtdeclarative-reuse",
+      "source": "qtdeclarative",
+      "path": "REUSE.toml",
+      "sha256": "bddda54424eecda0a6e3bb68a4b9a64ac6926ec7237581faa4d4adbf7b246780",
+      "kind": "REUSE annotation"
+    },
+    {
+      "id": "qtdeclarative-vertex-shaders-reuse",
+      "source": "qtdeclarative",
+      "path": "src/REUSE.toml",
+      "sha256": "8f2733166f3a7a8f1819fb25a770f4d2bf08629f4fc812ff5dc551144b8f6255",
+      "kind": "REUSE annotation"
     }
   ],
   "notice_files": [
@@ -113,7 +134,17 @@
       "gamutmasks",
       "icons",
       "karbontools",
+      "kisquickwidgets",
       "krita",
+      "kritaqmlcomponents_raw_qml_0",
+      "kritaqmlcomponents_raw_qml_1",
+      "kritaqmlcomponents_raw_qml_2",
+      "kritaqmlcomponents_raw_qml_3",
+      "kritaqmlcomponents_raw_qml_4",
+      "kritaqmlcomponents_raw_qml_5",
+      "kritaqmlcomponents_raw_qml_6",
+      "kritaqmlcomponents_raw_qml_7",
+      "kritaqmlcomponents_raw_qml_8",
       "kritawidgets",
       "kxmlgui",
       "layerbox_icons",
@@ -124,11 +155,15 @@
       "paintops_icons",
       "pathshapes",
       "polyline",
+      "qmake_org_krita_components",
+      "qmlcache_kritaqmlcomponents",
       "selectiontools",
       "shaders",
       "splash",
       "sql",
       "svg_icons",
+      "svgtexttool",
+      "textproperties",
       "tool_polygon",
       "tool_transform",
       "tool_transform_icons",
@@ -136,15 +171,62 @@
       "tools_svg_16_icons"
     ],
     "expected_dependency_resource_names": [
+      "QuickControls2BasicStyleImpl_raw_qml_0",
+      "QuickControls2Basic_raw_qml_0",
+      "QuickControls2FusionStyleImpl_raw_qml_0",
+      "QuickControls2Fusion_raw_qml_0",
+      "QuickControls2Impl_raw_qml_0",
       "color_schemes",
       "gui_shaders",
+      "indirectBasic",
+      "qmake_QML",
+      "qmake_QtQml",
+      "qmake_QtQml_Models",
+      "qmake_QtQml_WorkerScript",
+      "qmake_QtQuick",
+      "qmake_QtQuick_Controls",
+      "qmake_QtQuick_Controls_Basic",
+      "qmake_QtQuick_Controls_Basic_impl",
+      "qmake_QtQuick_Controls_Fusion",
+      "qmake_QtQuick_Controls_Fusion_impl",
+      "qmake_QtQuick_Controls_impl",
+      "qmake_QtQuick_Layouts",
+      "qmake_QtQuick_Shapes",
+      "qmake_QtQuick_Templates",
+      "qmake_QtQuick_Window",
       "qmessagebox",
+      "qmlcache_QuickControls2BasicStyleImpl",
+      "qmlcache_QuickControls2FusionStyleImpl",
+      "qmlcache_QuickControls2Impl",
       "qpdf",
       "qstyle",
       "qstyle1",
-      "qstyle_fusion"
+      "qstyle_fusion",
+      "qtquickcontrols2basicstyle",
+      "qtquickcontrols2fusionstyle",
+      "qtquickshapes_shaders",
+      "scenegraph_curve_shaders",
+      "scenegraph_curve_shaders_cg",
+      "scenegraph_curve_shaders_cg_derivatives",
+      "scenegraph_curve_shaders_cg_expanding",
+      "scenegraph_curve_shaders_derivatives",
+      "scenegraph_curve_shaders_expanding",
+      "scenegraph_curve_shaders_lg",
+      "scenegraph_curve_shaders_lg_derivatives",
+      "scenegraph_curve_shaders_lg_expanding",
+      "scenegraph_curve_shaders_rg",
+      "scenegraph_curve_shaders_rg_derivatives",
+      "scenegraph_curve_shaders_rg_expanding",
+      "scenegraph_curve_shaders_tf",
+      "scenegraph_curve_shaders_tf_derivatives",
+      "scenegraph_shaders"
     ],
     "expected_qinit_resources": [
+      "QuickControls2BasicStyleImpl_raw_qml_0",
+      "QuickControls2Basic_raw_qml_0",
+      "QuickControls2FusionStyleImpl_raw_qml_0",
+      "QuickControls2Fusion_raw_qml_0",
+      "QuickControls2Impl_raw_qml_0",
       "aboutdata",
       "branding",
       "breeze_dark_icons",
@@ -157,8 +239,19 @@
       "gamutmasks",
       "gui_shaders",
       "icons",
+      "indirectBasic",
       "karbontools",
+      "kisquickwidgets",
       "krita",
+      "kritaqmlcomponents_raw_qml_0",
+      "kritaqmlcomponents_raw_qml_1",
+      "kritaqmlcomponents_raw_qml_2",
+      "kritaqmlcomponents_raw_qml_3",
+      "kritaqmlcomponents_raw_qml_4",
+      "kritaqmlcomponents_raw_qml_5",
+      "kritaqmlcomponents_raw_qml_6",
+      "kritaqmlcomponents_raw_qml_7",
+      "kritaqmlcomponents_raw_qml_8",
       "kritawidgets",
       "kxmlgui",
       "layerbox_icons",
@@ -169,16 +262,56 @@
       "paintops_icons",
       "pathshapes",
       "polyline",
+      "qmake_QML",
+      "qmake_QtQml",
+      "qmake_QtQml_Models",
+      "qmake_QtQml_WorkerScript",
+      "qmake_QtQuick",
+      "qmake_QtQuick_Controls",
+      "qmake_QtQuick_Controls_Basic",
+      "qmake_QtQuick_Controls_Basic_impl",
+      "qmake_QtQuick_Controls_Fusion",
+      "qmake_QtQuick_Controls_Fusion_impl",
+      "qmake_QtQuick_Controls_impl",
+      "qmake_QtQuick_Layouts",
+      "qmake_QtQuick_Shapes",
+      "qmake_QtQuick_Templates",
+      "qmake_QtQuick_Window",
+      "qmake_org_krita_components",
       "qmessagebox",
+      "qmlcache_QuickControls2BasicStyleImpl",
+      "qmlcache_QuickControls2FusionStyleImpl",
+      "qmlcache_QuickControls2Impl",
+      "qmlcache_kritaqmlcomponents",
       "qpdf",
       "qstyle",
       "qstyle1",
       "qstyle_fusion",
+      "qtquickcontrols2basicstyle",
+      "qtquickcontrols2fusionstyle",
+      "qtquickshapes_shaders",
+      "scenegraph_curve_shaders",
+      "scenegraph_curve_shaders_cg",
+      "scenegraph_curve_shaders_cg_derivatives",
+      "scenegraph_curve_shaders_cg_expanding",
+      "scenegraph_curve_shaders_derivatives",
+      "scenegraph_curve_shaders_expanding",
+      "scenegraph_curve_shaders_lg",
+      "scenegraph_curve_shaders_lg_derivatives",
+      "scenegraph_curve_shaders_lg_expanding",
+      "scenegraph_curve_shaders_rg",
+      "scenegraph_curve_shaders_rg_derivatives",
+      "scenegraph_curve_shaders_rg_expanding",
+      "scenegraph_curve_shaders_tf",
+      "scenegraph_curve_shaders_tf_derivatives",
+      "scenegraph_shaders",
       "selectiontools",
       "shaders",
       "splash",
       "sql",
       "svg_icons",
+      "svgtexttool",
+      "textproperties",
       "tool_polygon",
       "tool_transform",
       "tool_transform_icons",
@@ -186,6 +319,11 @@
       "tools_svg_16_icons"
     ],
     "expected_qcleanup_resources": [
+      "QuickControls2BasicStyleImpl_raw_qml_0",
+      "QuickControls2Basic_raw_qml_0",
+      "QuickControls2FusionStyleImpl_raw_qml_0",
+      "QuickControls2Fusion_raw_qml_0",
+      "QuickControls2Impl_raw_qml_0",
       "aboutdata",
       "branding",
       "breeze_dark_icons",
@@ -198,8 +336,19 @@
       "gamutmasks",
       "gui_shaders",
       "icons",
+      "indirectBasic",
       "karbontools",
+      "kisquickwidgets",
       "krita",
+      "kritaqmlcomponents_raw_qml_0",
+      "kritaqmlcomponents_raw_qml_1",
+      "kritaqmlcomponents_raw_qml_2",
+      "kritaqmlcomponents_raw_qml_3",
+      "kritaqmlcomponents_raw_qml_4",
+      "kritaqmlcomponents_raw_qml_5",
+      "kritaqmlcomponents_raw_qml_6",
+      "kritaqmlcomponents_raw_qml_7",
+      "kritaqmlcomponents_raw_qml_8",
       "kritawidgets",
       "kxmlgui",
       "layerbox_icons",
@@ -210,16 +359,56 @@
       "paintops_icons",
       "pathshapes",
       "polyline",
+      "qmake_QML",
+      "qmake_QtQml",
+      "qmake_QtQml_Models",
+      "qmake_QtQml_WorkerScript",
+      "qmake_QtQuick",
+      "qmake_QtQuick_Controls",
+      "qmake_QtQuick_Controls_Basic",
+      "qmake_QtQuick_Controls_Basic_impl",
+      "qmake_QtQuick_Controls_Fusion",
+      "qmake_QtQuick_Controls_Fusion_impl",
+      "qmake_QtQuick_Controls_impl",
+      "qmake_QtQuick_Layouts",
+      "qmake_QtQuick_Shapes",
+      "qmake_QtQuick_Templates",
+      "qmake_QtQuick_Window",
+      "qmake_org_krita_components",
       "qmessagebox",
+      "qmlcache_QuickControls2BasicStyleImpl",
+      "qmlcache_QuickControls2FusionStyleImpl",
+      "qmlcache_QuickControls2Impl",
+      "qmlcache_kritaqmlcomponents",
       "qpdf",
       "qstyle",
       "qstyle1",
       "qstyle_fusion",
+      "qtquickcontrols2basicstyle",
+      "qtquickcontrols2fusionstyle",
+      "qtquickshapes_shaders",
+      "scenegraph_curve_shaders",
+      "scenegraph_curve_shaders_cg",
+      "scenegraph_curve_shaders_cg_derivatives",
+      "scenegraph_curve_shaders_cg_expanding",
+      "scenegraph_curve_shaders_derivatives",
+      "scenegraph_curve_shaders_expanding",
+      "scenegraph_curve_shaders_lg",
+      "scenegraph_curve_shaders_lg_derivatives",
+      "scenegraph_curve_shaders_lg_expanding",
+      "scenegraph_curve_shaders_rg",
+      "scenegraph_curve_shaders_rg_derivatives",
+      "scenegraph_curve_shaders_rg_expanding",
+      "scenegraph_curve_shaders_tf",
+      "scenegraph_curve_shaders_tf_derivatives",
+      "scenegraph_shaders",
       "selectiontools",
       "shaders",
       "splash",
       "sql",
       "svg_icons",
+      "svgtexttool",
+      "textproperties",
       "tool_polygon",
       "tool_transform",
       "tool_transform_icons",
@@ -232,6 +421,32 @@
     "forbidden_symbol_substrings": [
       "KCharSelect",
       "KCharSelectData"
+    ],
+    "dependency_qml_module_resource_names": [
+      "QuickControls2BasicStyleImpl_raw_qml_0",
+      "QuickControls2Basic_raw_qml_0",
+      "QuickControls2FusionStyleImpl_raw_qml_0",
+      "QuickControls2Fusion_raw_qml_0",
+      "QuickControls2Impl_raw_qml_0",
+      "indirectBasic",
+      "qmake_QML",
+      "qmake_QtQml",
+      "qmake_QtQml_Models",
+      "qmake_QtQml_WorkerScript",
+      "qmake_QtQuick",
+      "qmake_QtQuick_Controls",
+      "qmake_QtQuick_Controls_Basic",
+      "qmake_QtQuick_Controls_Basic_impl",
+      "qmake_QtQuick_Controls_Fusion",
+      "qmake_QtQuick_Controls_Fusion_impl",
+      "qmake_QtQuick_Controls_impl",
+      "qmake_QtQuick_Layouts",
+      "qmake_QtQuick_Shapes",
+      "qmake_QtQuick_Templates",
+      "qmake_QtQuick_Window",
+      "qmlcache_QuickControls2BasicStyleImpl",
+      "qmlcache_QuickControls2FusionStyleImpl",
+      "qmlcache_QuickControls2Impl"
     ]
   },
   "groups": [
@@ -2465,6 +2680,1710 @@
             "Noah Davis <noahadvs@gmail.com>",
             "Neal Gompa <ngompa@kde.org>",
             "David Redondo <kde@david-redondo.de>"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "qtquickcontrols2basicstyle",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quickcontrols/basic/CMakeLists.txt",
+        "resource_name": "qtquickcontrols2basicstyle",
+        "prefix": "/qt-project.org/imports/QtQuick/Controls/Basic",
+        "base": null,
+        "file_variable": "qtquickcontrols2basicstyle_resource_files"
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/QuickControls2Basic_resources_3/.qt/rcc/qrc_qtquickcontrols2basicstyle_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6QuickControls2Basic.a",
+        "member": "qrc_qtquickcontrols2basicstyle.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quickcontrols/basic/images/arrow-indicator.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/arrow-indicator.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/arrow-indicator@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/arrow-indicator@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/arrow-indicator@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/arrow-indicator@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/arrow-indicator@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/arrow-indicator@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/check.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/check.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/check@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/check@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/check@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/check@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/check@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/check@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/close_circle.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/close_circle.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/close_circle@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/close_circle@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/close_circle@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/close_circle@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/close_circle@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/close_circle@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/dial-indicator.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/dial-indicator.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/dial-indicator@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/dial-indicator@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/dial-indicator@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/dial-indicator@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/dial-indicator@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/dial-indicator@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/double-arrow.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/double-arrow.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/double-arrow@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/double-arrow@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/double-arrow@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/double-arrow@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/double-arrow@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/double-arrow@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/drop-indicator.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/drop-indicator.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/drop-indicator@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/drop-indicator@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/drop-indicator@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/drop-indicator@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/drop-indicator@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/drop-indicator@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/search-magnifier.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/search-magnifier.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/search-magnifier@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/search-magnifier@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/search-magnifier@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/search-magnifier@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/basic/images/search-magnifier@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Basic/images/search-magnifier@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "qtquickcontrols2fusionstyle",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quickcontrols/fusion/CMakeLists.txt",
+        "resource_name": "qtquickcontrols2fusionstyle",
+        "prefix": "/qt-project.org/imports/QtQuick/Controls/Fusion",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/QuickControls2Fusion_resources_3/.qt/rcc/qrc_qtquickcontrols2fusionstyle_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6QuickControls2Fusion.a",
+        "member": "qrc_qtquickcontrols2fusionstyle.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quickcontrols/fusion/images/arrow.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/arrow.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/arrow@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/arrow@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/arrow@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/arrow@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/arrow@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/arrow@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/checkmark.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/checkmark.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/checkmark@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/checkmark@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/checkmark@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/checkmark@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/checkmark@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/checkmark@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/close_circle.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/close_circle.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/close_circle@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/close_circle@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/close_circle@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/close_circle@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/close_circle@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/close_circle@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/progressmask.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/progressmask.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/progressmask@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/progressmask@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/progressmask@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/progressmask@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/progressmask@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/progressmask@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/search-magnifier.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/search-magnifier.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/search-magnifier@2x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/search-magnifier@2x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/search-magnifier@3x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/search-magnifier@3x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickcontrols/fusion/images/search-magnifier@4x.png",
+          "resource_alias": "/qt-project.org/imports/QtQuick/Controls/Fusion/images/search-magnifier@4x.png",
+          "media_type": "image/png",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_3/.qt/rcc/qrc_scenegraph_curve_shaders_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke_wireframe.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_wireframe.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke_wireframe.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_wireframe.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_cg",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_cg",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_13/.qt/rcc/qrc_scenegraph_curve_shaders_cg_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_cg.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_cg.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_cg.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_cg.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_cg.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_cg_derivatives",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_cg_derivatives",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_14/.qt/rcc/qrc_scenegraph_curve_shaders_cg_derivatives_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_cg_derivatives.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_cg_derivatives.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_cg_derivatives.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_cg_derivatives.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_cg_expanding",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_cg_expanding",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_8/.qt/rcc/qrc_scenegraph_curve_shaders_cg_expanding_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_cg_expanding.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_cg_expanding.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_derivatives",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_derivatives",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_4/.qt/rcc/qrc_scenegraph_curve_shaders_derivatives_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_derivatives.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_derivatives.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_derivatives.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_derivatives.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_derivatives.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_expanding",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_expanding",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_5/.qt/rcc/qrc_scenegraph_curve_shaders_expanding_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_expanding.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_expanding.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_lg",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_lg",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_9/.qt/rcc/qrc_scenegraph_curve_shaders_lg_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_lg.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_lg.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_lg.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_lg.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_lg.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_lg_derivatives",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_lg_derivatives",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_10/.qt/rcc/qrc_scenegraph_curve_shaders_lg_derivatives_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_lg_derivatives.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_lg_derivatives.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_lg_derivatives.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_lg_derivatives.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_lg_expanding",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_lg_expanding",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_6/.qt/rcc/qrc_scenegraph_curve_shaders_lg_expanding_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_lg_expanding.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_lg_expanding.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_rg",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_rg",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_11/.qt/rcc/qrc_scenegraph_curve_shaders_rg_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_rg.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_rg.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_rg.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_rg.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_rg.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_rg_derivatives",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_rg_derivatives",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_12/.qt/rcc/qrc_scenegraph_curve_shaders_rg_derivatives_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_rg_derivatives.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_rg_derivatives.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_rg_derivatives.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_rg_derivatives.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_rg_expanding",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_rg_expanding",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_7/.qt/rcc/qrc_scenegraph_curve_shaders_rg_expanding_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_rg_expanding.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapestroke.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapestroke_rg_expanding.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_tf",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_tf",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_15/.qt/rcc/qrc_scenegraph_curve_shaders_tf_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_tf.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_tf.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_tf.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_curve_shaders_tf_derivatives",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_curve_shaders_tf_derivatives",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_16/.qt/rcc/qrc_scenegraph_curve_shaders_tf_derivatives_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_curve_shaders_tf_derivatives.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_tf_derivatives.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shapecurve.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shapecurve_tf_derivatives.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scenegraph_shaders",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quick/CMakeLists.txt",
+        "resource_name": "scenegraph_shaders",
+        "prefix": "/qt-project.org",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/Quick_resources_2/.qt/rcc/qrc_scenegraph_shaders_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6Quick.a",
+        "member": "qrc_scenegraph_shaders.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/24bittextmask.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/24bittextmask.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/32bitcolortext.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/32bitcolortext.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/8bittextmask.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/8bittextmask.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/8bittextmask_a.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/8bittextmask_a.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldoutlinetext.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldoutlinetext.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldoutlinetext.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldoutlinetext.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldoutlinetext_a.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldoutlinetext_a.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldoutlinetext_a_fwidth.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldoutlinetext_a_fwidth.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldoutlinetext_fwidth.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldoutlinetext_fwidth.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldshiftedtext.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldshiftedtext.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldshiftedtext.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldshiftedtext.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldshiftedtext_a.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldshiftedtext_a.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldshiftedtext_a_fwidth.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldshiftedtext_a_fwidth.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldshiftedtext_fwidth.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldshiftedtext_fwidth.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldtext.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldtext.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldtext.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldtext.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldtext_a.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldtext_a.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldtext_a_fwidth.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldtext_a_fwidth.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/distancefieldtext_fwidth.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/distancefieldtext_fwidth.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/flatcolor.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/flatcolor.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/flatcolor.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/flatcolor.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/hiqsubpixeldistancefieldtext.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/hiqsubpixeldistancefieldtext.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/hiqsubpixeldistancefieldtext.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/hiqsubpixeldistancefieldtext.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/hiqsubpixeldistancefieldtext_a.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/hiqsubpixeldistancefieldtext_a.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/loqsubpixeldistancefieldtext.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/loqsubpixeldistancefieldtext.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/loqsubpixeldistancefieldtext.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/loqsubpixeldistancefieldtext.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/loqsubpixeldistancefieldtext_a.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/loqsubpixeldistancefieldtext_a.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/opaquetexture.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/opaquetexture.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/opaquetexture.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/opaquetexture.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/outlinedtext.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/outlinedtext.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/outlinedtext.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/outlinedtext.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/outlinedtext_a.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/outlinedtext_a.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shadereffect.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shadereffect.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/shadereffect.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/shadereffect.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/smoothcolor.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/smoothcolor.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/smoothcolor.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/smoothcolor.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/smoothtexture.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/smoothtexture.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/smoothtexture.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/smoothtexture.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/sprite.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/sprite.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/sprite.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/sprite.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/stencilclip.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/stencilclip.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/stencilclip.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/stencilclip.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/styledtext.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/styledtext.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/styledtext.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/styledtext.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/styledtext_a.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/styledtext_a.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/textmask.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/textmask.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/textmask.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/textmask.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/texture.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/texture.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/texture.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/texture.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/vertexcolor.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/vertexcolor.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/vertexcolor.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/vertexcolor.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/visualization.frag",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/visualization.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quick/scenegraph/shaders_ng/visualization.vert",
+          "resource_alias": "/qt-project.org/scenegraph/shaders_ng/visualization.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        }
+      ]
+    },
+    {
+      "name": "qtquickshapes_shaders",
+      "status": "retained",
+      "source": "qtdeclarative",
+      "declaration": {
+        "cmake_path": "src/quickshapes/CMakeLists.txt",
+        "resource_name": "qtquickshapes_shaders",
+        "prefix": "/qt-project.org/shapes",
+        "base": null,
+        "file_variable": null
+      },
+      "license": {
+        "upstream_expression": "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+        "selected_distribution_license": "LGPL-3.0-only",
+        "evidence_ids": [
+          "qtdeclarative-vertex-shaders-reuse"
+        ]
+      },
+      "init_wrapper": {
+        "relative_path": "lib/objects-Release/QuickShapes_resources_2/.qt/rcc/qrc_qtquickshapes_shaders_init.cpp.o"
+      },
+      "payload": {
+        "archive_relative_path": "lib/libQt6QuickShapes.a",
+        "member": "qrc_qtquickshapes_shaders.cpp.o"
+      },
+      "files": [
+        {
+          "source_path": "src/quickshapes/shaders_ng/lineargradient.vert",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/lineargradient.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickshapes/shaders_ng/lineargradient.frag",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/lineargradient.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickshapes/shaders_ng/radialgradient.vert",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/radialgradient.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickshapes/shaders_ng/radialgradient.frag",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/radialgradient.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickshapes/shaders_ng/conicalgradient.vert",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/conicalgradient.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickshapes/shaders_ng/conicalgradient.frag",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/conicalgradient.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickshapes/shaders_ng/texturefill.vert",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/texturefill.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickshapes/shaders_ng/texturefill.frag",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/texturefill.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickshapes/shaders_ng/wireframe.frag",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/wireframe.frag.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
+          ]
+        },
+        {
+          "source_path": "src/quickshapes/shaders_ng/wireframe.vert",
+          "resource_alias": "/qt-project.org/shapes/shaders_ng/wireframe.vert.qsb",
+          "media_type": "application/vnd.qt.qsb",
+          "copyright": [
+            "Copyright (C) The Qt Company Ltd."
           ]
         }
       ]

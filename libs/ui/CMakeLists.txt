@@ -1621,6 +1621,7 @@ target_include_directories(kritauiopenglstartupcheckobjects
 )
 target_link_libraries(kritauiopenglstartupcheckobjects
     PUBLIC
+        kritaglobal
         Qt${QT_MAJOR_VERSION}::Core
         Qt${QT_MAJOR_VERSION}::Gui
         Qt${QT_MAJOR_VERSION}::OpenGL
@@ -2394,6 +2395,28 @@ target_sources(
         ${kritaui_LIB_SRCS}
 )
 
+# An object library for the same reason as the latency probe below: the code
+# generated for the resources is visible only in this directory.
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+    set(kritauiappimagethumbnailsobjects_SRCS utils/KisAppimageThumbnails.cpp)
+    qt_add_resources(kritauiappimagethumbnailsobjects_SRCS
+        ${CMAKE_SOURCE_DIR}/krita/thumbnailer/appimage-thumbnails.qrc
+    )
+    add_library(kritauiappimagethumbnailsobjects OBJECT ${kritauiappimagethumbnailsobjects_SRCS})
+    target_compile_definitions(kritauiappimagethumbnailsobjects PRIVATE kritaapplicationui_EXPORTS)
+    target_include_directories(kritauiappimagethumbnailsobjects PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
+        ${CMAKE_BINARY_DIR}/libs/application
+    )
+    target_link_libraries(kritauiappimagethumbnailsobjects PRIVATE Qt${QT_MAJOR_VERSION}::Core)
+    set_target_properties(kritauiappimagethumbnailsobjects PROPERTIES
+        AUTOMOC OFF
+        POSITION_INDEPENDENT_CODE ON
+    )
+    target_sources(kritaapplicationui PRIVATE $<TARGET_OBJECTS:kritauiappimagethumbnailsobjects>)
+endif()
+
 # The latency probe records the wp_presentation time of the canvas window on
 # Wayland (KisWaylandPresentationProbe.h).
 # kritaapplicationui is defined in libs/application, where the protocol code
@@ -2459,13 +2482,11 @@ target_sources(kritaapplicationui
     $<TARGET_OBJECTS:kritaimpexutilsobjects>
 )
 
-if(NOT IOS)
-    target_sources(kritaapplicationui PRIVATE
-        $<TARGET_OBJECTS:kritaimpexanimationoptionsstateobjects>
-        $<TARGET_OBJECTS:kritaimpexanimationoptionspersistenceobjects>
-        $<TARGET_OBJECTS:kritaimpexanimationrenderdimensionsobjects>
-    )
-endif()
+target_sources(kritaapplicationui PRIVATE
+    $<TARGET_OBJECTS:kritaimpexanimationoptionsstateobjects>
+    $<TARGET_OBJECTS:kritaimpexanimationoptionspersistenceobjects>
+    $<TARGET_OBJECTS:kritaimpexanimationrenderdimensionsobjects>
+)
 
 target_link_libraries(kritaapplicationui
     PUBLIC
@@ -2502,6 +2523,22 @@ target_link_libraries(kritaapplicationui
         kritaresourceui
         kritaxmlserialization
 )
+
+# The recent documents and the file dialog show the preview stored in a .clip
+# document, which is an SQLite database. A build without SQLite has no .clip
+# import either.
+find_package(SQLite3)
+if(SQLite3_FOUND)
+    target_sources(kritaapplicationui PRIVATE utils/clipstoredpreview/clipstoredpreview.c)
+    set_source_files_properties(utils/KisFileIconCreator.cpp
+        TARGET_DIRECTORY kritaapplicationui
+        PROPERTIES COMPILE_DEFINITIONS LIBREPAINT_CLIP_PREVIEW
+    )
+    # The target belongs to libs/application, where the imported target of this
+    # find_package call is not visible.
+    target_include_directories(kritaapplicationui PRIVATE ${SQLite3_INCLUDE_DIRS})
+    target_link_libraries(kritaapplicationui PRIVATE ${SQLite3_LIBRARIES})
+endif()
 
 if (KRITA_USE_SURFACE_COLOR_MANAGEMENT_API)
     target_link_libraries(kritaapplicationui
@@ -2573,9 +2610,16 @@ if (ANDROID)
     # the display refresh from.
     target_link_libraries(kritaapplicationui PRIVATE GLESv3 android)
     target_link_libraries(kritaapplicationui PUBLIC Qt${QT_MAJOR_VERSION}::Gui)
-    if(TARGET LibAV)
-        target_link_libraries(kritaapplicationui PRIVATE LibAV)
-    endif()
+endif()
+
+# Android and iPadOS encode videos inside the process.
+if(TARGET LibAV)
+    target_link_libraries(kritaapplicationui PRIVATE LibAV)
+endif()
+if(IOS)
+    foreach(framework AVFoundation CoreMedia CoreVideo)
+        target_link_libraries(kritaapplicationui PRIVATE "-framework ${framework}")
+    endforeach()
 endif()
 
 if (HAIKU)

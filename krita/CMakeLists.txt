@@ -18,6 +18,13 @@ if (IOS)
         KisIOSEditingGestures.mm
         KisIOSPredictedTouches.mm
     )
+    # These files hold a weak reference to the native view that Qt replaces.
+    set_source_files_properties(
+        KisIOSCaptureHeartbeat.mm
+        KisIOSPencilInteraction.mm
+        KisIOSPredictedTouches.mm
+        PROPERTIES COMPILE_OPTIONS "-fobjc-weak"
+    )
 endif()
 
 # Set the application icon on the application. The iOS asset catalog is added
@@ -183,6 +190,25 @@ if(TARGET kritaqmlcomponents)
     # application needs the module built.
     add_dependencies(krita kritaqmlcomponents)
 endif()
+if(IOS AND TARGET kritaqmlcomponents)
+    # A static Qt finds QML modules only when their plugins are part of the
+    # executable. The import scan of the Qt finalizer reads these directories;
+    # the application's own module is linked by name.
+    set_property(TARGET krita PROPERTY QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS
+        ${CMAKE_SOURCE_DIR}/qmlmodules
+        ${CMAKE_SOURCE_DIR}/plugins/dockers/textproperties
+        ${CMAKE_SOURCE_DIR}/plugins/tools/svgtexttool
+    )
+    # The scan looks for the modules of Qt below the prefix of QtBase, and Qt
+    # Declarative is installed below its own prefix.
+    cmake_path(SET KRITA_QT_QML_DIRECTORY NORMALIZE "${Qt6Qml_DIR}/../../../qml")
+    set_property(TARGET krita APPEND PROPERTY QT_QML_IMPORT_PATH
+        ${KRITA_QT_QML_DIRECTORY})
+    target_link_libraries(krita PRIVATE
+        Qt6::Qml
+        kritaqmlcomponents
+    )
+endif()
 if(IOS AND QT_MAJOR_VERSION STREQUAL "6")
     target_link_libraries(krita PRIVATE
         Qt6::QSvgIconPlugin
@@ -198,6 +224,16 @@ if(WIN32 OR ANDROID OR IOS)
 endif()
 if(IOS AND KRITA_IOS_BUILD_PLUGINS)
     krita_ios_target_static_plugins(krita)
+endif()
+if(IOS)
+    # The linker takes an object of a static library only when another object
+    # refers to it. These libraries contain objects that only register
+    # themselves: the list of installed fonts, the .abr and .asl resource
+    # libraries, and a metatype. Load the libraries whole.
+    foreach(KRITA_IOS_WHOLE_LIBRARY IN ITEMS kritaflake kritaimage kritalibbrush)
+        target_link_options(krita PRIVATE
+            "SHELL:-Wl,-force_load,$<TARGET_FILE:${KRITA_IOS_WHOLE_LIBRARY}>")
+    endforeach()
 endif()
 if(IOS)
     krita_ios_target_static_resources(krita)
@@ -228,8 +264,8 @@ if (APPLE AND NOT IOS)
         INSTALL_RPATH "${KRITA_MACOS_INSTALL_RPATH}"
     )
     set_target_properties(krita PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.template)
-    set_target_properties(krita PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER "local.librepaint.macos")
-    set_target_properties(krita PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME "LibrePaint")
+    set_target_properties(krita PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER "local.librepaint.macos${LIBREPAINT_CHANNEL_ID_SUFFIX}")
+    set_target_properties(krita PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME "LibrePaint${LIBREPAINT_CHANNEL_NAME_SUFFIX}")
     set_target_properties(krita PROPERTIES MACOSX_BUNDLE_ICON_FILE "${KRITA_MACOS_BUNDLE_ICON_FILE}")
     set_target_properties(krita PROPERTIES MACOSX_BUNDLE_LONG_VERSION_STRING ${LIBREPAINT_VERSION_STRING})
     set_target_properties(krita PROPERTIES MACOSX_BUNDLE_SHORT_VERSION_STRING ${LIBREPAINT_VERSION_STRING})
@@ -242,8 +278,8 @@ if(IOS)
         OUTPUT_NAME "LibrePaint"
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.ios.plist.in
-        MACOSX_BUNDLE_GUI_IDENTIFIER "local.librepaint.ipad"
-        MACOSX_BUNDLE_BUNDLE_NAME "LibrePaint"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "local.librepaint.ipad${LIBREPAINT_CHANNEL_ID_SUFFIX}"
+        MACOSX_BUNDLE_BUNDLE_NAME "LibrePaint${LIBREPAINT_CHANNEL_NAME_SUFFIX}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${LIBREPAINT_VERSION_STRING}
         MACOSX_BUNDLE_BUNDLE_VERSION ${LIBREPAINT_VERSION_STRING}
         XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
@@ -372,6 +408,14 @@ endif (WIN32)
 
 if (BUILD_TESTING)
     add_subdirectory(tests)
+endif()
+
+if(APPLE)
+    add_subdirectory(integration)
+endif()
+
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    add_subdirectory(thumbnailer)
 endif()
 
 if(ANDROID)

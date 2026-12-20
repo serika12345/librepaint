@@ -60,6 +60,7 @@ shift
 : "${LIBREPAINT_ANDROID_CONFIG_ID:?Android configuration identity is unavailable}"
 : "${LIBREPAINT_ANDROID_DEPENDENCY_PREFIX:?Android dependency prefix is unavailable}"
 : "${LIBREPAINT_ANDROID_PROFILE:?Android profile is unavailable}"
+: "${LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN:?Android Qt platform plugin is unavailable}"
 : "${ANDROID_ABI:?Android ABI is unavailable}"
 
 if [[ "$LIBREPAINT_ANDROID_PROFILE" != "$requested_profile" \
@@ -191,7 +192,8 @@ package_android_product() {
     cmake --install "$build_dir"
     cmake -E remove_directory "$package_prefix"
     mkdir -p "$package_prefix"
-    for runtime_prefix in "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" "$install_dir"; do
+    for runtime_prefix in "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" "$install_dir" \
+        "$LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN"; do
         for runtime_tree in lib share etc translations jar plugins qml; do
             if [[ -e "$runtime_prefix/$runtime_tree" ]]; then
                 mkdir -p "$package_prefix/$runtime_tree"

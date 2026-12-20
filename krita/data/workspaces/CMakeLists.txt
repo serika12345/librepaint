@@ -7,11 +7,8 @@ set(krita_workspace_files
     Small_Vector.kws
     VFX_Paint.kws
     Minimal.kws
+    Storyboarding.kws
 )
-
-if(NOT IOS)
-    list(APPEND krita_workspace_files Storyboarding.kws)
-endif()
 
 install(
     FILES ${krita_workspace_files}

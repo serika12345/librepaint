@@ -159,6 +159,7 @@ REQUIRED_FEATURES = {
     "MLT FFmpeg module": "bin/libmltavformat.dll",
     "MLT SDL audio module": "bin/libmltsdl2.dll",
     "SVG import plugin": "lib/kritaplugins/kritasvgimport.dll",
+    "CLIP STUDIO PAINT import plugin": "lib/kritaplugins/kritaclipimport.dll",
     "XCF import plugin": "lib/kritaplugins/kritaxcfimport.dll",
 }
 for _format, _identifier in (

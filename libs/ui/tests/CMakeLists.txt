@@ -39,6 +39,36 @@ kis_add_test(
 )
 
 kis_add_test(
+    KisFileIconCreatorContractTest.cpp
+    LINK_LIBRARIES
+        kritaapplicationui
+        kritaresourcestorage
+        kritatestsdk
+)
+if(SQLite3_FOUND)
+    target_compile_definitions(KisFileIconCreatorContractTest PRIVATE
+        CLIP_SAMPLE="${CMAKE_SOURCE_DIR}/plugins/impex/clip/tests/data/emptyimage.clip"
+    )
+endif()
+
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        kis_add_test(
+            KisAppimageThumbnailsContractTest.cpp
+            LINK_LIBRARIES
+                kritaapplicationui
+                kritatestsdk
+        )
+        target_compile_definitions(KisAppimageThumbnailsContractTest PRIVATE
+            PYTHON_EXECUTABLE="${Python3_EXECUTABLE}"
+            KRA_SAMPLE="${CMAKE_SOURCE_DIR}/krita/data/templates/animation/Anim-Jp-EN.kra"
+            CLIP_SAMPLE="${CMAKE_SOURCE_DIR}/plugins/impex/clip/tests/data/emptyimage.clip"
+        )
+    endif()
+endif()
+
+kis_add_test(
     KisTextPropertiesManagerContractTest.cpp
     LINK_LIBRARIES
         kritaapplicationui

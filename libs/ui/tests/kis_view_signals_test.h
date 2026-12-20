@@ -28,6 +28,7 @@ private Q_SLOTS:
     void testForegroundColorChanged();
     void testBackgroundColorChanged();
     void testConfigureActionOpensToolsPreferences();
+    void testCanvasResizesBeforeItTakesTheNewPixels();
 
 private:
     KisDocument *m_document = nullptr;

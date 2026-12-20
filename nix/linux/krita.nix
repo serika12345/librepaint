@@ -55,6 +55,7 @@ let
     pkgs.libunibreak
     pkgs.libwebp
     pkgs.SDL2
+    pkgs.sqlite
     pkgs.zug
     runtimePyQt
     pkgs.qt6.qtmultimedia
@@ -113,10 +114,11 @@ let
 
     cmakeBuildType = "RelWithDebInfo";
     cmakeFlags = [
+      "-DLIBREPAINT_CHANNEL:STRING=release"
       "-DALLOW_UNSTABLE=QT6"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
       "-DBUILD_WITH_QT6=ON"
-      "-DENABLE_UPDATERS=OFF"
+      "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
     ];
 
     postInstall = ''

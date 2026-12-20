@@ -5,6 +5,7 @@
  */
 
 #include "DlgSysInfo.h"
+#include <KisBuildChannel.h>
 #include "dlg_buginfo.h"
 #include "ui_wdg_buginfo.h"
 #include <QStandardPaths>
@@ -19,7 +20,7 @@ DlgSysInfo::DlgSysInfo(QWidget *parent)
 
 QString DlgSysInfo::originalFileName()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/librepaint-sysinfo.log";
+    return KisBuildChannel::genericDataLocation() + "/librepaint-sysinfo.log";
 }
 
 QString DlgSysInfo::captionText()

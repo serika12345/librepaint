@@ -581,6 +581,103 @@
           ]
         }
       }
+    },
+    {
+      "name": "qtdeclarative",
+      "version": "6.12.0",
+      "source": {
+        "flake_attr": "source-qtdeclarative",
+        "archive_name": "qtdeclarative-everywhere-src-6.12.0.tar.xz",
+        "archive_sha256": "311f3a2603e1973bb59baef9dfa740a376de713157d4782ee043681e889c9260"
+      },
+      "dependencies": {
+        "target_packages": [
+          "zlib"
+        ],
+        "qt_modules": [
+          "qtbase"
+        ]
+      },
+      "host_tools": {
+        "flake_attr": "host-qtdeclarative",
+        "version": "6.12.0",
+        "cmake_packages": [
+          "Qt6QmlTools",
+          "Qt6QuickTools",
+          "Qt6ShaderToolsTools"
+        ],
+        "executables": [
+          "libexec/qmlcachegen",
+          "libexec/qmlimportscanner",
+          "libexec/qmltyperegistrar"
+        ]
+      },
+      "configure": {
+        "feature_locks": {
+          "enabled": [
+            "quickcontrols2_basic",
+            "quickcontrols2_fusion"
+          ],
+          "disabled": [
+            "pkg_config",
+            "qml_debug",
+            "qml_designsupport",
+            "qml_jit",
+            "qml_labs",
+            "qml_preview",
+            "qml_profiler",
+            "qml_xmllistmodel",
+            "qmlcontextpropertydump",
+            "quick_designer",
+            "quick_dialogs",
+            "quick_particles",
+            "quick_vectorimage",
+            "quickcontrols2_fluentwinui3",
+            "quickcontrols2_imagine",
+            "quickcontrols2_ios",
+            "quickcontrols2_material",
+            "quickcontrols2_stylekit",
+            "quickcontrols2_universal",
+            "quickshapes_designhelpers"
+          ]
+        }
+      },
+      "artifacts": {
+        "required_paths": [
+          "lib/libQt6Qml.a",
+          "lib/libQt6QmlModels.a",
+          "lib/libQt6QmlWorkerScript.a",
+          "lib/libQt6Quick.a",
+          "lib/libQt6QuickControls2.a",
+          "lib/libQt6QuickControls2Fusion.a",
+          "lib/libQt6QuickLayouts.a",
+          "lib/libQt6QuickShapes.a",
+          "lib/libQt6QuickTemplates2.a",
+          "lib/libQt6QuickWidgets.a",
+          "lib/cmake/Qt6Qml/Qt6QmlConfig.cmake",
+          "lib/cmake/Qt6Quick/Qt6QuickConfig.cmake",
+          "lib/cmake/Qt6QuickControls2/Qt6QuickControls2Config.cmake",
+          "lib/cmake/Qt6QuickWidgets/Qt6QuickWidgetsConfig.cmake",
+          "qml/QtQml/Models/qmldir",
+          "qml/QtQuick/qmldir",
+          "qml/QtQuick/Controls/Basic/qmldir",
+          "qml/QtQuick/Controls/Fusion/qmldir",
+          "qml/QtQuick/Layouts/qmldir",
+          "qml/QtQuick/Shapes/qmldir",
+          "qml/QtQuick/Window/qmldir"
+        ],
+        "forbidden": {
+          "paths": [
+            "bin",
+            "libexec",
+            "qml/QtQuick/Controls/Imagine",
+            "qml/QtQuick/Controls/Material",
+            "qml/QtQuick/Controls/Universal",
+            "qml/QtQuick/Controls/iOS",
+            "qml/QtQuick/Particles"
+          ]
+        }
+      }
     }
   ]
 }

@@ -31,9 +31,5 @@ add_subdirectory(logdocker)
 add_subdirectory(snapshotdocker)
 add_subdirectory(widegamutcolorselector)
 add_subdirectory(brushhud)
-if(NOT IOS)
-    # Storyboard export requires Qt PrintSupport and Text Properties requires
-    # Qt Quick/QML; neither module is part of the current iPadOS Qt profile.
-    add_subdirectory(storyboarddocker)
-    add_subdirectory(textproperties)
-endif()
+add_subdirectory(storyboarddocker)
+add_subdirectory(textproperties)

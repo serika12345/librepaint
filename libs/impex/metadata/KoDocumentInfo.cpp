@@ -6,6 +6,7 @@
 */
 
 #include <metadata/KoDocumentInfo.h>
+#include <KSharedConfig>
 
 #include <KoResourcePaths.h>
 #include <QDateTime>
@@ -245,7 +246,8 @@ void KoDocumentInfo::updateParameters(bool documentModified)
         return;
     }
 
-    KConfig config("kritarc");
+    // The main configuration file, whose location follows the build channel.
+    KConfig config(KSharedConfig::openConfig()->name());
     config.reparseConfiguration();
     KConfigGroup appAuthorGroup(&config, "Author");
     QString profile = appAuthorGroup.readEntry("active-profile", "");

@@ -30,8 +30,6 @@ target_link_libraries(kritastoryboarddocker_static
     PUBLIC
         kritaapplication
         kritaapplicationui
-    PRIVATE
-        Qt${QT_MAJOR_VERSION}::PrintSupport
 )
 
 kis_add_library(kritastoryboarddocker MODULE StoryboardDocker.cpp)
