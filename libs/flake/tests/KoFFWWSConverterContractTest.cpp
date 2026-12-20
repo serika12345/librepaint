@@ -14,6 +14,7 @@ class KoFFWWSConverterContractTest : public QObject
 private Q_SLOTS:
     void genericCssFamiliesAreListedAndResolved();
     void unknownCssFamilyIsNotResolved();
+    void systemInterfaceFamilyIsResolvedButNotListed();
 };
 
 void KoFFWWSConverterContractTest::genericCssFamiliesAreListedAndResolved()
@@ -52,6 +53,23 @@ void KoFFWWSConverterContractTest::unknownCssFamilyIsNotResolved()
 
     QVERIFY(!converter.representationByFamilyName(QStringLiteral("missing-family")).has_value());
     QVERIFY(!converter.wwsNameByFamilyName(QStringLiteral("missing-family")).has_value());
+}
+
+void KoFFWWSConverterContractTest::systemInterfaceFamilyIsResolvedButNotListed()
+{
+    // Consumer: text-tool users on macOS and iPadOS choosing a font.
+    // Operation: list the families when the system has fonts with a leading dot.
+    // Observable result: the picker omits them, and a document that names one still resolves it.
+    // Failure impact: dozens of fonts that Apple hides fill the top of the list.
+    KoFFWWSConverter converter;
+    converter.addGenericFamily(QStringLiteral(".System UI"));
+    converter.addGenericFamily(QStringLiteral("serif"));
+    converter.sortIntoWWSFamilies();
+
+    const QList<KoFontFamilyWWSRepresentation> families = converter.collectFamilies();
+    QCOMPARE(families.size(), 1);
+    QCOMPARE(families.first().fontFamilyName, QStringLiteral("serif"));
+    QVERIFY(converter.representationByFamilyName(QStringLiteral(".System UI")).has_value());
 }
 
 QTEST_APPLESS_MAIN(KoFFWWSConverterContractTest)
