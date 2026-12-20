@@ -588,7 +588,7 @@ class KisToolProxyContractTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void movesTheFocusToTheCanvasWhenATouchEnds();
+    void movesTheFocusToTheCanvasWhenATouchBegins();
     void initTestCase();
     void cleanupTestCase();
     void forwardsMouseStrokeToCurrentTool();
@@ -917,7 +917,7 @@ void KisToolProxyContractTest::reportsIgnoredMousePress()
     QCOMPARE(tool.snapshots.constFirst().phase, QStringLiteral("begin"));
 }
 
-void KisToolProxyContractTest::movesTheFocusToTheCanvasWhenATouchEnds()
+void KisToolProxyContractTest::movesTheFocusToTheCanvasWhenATouchBegins()
 {
     QWidget window;
     QLineEdit other(&window);
@@ -939,15 +939,9 @@ void KisToolProxyContractTest::movesTheFocusToTheCanvasWhenATouchEnds()
     QPointingDevice device(QStringLiteral("touch screen"), 1, QInputDevice::DeviceType::TouchScreen,
                            QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 1, 0);
     const QPointF position(5.0, 5.0);
-    // Qt sends the end of a touch only to a widget that accepted its begin.
     QTouchEvent press(QEvent::TouchBegin, &device, Qt::NoModifier,
                       {QEventPoint(0, QEventPoint::State::Pressed, position, position)});
     QCoreApplication::sendEvent(canvasWidget, &press);
-    QVERIFY(other.hasFocus());
-
-    QTouchEvent release(QEvent::TouchEnd, &device, Qt::NoModifier,
-                        {QEventPoint(0, QEventPoint::State::Released, position, position)});
-    QCoreApplication::sendEvent(canvasWidget, &release);
 
     QVERIFY(canvasWidget->hasFocus());
     inputManager.removeTrackedCanvas(&canvas);

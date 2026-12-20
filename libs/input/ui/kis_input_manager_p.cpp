@@ -394,9 +394,11 @@ bool KisInputManager::Private::CanvasSwitcher::eventFilter(QObject* object, QEve
             widget->setFocus();
             break;
         }
-        case QEvent::TouchEnd: {
+        case QEvent::TouchBegin: {
             // Where the platform moves the focus on the release of a touch
             // (iPadOS), Qt does not do it for a widget that accepts touches.
+            // The focus moves before the stroke starts, as it does for a pen:
+            // a focus change resets the state of a running stroke.
             QWidget *widget = static_cast<QWidget*>(object);
             if (!widget->hasFocus()) {
                 widget->setFocus();
