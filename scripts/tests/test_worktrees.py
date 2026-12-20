@@ -124,10 +124,18 @@ class RepositoryCase(unittest.TestCase):
             env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
         )
 
+    def age_state(self, path, days):
+        stamp = time.time() - days * 86400
+        state = ensure_links.worktree_state_dir(path, self.env)
+        for current, directories, files in os.walk(state):
+            for name in directories + files:
+                os.utime(os.path.join(current, name), (stamp, stamp), follow_symlinks=False)
+
     def ready_worktree(self, name, push=True, days=30, dirty=False):
         path = self.create(name, "--new-branch", name)
         if days is not None:
             self.commit_old(path, days)
+            self.age_state(path, days)
         if push:
             self.git(path, "push", "--quiet", "origin", name)
         if dirty:
@@ -259,11 +267,30 @@ class WorktreeGcTests(RepositoryCase):
         self.assertEqual(entries[unpushed]["category"], "needs-review")
         self.assertIn("push されていない", entries[unpushed]["reasons"])
         self.assertEqual(entries[recent]["category"], "needs-review")
-        self.assertIn("最終コミットが 7 日以内", entries[recent]["reasons"])
+        self.assertIn("最後の使用が 3 日以内", entries[recent]["reasons"])
         self.assertEqual(entries[unregistered]["category"], "unregistered")
         self.assertIn("--adopt", entries[unregistered]["hint"])
         self.assertEqual(entries[inside]["category"], "inside-repo")
         self.assertEqual(entries[prunable]["category"], "prunable")
+
+    def test_recent_state_use_keeps_an_old_commit(self):
+        used = self.ready_worktree("used")
+        state = ensure_links.worktree_state_dir(used, self.env)
+        os.makedirs(os.path.join(state, "build", "preset"))
+        with open(os.path.join(state, "build", "preset", ".ninja_log"), "w", encoding="utf-8") as handle:
+            handle.write("log\n")
+
+        entry = self.categories()[used]
+        self.assertEqual(entry["category"], "needs-review")
+        self.assertIn("最後の使用が 3 日以内", entry["reasons"])
+
+    def test_locked_worktree_needs_review(self):
+        locked = self.ready_worktree("locked")
+        self.git(locked, "worktree", "lock", locked)
+
+        entry = self.categories()[locked]
+        self.assertEqual(entry["category"], "needs-review")
+        self.assertIn("ロックあり", entry["reasons"])
 
     def test_a_linked_worktree_is_not_inside_itself(self):
         # worktree-gc.py runs from a linked worktree during a build. Compared
