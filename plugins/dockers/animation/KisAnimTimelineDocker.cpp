@@ -641,7 +641,7 @@ void KisAnimTimelineDocker::updatePlaybackStatistics()
         actionText = QString("%1 (%2)\n"
                              "%3\n"
                              "[PlaybackEngine: %4]")
-            .arg(KisAnimUtils::dropFramesActionName)
+            .arg(KisAnimUtils::dropFramesActionName())
             .arg(KritaUtils::toLocalizedOnOff(shouldDropFrames))
             .arg(i18n("Enable to preserve playback timing."))
             .arg(playbackEngineClass);
@@ -651,7 +651,7 @@ void KisAnimTimelineDocker::updatePlaybackStatistics()
                        "%4\n"
                        "%5\n"
                        "[PlaybackEngine: %6]")
-            .arg(KisAnimUtils::dropFramesActionName)
+            .arg(KisAnimUtils::dropFramesActionName())
             .arg(KritaUtils::toLocalizedOnOff(shouldDropFrames))
                          .arg(i18n("Effective FPS:\t%1", QString::number(effectiveFps, 'f', 1)))
             .arg(i18n("Real FPS:\t%1", QString::number(realFps, 'f', 1)))
