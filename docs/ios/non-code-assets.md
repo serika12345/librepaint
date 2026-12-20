@@ -15,7 +15,9 @@ and notices remain applicable.
 - the restricted bundle set described below;
 - ICC color profiles;
 - workspaces, themes, predefined image sizes, input profiles, and shortcuts;
-- metadata schemas.
+- metadata schemas;
+- the translations in `po`, under the license of the application as each file
+  header states.
 
 These groups are kept because they provide functional configuration or required
 color-management data. Each group retains its applicable license. Existing

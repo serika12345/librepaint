@@ -58,6 +58,7 @@ fi
 
 bundle_count="$(find "$bundles_dir" -maxdepth 1 -type f -name '*.bundle' | wc -l | tr -d ' ')"
 profile_count="$(find "$app_path/share/color/icc/krita" -type f \( -name '*.icc' -o -name '*.icm' \) | wc -l | tr -d ' ')"
+catalog_count="$(find "$app_path/share/locale" -type f -name krita.mo | wc -l | tr -d ' ')"
 action_count="$(find "$actions_dir" -type f -name '*.action' | wc -l | tr -d ' ')"
 
 if (( bundle_count != 1 )) || [[ ! -f "$bundles_dir/Krita_4_Default_Resources.bundle" ]]; then
@@ -104,6 +105,10 @@ for excluded_profile in \
         exit 1
     fi
 done
+if (( catalog_count == 0 )); then
+    echo "error: no translations were packaged" >&2
+    exit 1
+fi
 if (( action_count == 0 )); then
     echo "error: no LibrePaint action definitions were packaged" >&2
     exit 1
@@ -145,4 +150,5 @@ runtime_file_count="$(wc -l <"$actual_list" | tr -d ' ')"
 echo "iPadOS runtime data retained: $runtime_file_count files"
 echo "  resource bundles: $bundle_count ($preset_bundle contains brush presets)"
 echo "  ICC profiles:     $profile_count"
+echo "  translations:     $catalog_count"
 echo "  action files:     $action_count (core menu registries present)"

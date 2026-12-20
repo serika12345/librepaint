@@ -1031,7 +1031,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     KisApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
 #endif
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS || defined Q_OS_ANDROID || defined Q_OS_IOS
     /**
      * In Qt5 version of Krita we used to patch ki18n to look for translations
      * in QStandardPaths::AppLocalDataLocation and then manually move them
@@ -1046,6 +1046,10 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
      *
      * On MacOS and Windows we should still be able to fetch translations
      * without deploying the entire package
+     *
+     * On Android ki18n looks in assets:/share/locale, while the package
+     * extracts its catalogs to share/locale in the files directory. On iOS
+     * they are in the application bundle.
      */
     KLocalizedString::addDomainLocaleDir("krita", QDir(root + "share/locale").absolutePath());
 #endif

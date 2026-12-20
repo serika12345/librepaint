@@ -173,7 +173,10 @@ mkIOSCMakePackage {
     unzip
   ];
 
-  buildTargets = [ "krita" ];
+  buildTargets = [
+    "krita"
+    "pofiles"
+  ];
   installScripts = [
     "krita/data/cmake_install.cmake"
     "plugins/cmake_install.cmake"
@@ -234,6 +237,7 @@ mkIOSCMakePackage {
     "LibrePaint.app/share/color/icc/krita"
     "LibrePaint.app/share/etc/fonts/fonts.conf"
     "LibrePaint.app/share/krita/actions/SvgTextTool.action"
+    "LibrePaint.app/share/locale/ja/LC_MESSAGES/krita.mo"
     "LibrePaint.app/share/krita/actions/iostouchui.action"
     "LibrePaint.app/share/krita/actions/krita.action"
     "LibrePaint.app/share/krita/actions/kritamenu.action"
@@ -328,6 +332,9 @@ mkIOSCMakePackage {
     # exist on iPadOS. Prune only that exact generated directory before the
     # runtime share tree is copied into the application bundle.
     rm -rf -- "$out/share/applications"
+
+    # The top-level install script owns the translations.
+    cmake -DCMAKE_INSTALL_PREFIX="$out" -DCMAKE_INSTALL_LOCAL_ONLY=TRUE -P cmake_install.cmake
 
     # MLT reads its profiles, presets and module descriptions from the
     # application bundle; the static MLT sets the paths to this place.
