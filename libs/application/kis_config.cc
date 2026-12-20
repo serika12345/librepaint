@@ -2913,7 +2913,7 @@ void  KisConfig::setAssistantsDrawMode(AssistantsDrawMode value)
 
 bool KisConfig::longPressEnabled(bool defaultValue) const
 {
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     bool defaultEnabled = true;
 #else
     bool defaultEnabled = false;
