@@ -273,8 +273,6 @@ SectionEnd
 Section "$(SectionShellEx)" SEC_shellex
 	${If} ${RunningX64}
 		${Krita_RegisterComComonents} 64
-		${LibrePaint_RegisterStoredThumbnail} ".procreate" "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}" "${LIBREPAINT_PROCREATETHUMBNAIL_DLL}" "Procreate"
-		${LibrePaint_RegisterStoredThumbnail} ".clip" "${LIBREPAINT_CLSID_CLIPTHUMBNAIL}" "${LIBREPAINT_CLIPTHUMBNAIL_DLL}" "CLIP STUDIO PAINT"
 	${EndIf}
 	${Krita_RegisterComComonents} 32
 
@@ -300,6 +298,21 @@ Section "$(SectionShellEx)" SEC_shellex
 	WriteRegStr HKLM "${LIBREPAINT_REGROOT}\ShellExtension" \
 	                 "KritaExePath" "$INSTDIR\bin\LibrePaint.exe"
 SectionEnd
+
+!ifndef LIBREPAINT_DEV
+# Separate from SEC_shellex: Krita's shell extension covers .kra, .krz and
+# .ora only, so its presence switches that component off but leaves these two
+# formats without thumbnails. A component the user cleared stays cleared.
+Section "-Main_stored_thumbnails"
+	${If} ${SectionIsSelected} ${SEC_shellex}
+	${OrIf} $ForeignThumbnailProvider != ""
+		${If} ${RunningX64}
+			${LibrePaint_RegisterStoredThumbnail} ".procreate" "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}" "${LIBREPAINT_PROCREATETHUMBNAIL_DLL}" "Procreate"
+			${LibrePaint_RegisterStoredThumbnail} ".clip" "${LIBREPAINT_CLSID_CLIPTHUMBNAIL}" "${LIBREPAINT_CLIPTHUMBNAIL_DLL}" "CLIP STUDIO PAINT"
+		${EndIf}
+	${EndIf}
+SectionEnd
+!endif
 
 Section "-Main_refreshShell"
 	${RefreshShell}
@@ -349,13 +362,20 @@ Section "un.$(SectionShellEx)"
 		${Krita_UnregisterShellExtension}
 
 		${If} ${RunningX64}
-			${LibrePaint_UnregisterStoredThumbnail} ".procreate" "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}" "${LIBREPAINT_PROCREATETHUMBNAIL_DLL}"
-			${LibrePaint_UnregisterStoredThumbnail} ".clip" "${LIBREPAINT_CLSID_CLIPTHUMBNAIL}" "${LIBREPAINT_CLIPTHUMBNAIL_DLL}"
 			${Krita_UnregisterComComonents} 64
 		${EndIf}
 		${Krita_UnregisterComComonents} 32
 	${EndIf}
 SectionEnd
+
+!ifndef LIBREPAINT_DEV
+Section "un.Main_stored_thumbnails"
+	${If} ${RunningX64}
+		${LibrePaint_UnregisterStoredThumbnail} ".procreate" "${LIBREPAINT_CLSID_PROCREATETHUMBNAIL}" "${LIBREPAINT_PROCREATETHUMBNAIL_DLL}"
+		${LibrePaint_UnregisterStoredThumbnail} ".clip" "${LIBREPAINT_CLSID_CLIPTHUMBNAIL}" "${LIBREPAINT_CLIPTHUMBNAIL_DLL}"
+	${EndIf}
+SectionEnd
+!endif
 
 Section "un.Main_associate"
 !ifdef LIBREPAINT_DEV

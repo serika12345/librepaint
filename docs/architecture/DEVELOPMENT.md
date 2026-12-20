@@ -1481,7 +1481,8 @@ nix build .#librepaint-windows-clip-thumbnail
 - `.kra`、`.krz`、`.ora`に既定のプログラムが登録されている場合は、その登録を残し、
   「プログラムから開く」の一覧にLibrePaintを加える。
 - KritaまたはKritaのシェル拡張がサムネイルを提供している場合は、シェル拡張の部品を
-  導入の対象から外す。
+  導入の対象から外す。`.procreate`と`.clip`のサムネイルは、この場合も形式ごとに判定して
+  登録する。
 - アンインストーラーは、このインストーラーが書き込んだ登録だけを削除する。
 
 `makensis`に`-DLIBREPAINT_DEV`、`-DLIBREPAINT_APPNAME="LibrePaint Dev"`、

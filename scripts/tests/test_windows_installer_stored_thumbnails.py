@@ -61,6 +61,20 @@ class StoredThumbnailInstallerTest(unittest.TestCase):
                 self.assertIn("${LibrePaint_UnregisterStoredThumbnail} " + provider, installer)
                 self.assertIn(f"!define LIBREPAINT_CLSID_{name}THUMBNAIL ", self.text)
 
+    def test_registration_does_not_depend_on_the_krita_shell_extension(self) -> None:
+        # Krita on the machine switches SEC_shellex off, and neither format has
+        # a handler there yet.
+        installer = INSTALLER.read_text(encoding="utf-8")
+        sections = dict(re.findall(r'^Section "([^"]+)"[^\n]*\n(.*?)^SectionEnd', installer, re.S | re.M))
+        for name in ("$(SectionShellEx)", "un.$(SectionShellEx)"):
+            self.assertNotIn("StoredThumbnail}", sections[name])
+        registration = sections["-Main_stored_thumbnails"]
+        self.assertIn('${OrIf} $ForeignThumbnailProvider != ""', registration)
+        self.assertEqual(registration.count("${LibrePaint_RegisterStoredThumbnail}"), 2)
+        removal = sections["un.Main_stored_thumbnails"]
+        self.assertNotIn("UninstallShellExInstalled", removal)
+        self.assertEqual(removal.count("${LibrePaint_UnregisterStoredThumbnail}"), 2)
+
     def test_class_identifiers_match_the_sources(self) -> None:
         for name, source in (("PROCREATE", "Procreate"), ("CLIP", "Clip")):
             with self.subTest(format=source):
