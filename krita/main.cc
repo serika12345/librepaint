@@ -809,6 +809,32 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     qputenv("XDG_CACHE_HOME", QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)));
 #endif
 
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS || defined Q_OS_ANDROID || defined Q_OS_IOS
+    /**
+     * In Qt5 version of Krita we used to patch ki18n to look for translations
+     * in QStandardPaths::AppLocalDataLocation and then manually move them
+     * into this location in the AppImage creation script. It meant that
+     * translations wouldn't work for undeployed builds, e.g. the one in
+     * the docker, where the translations were automatically installed
+     * into the default location, i.e. krita.appdir/usr/share/locale.
+     *
+     * In Qt6 we dropped this patch over ki18n and it now searches
+     * translations in the correct location, i.e.
+     * in QStandardPaths::GenericDataLocation.
+     *
+     * On MacOS and Windows we should still be able to fetch translations
+     * without deploying the entire package
+     *
+     * On Android ki18n looks in assets:/share/locale, while the package
+     * extracts its catalogs to share/locale in the files directory. On iOS
+     * they are in the application bundle.
+     *
+     * ki18n looks the directory up once, at the first translated string, so
+     * register it before anything can ask for one.
+     */
+    KLocalizedString::addDomainLocaleDir("krita", QDir(root + "share/locale").absolutePath());
+#endif
+
     // Now that the paths are set, set the language. First check the override from the language
     // selection dialog.
 
@@ -1029,29 +1055,6 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     }
 #ifdef Q_OS_ANDROID
     KisApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
-#endif
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS || defined Q_OS_ANDROID || defined Q_OS_IOS
-    /**
-     * In Qt5 version of Krita we used to patch ki18n to look for translations
-     * in QStandardPaths::AppLocalDataLocation and then manually move them
-     * into this location in the AppImage creation script. It meant that
-     * translations wouldn't work for undeployed builds, e.g. the one in
-     * the docker, where the translations were automatically installed
-     * into the default location, i.e. krita.appdir/usr/share/locale.
-     *
-     * In Qt6 we dropped this patch over ki18n and it now searches
-     * translations in the correct location, i.e.
-     * in QStandardPaths::GenericDataLocation.
-     *
-     * On MacOS and Windows we should still be able to fetch translations
-     * without deploying the entire package
-     *
-     * On Android ki18n looks in assets:/share/locale, while the package
-     * extracts its catalogs to share/locale in the files directory. On iOS
-     * they are in the application bundle.
-     */
-    KLocalizedString::addDomainLocaleDir("krita", QDir(root + "share/locale").absolutePath());
 #endif
 
     KLocalizedString::setApplicationDomain("krita");
