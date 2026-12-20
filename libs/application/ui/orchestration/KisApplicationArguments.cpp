@@ -46,6 +46,8 @@ struct Q_DECL_HIDDEN KisApplicationArguments::Private
     bool canvasOnly {false};
     bool noSplash {false};
     bool fullScreen {false};
+    bool addThumbnails {false};
+    bool removeThumbnails {false};
 
     bool newImage {false};
     QString colorModel {"RGBA"};
@@ -103,6 +105,10 @@ KisApplicationArguments::KisApplicationArguments(const QApplication &app)
     parser.addOption(QCommandLineOption(QStringList() << QLatin1String("export-filename"), i18n("Filename for export"), QLatin1String("filename")));
     parser.addOption(QCommandLineOption(QStringList() << QLatin1String("file-layer"), i18n("File layer to be added to existing or new file"), QLatin1String("file-layer")));
     parser.addOption(QCommandLineOption(QStringList() << QLatin1String("resource-location"), i18n("A location that overrides the configured location for LibrePaint's resources"), QLatin1String("file-layer")));
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    parser.addOption(QCommandLineOption(QStringList() << QLatin1String("add-thumbnails"), i18n("Show thumbnails of documents in the file manager, for the AppImage, and exit")));
+    parser.addOption(QCommandLineOption(QStringList() << QLatin1String("remove-thumbnails"), i18n("Remove what --add-thumbnails added and exit")));
+#endif
     parser.addPositionalArgument(QLatin1String("[file(s)]"), i18n("File(s) or URL(s) to open"));
 
     QStringList filteredArgs;
@@ -198,6 +204,10 @@ KisApplicationArguments::KisApplicationArguments(const QApplication &app)
     d->canvasOnly = parser.isSet("canvasonly");
     d->noSplash = parser.isSet("nosplash");
     d->fullScreen = parser.isSet("fullscreen");
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    d->addThumbnails = parser.isSet("add-thumbnails");
+    d->removeThumbnails = parser.isSet("remove-thumbnails");
+#endif
 
     KoResourcePaths::s_overrideAppDataLocation = parser.value("resource-location");
 
@@ -222,6 +232,8 @@ KisApplicationArguments::KisApplicationArguments(const KisApplicationArguments &
     d->session = rhs.session();
     d->noSplash = rhs.noSplash();
     d->fullScreen = rhs.fullScreen();
+    d->addThumbnails = rhs.addThumbnails();
+    d->removeThumbnails = rhs.removeThumbnails();
 
 }
 
@@ -239,6 +251,8 @@ void KisApplicationArguments::operator=(const KisApplicationArguments &rhs)
     d->session = rhs.session();
     d->noSplash = rhs.noSplash();
     d->fullScreen = rhs.fullScreen();
+    d->addThumbnails = rhs.addThumbnails();
+    d->removeThumbnails = rhs.removeThumbnails();
 }
 
 QByteArray KisApplicationArguments::serialize()
@@ -374,6 +388,16 @@ bool KisApplicationArguments::noSplash() const
 bool KisApplicationArguments::fullScreen() const
 {
     return d->fullScreen;
+}
+
+bool KisApplicationArguments::addThumbnails() const
+{
+    return d->addThumbnails;
+}
+
+bool KisApplicationArguments::removeThumbnails() const
+{
+    return d->removeThumbnails;
 }
 
 bool KisApplicationArguments::doNewImage() const

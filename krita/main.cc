@@ -57,6 +57,9 @@
 #include <opengl/KisOpenGLStartupCheck.h>
 
 #include "application/ui/orchestration/KisApplicationArguments.h"
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <utils/KisAppimageThumbnails.h>
+#endif
 #include "document/KisDocument.h"
 #include "application/ui/orchestration/KisPart.h"
 #include "theme/KisUiFont.h"
@@ -1131,6 +1134,19 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     qputenv("MLT_PLUGIN_FILTER_STRING", "lib_mltplugin_");
 #endif
     KisApplicationArguments args(app);
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (args.addThumbnails() || args.removeThumbnails()) {
+        KisAppimageThumbnails thumbnails;
+        // Outside an AppImage the package brings the thumbnailer.
+        const bool success = args.removeThumbnails() ? thumbnails.remove()
+                                                     : KisAppimageThumbnails::isAppimage() && thumbnails.install();
+        if (!success) {
+            qWarning("LibrePaint could not change the thumbnails of the file manager.");
+        }
+        return success ? 0 : 1;
+    }
+#endif
 
     if (app.isRunning()) {
         // only pass arguments to main instance if they are not for batch processing

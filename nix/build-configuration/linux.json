@@ -709,6 +709,7 @@
   "libs/tools/ui/kritatoolsuipaintopsmodelsourceobjects": "built",
   "libs/ui/kritaapplicationui_generated_ui_headers": "built",
   "libs/ui/kritauiabstractframecacheswapperobjects": "built",
+  "libs/ui/kritauiappimagethumbnailsobjects": "built",
   "libs/ui/kritauielidedlabelobjects": "built",
   "libs/ui/kritauiexposuregammacorrectionobjects": "built",
   "libs/ui/kritauiinmemoryframecacheswapperobjects": "built",

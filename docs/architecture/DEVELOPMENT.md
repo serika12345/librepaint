@@ -1352,13 +1352,40 @@ PNGを使う。`share/thumbnailers/librepaint.thumbnailer`
 拡張子の対応を宣言し、`librepaint-clip.xml`で、IANAに登録されている型`image/vnd.clip`と
 拡張子、先頭の8バイト`CSFCHUNK`の対応を宣言する。デスクトップのエントリーには載せないため、既定のアプリは
 変わらない。登録は導入先の`share`がデスクトップの検索の対象に入る導入方法で
-有効になる。AppImageは単体のファイルとして実行されるため、AppImageからの登録は
-行われない。KDEのDolphinでは、KDEが提供するサムネイルの部品で`.kra`が表示される。
+有効になる。KDEのDolphinでは、KDEが提供するサムネイルの部品で`.kra`が表示される。
 
 ```sh
 run-test LibrePaintThumbnailContractTest
 librepaint-thumbnailer <入力の.kra、.krz、.ora、.procreate、.clip> <出力のPNG> <大きさ>
 ```
+
+AppImageでは、`libs/ui/utils/KisAppimageThumbnails.cpp`が利用者の同意を得て、
+`~/.local/share/thumbnailers/librepaint-appimage.thumbnailer`を書く。GNOMEのサムネイルの
+作成は`/usr`だけが見える隔離環境で動き、ホームにあるAppImageを呼び出せない。そのため、
+`krita/thumbnailer/appimage-thumbnailer.py`の内容を`Exec`の行に埋め込み、システムの
+`/usr/bin/python3`で保存済みのプレビュー画像を取り出す。画像は縮小せずに渡す。
+`Exec`の行はGNOMEとKDEで分割の規則が異なるため、スクリプトには二重引用符、逆斜線、
+`$`、逆引用符、`%`を書かない。スクリプトか登録の形を変えたときは`entryRevision`を
+増やす。番号が違う登録は、次の起動時に書き直される。
+
+同意の確認は、文書を指定しない最初の起動で1回だけ表示する。後からの変更は、一般設定の
+「その他」の項目か、次の引数で行う。
+
+```sh
+LibrePaint-<版番号>-x86_64.AppImage --add-thumbnails
+LibrePaint-<版番号>-x86_64.AppImage --remove-thumbnails
+run-test KisAppimageThumbnailsContractTest
+```
+
+次の形式は登録の対象から外す。
+
+- ほかのサムネイルの登録がすでにある形式
+- 関連付けられたアプリがある`.procreate`と`.clip`
+- PythonにSQLiteの部品がない環境での`.clip`
+- `update-mime-database`がなく、型の宣言もない環境での`.procreate`と`.clip`
+
+登録はAppImageを削除した後も動き続ける。解除では、LibrePaintが書いた登録と型の宣言だけを
+削除する。
 
 配布用AppImageは完成済みアプリと依存物から作成する。
 

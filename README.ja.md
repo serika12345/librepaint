@@ -22,7 +22,7 @@ LibrePaintは、Krita由来のコードベースを独立して開発・保守�
 
 | プラットフォーム | 利用できない機能 |
 | --- | --- |
-| Linux | AppImageでのファイルのサムネイル表示 |
+| Linux | システムにPython 3がない環境での、AppImageによるファイルのサムネイル表示 |
 | Windows | ZIP版でのファイルのサムネイル表示 |
 | macOS | なし |
 | Android | Pythonプラグイン、G'MICのフィルター、小型の色選択ドッカー、OpenColorIOによる表示の色管理、PDFとカメラのRAWの読み込み、HEIFの読み書き、動画の読み込み、MP4、WebM、GIF以外の形式での動画の書き出し、LibrePaintの文書フォルダーの外でのサムネイル表示 |

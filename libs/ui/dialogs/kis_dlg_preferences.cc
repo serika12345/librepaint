@@ -41,6 +41,9 @@
 #include <QLineEdit>
 #include <QMdiArea>
 #include <QMessageBox>
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <utils/KisAppimageThumbnails.h>
+#endif
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
@@ -444,6 +447,19 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
     chkZoomHorizontally->setChecked(cfg.zoomHorizontal());
 
     chkEnableLongPress->setChecked(cfg.longPressEnabled());
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    {
+        // A package installs its own thumbnailer.
+        const KisAppimageThumbnails thumbnails;
+        const bool isRegistered = thumbnails.isRegistered();
+        chkFileManagerThumbnails->setVisible(KisAppimageThumbnails::isAppimage());
+        chkFileManagerThumbnails->setChecked(isRegistered);
+        chkFileManagerThumbnails->setEnabled(isRegistered || thumbnails.isAvailable());
+    }
+#else
+    chkFileManagerThumbnails->setVisible(false);
+#endif
 
     m_groupBoxKineticScrollingSettings->setChecked(cfg.kineticScrollingEnabled());
 
@@ -3149,6 +3165,17 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
 
         cfg.setZoomSteps(m_general->zoomSteps());
         cfg.setLongPressEnabled(m_general->longPressEnabled());
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+        if (KisAppimageThumbnails::isAppimage()) {
+            KisAppimageThumbnails thumbnails;
+            const bool wanted = m_general->chkFileManagerThumbnails->isChecked();
+            if (wanted != thumbnails.isRegistered() && !(wanted ? thumbnails.install() : thumbnails.remove())) {
+                QMessageBox::warning(qApp->activeWindow(), i18nc("@title:window", "LibrePaint"),
+                                     wanted ? i18n("LibrePaint could not add the thumbnails. Another application may already provide them.")
+                                            : i18n("LibrePaint could not remove the thumbnails."));
+            }
+        }
+#endif
         cfg.setKineticScrollingEnabled(m_general->kineticScrollingEnabled());
         cfg.setKineticScrollingGesture(m_general->kineticScrollingGesture());
         cfg.setKineticScrollingSensitivity(m_general->kineticScrollingSensitivity());

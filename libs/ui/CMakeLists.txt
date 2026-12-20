@@ -2395,6 +2395,28 @@ target_sources(
         ${kritaui_LIB_SRCS}
 )
 
+# An object library for the same reason as the latency probe below: the code
+# generated for the resources is visible only in this directory.
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+    set(kritauiappimagethumbnailsobjects_SRCS utils/KisAppimageThumbnails.cpp)
+    qt_add_resources(kritauiappimagethumbnailsobjects_SRCS
+        ${CMAKE_SOURCE_DIR}/krita/thumbnailer/appimage-thumbnails.qrc
+    )
+    add_library(kritauiappimagethumbnailsobjects OBJECT ${kritauiappimagethumbnailsobjects_SRCS})
+    target_compile_definitions(kritauiappimagethumbnailsobjects PRIVATE kritaapplicationui_EXPORTS)
+    target_include_directories(kritauiappimagethumbnailsobjects PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
+        ${CMAKE_BINARY_DIR}/libs/application
+    )
+    target_link_libraries(kritauiappimagethumbnailsobjects PRIVATE Qt${QT_MAJOR_VERSION}::Core)
+    set_target_properties(kritauiappimagethumbnailsobjects PROPERTIES
+        AUTOMOC OFF
+        POSITION_INDEPENDENT_CODE ON
+    )
+    target_sources(kritaapplicationui PRIVATE $<TARGET_OBJECTS:kritauiappimagethumbnailsobjects>)
+endif()
+
 # The latency probe records the wp_presentation time of the canvas window on
 # Wayland (KisWaylandPresentationProbe.h).
 # kritaapplicationui is defined in libs/application, where the protocol code

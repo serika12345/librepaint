@@ -1803,6 +1803,16 @@ To restore the old behavior you can force LibrePaint to use Display DPI for font
             </widget>
            </item>
            <item row="15" column="0" colspan="2">
+            <widget class="QCheckBox" name="chkFileManagerThumbnails">
+             <property name="toolTip">
+              <string>Adds an entry to your home folder that lets the file manager show the picture stored in a document. Formats that another application already handles stay as they are.</string>
+             </property>
+             <property name="text">
+              <string>Show thumbnails of documents in the file manager</string>
+             </property>
+            </widget>
+           </item>
+           <item row="16" column="0" colspan="2">
             <spacer name="verticalSpacer">
              <property name="orientation">
               <enum>Qt::Vertical</enum>

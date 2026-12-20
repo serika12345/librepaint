@@ -22,7 +22,7 @@ The following table lists the features that are unavailable on each platform. Fe
 
 | Platform | Unavailable features |
 | --- | --- |
-| Linux | File thumbnails with the AppImage |
+| Linux | File thumbnails with the AppImage on a system without Python 3 |
 | Windows | File thumbnails with the ZIP package |
 | macOS | None |
 | Android | Python plugins, G'MIC filters, the small color selector docker, display color management with OpenColorIO, PDF and camera raw import, HEIF import and export, video import, video export in formats other than MP4, WebM, and GIF, and thumbnails outside the LibrePaint documents folder |
