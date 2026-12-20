@@ -122,7 +122,9 @@ NodeView::NodeView(QWidget *parent)
     d->touchHoldTimer.setInterval(KisLayerTouchGesture::HoldMs);
     connect(&d->touchHoldTimer, &QTimer::timeout, this, [this]() {
         if (d->touchGesture.canHold()) {
-            d->touchGesture.cancel();
+            // The gesture stays active until the fingers lift, so a long press
+            // of the first finger opens no context menu on top.
+            d->touchGesture.finishHold();
             finishTouchGesture(KisLayerTouchGesture::TwoFingerHold, d->touchPosition);
         }
     });

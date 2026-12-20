@@ -63,7 +63,7 @@ void KisLayerTouchGesture::cancel()
 
 KisLayerTouchGesture::Gesture KisLayerTouchGesture::result() const
 {
-    if (!m_active || m_fingers > 2) {
+    if (!m_active || m_held || m_fingers > 2) {
         return None;
     }
 

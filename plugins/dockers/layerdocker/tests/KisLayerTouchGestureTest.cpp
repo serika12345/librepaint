@@ -15,6 +15,7 @@ private Q_SLOTS:
     void recognizesGestures_data();
     void recognizesGestures();
     void aSecondFingerDoesNotInterruptScrolling();
+    void aHoldKeepsTheMouseUntilTheFingersLift();
 };
 
 static QMap<int, QPointF> contacts(int count, const QPointF &offset)
@@ -77,6 +78,22 @@ void KisLayerTouchGestureTest::aSecondFingerDoesNotInterruptScrolling()
     recognizer.update(contacts(2, QPointF(0, 60)), 60);
 
     QVERIFY(!recognizer.takesMouse());
+    QCOMPARE(int(recognizer.result()), int(KisLayerTouchGesture::None));
+}
+
+void KisLayerTouchGestureTest::aHoldKeepsTheMouseUntilTheFingersLift()
+{
+    KisLayerTouchGesture recognizer;
+    recognizer.begin(contacts(1, QPointF()), 0);
+    recognizer.update(contacts(2, QPointF()), 10);
+    QVERIFY(recognizer.canHold());
+
+    recognizer.finishHold();
+    recognizer.update(contacts(2, QPointF(3, 3)), 900);
+    QVERIFY(!recognizer.canHold());
+    QVERIFY(recognizer.takesMouse());
+
+    recognizer.update(contacts(0, QPointF(3, 3)), 1000);
     QCOMPARE(int(recognizer.result()), int(KisLayerTouchGesture::None));
 }
 
