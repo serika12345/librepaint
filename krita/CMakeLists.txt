@@ -226,6 +226,16 @@ if(IOS AND KRITA_IOS_BUILD_PLUGINS)
     krita_ios_target_static_plugins(krita)
 endif()
 if(IOS)
+    # The linker takes an object of a static library only when another object
+    # refers to it. These libraries contain objects that only register
+    # themselves: the list of installed fonts, the .abr and .asl resource
+    # libraries, and a metatype. Load the libraries whole.
+    foreach(KRITA_IOS_WHOLE_LIBRARY IN ITEMS kritaflake kritaimage kritalibbrush)
+        target_link_options(krita PRIVATE
+            "SHELL:-Wl,-force_load,$<TARGET_FILE:${KRITA_IOS_WHOLE_LIBRARY}>")
+    endforeach()
+endif()
+if(IOS)
     krita_ios_target_static_resources(krita)
 endif()
 if(NOT IOS)
