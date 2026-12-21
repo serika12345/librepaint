@@ -229,7 +229,7 @@ void KisShortcutsEditor::saveShortcuts(KConfigGroup *config) const
     // This is a horrible mess with pointers...
     KConfigGroup cg;
     if (config == 0) {
-        cg = KConfigGroup(KSharedConfig::openConfig(KisBuildChannel::configFile("kritashortcutsrc")),
+        cg = KConfigGroup(KSharedConfig::openConfig(KisBuildChannel::configFile("librepaintshortcutsrc")),
                           QStringLiteral("Shortcuts"));
         config = &cg;
     }

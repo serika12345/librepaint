@@ -1,4 +1,8 @@
 [Desktop Entry]
+Categories=Qt;KDE;Office;Graphics;
+Exec=krita %F
+Icon=librepaint
+MimeType=application/pdf;
 Name=LibrePaint
 Name[af]=LibrePaint
 Name[ar]=LibrePaint
@@ -63,11 +67,10 @@ Name[wa]=LibrePaint
 Name[xh]=LibrePaint
 Name[zh_CN]=LibrePaint
 Name[zh_TW]=LibrePaint
-Exec=krita %F
-MimeType=text/csv;
-Type=Application
-Icon=krita
-Categories=Qt;KDE;Office;Graphics;
 StartupNotify=true
+Terminal=false
+Type=Application
+X-KDE-SubstituteUID=false
+X-KDE-Username=
 NoDisplay=true
-X-KDE-AliasFor=org.kde.krita.desktop
+X-KDE-AliasFor=io.github.serika12345.librepaint.desktop

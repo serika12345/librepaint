@@ -69,7 +69,7 @@ public:
     /**
      * Choose the surface format and renderer.
      *
-     * userForcedRenderer is true when OpenGLRenderer in kritadisplayrc (or
+     * userForcedRenderer is true when OpenGLRenderer in librepaintdisplayrc (or
      * the L1 renderer switch) names a renderer explicitly: desktop, angle,
      * software or none. "auto" and an absent setting follow the failure
      * marks of the first frame check, so the automatic return keeps working.

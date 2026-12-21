@@ -171,8 +171,8 @@
 !define LibrePaint_ReleaseExtension '!insertmacro LibrePaint_ReleaseExtension_Macro'
 
 !macro Krita_RegisterFileAssociation_Macro KritaExePath
-	File "/oname=${KRITA_SHELLEX_DIR}\kritafile.ico" kritafile.ico
-	File "/oname=${KRITA_SHELLEX_DIR}\krita.ico" krita.ico
+	File "/oname=${KRITA_SHELLEX_DIR}\librepaintfile.ico" librepaintfile.ico
+	File "/oname=${KRITA_SHELLEX_DIR}\librepaint.ico" librepaint.ico
 	# Remove existing associations (really though?)
 	#DeleteRegKey HKCR ".kra"
 	#DeleteRegKey HKCR ".krz"
@@ -192,46 +192,46 @@
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.Document" \
 	                 "FriendlyTypeName" "Krita Image Document"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.Document\DefaultIcon" \
-	                 "" "$\"${KRITA_SHELLEX_DIR}\kritafile.ico$\",0"
+	                 "" "$\"${KRITA_SHELLEX_DIR}\librepaintfile.ico$\",0"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.ArchiveDocument" \
 	                 "" "Krita Archive Image Document"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.ArchiveDocument" \
 	                 "FriendlyTypeName" "Krita Archive Image Document"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.ArchiveDocument\DefaultIcon" \
-	                 "" "$\"${KRITA_SHELLEX_DIR}\kritafile.ico$\",0"
+	                 "" "$\"${KRITA_SHELLEX_DIR}\librepaintfile.ico$\",0"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.OpenRaster" \
 	                 "" "OpenRaster Image Document"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.OpenRaster" \
 	                 "FriendlyTypeName" "OpenRaster Image Document"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.OpenRaster\DefaultIcon" \
-	                 "" "$\"${KRITA_SHELLEX_DIR}\kritafile.ico$\",0"
+	                 "" "$\"${KRITA_SHELLEX_DIR}\librepaintfile.ico$\",0"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.PaintopPreset" \
 	                 "" "Krita Brush Preset File"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.PaintopPreset" \
 	                 "FriendlyTypeName" "Krita Brush Preset File"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.PaintopPreset\DefaultIcon" \
-	                 "" "$\"${KRITA_SHELLEX_DIR}\kritafile.ico$\",0"
+	                 "" "$\"${KRITA_SHELLEX_DIR}\librepaintfile.ico$\",0"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.GenericImage" \
 	                 "" "Image File"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.GenericImage" \
 	                 "FriendlyTypeName" "Image File"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.GenericImage\DefaultIcon" \
-	                 "" "$\"${KRITA_SHELLEX_DIR}\kritafile.ico$\",0"
+	                 "" "$\"${KRITA_SHELLEX_DIR}\librepaintfile.ico$\",0"
 	# Set Thumbnail Overlay
 	# Do this even if not installing thumbnail handler, since thumbnails
 	# will show as long as they exist in the thumbnail cache, and if the
 	# associated open command has no icon resources it will show an ugly
 	# "unknown filetype" icon.
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.Document" \
-	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\krita.ico$\",0"
+	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\librepaint.ico$\",0"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.ArchiveDocument" \
-	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\krita.ico$\",0"
+	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\librepaint.ico$\",0"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.OpenRaster" \
-	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\krita.ico$\",0"
+	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\librepaint.ico$\",0"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.PaintopPreset" \
-	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\krita.ico$\",0"
+	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\librepaint.ico$\",0"
 	WriteRegStr HKCR "${LIBREPAINT_PROGID}.GenericImage" \
-	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\krita.ico$\",0"
+	                 "TypeOverlay" "$\"${KRITA_SHELLEX_DIR}\librepaint.ico$\",0"
 	${If} ${KritaExePath} != ""
 		# Open Command
 		WriteRegStr HKCR "${LIBREPAINT_PROGID}.Document\shell\open\command" \
@@ -273,11 +273,11 @@
 		WriteRegStr HKLM "${LIBREPAINT_REGROOT}\Capabilities" \
 		                 "ApplicationDescription" "The free sketching and painting program."
 		#WriteRegStr HKLM "${LIBREPAINT_REGROOT}\Capabilities" \
-		#                 "ApplicationIcon" "$\"${KRITA_SHELLEX_DIR}\krita.ico$\",0"
+		#                 "ApplicationIcon" "$\"${KRITA_SHELLEX_DIR}\librepaint.ico$\",0"
 		WriteRegStr HKLM "${LIBREPAINT_REGROOT}\Capabilities" \
 		                 "ApplicationName" "${LIBREPAINT_APPNAME}"
 		#WriteRegStr HKLM "${LIBREPAINT_REGROOT}\Capabilities\DefaultIcon" \
-		#                 "" "$\"${KRITA_SHELLEX_DIR}\krita.ico$\",0"
+		#                 "" "$\"${KRITA_SHELLEX_DIR}\librepaint.ico$\",0"
 		WriteRegStr HKLM "${LIBREPAINT_REGROOT}\Capabilities\FileAssociations" \
 		                 ".kra" "${LIBREPAINT_PROGID}.Document"
 		WriteRegStr HKLM "${LIBREPAINT_REGROOT}\Capabilities\FileAssociations" \
@@ -323,7 +323,7 @@
 		${EndForEachGenericImage}
 		Pop $0
 		#WriteRegStr HKCR "Applications\LibrePaint.exe\DefaultIcon" \
-		#                 "" "$\"${KRITA_SHELLEX_DIR}\krita.ico$\",0"
+		#                 "" "$\"${KRITA_SHELLEX_DIR}\librepaint.ico$\",0"
 		WriteRegStr HKCR "Applications\LibrePaint.exe\shell\open\command" \
 						 "" "$\"${KritaExePath}$\" $\"%1$\""
 		# This `FriendlyAppName` value is undocumented but is used in practice
@@ -334,8 +334,8 @@
 !define Krita_RegisterFileAssociation '!insertmacro Krita_RegisterFileAssociation_Macro'
 
 !macro Krita_UnregisterFileAssociation_Macro
-	Delete ${KRITA_SHELLEX_DIR}\kritafile.ico
-	Delete ${KRITA_SHELLEX_DIR}\krita.ico
+	Delete ${KRITA_SHELLEX_DIR}\librepaintfile.ico
+	Delete ${KRITA_SHELLEX_DIR}\librepaint.ico
 	DeleteRegValue HKCR "${LIBREPAINT_PROGID}.Document" "TypeOverlay"
 	DeleteRegValue HKCR "${LIBREPAINT_PROGID}.ArchiveDocument" "TypeOverlay"
 	DeleteRegValue HKCR "${LIBREPAINT_PROGID}.OpenRaster" "TypeOverlay"

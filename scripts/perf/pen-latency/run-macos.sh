@@ -56,7 +56,7 @@ for n in $(seq 1 "$runs"); do
   home="$work/home"
   rm -rf "$home"
   mkdir -p "$home/Library/Preferences" "$run"
-  printf '%s' "$kritarc" > "$home/Library/Preferences/kritarc"
+  printf '%s' "$kritarc" > "$home/Library/Preferences/librepaintrc"
   if [ "${LATENCY_PROBE:-}" = 1 ]; then export LIBREPAINT_LATENCY_LOG="$run/probe.csv"; else unset LIBREPAINT_LATENCY_LOG; fi
   "${clean_env[@]}" CFFIXED_USER_HOME=$home HOME=$home REFERENCE_LOG=$run/reference.log \
     "$@" "$work/canvas.png" > "$run/app.log" 2>&1 < /dev/null &

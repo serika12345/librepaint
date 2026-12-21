@@ -15,7 +15,7 @@
 #include <array>
 #include <utility>
 
-// Compatibility requirement: Existing user kritarc and kritadisplayrc settings depend on the stored KisConfig mode values and names.
+// Compatibility requirement: Existing user kritarc and librepaintdisplayrc settings depend on the stored KisConfig mode values and names.
 
 namespace
 {
@@ -191,7 +191,7 @@ void KisConfigCompatibilityTest::canvasSurfaceModeNamesRoundTrip()
 void KisConfigCompatibilityTest::displayFormatNamesRoundTrip()
 {
     /*
-     * Consumer: The OpenGL configuration reader using existing user kritadisplayrc settings.
+     * Consumer: The OpenGL configuration reader using existing user librepaintdisplayrc settings.
      * Operation: Saves and reloads canvas bit-depth and root surface format names.
      * Observable result: The stored names resolve to the same display format modes after restart.
      * Failure impact: A user's display can reopen with an unintended bit depth or color format.
@@ -209,7 +209,7 @@ void KisConfigCompatibilityTest::displayFormatNamesRoundTrip()
 
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
-    QSettings displayConfig(directory.filePath(QStringLiteral("kritadisplayrc")), QSettings::IniFormat);
+    QSettings displayConfig(directory.filePath(QStringLiteral("librepaintdisplayrc")), QSettings::IniFormat);
 
     for (const auto &mode : bitDepthModes) {
         KisConfig::setCanvasSurfaceBitDepthMode(&displayConfig, mode.first);

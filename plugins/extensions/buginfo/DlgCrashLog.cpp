@@ -21,9 +21,9 @@ QString DlgCrashLog::originalFileName()
 {
 #ifdef Q_OS_WIN
     return KisBuildChannel::configLocation().replace(L'/', L'\\')
-         + QStringLiteral("\\kritacrash.log");
+         + QStringLiteral("\\librepaintcrash.log");
 #elif defined(Q_OS_ANDROID)
-    return KisBuildChannel::appDataLocation() + "/kritacrashlog.txt";
+    return KisBuildChannel::appDataLocation() + "/librepaintcrashlog.txt";
 #else
     // since we only have crash log for windows and android
     return QString();

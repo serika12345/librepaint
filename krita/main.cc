@@ -152,8 +152,8 @@ void tryInitDrMingw()
         return;
     }
 
-    // Set the log file path to %LocalAppData%\kritacrash.log
-    const QString logFile = QDir(KisBuildChannel::configLocation()).absoluteFilePath("kritacrash.log");
+    // Set the log file path to %LocalAppData%\librepaintcrash.log
+    const QString logFile = QDir(KisBuildChannel::configLocation()).absoluteFilePath("librepaintcrash.log");
     const QByteArray logFilePath = QDir::toNativeSeparators(logFile).toLocal8Bit();
     myExcHndlSetLogFileNameA(logFilePath.data());
 }
@@ -172,7 +172,7 @@ void persistKisIOSCanvasSuccessMarker()
     // normal startup path distinguish a suspended app from a prior GL failure.
     const QString configPath = KisBuildChannel::configLocation();
     if (!configPath.isEmpty()) {
-        QSettings displayConfig(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+        QSettings displayConfig(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
         displayConfig.setValue("canvasState", "OPENGL_SUCCESS");
         displayConfig.sync();
     }
@@ -434,7 +434,7 @@ Java_org_krita_android_JNIWrappers_saveState(JNIEnv* /*env*/,
     }
 
     const QString configPath = KisBuildChannel::configLocation();
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     kritarc.setValue("canvasState", "OPENGL_SUCCESS");
 }
 
@@ -485,6 +485,11 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
 #ifdef Q_OS_ANDROID
     KisAndroidUtils::performInitialSetup();
 #endif
+
+    // The per-user directories follow the application name, and the files of
+    // 1.0.3 have to reach the current names before anything reads them.
+    QCoreApplication::setApplicationName(KisBuildChannel::applicationName());
+    KisBuildChannel::migrateLegacyLocations();
 
 #ifdef Q_OS_WIN
     // A measurement launch redirects stderr to app.err. Without a console,
@@ -626,10 +631,10 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
 #endif
 
     const QDir configPath(KisBuildChannel::configLocation());
-    QSettings kritarc(configPath.absoluteFilePath("kritadisplayrc"), QSettings::IniFormat);
+    QSettings kritarc(configPath.absoluteFilePath("librepaintdisplayrc"), QSettings::IniFormat);
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     // Checked before anything writes the configuration of this run.
-    const bool isNewInstallation = !QFile::exists(configPath.absoluteFilePath("kritarc"));
+    const bool isNewInstallation = !QFile::exists(configPath.absoluteFilePath("librepaintrc"));
 #endif
 
     // KFI18N is broken on Android. See kswitchlanguagedialog_p.cpp for details.
@@ -719,10 +724,10 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
         }
 
         // An explicit renderer (desktop, angle, software or none, from
-        // kritadisplayrc or the L1 switch) ignores the failure marks of the
+        // librepaintdisplayrc or the L1 switch) ignores the failure marks of the
         // first frame check, so the user can always return to a renderer that
         // was skipped automatically. "auto" and an absent setting follow the
-        // marks, so the automatic return also works where kritadisplayrc
+        // marks, so the automatic return also works where librepaintdisplayrc
         // stores "auto" (as the Surface does).
         const bool userForcedRenderer =
             KisOpenGLStartupCheck::isUserForcedRenderer(preferredRendererString,
@@ -763,7 +768,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
      */
     if (!qEnvironmentVariableIsSet("QT_DISABLE_ACCESSIBILITY")) {
         if (kritarc.value("DisableAccessibilityInQt", false).toBool()) {
-            qInfo() << "INFO: activating QT_DISABLE_ACCESSIBILITY via kritadisplayrc...";
+            qInfo() << "INFO: activating QT_DISABLE_ACCESSIBILITY via librepaintdisplayrc...";
             qputenv("QT_DISABLE_ACCESSIBILITY", "1");
         }
     } else {
@@ -946,7 +951,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
 #ifdef Q_OS_WIN
     // Q4 stage 4 (fork commit 051139ed72): the Qt 6 startup path has to read
-    // wintabResolutionMode from kritadisplayrc before the first tablet event.
+    // wintabResolutionMode from librepaintdisplayrc before the first tablet event.
     // The settings page calls the same function when the user accepts it.
     {
         QRect customTabletRect;
@@ -959,9 +964,9 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     // first create the application so we can create a pixmap
     // The main configuration file follows the build channel, so a development
-    // build keeps its own kritarc beside the release's.
+    // build keeps its own librepaintrc beside the release's.
     if (KisBuildChannel::isDevelopment()) {
-        KConfig::setMainConfigName(KisBuildChannel::configFile(QStringLiteral("kritarc")));
+        KConfig::setMainConfigName(KisBuildChannel::configFile(QStringLiteral("librepaintrc")));
     }
     KisApplication app(key, argc, argv);
 
@@ -987,7 +992,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     // Recovery files are private app state, not user documents. Do not place
     // them in Documents, Caches, tmp, or the system-managed Inbox directory.
     const QString autosavePath = KisBuildChannel::appLocalDataLocation()
-        + QStringLiteral("/krita-autosave");
+        + QStringLiteral("/librepaint-autosave");
     if (autosavePath.isEmpty() || !QDir().mkpath(autosavePath)) {
         qWarning() << "Could not initialize the iOS autosave directory:" << autosavePath;
     }
@@ -1067,7 +1072,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     /// Initialize application info, it will be used by both, Qt and
     /// DrKonqi of the host system
-    KAboutData aboutData("krita",
+    KAboutData aboutData(KisBuildChannel::applicationName(),
                             i18n("LibrePaint"),
                             QStringLiteral(LIBREPAINT_VERSION_STRING),
                             i18n("LibrePaint is the free paint app"),
@@ -1177,8 +1182,8 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 #endif
     app.installEventFilter(KisQtWidgetsTweaker::instance());
     app.setDesktopFileName(KisBuildChannel::isDevelopment()
-                               ? QStringLiteral("org.kde.krita.dev")
-                               : QStringLiteral("org.kde.krita"));
+                               ? QStringLiteral("io.github.serika12345.librepaint.dev")
+                               : QStringLiteral("io.github.serika12345.librepaint"));
 
     if (!args.noSplash()) {
         QWidget *splash = new KisSplashScreen();
@@ -1282,7 +1287,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     int state = KisApplication::exec();
 
     {
-        QSettings kritarc(configPath.absoluteFilePath("kritadisplayrc"), QSettings::IniFormat);
+        QSettings kritarc(configPath.absoluteFilePath("librepaintdisplayrc"), QSettings::IniFormat);
         kritarc.setValue("canvasState", "OPENGL_SUCCESS");
     }
 

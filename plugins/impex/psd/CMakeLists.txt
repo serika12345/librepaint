@@ -41,4 +41,4 @@ target_link_libraries(kritapsdexport kritapsd_static kritaapplicationui kritapsd
 
 install(TARGETS kritapsdexport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_psd.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_psd.desktop DESTINATION ${KDE_INSTALL_APPDIR})

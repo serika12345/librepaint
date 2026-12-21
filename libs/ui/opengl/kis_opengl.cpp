@@ -372,7 +372,7 @@ void KisOpenGL::initializeContext(QOpenGLContext *ctx)
 #ifdef Q_OS_WIN
     // L2 condition 2: after the context is up, confirm that this renderer can
     // compile a shader, draw offscreen and read the pixels back. A failure is
-    // written to kritadisplayrc and the next launch skips this renderer.
+    // written to librepaintdisplayrc and the next launch skips this renderer.
     // See KisOpenGLStartupCheck.h.
     static bool firstFrameChecked = false;
     if (!firstFrameChecked) {
@@ -543,14 +543,14 @@ KisOpenGL::OpenGLRenderers KisOpenGL::getSupportedOpenGLRenderers()
 KisOpenGL::OpenGLRenderer KisOpenGL::getUserPreferredOpenGLRendererConfig()
 {
     const QString configPath = KisBuildChannel::configLocation();
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     return convertConfigToOpenGLRenderer(kritarc.value("OpenGLRenderer", "auto").toString());
 }
 
 void KisOpenGL::setUserPreferredOpenGLRendererConfig(KisOpenGL::OpenGLRenderer renderer)
 {
     const QString configPath = KisBuildChannel::configLocation();
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     kritarc.setValue("OpenGLRenderer", KisOpenGL::convertOpenGLRendererToConfig(renderer));
 }
 
@@ -1120,7 +1120,7 @@ KisOpenGL::RendererConfig KisOpenGL::selectSurfaceConfig(KisOpenGL::OpenGLRender
 #ifdef Q_OS_WIN
     // L2 condition 2: a renderer whose first frame check failed in an earlier
     // launch is left out here, so the next candidate is chosen instead. An
-    // explicit choice in kritadisplayrc ignores the marks: that is the way
+    // explicit choice in librepaintdisplayrc ignores the marks: that is the way
     // back when the mark is stale. See KisOpenGLStartupCheck.h.
     {
         for (auto it = renderersToTest.constBegin(); it != renderersToTest.constEnd(); ++it) {

@@ -5,6 +5,6 @@
 -->
 <RCC version="1.0">
     <qresource>
-        <file alias="krita-branding.svgz">sc-apps-krita.svgz</file>
+        <file alias="krita-branding.svgz">sc-apps-librepaint.svgz</file>
     </qresource>
 </RCC>

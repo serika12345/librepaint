@@ -10,7 +10,7 @@
 #include <QTest>
 
 // A renderer whose first
-// frame check fails leaves a mark in kritadisplayrc, and the next launch
+// frame check fails leaves a mark in librepaintdisplayrc, and the next launch
 // skips it and takes the next candidate. The mark disappears when the
 // renderer succeeds again. The test checks the failure without a current
 // context, so it does not need a broken graphics driver.
@@ -23,7 +23,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
+        const QString configFilePath = dir.path() + QStringLiteral("/librepaintdisplayrc");
 
         QString failureReason;
         QVERIFY(!KisOpenGLStartupCheck::verifyFirstFrameOnCurrentContext(
@@ -46,7 +46,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
+        const QString configFilePath = dir.path() + QStringLiteral("/librepaintdisplayrc");
 
         KisOpenGLStartupCheck::recordFailedRenderer(QStringLiteral("desktop"), configFilePath);
         KisOpenGLStartupCheck::recordFailedRenderer(QStringLiteral("angle"), configFilePath);
@@ -61,11 +61,11 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
+        const QString configFilePath = dir.path() + QStringLiteral("/librepaintdisplayrc");
 
         KisOpenGLStartupCheck::recordFailedRenderer(QStringLiteral("desktop"), configFilePath);
 
-        // kritadisplayrc OpenGLRenderer=desktop, or the L1 renderer switch,
+        // librepaintdisplayrc OpenGLRenderer=desktop, or the L1 renderer switch,
         // must still be able to try the marked renderer.
         QCOMPARE(KisOpenGLStartupCheck::renderersToTry(
                      {QStringLiteral("desktop"), QStringLiteral("angle")},
@@ -78,7 +78,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
+        const QString configFilePath = dir.path() + QStringLiteral("/librepaintdisplayrc");
 
         KisOpenGLStartupCheck::recordFailedRenderer(QStringLiteral("desktop"), configFilePath);
 
@@ -96,7 +96,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
+        const QString configFilePath = dir.path() + QStringLiteral("/librepaintdisplayrc");
 
         KisOpenGLStartupCheck::recordFailedRenderer(QStringLiteral("desktop"), configFilePath);
 
@@ -125,7 +125,7 @@ private Q_SLOTS:
             QVERIFY2(!KisOpenGLStartupCheck::isExplicitRendererName(name), qPrintable(name));
         }
 
-        // An absent kritadisplayrc key keeps the platform default (desktop
+        // An absent librepaintdisplayrc key keeps the platform default (desktop
         // on Windows) but must not count as an explicit choice. The L1 switch
         // also treats "auto" like an unset value.
         QVERIFY(!KisOpenGLStartupCheck::isUserForcedRenderer(QStringLiteral("desktop"), false, QString()));
@@ -137,7 +137,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
+        const QString configFilePath = dir.path() + QStringLiteral("/librepaintdisplayrc");
 
         KisOpenGLStartupCheck::recordFailedRenderer(QStringLiteral("desktop"), configFilePath);
         KisOpenGLStartupCheck::recordFailedRenderer(QStringLiteral("angle"), configFilePath);
@@ -160,7 +160,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
+        const QString configFilePath = dir.path() + QStringLiteral("/librepaintdisplayrc");
 
         KisOpenGLStartupCheck::recordFailedRenderer(QStringLiteral("vulkan"), configFilePath);
         KisOpenGLStartupCheck::recordFailedRenderer(QStringLiteral(" desktop "), configFilePath);
@@ -173,7 +173,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString configFilePath = dir.path() + QStringLiteral("/kritadisplayrc");
+        const QString configFilePath = dir.path() + QStringLiteral("/librepaintdisplayrc");
 
         QVERIFY(KisOpenGLStartupCheck::failedRendererNames(configFilePath).isEmpty());
         QCOMPARE(KisOpenGLStartupCheck::renderersToTry(

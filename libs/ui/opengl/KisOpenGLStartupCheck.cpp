@@ -54,7 +54,7 @@ QString resolvedConfigFilePath(const QString &configFilePath)
 {
     if (!configFilePath.isEmpty()) return configFilePath;
     return KisBuildChannel::configLocation()
-        + QStringLiteral("/kritadisplayrc");
+        + QStringLiteral("/librepaintdisplayrc");
 }
 
 QStringList readFailedRendererNames(const QString &configFilePath)

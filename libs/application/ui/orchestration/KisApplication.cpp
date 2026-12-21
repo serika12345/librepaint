@@ -1322,7 +1322,7 @@ void KisApplication::resetConfig()
     
     // find user settings file
     const QString configPath = KisBuildChannel::configLocation();
-    QString kritarcPath = configPath + QStringLiteral("/kritarc");
+    QString kritarcPath = configPath + QStringLiteral("/librepaintrc");
     
     QFile kritarcFile(kritarcPath);
     

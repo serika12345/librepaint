@@ -72,7 +72,7 @@ void DlgBugInfo::initialize()
 void DlgBugInfo::initializeText()
 {
     const QString configPath = KisBuildChannel::configLocation();
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
 
     QString info = infoText(kritarc);
 

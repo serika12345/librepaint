@@ -180,11 +180,11 @@ in
 
       # symlinkJoin links these files to the immutable unwrapped output.  Replace
       # them with local copies before adjusting the LibrePaint launch metadata.
-      desktopFile="$out/share/applications/org.kde.krita.desktop"
-      appStreamFile="$out/share/metainfo/org.kde.krita.appdata.xml"
+      desktopFile="$out/share/applications/io.github.serika12345.librepaint.desktop"
+      appStreamFile="$out/share/metainfo/io.github.serika12345.librepaint.appdata.xml"
       rm "$desktopFile" "$appStreamFile"
-      cp "${librepaintUnwrapped}/share/applications/org.kde.krita.desktop" "$desktopFile"
-      cp "${librepaintUnwrapped}/share/metainfo/org.kde.krita.appdata.xml" "$appStreamFile"
+      cp "${librepaintUnwrapped}/share/applications/io.github.serika12345.librepaint.desktop" "$desktopFile"
+      cp "${librepaintUnwrapped}/share/metainfo/io.github.serika12345.librepaint.appdata.xml" "$appStreamFile"
 
       substituteInPlace "$desktopFile" \
         --replace-fail "Exec=krita %F" "Exec=LibrePaint %F"

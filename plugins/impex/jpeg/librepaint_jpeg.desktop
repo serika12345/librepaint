@@ -1,4 +1,8 @@
 [Desktop Entry]
+Categories=Qt;KDE;Office;Graphics;
+Exec=krita %F
+Icon=librepaint
+MimeType=image/jpeg
 Name=LibrePaint
 Name[af]=LibrePaint
 Name[ar]=LibrePaint
@@ -63,11 +67,10 @@ Name[wa]=LibrePaint
 Name[xh]=LibrePaint
 Name[zh_CN]=LibrePaint
 Name[zh_TW]=LibrePaint
-Exec=krita %F
-MimeType=image/x-nikon-nef;image/x-canon-cr2;image/x-sony-sr2;image/x-canon-crw;image/x-pentax-pef;image/x-sigma-x3f;image/x-kodak-kdc;image/x-minolta-mrw;image/x-sony-arw;image/x-kodak-k25;image/x-kodak-dcr;image/x-olympus-orf;image/x-panasonic-raw;image/x-panasonic-raw2;image/x-fuji-raf;image/x-sony-srf;image/x-adobe-dng;
-Icon=krita
-Categories=Qt;KDE;Office;Graphics;
 StartupNotify=true
-NoDisplay=true
+Terminal=false
 Type=Application
-X-KDE-AliasFor=org.kde.krita.desktop
+X-KDE-SubstituteUID=false
+X-KDE-Username=
+NoDisplay=true
+X-KDE-AliasFor=io.github.serika12345.librepaint.desktop

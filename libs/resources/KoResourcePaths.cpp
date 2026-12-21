@@ -663,9 +663,10 @@ QString KoResourcePaths::saveLocationInternal(const QString &type, const QString
 
 #ifndef Q_OS_ANDROID
     // on Android almost all config locations we save to are app specific,
-    // and don't end with "krita".
-    if (!path.endsWith("krita") && !path.endsWith("krita" + KisBuildChannel::identitySuffix()) && useStandardLocation) {
-        path += "/krita";
+    // and don't end with the application name.
+    const QString name = KisBuildChannel::applicationName();
+    if (!path.endsWith(name) && !path.endsWith(name + KisBuildChannel::identitySuffix()) && useStandardLocation) {
+        path += "/" + name;
     }
 #endif
 

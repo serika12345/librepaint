@@ -199,7 +199,7 @@ Section "-Thing"
 	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${KRITA_UNINSTALL_REGKEY}" \
 	                 "DisplayVersion" "${KRITA_VERSION}"
 	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${KRITA_UNINSTALL_REGKEY}" \
-	                 "DisplayIcon" "$\"$INSTDIR\shellex\krita.ico$\",0"
+	                 "DisplayIcon" "$\"$INSTDIR\shellex\librepaint.ico$\",0"
 	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${KRITA_UNINSTALL_REGKEY}" \
 	                 "InstallLocation" "$INSTDIR"
 	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${KRITA_UNINSTALL_REGKEY}" \
@@ -249,8 +249,8 @@ Section "-Main_associate"
 !ifdef LIBREPAINT_DEV
 	# The development installation registers no file type; it only places
 	# the icons its shortcuts use.
-	File "/oname=${KRITA_SHELLEX_DIR}\kritafile.ico" kritafile.ico
-	File "/oname=${KRITA_SHELLEX_DIR}\krita.ico" krita.ico
+	File "/oname=${KRITA_SHELLEX_DIR}\librepaintfile.ico" librepaintfile.ico
+	File "/oname=${KRITA_SHELLEX_DIR}\librepaint.ico" librepaint.ico
 !else
 	${Krita_RegisterFileAssociation} "$INSTDIR\bin\LibrePaint.exe"
 !endif
@@ -260,13 +260,13 @@ Section "-Main_Shortcuts"
 	# Placing this after Krita_RegisterFileAssociation to get the icon
 	!insertmacro MUI_STARTMENU_WRITE_BEGIN Krita
 		CreateDirectory "$SMPROGRAMS\$KritaStartMenuFolder"
-		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${KRITA_PRODUCTNAME}.lnk" "$INSTDIR\bin\LibrePaint.exe" "" "$INSTDIR\shellex\krita.ico" 0
-		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${LIBREPAINT_APPNAME} (Animation).lnk" "$INSTDIR\bin\LibrePaint.exe" "--workspace Animation" "$INSTDIR\shellex\krita.ico" 0
-		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${LIBREPAINT_APPNAME} (Minimal).lnk" "$INSTDIR\bin\LibrePaint.exe" "--workspace Minimal" "$INSTDIR\shellex\krita.ico" 0
+		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${KRITA_PRODUCTNAME}.lnk" "$INSTDIR\bin\LibrePaint.exe" "" "$INSTDIR\shellex\librepaint.ico" 0
+		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${LIBREPAINT_APPNAME} (Animation).lnk" "$INSTDIR\bin\LibrePaint.exe" "--workspace Animation" "$INSTDIR\shellex\librepaint.ico" 0
+		CreateShortcut "$SMPROGRAMS\$KritaStartMenuFolder\${LIBREPAINT_APPNAME} (Minimal).lnk" "$INSTDIR\bin\LibrePaint.exe" "--workspace Minimal" "$INSTDIR\shellex\librepaint.ico" 0
 	!insertmacro MUI_STARTMENU_WRITE_END
 	${If} $CreateDesktopIcon == 1
 		# For the desktop icon, keep the name short and omit version info
-		CreateShortcut "$DESKTOP\${LIBREPAINT_APPNAME}.lnk" "$INSTDIR\bin\LibrePaint.exe" "" "$INSTDIR\shellex\krita.ico" 0
+		CreateShortcut "$DESKTOP\${LIBREPAINT_APPNAME}.lnk" "$INSTDIR\bin\LibrePaint.exe" "" "$INSTDIR\shellex\librepaint.ico" 0
 	${EndIf}
 SectionEnd
 
@@ -379,8 +379,8 @@ SectionEnd
 
 Section "un.Main_associate"
 !ifdef LIBREPAINT_DEV
-	Delete ${KRITA_SHELLEX_DIR}\kritafile.ico
-	Delete ${KRITA_SHELLEX_DIR}\krita.ico
+	Delete ${KRITA_SHELLEX_DIR}\librepaintfile.ico
+	Delete ${KRITA_SHELLEX_DIR}\librepaint.ico
 !else
 	${If} $UninstallShellExStandalone != 1
 		${Krita_UnregisterFileAssociation}

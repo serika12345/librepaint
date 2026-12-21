@@ -17,4 +17,4 @@ target_link_libraries(kritajp2import kritaapplicationui OpenJPEG::openjp2)
 
 install(TARGETS kritajp2import DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_jp2.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_jp2.desktop DESTINATION ${KDE_INSTALL_APPDIR})

@@ -250,7 +250,7 @@ RenderedFrames KisDlgImportVideoAnimation::renderFrames(const QDir& directory)
         ffmpegSettings.processPath = ffmpegInfo["path"].toString();
         ffmpegSettings.args = args;
         ffmpegSettings.outputFile = directory.filePath("output_%04d.png");
-        ffmpegSettings.logPath = QDir::tempPath() + QDir::separator() + "krita" + QDir::separator() + "ffmpeg.log";
+        ffmpegSettings.logPath = QDir::tempPath() + QDir::separator() + "librepaint" + QDir::separator() + "ffmpeg.log";
         ffmpegSettings.totalFrames = qCeil(exportDuration * fps);
         ffmpegSettings.progressMessage = i18nc("FFMPEG animated video import message. arg1: frame progress number. arg2: file suffix."
                                                , "Extracted %1 frames from %2 video.", "[progress]", "[suffix]");

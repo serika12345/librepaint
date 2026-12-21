@@ -415,7 +415,7 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
     m_chkCanvasMessages->setChecked(cfg.showCanvasMessages());
 
     const QString configPath = KisBuildChannel::configLocation();
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     m_chkHiDPI->setChecked(kritarc.value("EnableHiDPI", true).toBool());
 #if defined(Q_OS_WIN) && defined(HAVE_HIGH_DPI_SCALE_FACTOR_ROUNDING_POLICY)
     m_chkHiDPIFractionalScaling->setChecked(kritarc.value("EnableHiDPIFractionalScaling", false).toBool());
@@ -3157,7 +3157,7 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setPasteFormat(m_general->m_pasteFormatGroup.checkedId());
 
         const QString configPath = KisBuildChannel::configLocation();
-        QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+        QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
         kritarc.setValue("EnableHiDPI", m_general->m_chkHiDPI->isChecked());
 #if defined(Q_OS_WIN) && defined(HAVE_HIGH_DPI_SCALE_FACTOR_ROUNDING_POLICY)
         kritarc.setValue("EnableHiDPIFractionalScaling", m_general->m_chkHiDPIFractionalScaling->isChecked());

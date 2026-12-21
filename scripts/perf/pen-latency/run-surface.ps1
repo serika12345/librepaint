@@ -22,7 +22,7 @@
 # also records the timer resolution, the foreground window and the app process
 # settings at the start, after the first window and before the capture.
 # status.txt reports progress and ends with "done" or "failed: <reason>".
-# A run fails when %LOCALAPPDATA%\kritacrash.log gains "Error occurred on"
+# A run fails when %LOCALAPPDATA%\librepaintcrash.log gains "Error occurred on"
 # records during it: the application crashed without exiting (2026-12-08),
 # so its values cannot be compared with a run that did not crash.
 #
@@ -69,7 +69,7 @@ function Log([string]$text) {
 # The application's crash log is append-only. A launch that adds
 # "Error occurred on" records has crashed even while the process stays alive
 # (2026-12-08), so the values of that run do not belong to the measurement.
-$crashLogPath = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'kritacrash.log' } else { $null }
+$crashLogPath = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'librepaintcrash.log' } else { $null }
 
 function Get-CrashRecordLines([string]$path) {
     if (-not $path -or -not (Test-Path -LiteralPath $path)) { return @() }
@@ -297,7 +297,7 @@ function Set-TargetKritarc($dir, $map) {
     # Root keys must go before the first [Group] line, so an existing key is
     # replaced in place and a new key is appended to the root block.
     if (-not $map) { return $null }
-    $path = Join-Path $env:LOCALAPPDATA 'kritarc'
+    $path = Join-Path $env:LOCALAPPDATA 'librepaintrc'
     $backup = Join-Path $dir 'kritarc-before.txt'
     $existed = Test-Path $path
     $lines = @()
@@ -347,7 +347,7 @@ function Set-KritarcGroupKey([string]$group, [string]$key, [string]$value) {
     # Add a key to a named group, as ui-check-windows.ps1 does for the
     # waylandcheck plugin. Set-TargetKritarc already backed the file up, and
     # Restore-TargetKritarc puts the whole file back after the run.
-    $path = Join-Path $env:LOCALAPPDATA 'kritarc'
+    $path = Join-Path $env:LOCALAPPDATA 'librepaintrc'
     $lines = @()
     if (Test-Path $path) { $lines = @([System.IO.File]::ReadAllLines($path)) }
     $result = New-Object System.Collections.Generic.List[string]
@@ -379,7 +379,7 @@ function Set-TargetKritarcColors($dir) {
     # canvas, so the capture kept only the brush outline and the prediction
     # line (2026-11-21). Set-TargetKritarc already backed the file up; the whole
     # file is restored after the application exits.
-    $path = Join-Path $env:LOCALAPPDATA 'kritarc'
+    $path = Join-Path $env:LOCALAPPDATA 'librepaintrc'
     $lines = @()
     if (Test-Path $path) {
         $lines = @([System.IO.File]::ReadAllLines($path))
@@ -439,7 +439,7 @@ function Install-SelectionPlugin($dir) {
     # directory, the way ui-check-windows.ps1 installs waylandcheck. A copy of
     # the same name that is already there is backed up and put back after the
     # run, and a copy this runner left behind is removed instead of kept.
-    $resource = Join-Path $env:APPDATA 'krita\pykrita'
+    $resource = Join-Path $env:APPDATA 'librepaint\pykrita'
     $source = Join-Path $here 'perfselection'
     $desktopSource = Join-Path $here 'kritapykrita_perfselection.desktop'
     $target = Join-Path $resource 'perfselection'
@@ -490,7 +490,7 @@ function Get-KritarcValues($names) {
     # Read root kritarc keys written by the application during the run. The
     # canvas records its OpenGL state there (canvasState), so a run that never
     # repainted can be told apart from one that never started OpenGL.
-    $path = Join-Path $env:LOCALAPPDATA 'kritarc'
+    $path = Join-Path $env:LOCALAPPDATA 'librepaintrc'
     $values = @{}
     if (-not (Test-Path $path)) { return $values }
     $section = $true
@@ -509,7 +509,7 @@ function Get-KritarcGroupValues($group, $names) {
     # Read keys of one named group (for example [General]). The scenario's
     # newOutlineStyle and fpsLimit live there, and the run must record the
     # values that were actually in effect, not the ones the scenario expects.
-    $path = Join-Path $env:LOCALAPPDATA 'kritarc'
+    $path = Join-Path $env:LOCALAPPDATA 'librepaintrc'
     $values = @{}
     if (-not (Test-Path $path)) { return $values }
     $current = ''
@@ -600,7 +600,7 @@ function Write-Meta($dir, $request, $target, $surfaceStateMode, $surfaceStateWai
     if ($battery) { $lines += "battery_status=$($battery.BatteryStatus) charge=$($battery.EstimatedChargeRemaining)" }
     $video = Get-CimInstance Win32_VideoController | Select-Object -First 1
     $lines += "display=$($video.CurrentHorizontalResolution)x$($video.CurrentVerticalResolution)@$($video.CurrentRefreshRate)"
-    $kritarc = Join-Path $env:LOCALAPPDATA 'kritarc'
+    $kritarc = Join-Path $env:LOCALAPPDATA 'librepaintrc'
     if (Test-Path $kritarc) {
         $keys = 'newCursorStyle|newOutlineStyle|useWin8PointerInput|fpsLimit|tabletEventsDelay|OpenGLRenderer|rootSurfaceFormat|useOpenGLTextureBuffer|disableVSync'
         $lines += Get-Content $kritarc | Where-Object { $_ -match "^($keys)=" } | ForEach-Object { "kritarc.$_" }
@@ -1323,7 +1323,7 @@ function Write-StallDiagnostics($dir, $app, [IntPtr]$hwnd, [string]$presentMonCs
         }
     }
     try {
-        $data = Join-Path $env:LOCALAPPDATA 'krita'
+        $data = Join-Path $env:LOCALAPPDATA 'librepaint'
         if (Test-Path $data) {
             # A recursive walk of the application's data directory ran for
             # minutes on the Surface (winstall1), so this reads only the files

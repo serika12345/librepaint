@@ -64,12 +64,12 @@ QString KisDocumentAutoSaveFiles::directory()
     return QDir::tempPath();
 #elif defined(Q_OS_ANDROID)
     const QString path = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
-        + QStringLiteral("/krita-backup");
+        + QStringLiteral("/librepaint-backup");
     QDir().mkpath(path);
     return path;
 #elif defined(Q_OS_IOS)
     const QString path = KisBuildChannel::appLocalDataLocation()
-        + QStringLiteral("/krita-autosave");
+        + QStringLiteral("/librepaint-autosave");
     QDir().mkpath(path);
     return path;
 #else
@@ -111,7 +111,7 @@ QString KisDocumentAutoSaveFiles::filePath(const QString &documentPath,
 #endif
 
     if (documentPath.isEmpty() || hasAutoSaveName(fileInfo.fileName()) || !fileInfo.isWritable()) {
-        return QStringLiteral("%1/%2krita-%3-%4-autosave.kra")
+        return QStringLiteral("%1/%2librepaint-%3-%4-autosave.kra")
             .arg(recoveryDirectory, prefix, QString::number(processId), documentObjectName);
     }
 
@@ -122,10 +122,13 @@ QString KisDocumentAutoSaveFiles::filePath(const QString &documentPath,
 QList<KisDocumentAutoSaveFile> KisDocumentAutoSaveFiles::recoverableFiles(const QString &recoveryDirectory)
 {
     const QDir targetDirectory(recoveryDirectory.isEmpty() ? directory() : recoveryDirectory);
+    // The krita- names are those of LibrePaint 1.0.3.
     QStringList fileNames = targetDirectory.entryList(
-        {QStringLiteral(".krita-*-*-autosave.kra")}, QDir::Files | QDir::Hidden);
+        {QStringLiteral(".librepaint-*-*-autosave.kra"), QStringLiteral(".krita-*-*-autosave.kra")},
+        QDir::Files | QDir::Hidden);
     fileNames += targetDirectory.entryList(
-        {QStringLiteral("krita-*-*-autosave.kra")}, QDir::Files);
+        {QStringLiteral("librepaint-*-*-autosave.kra"), QStringLiteral("krita-*-*-autosave.kra")},
+        QDir::Files);
 
     QList<KisDocumentAutoSaveFile> result;
     result.reserve(fileNames.size());

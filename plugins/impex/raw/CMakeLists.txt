@@ -30,4 +30,4 @@ endif()
 
 install(TARGETS krita_raw_import  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_raw.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_raw.desktop DESTINATION ${KDE_INSTALL_APPDIR})

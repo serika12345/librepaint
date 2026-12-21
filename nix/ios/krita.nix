@@ -231,7 +231,7 @@ mkIOSCMakePackage {
   ];
 
   requiredPaths = [
-    "LibrePaint.app/1024-apps-krita.png"
+    "LibrePaint.app/1024-apps-librepaint.png"
     "LibrePaint.app/Info.plist"
     "LibrePaint.app/LaunchScreen.storyboard"
     "LibrePaint.app/LibrePaint"

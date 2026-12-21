@@ -27,4 +27,4 @@ target_link_libraries(kritargbeexport kritaapplicationui kritalibkra kritaimpex)
 
 install(TARGETS kritargbeexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_rgbe.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_rgbe.desktop DESTINATION ${KDE_INSTALL_APPDIR})

@@ -67,9 +67,9 @@ BEGIN
             VALUE "CompanyName", LIBREPAINT_COMPANY_STR
             VALUE "FileDescription", KRITA_DESCRIPTION_STR
             VALUE "FileVersion", KRITA_FILE_VERSION_STR
-            VALUE "InternalName", "krita"
+            VALUE "InternalName", "LibrePaint"
             VALUE "LegalCopyright", KRITA_FOUNDATION_STR
-            VALUE "OriginalFilename", "krita.exe"
+            VALUE "OriginalFilename", "LibrePaint.exe"
             VALUE "ProductName", "LibrePaint"
             VALUE "ProductVersion", KRITA_PRODUCT_VERSION_STR
         END

@@ -74,4 +74,4 @@ target_link_libraries(kritatiffexport
 
 install(TARGETS kritatiffexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_tiff.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_tiff.desktop DESTINATION ${KDE_INSTALL_APPDIR})

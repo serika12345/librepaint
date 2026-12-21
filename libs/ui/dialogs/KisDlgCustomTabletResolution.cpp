@@ -80,7 +80,7 @@ KisDlgCustomTabletResolution::KisDlgCustomTabletResolution(QWidget *parent) :
 void KisDlgCustomTabletResolution::accept()
 {
     const QString configPath = KisBuildChannel::configLocation();
-    QSettings cfg(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    QSettings cfg(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
 
     if (ui->radioMapAsWintab->isChecked()) {
         cfg.setValue("wintabResolutionMode", "wintab");
@@ -123,7 +123,7 @@ QRect KisDlgCustomTabletResolution::calcNativeScreenRect()
 KisDlgCustomTabletResolution::Mode KisDlgCustomTabletResolution::getTabletMode(QRect *customRect)
 {
     const QString configPath = KisBuildChannel::configLocation();
-    QSettings cfg(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    QSettings cfg(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
 
     const QString mode = cfg.value("wintabResolutionMode", QString("wintab")).toString();
     Mode modeValue = USE_WINTAB;

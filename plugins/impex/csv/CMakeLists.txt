@@ -31,4 +31,4 @@ target_link_libraries(kritacsvexport kritaapplicationui kritaimpex)
 
 install(TARGETS kritacsvexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_csv.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_csv.desktop DESTINATION ${KDE_INSTALL_APPDIR})

@@ -59,7 +59,7 @@ for n in $(seq 1 "$runs"); do
   wake_screen || exit 1
   rm -rf "$home"
   mkdir -p "$home/config" "$work/data" "$run"
-  printf '%s' "$kritarc" > "$home/config/kritarc"
+  printf '%s' "$kritarc" > "$home/config/librepaintrc"
   if [ "${LATENCY_PROBE:-}" = 1 ]; then export LIBREPAINT_LATENCY_LOG="$run/probe.csv"; else unset LIBREPAINT_LATENCY_LOG; fi
   HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$work/data REFERENCE_LOG=$run/reference.log \
     setsid "$@" "$work/canvas.png" > "$run/app.log" 2>&1 < /dev/null &

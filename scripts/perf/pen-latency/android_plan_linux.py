@@ -215,7 +215,7 @@ def main(argv):
     if args.keep_home and os.path.isdir(os.path.join(work, "home")):
         # A second start in the same home: the resource database and the
         # first-start setup of the previous start stay; kritarc is rewritten.
-        with open(os.path.join(work, "home", "config", "kritarc"), "w") as handle:
+        with open(os.path.join(work, "home", "config", "librepaintrc"), "w") as handle:
             handle.write(os.environ.get("KRITARC", pi.DEFAULT_KRITARC))
         canvas = os.path.join(work, "canvas.png")
         env = dict(pi.session_environment(), HOME=os.path.join(work, "home"),

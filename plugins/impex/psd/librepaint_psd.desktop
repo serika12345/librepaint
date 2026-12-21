@@ -1,8 +1,8 @@
 [Desktop Entry]
 Categories=Qt;KDE;Office;Graphics;
 Exec=krita %F
-Icon=krita
-MimeType=image/tiff;
+Icon=librepaint
+MimeType=image/x-psd;image/photoshop;image/x-photoshop;image/vnd.adobe.photoshop;
 Name=LibrePaint
 Name[af]=LibrePaint
 Name[ar]=LibrePaint
@@ -73,4 +73,4 @@ Terminal=false
 Type=Application
 X-KDE-SubstituteUID=false
 X-KDE-Username=
-X-KDE-AliasFor=org.kde.krita.desktop
+X-KDE-AliasFor=io.github.serika12345.librepaint.desktop

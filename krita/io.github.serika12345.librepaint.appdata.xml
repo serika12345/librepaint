@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <component type="desktop">
-  <id>org.kde.krita</id>
-  <launchable type="desktop-id">org.kde.krita.desktop</launchable>
+  <id>io.github.serika12345.librepaint</id>
+  <launchable type="desktop-id">io.github.serika12345.librepaint.desktop</launchable>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <name>LibrePaint</name>
@@ -16,7 +16,7 @@
   </categories>
   <provides>
     <binary>krita</binary>
-    <id>org.kde.krita.desktop</id>
+    <id>io.github.serika12345.librepaint.desktop</id>
   </provides>
   <content_rating type="oars-1.1"/>
 </component>

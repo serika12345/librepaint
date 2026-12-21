@@ -165,7 +165,7 @@ start_session() {
 
     local kritarc_path
     kritarc_path=$("${adb_cmd[@]}" shell \
-        "run-as $package sh -c 'find . -name kritarc -type f'" 2>/dev/null \
+        "run-as $package sh -c 'find . -name librepaintrc -type f'" 2>/dev/null \
         | tr -d '\r' | head -n 1 || true)
     kritarc_path=${kritarc_path#./}
     [[ -n "$kritarc_path" ]] || die "cannot find kritarc for $package"

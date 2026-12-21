@@ -148,7 +148,7 @@ def run_command(argv, env=None, cwd=None):
 
 FAILED_LINE = re.compile(r"^\s*failed:\s*(.*)$")
 
-# run-surface.ps1 reports this reason when %LOCALAPPDATA%\kritacrash.log
+# run-surface.ps1 reports this reason when %LOCALAPPDATA%\librepaintcrash.log
 # gained "Error occurred on" records during the run: the application crashed
 # without exiting, so the run's values cannot enter the aggregation.
 CRASH_LOG_FAILURE = "crash log grew during the run"

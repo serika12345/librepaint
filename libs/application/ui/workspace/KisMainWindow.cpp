@@ -1146,7 +1146,10 @@ bool KisMainWindow::openDocumentInternal(const QString &path, OpenFlags flags)
             (   path.startsWith(QDir::tempPath())
                 || path.startsWith(QDir::homePath())
                 ) &&
-            (      QFileInfo(path).fileName().startsWith(".krita")
+            (      QFileInfo(path).fileName().startsWith(".librepaint")
+                   || QFileInfo(path).fileName().startsWith("librepaint")
+                   // The names of LibrePaint 1.0.3.
+                   || QFileInfo(path).fileName().startsWith(".krita")
                    || QFileInfo(path).fileName().startsWith("krita")
                    )
             )
@@ -2225,7 +2228,7 @@ void KisMainWindow::importVideoAnimation()
     KisDlgImportVideoAnimation dlg(this, activeView());
 
     if (dlg.exec() == QDialog::Accepted) {
-        const QTemporaryDir outputLocation(QDir::tempPath() + QDir::separator() + "krita" + QDir::separator() + "import_files");
+        const QTemporaryDir outputLocation(QDir::tempPath() + QDir::separator() + "librepaint" + QDir::separator() + "import_files");
         RenderedFrames renderedFrames = dlg.renderFrames(QDir(outputLocation.path()));
         dbgFile << "Frames rendered to directory: " << outputLocation.path();
         QStringList documentInfoList = dlg.documentInfo();

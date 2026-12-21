@@ -29,4 +29,4 @@ target_link_libraries(kritabrushimport kritalibbrush kritaapplicationui)
 
 install(TARGETS kritabrushimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_brush.desktop  DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_brush.desktop  DESTINATION ${KDE_INSTALL_APPDIR})

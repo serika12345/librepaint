@@ -382,7 +382,7 @@ def librepaint_environment(env, directory, work):
     subprocess.run(["rm", "-rf", home], check=True)
     os.makedirs(os.path.join(home, "config"))
     os.makedirs(os.path.join(work, "data"), exist_ok=True)
-    with open(os.path.join(home, "config", "kritarc"), "w") as handle:
+    with open(os.path.join(home, "config", "librepaintrc"), "w") as handle:
         handle.write(os.environ.get("KRITARC", DEFAULT_KRITARC))
     canvas = os.path.join(work, "canvas.png")
     if not os.path.exists(canvas):

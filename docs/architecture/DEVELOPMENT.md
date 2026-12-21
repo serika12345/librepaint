@@ -293,9 +293,9 @@ G'MICは初回に約2分で構築され、2回目以降の組み立ては約10�
 
 | OS | リリース版 | 開発版 |
 | --- | --- | --- |
-| Linux | 設定は`~/.config`、リソースは`~/.local/share/krita`、デスクトップファイル名は`org.kde.krita` | 設定は`~/.config/librepaint-dev`、リソースは`~/.local/share/krita-dev`、ログは`~/.local/share/librepaint-dev`、デスクトップファイル名は`org.kde.krita.dev` |
+| Linux | 設定は`~/.config/librepaintrc`、リソースは`~/.local/share/librepaint`、デスクトップファイル名は`io.github.serika12345.librepaint` | 設定は`~/.config/librepaint-dev`、リソースとログは`~/.local/share/librepaint-dev`、デスクトップファイル名は`io.github.serika12345.librepaint.dev` |
 | macOS | 識別子は`local.librepaint.macos`、表示名は`LibrePaint` | 識別子は`local.librepaint.macos.dev`、表示名は`LibrePaint Dev`、設定とリソースの置き場にはLinuxと同じ接尾辞が付く |
-| Windows | 設定は`%LOCALAPPDATA%`、リソースは`%APPDATA%\krita` | 設定は`%LOCALAPPDATA%\librepaint-dev`、リソースは`%APPDATA%\krita-dev` |
+| Windows | 設定は`%LOCALAPPDATA%\librepaintrc`、リソースは`%APPDATA%\librepaint` | 設定は`%LOCALAPPDATA%\librepaint-dev`、リソースは`%APPDATA%\librepaint-dev` |
 | Android | アプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint` | アプリ識別子は`io.github.serika12345.librepaint.dev`、表示名は`LibrePaint Dev` |
 | iPadOS | 識別子は`local.librepaint.ipad`、表示名は`LibrePaint` | 識別子は`local.librepaint.ipad.dev`、表示名は`LibrePaint Dev` |
 
@@ -314,13 +314,22 @@ Androidの開発版のAPKは、`scripts/platform/android-dev-keystore`が返す�
 iPadOSの開発版を`scripts/perf/ipad-pen/install-dev.sh`で導入すると、識別子は
 開発用のプロビジョニングプロファイルの識別子に置き換わる。
 
+設定ファイルとリソースの置き場の名前は、LibrePaint 1.0.3の`kritarc`、`kritadisplayrc`、`kritashortcutsrc`、
+`kritapykritarc`と`krita`から、`librepaintrc`、`librepaintdisplayrc`、`librepaintshortcutsrc`、
+`librepaintpykritarc`と`librepaint`に変わった。起動の最初に`KisBuildChannel::migrateLegacyLocations()`が
+呼ばれ、新しい名前のファイルやディレクトリーがない場合に1.0.3の名前のものが引き継がれる。
+デスクトップでは、1.0.3がKritaと同じ置き場を使っていたため、元のファイルを残して複写する。
+AndroidとiPadOSでは、アプリの中の置き場なので移動する。設定でリソースの置き場に1.0.3の既定の
+ディレクトリーを指定していた場合は、その指定も複写先に書き換わる。自動保存の控えは、1.0.3の
+`krita-`で始まる名前と現在の`librepaint-`で始まる名前の両方が復元の対象になる。
+
 リリース版の設定を開発版へ引き継ぐ場合は、開発版を起動する前に設定ファイルを複写する。
 Linuxでは次のコマンドを使う。
 
 ```sh
 mkdir -p ~/.config/librepaint-dev
-cp ~/.config/kritarc ~/.config/kritadisplayrc ~/.config/kritashortcutsrc ~/.config/librepaint-dev/
-cp -a ~/.local/share/krita ~/.local/share/krita-dev
+cp ~/.config/librepaintrc ~/.config/librepaintdisplayrc ~/.config/librepaintshortcutsrc ~/.config/librepaint-dev/
+cp -a ~/.local/share/librepaint ~/.local/share/librepaint-dev
 ```
 
 ### 実装前の構築範囲監査
@@ -938,7 +947,7 @@ Wintabの対応範囲の差し替えは、正式版Qtがパケットを常に仮
 次を確かめる。
 
 1. `LIBREPAINT_LATENCY_LOG`を出力先に設定し、タブレットの設定でWintabを選んで起動する
-   （`kritadisplayrc`の`useWin8PointerInput=false`）。Windows Inkのままでは`WT_PACKET`が
+   （`librepaintdisplayrc`の`useWin8PointerInput=false`）。Windows Inkのままでは`WT_PACKET`が
    届かず、差し替えの経路を通らない。
 2. `probe.csv`に`wintab_peek`（x=補正の有無、y=読んだパケット数）が出ることを確かめる。
 3. ペンを近づけて動かし、`probe.csv`に`wintab_fix`（x=差し替えた、y=一致するパケットが
@@ -949,7 +958,7 @@ Wintabの対応範囲の差し替えは、正式版Qtがパケットを常に仮
 5. 対応範囲を「任意の矩形」にして画面の左半分を指定し、タブレットの全面を使って線を引いた
    ときに、線が画面の左半分に収まることを確かめる。線が画面の全面に広がるときは、差し替えが
    効いていない。
-6. 確かめた後に、起動の設定と`kritadisplayrc`を元に戻す。
+6. 確かめた後に、起動の設定と`librepaintdisplayrc`を元に戻す。
 
 ### ストロークの記録
 

@@ -7,7 +7,7 @@ set(krita_SRCS main.cc KisOverlayDiag.cpp)
 set(KRITA_MACOS_BUNDLE_ICON_FILE "LibrePaint")
 
 if (IOS)
-    set(KRITA_IOS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/1024-apps-krita.png")
+    set(KRITA_IOS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/1024-apps-librepaint.png")
     set_source_files_properties(${KRITA_IOS_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     list(APPEND krita_SRCS
         ${KRITA_IOS_ICON}
@@ -32,7 +32,7 @@ endif()
 if (IOS)
     set(ICON_SRCS "")
 elseif (NOT APPLE)
-	file(GLOB ICON_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/*-apps-krita.png")
+	file(GLOB ICON_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/*-apps-librepaint.png")
 else()
     if(NOT KRITA_MACOS_USE_XCODE_TOOLS)
         set(KRITA_MACOS_ICON "${CMAKE_SOURCE_DIR}/packaging/macos/LibrePaint.icns")
@@ -61,13 +61,13 @@ else()
         )
     else()
         set(ICON_SRCS
-             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/16-apps-krita.png"
-             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/32-apps-krita.png"
-             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/48-apps-krita.png"
-             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/128-apps-krita.png"
-             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/256-apps-krita.png"
-             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/512-apps-krita.png"
-             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/1024-apps-krita.png"
+             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/16-apps-librepaint.png"
+             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/32-apps-librepaint.png"
+             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/48-apps-librepaint.png"
+             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/128-apps-librepaint.png"
+             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/256-apps-librepaint.png"
+             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/512-apps-librepaint.png"
+             "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/1024-apps-librepaint.png"
         )
     endif() # XCode version
 endif()
@@ -83,20 +83,20 @@ endif()
 
 if (WIN32)
     set(krita_windows_stub_ICONS_SRCS "")
-    ecm_add_app_icon(krita_windows_stub_ICONS_SRCS ICONS ${ICON_SRCS} OUTFILE_BASENAME krita)
+    ecm_add_app_icon(krita_windows_stub_ICONS_SRCS ICONS ${ICON_SRCS} OUTFILE_BASENAME librepaint)
 
     # This is used to generate an ICO file for the file icon, We don't actually
     # want to embed this icon into an EXE.
 	file(GLOB krafile_ICON_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/*-mimetypes-application-x-krita.png")
     set(krafile_dummy_ICONS_SRCS "")
-    ecm_add_app_icon(krafile_dummy_ICONS_SRCS ICONS ${krafile_ICON_SRCS} OUTFILE_BASENAME kritafile)
+    ecm_add_app_icon(krafile_dummy_ICONS_SRCS ICONS ${krafile_ICON_SRCS} OUTFILE_BASENAME librepaintfile)
     add_library(krafile_dummy_obj OBJECT ${krafile_dummy_ICONS_SRCS})
 
     # These icons are used to replace those in the shell extension package.
     install(
         FILES
-            ${CMAKE_CURRENT_BINARY_DIR}/krita.ico
-            ${CMAKE_CURRENT_BINARY_DIR}/kritafile.ico
+            ${CMAKE_CURRENT_BINARY_DIR}/librepaint.ico
+            ${CMAKE_CURRENT_BINARY_DIR}/librepaintfile.ico
         DESTINATION ${CMAKE_INSTALL_PREFIX}/installer
     )
 elseif(APPLE AND NOT IOS)
@@ -333,7 +333,7 @@ elseif(ANDROID)
 else()
     install(TARGETS krita ${INSTALL_TARGETS_DEFAULT_ARGS})
 endif()
-install(FILES org.kde.krita.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES io.github.serika12345.librepaint.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 
 set(actions_files krita.action kritamenu.action)
 if (ANDROID)
@@ -344,7 +344,7 @@ if (ANDROID)
 endif()
 install(FILES ${actions_files} DESTINATION ${KDE_INSTALL_DATADIR}/krita/actions)
 
-install(FILES  org.kde.krita.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR} )
+install(FILES  io.github.serika12345.librepaint.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR} )
 
 install(DIRECTORY DESTINATION ${KDE_INSTALL_DATADIR}/krita/shortcuts)
 

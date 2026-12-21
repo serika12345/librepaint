@@ -486,7 +486,7 @@ let
         'krita-nsis/kritashellex64.dll' \
         'krita-nsis/license.rtf' \
         -d "$work"
-      cp ${librepaintUnwrapped}/installer/krita.ico ${librepaintUnwrapped}/installer/kritafile.ico "$work/"
+      cp ${librepaintUnwrapped}/installer/librepaint.ico ${librepaintUnwrapped}/installer/librepaintfile.ico "$work/"
       cp ${procreateThumbnailProvider}/librepaint-procreate-thumbnail64.dll "$work/"
       cp ${clipThumbnailProvider}/librepaint-clip-thumbnail64.dll "$work/"
       cd "$work"

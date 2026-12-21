@@ -63,7 +63,7 @@
     <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
     <key>CFBundleIconFiles</key>
     <array>
-        <string>1024-apps-krita.png</string>
+        <string>1024-apps-librepaint.png</string>
     </array>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>

@@ -24,7 +24,7 @@ private Q_SLOTS:
 void KisAndroidCrashHandlerContractTest::signalCallbackWritesAnUnwindstackBacktrace()
 {
     const QString crashLogPath =
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/kritacrashlog.txt");
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/librepaintcrashlog.txt");
     QVERIFY(QFile::remove(crashLogPath) || !QFile::exists(crashLogPath));
 
     const pid_t childProcess = fork();

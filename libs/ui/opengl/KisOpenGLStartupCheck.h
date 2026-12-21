@@ -18,7 +18,7 @@
  * Windows and needs a way back to ANGLE when the driver only fails after the
  * context has been created. The check compiles a small shader, draws an 8x8
  * offscreen image and reads back one pixel. When it fails, the name of the
- * renderer is written to kritadisplayrc, and the next launch of
+ * renderer is written to librepaintdisplayrc, and the next launch of
  * KisOpenGL::selectSurfaceConfig() skips that renderer and takes the next
  * candidate. A successful check removes the name again. A renderer named
  * explicitly in OpenGLRenderer ignores the marks.
@@ -32,7 +32,7 @@ namespace KisOpenGLStartupCheck
 KRITAUI_EXPORT bool isExplicitRendererName(const QString &rendererName);
 
 /// True when the effective renderer choice is explicit and the failure marks
-/// must be ignored. `configHasRendererName` is false when kritadisplayrc has
+/// must be ignored. `configHasRendererName` is false when librepaintdisplayrc has
 /// no OpenGLRenderer key; the platform default then applies (for example
 /// "angle" on Windows) and the marks are still honored. A L1 renderer switch
 /// value of "auto" is not explicit either.
@@ -42,7 +42,7 @@ isUserForcedRenderer(const QString &configRendererName, bool configHasRendererNa
 /// Run the first frame check on the current OpenGL context. Returns false
 /// when the check fails; `failureReason` then says which step failed (it is
 /// logged by the caller). The result is written to `configFilePath`, or to
-/// kritadisplayrc in the generic configuration location when it is empty.
+/// librepaintdisplayrc in the generic configuration location when it is empty.
 KRITAUI_EXPORT bool verifyFirstFrameOnCurrentContext(const QString &rendererName,
                                                     QString *failureReason = nullptr,
                                                     const QString &configFilePath = QString());
@@ -61,7 +61,7 @@ KRITAUI_EXPORT void clearFailedRenderer(const QString &rendererName,
 /// the whole list is returned: trying them again is the only way a repaired
 /// driver can come back, and the QPainter canvas stays the last resort.
 /// With honorFailureMarks = false the caller has an explicit user choice
-/// (kritadisplayrc OpenGLRenderer or the L1 renderer switch) and the marks
+/// (librepaintdisplayrc OpenGLRenderer or the L1 renderer switch) and the marks
 /// are ignored.
 KRITAUI_EXPORT QStringList renderersToTry(const QStringList &candidateNames,
                                          bool honorFailureMarks = true,

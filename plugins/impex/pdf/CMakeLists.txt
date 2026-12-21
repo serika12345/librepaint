@@ -12,4 +12,4 @@ target_link_libraries(kritapdfimport kritaapplicationui Poppler::Qt${QT_MAJOR_VE
 
 install(TARGETS kritapdfimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_pdf.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_pdf.desktop DESTINATION ${KDE_INSTALL_APPDIR})

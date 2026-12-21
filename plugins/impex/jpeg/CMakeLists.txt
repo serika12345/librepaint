@@ -80,4 +80,4 @@ endif()
 
 install(TARGETS kritajpegexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_jpeg.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_jpeg.desktop DESTINATION ${KDE_INSTALL_APPDIR})

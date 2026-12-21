@@ -38,7 +38,7 @@
   "libs/widgetutils/config-xmlgui.h:XMLGUI_COMPILER_VERSION": "\"\"",
   "libs/widgetutils/config-xmlgui.h:XMLGUI_COMPILING_OS": "\"Linux-6.18.60\"",
   "libs/widgetutils/config-xmlgui.h:XMLGUI_DISTRIBUTION_TEXT": "\"\"",
-  "plugins/extensions/pykrita/plugin/config.h:CONFIG_FILE": "\"kritapykritarc\"",
+  "plugins/extensions/pykrita/plugin/config.h:CONFIG_FILE": "\"librepaintpykritarc\"",
   "plugins/extensions/pykrita/plugin/config.h:PYKRITA_PYTHON_LIBRARY": "\"<store>/lib/libpython3.14.so\"",
   "plugins/extensions/pykrita/plugin/config.h:SIP_VERSION": "0x061103",
   "plugins/impex/xcf/config.h:AC_APPLE_UNIVERSAL_BUILD": "undefined",

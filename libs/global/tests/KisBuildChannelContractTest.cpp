@@ -7,6 +7,7 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 #include <QDir>
+#include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -28,6 +29,7 @@ private Q_SLOTS:
     void mainConfigStaysOpenBehindSymbolicLink_data();
     void mainConfigStaysOpenBehindSymbolicLink();
     void searchesTheDirectoryItWrites();
+    void bringsTheFilesOfTheKritaNames();
 
 private:
     QScopedPointer<QTemporaryDir> m_directory;
@@ -114,6 +116,63 @@ void KisBuildChannelContractTest::searchesTheDirectoryItWrites()
     QFile file(shared);
     QVERIFY(file.open(QIODevice::WriteOnly));
     QCOMPARE(KisBuildChannel::locate(generic, "shared.icc"), shared);
+}
+
+namespace
+{
+bool writeFile(const QString &path, const QByteArray &contents)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+}
+
+QByteArray readFile(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+}
+
+/**
+ * LibrePaint 1.0.3 kept its settings in kritarc and its resources in the
+ * krita directory, which Krita reads as well. The first start of a later
+ * version copies them to the LibrePaint names and leaves Krita's files as
+ * they are; a later start keeps what the new version wrote.
+ */
+void KisBuildChannelContractTest::bringsTheFilesOfTheKritaNames()
+{
+    qputenv("XDG_DATA_HOME", QFile::encodeName(m_directory->filePath("real/data")));
+    const QString previousName = QCoreApplication::applicationName();
+    QCoreApplication::setApplicationName(KisBuildChannel::applicationName());
+
+    const QString data = KisBuildChannel::appDataLocation();
+    const QString legacyData = QFileInfo(data).dir().filePath(
+        QStringLiteral("krita") + KisBuildChannel::identitySuffix());
+    const QDir config(KisBuildChannel::configLocation());
+    QVERIFY(writeFile(config.filePath("kritarc"),
+                      "ResourceDirectory=" + legacyData.toUtf8() + "\nLastPreset=b) Basic-5\n"));
+    QVERIFY(writeFile(config.filePath("kritadisplayrc"), "OpenGLRenderer=auto\n"));
+    QVERIFY(writeFile(legacyData + "/brushes/own.gbr", "brush"));
+
+    KisBuildChannel::migrateLegacyLocations();
+
+    QCOMPARE(readFile(config.filePath("librepaintrc")),
+             "ResourceDirectory=" + data.toUtf8() + "\nLastPreset=b) Basic-5\n");
+    QCOMPARE(readFile(config.filePath("librepaintdisplayrc")), QByteArray("OpenGLRenderer=auto\n"));
+    QCOMPARE(readFile(data + "/brushes/own.gbr"), QByteArray("brush"));
+    QVERIFY(!QFileInfo::exists(data + ".partial"));
+    // Krita still finds its own files.
+    QVERIFY(QFile::exists(config.filePath("kritarc")));
+    QCOMPARE(readFile(legacyData + "/brushes/own.gbr"), QByteArray("brush"));
+
+    QVERIFY(writeFile(config.filePath("librepaintdisplayrc"), "OpenGLRenderer=none\n"));
+    QVERIFY(writeFile(legacyData + "/brushes/later.gbr", "later"));
+    KisBuildChannel::migrateLegacyLocations();
+    QCOMPARE(readFile(config.filePath("librepaintdisplayrc")), QByteArray("OpenGLRenderer=none\n"));
+    QVERIFY(!QFile::exists(data + "/brushes/later.gbr"));
+
+    QCoreApplication::setApplicationName(previousName);
 }
 
 QTEST_GUILESS_MAIN(KisBuildChannelContractTest)

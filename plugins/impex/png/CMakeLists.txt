@@ -28,4 +28,4 @@ target_link_libraries(kritapngexport kritaapplication kritaapplicationui kritaim
 
 install(TARGETS kritapngexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_png.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_png.desktop DESTINATION ${KDE_INSTALL_APPDIR})

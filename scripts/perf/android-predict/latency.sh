@@ -246,7 +246,7 @@ kritarc_path=
 kritarc_tmp=
 if [[ -n "$preset" ]]; then
     kritarc_path=$("${adb_cmd[@]}" shell \
-        "run-as $package sh -c 'find . -name kritarc -type f'" 2>/dev/null \
+        "run-as $package sh -c 'find . -name librepaintrc -type f'" 2>/dev/null \
         | tr -d '\r' | head -n 1 || true)
     kritarc_path=${kritarc_path#./}
     if [[ -z "$kritarc_path" ]]; then

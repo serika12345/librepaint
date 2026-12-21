@@ -29,6 +29,22 @@
  */
 namespace KisBuildChannel
 {
+/// The name of the per-user directories and of the main configuration file:
+/// "librepaint". LibrePaint 1.0.3 used the names of Krita.
+KRITAGLOBAL_EXPORT QString applicationName();
+
+/// Brings the configuration files and the data directories of LibrePaint
+/// 1.0.3, which used the names of Krita, to the current names. A name that
+/// already exists is left as it is, so this runs once.
+///
+/// On Android and iPadOS the files belong to the application alone and are
+/// moved. On the desktop systems the release of 1.0.3 shared them with Krita,
+/// so they are copied and stay where Krita reads them.
+///
+/// Call it at the start of main(), after the application name is set and
+/// before anything opens a configuration file.
+KRITAGLOBAL_EXPORT void migrateLegacyLocations();
+
 /// True in a development build.
 KRITAGLOBAL_EXPORT bool isDevelopment();
 
@@ -38,7 +54,7 @@ KRITAGLOBAL_EXPORT QString name();
 /// Appended to identity names: empty in a release build, "-dev" otherwise.
 KRITAGLOBAL_EXPORT QString identitySuffix();
 
-/// The directory of kritarc and the other configuration files.
+/// The directory of librepaintrc and the other configuration files.
 KRITAGLOBAL_EXPORT QString configLocation();
 
 /// The directory of logs and other files shared between tools.
