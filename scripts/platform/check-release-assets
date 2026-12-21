@@ -37,6 +37,7 @@ required_assets=(
     "LibrePaint-${release_tag}-x86_64.apk"
     "SHA256SUMS.android"
     "LibrePaint-${version_name}-x86_64-windows.zip"
+    "LibrePaint-${version_name}-x86_64-windows-setup.exe"
     "LibrePaint-${version_name}-x86_64.AppImage"
     "LibrePaint-${version_name}-x86_64.AppImage.zsync"
     "LibrePaint-iOS-${release_tag}-unsigned.ipa"
@@ -87,6 +88,11 @@ with zipfile.ZipFile(windows) as archive:
     if "bin/LibrePaint.exe" not in entries or archive.testzip() is not None:
         raise SystemExit("Windows release ZIP is incomplete or damaged")
     archive.extractall(directory / "windows")
+
+installer = directory / f"LibrePaint-{version}-x86_64-windows-setup.exe"
+with installer.open("rb") as stream:
+    if stream.read(2) != b"MZ":
+        raise SystemExit("Windows release installer is not a Windows executable")
 
 appimage = directory / f"LibrePaint-{version}-x86_64.AppImage"
 with appimage.open("rb") as stream:

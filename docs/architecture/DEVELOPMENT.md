@@ -831,7 +831,7 @@ gh workflow run sign-android-release.yml --ref develop \
 
 署名完了後、下書きReleaseに置かれた署名済みAPKをARM64実機とx86_64 Waydroidへ新規導入し、起動、新規作成、描画、保存と再読み込み、書き出し、画面回転、スリープ復帰、Krita本体との同居を確認する。さらに先行版APKで作品を保存した状態から公開版APKを`adb install -r`で上書き導入し、データの引き継ぎを確認する。
 
-続いてWindows ZIP、Linux AppImage、iOS未署名IPA、macOS DMGを同じ版番号で揃えて下書きReleaseへアップロードし、内部更新テスト用APKを下書きから削除する。公開前と公開後の双方で`scripts/platform/check-release-assets`を実行し、全配布物7点の構成、ハッシュ、署名証明書指紋を検査する。macOS上でLinux AppImageを展開検査する場合は、大文字・小文字を区別するHFS+スパースバンドルを一時マウントして`TMPDIR`に指定し、`WINDOWS_OBJDUMP`にPE対応の`objdump`を渡す。検査通過後に`gh release edit <タグ> --draft=false`で公開し、公開後にもう一度同じ監査スクリプトを通す。
+続いてWindows ZIP、Windowsインストーラー、Linux AppImageとその`.zsync`、iOS未署名IPA、macOS DMGを同じ版番号で揃えて下書きReleaseへアップロードし、内部更新テスト用APKを下書きから削除する。公開前と公開後の双方で`scripts/platform/check-release-assets`を実行し、全配布物の構成、ハッシュ、署名証明書指紋を検査する。macOS上でLinux AppImageを展開検査する場合は、大文字・小文字を区別するHFS+スパースバンドルを一時マウントして`TMPDIR`に指定し、`WINDOWS_OBJDUMP`にPE対応の`objdump`を渡す。検査通過後に`gh release edit <タグ> --draft=false`で公開し、公開後にもう一度同じ監査スクリプトを通す。
 
 ```sh
 nix develop .#android-release --command bash \
