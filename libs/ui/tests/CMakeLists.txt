@@ -39,6 +39,13 @@ kis_add_test(
 )
 
 kis_add_test(
+    KisRecentDocumentDisplayNameContractTest.cpp
+    LINK_LIBRARIES
+        kritaapplicationui
+        kritatestsdk
+)
+
+kis_add_test(
     KisFileIconCreatorContractTest.cpp
     LINK_LIBRARIES
         kritaapplicationui

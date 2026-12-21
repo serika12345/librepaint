@@ -9,6 +9,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QUrl>
 #include <qlist.h>
 #include <QDebug>
@@ -61,8 +62,31 @@ static QString urlToTooltip(const QUrl &url)
     return url.toDisplayString(QUrl::PreferLocalFile);
 }
 
+QString recentDocumentDisplayName(const QUrl &url)
+{
+    const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    if (!path.startsWith(QLatin1String("content://"))) {
+        return url.fileName();
+    }
+
+#ifdef Q_OS_ANDROID
+    // Qt's content file engine asks the document provider for the display name.
+    const QString displayName = QFileInfo(path).fileName();
+    if (!displayName.isEmpty() && !displayName.contains(QLatin1Char('%'))
+        && !displayName.contains(QLatin1Char('/'))) {
+        return displayName;
+    }
+#endif
+
+    const QString documentId =
+        QUrl::fromPercentEncoding(path.section(QLatin1Char('/'), -1).toUtf8());
+    const int separator = qMax(documentId.lastIndexOf(QLatin1Char('/')),
+                               documentId.lastIndexOf(QLatin1Char(':')));
+    return documentId.mid(separator + 1);
+}
+
 KisRecentDocumentsModelItem::KisRecentDocumentsModelItem(const QUrl &url)
-    : QStandardItem(url.fileName())
+    : QStandardItem(recentDocumentDisplayName(url))
     , m_url(url)
     , m_tooltip(urlToTooltip(url))
 {
