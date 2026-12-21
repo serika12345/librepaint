@@ -9,12 +9,12 @@ LangString RemovingShellEx ${CURRENT_LANG} "Removing LibrePaint Shell Integratio
 LangString RemoveShellExFailed ${CURRENT_LANG} "Failed to remove LibrePaint Shell Integration."
 LangString RemoveShellExDone ${CURRENT_LANG} "LibrePaint Shell Integration removed."
 LangString RemovingOldVer ${CURRENT_LANG} "Removing previous version..."
-LangString RemoveOldVerFailed ${CURRENT_LANG} "Failed to remove previous version of Krita."
+LangString RemoveOldVerFailed ${CURRENT_LANG} "Failed to remove previous version of LibrePaint."
 LangString RemoveOldVerDone ${CURRENT_LANG} "Previous version removed."
 
 # Strings for the component selection dialog:
 LangString SectionRemoveOldVer ${CURRENT_LANG} "Remove Old Version"
-LangString SectionRemoveOldVerDesc ${CURRENT_LANG} "Remove previously installed Krita $KritaNsisVersion ($KritaNsisBitness-bit)."
+LangString SectionRemoveOldVerDesc ${CURRENT_LANG} "Remove previously installed LibrePaint $KritaNsisVersion ($KritaNsisBitness-bit)."
 LangString SectionShellEx ${CURRENT_LANG} "Shell Integration"
 LangString SectionShellExDesc ${CURRENT_LANG} "Shell Extension component to provide thumbnails and file properties display for LibrePaint files.$\r$\n$\r$\nVersion: ${KRITASHELLEX_VERSION}"
 LangString SectionMainDesc ${CURRENT_LANG} "${KRITA_PRODUCTNAME} ${KRITA_VERSION_DISPLAY}$\r$\n$\r$\nVersion: ${KRITA_VERSION}"
@@ -39,8 +39,8 @@ LangString MsgKrita2msi32bitRemoveFailed ${CURRENT_LANG} "Failed to remove old K
 LangString MsgKrita2msi64bitRemoveFailed ${CURRENT_LANG} "Failed to remove old Krita (64-bit)."
 #
 LangString MsgKritaSameVerReinstall ${CURRENT_LANG} "It appears that ${KRITA_PRODUCTNAME} ${KRITA_VERSION_DISPLAY} is already installed.$\nThis setup will reinstall it."
-LangString MsgKrita3264bitSwap ${CURRENT_LANG} "It appears that Krita $KritaNsisBitness-bit ($KritaNsisVersion) is currently installed. This setup will replace it with LibrePaint ${KRITA_INSTALLER_BITNESS}-bit ${KRITA_VERSION_DISPLAY}."
-LangString MsgKritaNewerAlreadyInstalled ${CURRENT_LANG} "It appears that a newer version of Krita $KritaNsisBitness-bit ($KritaNsisVersion) is currently installed. If you want to install LibrePaint ${KRITA_VERSION_DISPLAY}, please uninstall the newer version manually before running this setup."
+LangString MsgKrita3264bitSwap ${CURRENT_LANG} "It appears that LibrePaint $KritaNsisBitness-bit ($KritaNsisVersion) is currently installed. This setup will replace it with LibrePaint ${KRITA_INSTALLER_BITNESS}-bit ${KRITA_VERSION_DISPLAY}."
+LangString MsgKritaNewerAlreadyInstalled ${CURRENT_LANG} "It appears that a newer version of LibrePaint $KritaNsisBitness-bit ($KritaNsisVersion) is currently installed. If you want to install LibrePaint ${KRITA_VERSION_DISPLAY}, please uninstall the newer version manually before running this setup."
 LangString MsgKritaRunning ${CURRENT_LANG} "LibrePaint appears to be running. Please close LibrePaint before running this installer."
 LangString MsgUninstallKritaRunning ${CURRENT_LANG} "LibrePaint appears to be running. Please close LibrePaint before uninstalling."
 
