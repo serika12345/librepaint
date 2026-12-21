@@ -19,6 +19,7 @@ ASSETS = (
     "LibrePaint-v1.0.3-x86_64.apk",
     "SHA256SUMS.android",
     "LibrePaint-1.0.3-x86_64-windows.zip",
+    "LibrePaint-1.0.3-x86_64-windows-setup.exe",
     "LibrePaint-1.0.3-x86_64.AppImage",
     "LibrePaint-1.0.3-x86_64.AppImage.zsync",
     "LibrePaint-iOS-v1.0.3-unsigned.ipa",
