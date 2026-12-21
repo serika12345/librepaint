@@ -168,7 +168,8 @@
       "tool_transform",
       "tool_transform_icons",
       "toolcrop",
-      "tools_svg_16_icons"
+      "tools_svg_16_icons",
+      "translations"
     ],
     "expected_dependency_resource_names": [
       "QuickControls2BasicStyleImpl_raw_qml_0",
@@ -316,7 +317,8 @@
       "tool_transform",
       "tool_transform_icons",
       "toolcrop",
-      "tools_svg_16_icons"
+      "tools_svg_16_icons",
+      "translations"
     ],
     "expected_qcleanup_resources": [
       "QuickControls2BasicStyleImpl_raw_qml_0",
@@ -413,7 +415,8 @@
       "tool_transform",
       "tool_transform_icons",
       "toolcrop",
-      "tools_svg_16_icons"
+      "tools_svg_16_icons",
+      "translations"
     ],
     "forbidden_resource_names": [
       "kcharselect_data"
