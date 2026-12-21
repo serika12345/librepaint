@@ -414,13 +414,14 @@
     {
       "name": "nix-macos-bundle",
       "description": "macOS のバンドルの組み立ての定義",
-      "path": "nix/macos/krita.nix",
+      "path": "nix/macos/bundle-tools.nix",
       "edit": {
         "insert_after": "outputBin=out",
         "text": "# rebuild-scope probe"
       },
       "changes": [
-        "macos/package"
+        "macos/package",
+        "macos/shell"
       ]
     },
     {
@@ -441,7 +442,7 @@
       "description": "macOS のコンパイルの定義",
       "path": "nix/macos/krita.nix",
       "edit": {
-        "insert_after": "test -x \"\\$app/Contents/MacOS/LibrePaint\"",
+        "insert_after": "app=\"\\$out/bin/LibrePaint.app\"",
         "text": "# rebuild-scope probe"
       },
       "changes": [

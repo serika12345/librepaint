@@ -1025,7 +1025,7 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | Windows の ZIP の組み立ての定義 | `nix/windows/default.nix` | Windowsのパッケージ化 |
 | Android の APK の組み立ての定義 | `nix/android/default.nix` | Androidのパッケージ化 |
 | iOS の IPA の組み立ての定義 | `nix/ios/ipa.nix` | iOSのパッケージ化 |
-| macOS のバンドルの組み立ての定義 | `nix/macos/krita.nix` | macOSのパッケージ化 |
+| macOS のバンドルの組み立ての定義 | `nix/macos/bundle-tools.nix` | macOSのパッケージ化、macOSの開発シェル |
 | Linux のコンパイルの定義 | `nix/linux/krita.nix` | Linuxのコンパイル、Linuxのパッケージ化 |
 | macOS のコンパイルの定義 | `nix/macos/krita.nix` | macOSのコンパイル、macOSのパッケージ化 |
 | Linux の開発シェルの定義 | `nix/linux/default.nix` | Linuxの開発シェル |
