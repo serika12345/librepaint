@@ -68,7 +68,7 @@
 }:
 
 let
-  librePaintVersion = "1.0.3";
+  librePaintVersion = "1.1.0";
   hostEcm = kfHostTooling.hostEcm;
   hostQt = kfHostTooling.hostQt;
   hostQtTools = kfHostTooling.hostQtTools;

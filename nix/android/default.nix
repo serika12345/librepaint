@@ -463,7 +463,7 @@ let
 
   nativeBuild = pkgs.stdenv.mkDerivation {
     pname = "${packageName}-native";
-    version = "1.0.3";
+    version = "1.1.0";
     src = source;
 
     strictDeps = true;
@@ -671,7 +671,7 @@ let
 
   librepaint = pkgs.stdenv.mkDerivation (finalAttrs: {
     pname = packageName;
-    version = "1.0.3";
+    version = "1.1.0";
     src = androidPackageSource;
 
     strictDeps = true;

@@ -227,8 +227,8 @@ android {
 
         targetSdkVersion 35
         minSdkVersion 28
-        versionCode project.hasProperty('librepaintUpdateBaseline') ? 1000002 : 1000003
-        versionName project.hasProperty('librepaintUpdateBaseline') ? "1.0.2-internal" : "1.0.3"
+        versionCode project.hasProperty('librepaintUpdateBaseline') ? 1000003 : 1001000
+        versionName project.hasProperty('librepaintUpdateBaseline') ? "1.0.3-internal" : "1.1.0"
     }
     buildFeatures {
         renderScript true

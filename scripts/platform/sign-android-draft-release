@@ -98,8 +98,8 @@ for variant in "${variants[@]}"; do
         else
             unsigned_apk="$release_dir/LibrePaint-${release_tag}-update-baseline-${abi}-unsigned.apk"
             signed_apk="$signed_dir/LibrePaint-${release_tag}-update-baseline-${abi}.apk"
-            apk_version_name="1.0.2-internal"
-            apk_version_code=1000002
+            apk_version_name="1.0.3-internal"
+            apk_version_code=1000003
         fi
         "$repo_root/scripts/platform/audit-android-package" \
             "$unsigned_apk" "$abi" "$(command -v readelf)" \

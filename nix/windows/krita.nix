@@ -701,7 +701,7 @@ set(libjpeg-turbo_FIND_COMPONENTS "''${_krita_jpeg_turbo_components}")'
 in
 pkgs.stdenv.mkDerivation {
   pname = "librepaint-windows-unwrapped";
-  version = "1.0.3";
+  version = "1.1.0";
   src = source;
 
   strictDeps = true;
