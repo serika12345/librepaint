@@ -88,7 +88,7 @@ let
 
   librepaintUnwrapped = pkgs.stdenv.mkDerivation {
     pname = "librepaint-macos-unwrapped";
-    version = "1.0.3";
+    version = "1.1.0";
 
     src = source;
     strictDeps = true;

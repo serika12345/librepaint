@@ -89,7 +89,7 @@ let
 
   librepaintUnwrapped = pkgs.stdenv.mkDerivation {
     pname = "librepaint-linux-unwrapped";
-    version = "1.0.3";
+    version = "1.1.0";
 
     src = source;
 

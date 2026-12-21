@@ -136,7 +136,7 @@ endif()
 ## Constants defines ##
 #######################
 ######################
-set(LIBREPAINT_VERSION_STRING "1.0.3" CACHE STRING "LibrePaint release version")
+set(LIBREPAINT_VERSION_STRING "1.1.0" CACHE STRING "LibrePaint release version")
 
 # The channel separates a development build from an installed release: the
 # application identifier, display name, per-user settings and data locations,
