@@ -6,17 +6,27 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <KisLatencyProbe.h>
+#include <KisL1Switches.h>
+#include <KisStrokeRecorder.h>
 #include "kis_input_manager.h"
 #include "KisQStringListFwd.h"
 #include "KoIntegerMaths.h"
 #include "kis_assert.h"
 
+#include "wintab/KisWintabPacketPeeker.h"
+#include "KisWindowsPointerTimes.h"
+
 #include <KisMpl.h>
 #include <QApplication>
+#include <QCursor>
+#include <QPointingDevice>
 #include <QQueue>
 #include <QTouchEvent>
 #include <QWidget>
 #include <algorithm>
+#include <memory>
+#include <optional>
 #include <kis_debug.h>
 #include <klocalizedstring.h>
 
@@ -31,7 +41,7 @@
 #include <qobjectdefs.h>
 #include <qpair.h>
 #include <type_traits>
-#ifdef Q_OS_IOS
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
 #include <KoInputDevice.h>
 #endif
 
@@ -54,9 +64,13 @@
 #include <kis_signal_compressor.h>
 
 #include "kis_extended_modifiers_mapper.h"
+#include "kis_canvas_enter_leave_guard.h"
 #include "kis_input_manager_p.h"
 #include "kis_algebra_2d.h"
-#include "config-qt-patches-present.h"
+
+#ifdef Q_OS_WIN
+#include "KisWindowsPointerEventFilter.h"
+#endif
 
 
 template <typename T>
@@ -157,6 +171,22 @@ void KisInputManager::slotTouchHoldTriggered()
 }
 
 
+void KisInputManager::slotMultiTouchHoldTriggered()
+{
+    auto *touchEvent = static_cast<QTouchEvent *>(d->multiTouchHoldEvent.data());
+    KIS_SAFE_ASSERT_RECOVER_RETURN(touchEvent);
+
+    // A palm that rests beside the pen is no gesture.
+    if (d->tabletInProximity || d->touchStrokeStarted || d->matcher.hasRunningShortcut()) {
+        return;
+    }
+
+    KisAbstractInputAction::setInputManager(this);
+    if (d->matcher.touchHoldBeginEvent(touchEvent)) {
+        d->touchHasBlockedPressEvents = true;
+    }
+}
+
 void KisInputManager::toggleTabletLogger()
 {
     KisTabletDebugger::instance()->toggleDebugging();
@@ -204,6 +234,23 @@ void KisInputManager::setupAsEventFilter(QObject *receiver)
     if (d->eventsReceiver) {
         d->eventsReceiver->installEventFilter(this);
     }
+
+#ifdef Q_OS_WIN
+    if (KisWindowsPointerEventFilter *windowsPointerFilter =
+            KisWindowsPointerEventFilter::instance()) {
+        windowsPointerFilter->setCanvas(this, qobject_cast<QWidget *>(receiver));
+    }
+#endif
+}
+
+bool KisInputManager::notifyNonClientPointer(bool insideCanvas)
+{
+#ifdef Q_OS_ANDROID
+    Q_UNUSED(insideCanvas);
+    return false;
+#else
+    return d->handleNonClientPointer(insideCanvas);
+#endif
 }
 
 #if defined (__clang__)
@@ -214,7 +261,184 @@ bool KisInputManager::eventFilter(QObject* object, QEvent* event)
 {
     if (object != d->eventsReceiver) return false;
 
+    // Record the input events of a stroke for the replay in the prediction
+    // evaluation. The call only observes the event: the event, the return
+    // value and the order of the handling stay the same. The recorder is off
+    // unless LIBREPAINT_STROKE_RECORD names a file.
+    if (KisStrokeRecorder::enabled()) {
+        KisStrokeRecordSample sample;
+        sample.monotonicNs = KisLatencyProbe::monotonicNowNanos();
+        bool recorded = true;
+
+        switch (event->type()) {
+        case QEvent::TabletPress:
+        case QEvent::TabletMove:
+        case QEvent::TabletRelease:
+        case QEvent::TabletEnterProximity:
+        case QEvent::TabletLeaveProximity: {
+            QTabletEvent *tabletEvent = static_cast<QTabletEvent *>(event);
+            switch (event->type()) {
+            case QEvent::TabletPress: sample.kind = KisStrokeRecordKind::TabletPress; break;
+            case QEvent::TabletMove: sample.kind = KisStrokeRecordKind::TabletMove; break;
+            case QEvent::TabletRelease: sample.kind = KisStrokeRecordKind::TabletRelease; break;
+            case QEvent::TabletEnterProximity: sample.kind = KisStrokeRecordKind::TabletEnterProximity; break;
+            default: sample.kind = KisStrokeRecordKind::TabletLeaveProximity; break;
+            }
+            sample.eventMs = qint64(tabletEvent->timestamp());
+            sample.x = tabletEvent->position().x();
+            sample.y = tabletEvent->position().y();
+            sample.pressure = tabletEvent->pressure();
+            sample.xTilt = tabletEvent->xTilt();
+            sample.yTilt = tabletEvent->yTilt();
+            sample.rotation = tabletEvent->rotation();
+            sample.tangentialPressure = tabletEvent->tangentialPressure();
+            sample.buttons = int(tabletEvent->buttons());
+            sample.pointerType = int(tabletEvent->pointerType());
+            sample.deviceType = int(tabletEvent->deviceType());
+            break;
+        }
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseMove:
+        case QEvent::MouseButtonRelease: {
+            QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
+            switch (event->type()) {
+            case QEvent::MouseButtonPress: sample.kind = KisStrokeRecordKind::MousePress; break;
+            case QEvent::MouseMove: sample.kind = KisStrokeRecordKind::MouseMove; break;
+            default: sample.kind = KisStrokeRecordKind::MouseRelease; break;
+            }
+            sample.eventMs = qint64(mouseEvent->timestamp());
+            sample.x = mouseEvent->position().x();
+            sample.y = mouseEvent->position().y();
+            sample.buttons = int(mouseEvent->buttons());
+            break;
+        }
+        default:
+            recorded = false;
+            break;
+        }
+
+        if (recorded) {
+            if (QWidget *widget = qobject_cast<QWidget *>(object)) {
+                const QSize size = widget->size();
+                KisStrokeRecorder::setViewInfo(size.width(), size.height(),
+                                               widget->devicePixelRatioF());
+            }
+            // Neither the canvas zoom nor the brush size is reachable from
+            // the input manager, so the record keeps them at 0.
+            KisStrokeRecorder::setCanvasInfo(0.0, 0.0);
+            KisStrokeRecorder::record(sample);
+        }
+    }
+
+    /**
+     * Report the fingers on the canvas while an input action is already
+     * running, for example a finger tapping the canvas while the user paints
+     * with a stylus. Touch events are suppressed in that state, so the
+     * notification has to happen before the suppression check. The active
+     * tool decides whether the touch carries a meaning.
+     */
+    if ((event->type() == QEvent::TouchBegin || event->type() == QEvent::TouchUpdate
+         || event->type() == QEvent::TouchEnd || event->type() == QEvent::TouchCancel)
+        && d->notifyTouchDuringStroke(static_cast<QTouchEvent *>(event))) {
+        event->accept();
+        return true;
+    }
+
     if (d->filterSuppressedEvent(event)) return false;
+
+    // Q4 stage 4 (fork commit 051139ed72): official Qt scales the Wintab
+    // packet to the virtual desktop. The peeker holds the position the
+    // driver's tablet range produces, keyed by the packet time that Qt keeps
+    // on the event. Only the position changes; pressure, tilt, buttons and
+    // the device stay as Qt delivered them.
+    std::unique_ptr<QTabletEvent> correctedTabletEvent;
+    std::unique_ptr<QTabletEvent> retimedTabletEvent;
+    std::optional<KoPointerEvent::SpontaneousEventRegistration> transferredRegistration;
+    if (event->type() == QEvent::TabletPress ||
+        event->type() == QEvent::TabletMove ||
+        event->type() == QEvent::TabletRelease) {
+
+        if (KisWintabPacketPeeker *peeker = KisWintabPacketPeeker::instance()) {
+            correctedTabletEvent = peeker->correctedTabletEvent(
+                *static_cast<QTabletEvent *>(event), QCursor::pos());
+            if (correctedTabletEvent) {
+                const bool registered =
+                    KoPointerEvent::SpontaneousEventRegistration::isRegistered(event);
+                event = correctedTabletEvent.get();
+                if (registered) {
+                    transferredRegistration.emplace(event);
+                }
+            }
+        }
+
+        // msg.time only moves with the system timer, so several samples of a
+        // fast pen arrive with the same time. Windows reports the time of
+        // every sample in a performance count; the filter keeps them and the
+        // event gets the time of its own sample here.
+        bool retimed = false;
+        qint64 retimedDeltaMs = 0;
+
+        if (KisWindowsPointerTimes *times = KisWindowsPointerTimes::instance()) {
+            QTabletEvent *tabletEvent = static_cast<QTabletEvent *>(event);
+            const quint64 originalTimestamp = tabletEvent->timestamp();
+            quint64 timestampMs = 0;
+
+            if (times->take(originalTimestamp, tabletEvent->globalPosition(),
+                            &timestampMs)) {
+                retimedTabletEvent.reset(tabletEvent->clone());
+                if (retimedTabletEvent) {
+                    retimedTabletEvent->setTimestamp(timestampMs);
+                    const bool registered =
+                        KoPointerEvent::SpontaneousEventRegistration::isRegistered(event);
+                    if (registered) {
+                        transferredRegistration.reset();
+                        transferredRegistration.emplace(retimedTabletEvent.get());
+                    }
+                    event = retimedTabletEvent.get();
+                    retimed = true;
+                    retimedDeltaMs = qint64(timestampMs) - qint64(originalTimestamp);
+                }
+            }
+        }
+
+        KisLatencyProbe::mark("pointer_time", retimed ? 1 : 0, 0,
+                              retimed ? retimedDeltaMs : 0);
+
+#ifdef Q_OS_ANDROID
+        // Qt's Android plugin passes MotionEvent.getEventTime() (milliseconds,
+        // CLOCK_MONOTONIC) to handleTabletEvent; QTabletEvent::timestamp()
+        // carries that kernel event time. MainActivity recorded the same
+        // event's getEventTimeNanos() before Qt received it, so use that
+        // nanosecond time when it is available. The mark's own time is the
+        // delivery time, so the analyzer can split input delivery from the
+        // app path.
+        {
+            const QTabletEvent *tabletEvent = static_cast<QTabletEvent *>(event);
+            if (tabletEvent->buttons() != Qt::NoButton) {
+                const qint64 timestampMs = qint64(tabletEvent->timestamp());
+                qint64 eventTimeNanos = KisLatencyProbe::takeAndroidTouchEventTimeNanos(timestampMs);
+                if (eventTimeNanos <= 0) {
+                    eventTimeNanos = timestampMs * 1000000;
+                }
+                KisLatencyProbe::mark("android_ink_input",
+                                      tabletEvent->position().x(),
+                                      tabletEvent->position().y(),
+                                      eventTimeNanos);
+                KisLatencyProbe::AndroidInkContactInput contactInput;
+                contactInput.x = tabletEvent->position().x();
+                contactInput.y = tabletEvent->position().y();
+                contactInput.kernelTimeNanos = eventTimeNanos;
+                KisLatencyProbe::recordAndroidInkContactInput(contactInput);
+                if (event->type() == QEvent::TabletPress) {
+                    const QPointingDevice *device = tabletEvent->pointingDevice();
+                    KisLatencyProbe::mark("android_ink_device", tabletEvent->uniqueId(),
+                                          device ? device->uniqueId().numericId() : -1,
+                                          device ? int(device->pointerType()) : -1);
+                }
+            }
+        }
+#endif
+    }
 
     if (!d->matcher.hasRunningShortcut()) {
 
@@ -278,14 +502,25 @@ bool KisInputManager::compressMoveEventCommon(Event *event)
     if ((event->type() == QEvent::MouseMove ||
          event->type() == QEvent::TabletMove ||
          event->type() == QEvent::TouchUpdate) &&
-            (!d->matcher.supportsHiResInputEvents() ||
-             d->testingCompressBrushEvents)) {
+            (d->matcher.compressesMoveEvents() ||
+             d->testingCompressBrushEvents) &&
+            // H5 (hover event decimation): hover moves are dispatched
+            // immediately by the condition above. The compression stays for
+            // a running action that does not consume hi-res input, because
+            // Krita added it for BUG:327581 (the warp transform on Windows
+            // blocked when every tablet move was processed). Freehand paint
+            // already bypassed it through supportsHiResInputEvents, so the
+            // ink path is unchanged. LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION
+            // is for the L1 measurements only; KisL1Switches.h owns the
+            // removal condition.
+            !KisL1Switches::disableMoveCompression()) {
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
         KoPointerEvent::copyQtPointerEvent(event, d->compressedMoveEvent);
 #else
         d->compressedMoveEvent.reset(event->clone());
 #endif
         d->moveEventCompressor.start();
+        KisLatencyProbe::mark("move_compressed");
 
         /**
          * On Linux Qt eats the rest of unneeded events if we
@@ -328,6 +563,39 @@ bool shouldResetWheelDelta(QEvent * event)
 bool KisInputManager::eventFilterImpl(QEvent * event)
 {
     bool retval = false;
+
+    // Record the focus and press events that decide whether a pen press can
+    // start a stroke. In 2 of 8 official Qt Windows runs (2026-11-11) the
+    // canvas stopped repainting after the first press, and the probe log could
+    // not tell a lost focus from a press that never reached the tool.
+    // x = event code, y = the active tool mode, extra bit 1 = the pointer is
+    // inside the canvas, bit 2 = mouse events are blocked, bit 4 = the
+    // shortcut matcher has seen the pointer enter, bit 8 = all actions are
+    // suppressed, bit 16 = a popup widget is registered, bit 32 = the press
+    // reached the matcher (recorded again just before the call).
+    {
+        int code = 0;
+        switch (event->type()) {
+        case QEvent::FocusIn: code = 1; break;
+        case QEvent::FocusOut: code = 2; break;
+        case QEvent::TabletPress: code = 3; break;
+        case QEvent::TabletRelease: code = 4; break;
+        case QEvent::MouseButtonPress: code = 5; break;
+        case QEvent::MouseButtonRelease: code = 6; break;
+        case QEvent::Enter: code = 7; break;
+        case QEvent::Leave: code = 8; break;
+        default: break;
+        }
+        if (code) {
+            KisLatencyProbe::mark("qt_event", code,
+                d->toolProxy ? d->toolProxy->activeToolMode() : -1,
+                (d->containsPointer ? 1 : 0) |
+                    (d->eventSuppressor.isBlockingMouseEvents() ? 2 : 0) |
+                    (d->matcher.cursorEntered() ? 4 : 0) |
+                    (d->matcher.suppressAllActions() ? 8 : 0) |
+                    (d->popupWidget ? 16 : 0));
+        }
+    }
 
     // Try closing any open popup widget and
     // consume input if possible.
@@ -522,6 +790,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         d->debugEvent<QMouseEvent, true>(event);
 
         QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+        KisLatencyProbe::mark("qt_mouse_move", mouseEvent->position().x(), mouseEvent->position().y(), int(mouseEvent->buttons()));
         retval = compressMoveEventCommon(mouseEvent);
 
         break;
@@ -604,16 +873,16 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         break;
     case QEvent::Leave:
         d->debugEvent<QEvent, false>(event);
-        d->containsPointer = false;
-        /**
-         * We won't get a TabletProximityLeave event when the tablet
-         * is hovering above some other widget, so restore cursor
-         * events processing right now.
-         */
-        d->allowMouseEvents();
-        d->touchHasBlockedPressEvents = false;
 
-        d->matcher.leaveEvent();
+        // Qt on Windows sends an unbalanced Leave when the stylus enters
+        // (df3a678309), after the last finger of a touch sequence leaves
+        // (c132390390), and when an accepted tablet event does not synthesize
+        // mouse events (41adadd8db). Keep the canvas entered while the stylus
+        // is pressed, a finger is down, or the cursor is still over the
+        // canvas; confirm a real leave otherwise.
+        if (!d->shouldIgnoreCanvasLeave()) {
+            d->confirmCanvasLeave();
+        }
         break;
 #endif
     case QEvent::FocusIn:
@@ -641,15 +910,20 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         d->debugEvent<QTabletEvent, false>(event);
         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
 
+        d->setTabletInProximity(true);
+        d->tabletPressed = true;
+
         {
             //Make sure the input actions know we are active.
             KisAbstractInputAction::setInputManager(this);
 
-#ifdef Q_OS_IOS
-            // Apple Pencil can press without a preceding hover/enter event.
-            // Switch to its CanvasData before the matcher starts a stroke;
-            // switching from the mouse tool during begin() would cancel that
-            // first stroke through the tool-change signals.
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
+            // Apple Pencil can press without a preceding hover/enter event, and
+            // on Android the hover does not reach a canvas whose window lost the
+            // focus to a control window. Switch to its CanvasData before the
+            // matcher starts a stroke; switching from the mouse tool during
+            // begin() would cancel that first stroke through the tool-change
+            // signals.
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
             const qint64 uniqueId = tabletEvent->uniqueId();
 #else
@@ -661,23 +935,32 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
                 KoInputDevice::convertPointerType(tabletEvent),
                 uniqueId);
             KoToolManager::instance()->switchInputDeviceRequested(inputDevice);
-
-            // A tablet press delivered to this event filter proves that the
-            // pointer is inside the canvas. Qt iOS does not synthesize Enter
-            // for a non-hovering Pencil, while the shortcut matcher requires
-            // it before enabling the Tool Invocation action.
-            if (!d->containsPointer) {
-                d->containsPointer = true;
-                d->touchHasBlockedPressEvents = false;
-                d->matcher.enterEvent();
-            }
 #endif
 
+#ifndef Q_OS_ANDROID
+            // A tablet press delivered to this event filter proves that the
+            // pointer is inside the canvas. Qt sometimes drops the Enter event
+            // (2026-11-11: 2 of 8 official Qt Windows runs stopped repainting
+            // after the first press because the matcher never saw the pointer
+            // enter), while the shortcut matcher requires it before enabling
+            // the Tool Invocation action. Recover before the press; a run
+            // where Enter arrived already has containsPointer set and takes
+            // the same path as before. L1 experiment for the Q4 (official Qt)
+            // preset; remove it once a measurement session of 10 runs shows no
+            // stalled first press.
+            d->synthesizeCanvasEnter();
+#endif
+
+            KisLatencyProbe::mark("qt_event", 3,
+                d->toolProxy ? d->toolProxy->activeToolMode() : -1,
+                (d->containsPointer ? 1 : 0) |
+                    (d->eventSuppressor.isBlockingMouseEvents() ? 2 : 0) |
+                    (d->matcher.cursorEntered() ? 4 : 0) |
+                    (d->matcher.suppressAllActions() ? 8 : 0) |
+                    (d->popupWidget ? 16 : 0) |
+                    32);
+
             retval = d->matcher.buttonPressed(tabletEvent->button(), tabletEvent);
-            if (!d->containsPointer) {
-                d->containsPointer = true;
-                d->touchHasBlockedPressEvents = false;
-            }
         }
 
         event->setAccepted(true);
@@ -688,7 +971,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         d->resetCompressor();
 
 
-#if defined Q_OS_LINUX && !KRITA_QT_HAS_ENTER_LEAVE_PATCH
+#if defined Q_OS_LINUX
         // remove this hack when this patch is integrated:
         // https://codereview.qt-project.org/#/c/255384/
         event->setAccepted(false);
@@ -706,7 +989,17 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     case QEvent::TabletMove: {
         d->debugEvent<QTabletEvent, false>(event);
 
+        d->setTabletInProximity(true);
+        // A tablet move proves that the pointer is inside the canvas even when
+        // Qt dropped the Enter event. Synthesize the Enter for the hover the
+        // same way as for the press (41adadd8db with public Qt events).
+        d->synthesizeCanvasEnter();
+        if (d->toolProxy) {
+            d->toolProxy->setHoverOutlineVisible(true);
+        }
+
         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
+        KisLatencyProbe::mark("qt_tablet_move", tabletEvent->position().x(), tabletEvent->position().y(), int(tabletEvent->buttons()));
         retval = compressMoveEventCommon(tabletEvent);
 
         if (d->tabletLatencyTracker) {
@@ -722,10 +1015,16 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
          */
         d->blockMouseEvents();
 
-#if defined Q_OS_LINUX && !KRITA_QT_HAS_ENTER_LEAVE_PATCH
+#if defined Q_OS_LINUX
         // remove this hack when this patch is integrated:
         // https://codereview.qt-project.org/#/c/255384/
-        event->setAccepted(false);
+#if defined Q_OS_ANDROID
+        const bool isAndroid = true;
+#else
+        const bool isAndroid = false;
+#endif
+        event->setAccepted(!KisInputManagerDetail::leavesTabletMoveUnaccepted(
+            true, isAndroid, d->tabletPressed));
 #endif
 
         break;
@@ -734,6 +1033,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
         d->allowMouseEvents();
 #endif
+        d->tabletPressed = false;
         d->stopBlockingTouch();
         d->debugEvent<QTabletEvent, false>(event);
 
@@ -742,7 +1042,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         retval = true;
         event->setAccepted(true);
 
-#if defined Q_OS_LINUX && !KRITA_QT_HAS_ENTER_LEAVE_PATCH
+#if defined Q_OS_LINUX
         // remove this hack when this patch is integrated:
         // https://codereview.qt-project.org/#/c/255384/
         event->setAccepted(false);
@@ -754,6 +1054,11 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     case QEvent::TouchBegin:
     {
         d->debugEvent<QTouchEvent, false>(event);
+        d->touchActive = true;
+        // A finger brings no Enter event, and on iPadOS it does not move
+        // QCursor::pos(), so the end of the last touch may have counted as a
+        // leave. The matcher starts no stroke before the pointer enters.
+        d->synthesizeCanvasEnter();
         // The popup was dismissed in previous TouchBegin->TouchEnd sequence. We now have a new TouchBegin.
         d->popupWasActive = false;
         if (startTouch(retval)) {
@@ -763,6 +1068,8 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
             d->startingPos = touchEvent->touchPoints().at(0).pos();
             d->previousPos = d->startingPos;
             d->touchStrokeBlocked = d->lastPointCount > 1;
+            d->cancelMultiTouchHold();
+            d->updateMultiTouchHold(touchEvent);
             // we don't want to lose this event
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
             KoPointerEvent::copyQtPointerEvent(touchEvent, d->originatingTouchBeginEvent);
@@ -804,6 +1111,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 
         int eventPointCount = touchEvent->touchPoints().size();
         d->lastPointCount = eventPointCount;
+        d->updateMultiTouchHold(touchEvent);
         if (!d->touchStrokeStarted && !d->touchStrokeBlocked) {
             d->touchStrokeBlocked = d->lastPointCount > 1;
         }
@@ -842,6 +1150,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     case QEvent::TouchEnd:
     {
         d->cancelTouchHoldTimer();
+        d->cancelMultiTouchHold();
         d->flushBufferedTouchEvents();
 
         if (d->popupWasActive) {
@@ -872,6 +1181,13 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         d->allowMouseEvents();
         d->touchStrokeBlocked = false;
 
+        // The last finger is up. When it left the canvas, confirm the Leave
+        // here; when it is still over the canvas, the Leave that Qt sends
+        // after the touch sequence is ignored by shouldIgnoreCanvasLeave().
+        if (!d->tabletInProximity && !d->pointerInsideCanvas()) {
+            d->confirmCanvasLeave();
+        }
+
         // if the event isn't handled, Qt starts to send MouseEvents
         if (!KisInputConfig(true).disableTouchOnCanvas())
             retval = true;
@@ -894,6 +1210,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
 #endif
 
         d->cancelTouchHoldTimer();
+        d->cancelMultiTouchHold();
         if (ignoreCancel) {
             d->flushBufferedTouchEvents();
         } else {
@@ -907,6 +1224,9 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         d->debugEvent<QTouchEvent, false>(event);
         endTouch();
         d->allowMouseEvents();
+        if (!d->tabletInProximity && !d->pointerInsideCanvas()) {
+            d->confirmCanvasLeave();
+        }
         QTouchEvent *touchEvent = static_cast<QTouchEvent*>(event);
         if (ignoreCancel) {
             d->matcher.touchEndEvent(touchEvent);
@@ -976,6 +1296,7 @@ bool KisInputManager::startTouch(bool &retval)
 
 void KisInputManager::endTouch()
 {
+    d->touchActive = false;
     d->touchHasBlockedPressEvents = false;
 }
 
@@ -1030,6 +1351,7 @@ bool KisInputManager::handleTouchUpdate(QTouchEvent *touchEvent)
 void KisInputManager::slotCompressedMoveEvent()
 {
     if (d->compressedMoveEvent) {
+        KisLatencyProbe::mark("compressed_dispatch");
         // d->touchHasBlockedPressEvents = false;
 
         (void) d->handleCompressedTabletEvent(d->compressedMoveEvent.data());

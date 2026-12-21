@@ -1,5 +1,6 @@
 {
   pkgs,
+  hostPkgs,
   source,
   auditWindowsPackage,
 }:
@@ -7,9 +8,14 @@
 let
   inherit (pkgs) lib;
   buildPkgs = pkgs.buildPackages;
-  librepaintUnwrapped = import ./krita.nix {
-    inherit pkgs source;
-  };
+  incrementalPlatform = "windows";
+  librepaintUnwrapped = (import ./krita.nix {
+    inherit
+      pkgs
+      hostPkgs
+      source
+      ;
+  });
   incrementalDiscardedHooks = [
     "preUnpack"
     "postUnpack"
@@ -26,7 +32,11 @@ let
     "preInstallCheck"
     "postInstallCheck"
   ];
-  windowsCmakeFlags = librepaintUnwrapped.cmakeFlags ++ [
+  # The incremental tree builds the default development channel; the release
+  # channel belongs to the packaged derivation only.
+  windowsCmakeFlags =
+    lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") librepaintUnwrapped.cmakeFlags
+    ++ [
     "-DCMAKE_BUILD_TYPE:STRING=Release"
     "-DCMAKE_SYSTEM_NAME:STRING=Windows"
     "-DCMAKE_C_COMPILER:FILEPATH=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}gcc"
@@ -68,7 +78,12 @@ let
     kdePackages = librepaintUnwrapped.windowsGmicKdePackages;
     qt6 = librepaintUnwrapped.windowsGmicQtPackages;
   }).overrideAttrs (old: {
-    buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.windows.pthreads ];
+    # G'MIC's curl support downloads filters from URLs as part of its command
+    # language.  The portable application ships its local filter set only.
+    buildInputs = lib.filter (input: lib.getName input != "curl") (old.buildInputs or [ ]) ++ [
+      pkgs.windows.pthreads
+    ];
+    cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-DENABLE_CURL=OFF" ];
   });
   pythonVersion = librepaintUnwrapped.windowsPython.pythonVersion;
   pythonCompactVersion = lib.replaceStrings [ "." ] [ "" ] pythonVersion;
@@ -78,15 +93,12 @@ let
     ++ [
       librepaintGmic
       (lib.getBin pkgs.libjxl)
-      (lib.getLib pkgs.gdk-pixbuf)
-      (lib.getDev pkgs.gdk-pixbuf)
-      (lib.getLib pkgs.libebur128)
-      (lib.getLib pkgs.libexif)
       (lib.getLib pkgs.libogg)
-      (lib.getLib pkgs.libsamplerate)
-      (lib.getLib pkgs.rnnoise)
-      (lib.getLib pkgs.rtaudio)
-      (lib.getLib pkgs.rubberband)
+      # MLT imports libdl.dll and its SDL2 module imports SDL2.dll.  PE
+      # imports carry no store references, and sdl2-compat installs its DLL
+      # in the dev output, so name both as roots.
+      pkgs.windows.dlfcn
+      (lib.getDev pkgs.SDL2)
     ];
 
   # Windows PE import tables retain DLL names rather than Nix store paths.
@@ -300,6 +312,8 @@ let
         cp "$out/bin/libogg.dll" "$out/bin/ogg.dll"
       fi
 
+      # krita/CMakeLists.txt installs the shell extension icons into installer/
+      # on Windows whatever KRITA_INSTALL_NSIS_INSTALLER says.
       rm -rf \
         "$out/bin/plugins/qmltooling" \
         "$out/bin/qml/Qt/test" \
@@ -307,7 +321,6 @@ let
         "$out/include" \
         "$out/installer"
       rm -f \
-        "$out/MakeinstallerNsis.cmake" \
         "$out/bin/Qt6QuickTest.dll" \
         "$out/bin/Qt6Test.dll" \
         "$out/bin/krita_version.exe" \
@@ -345,23 +358,160 @@ let
       nativeBuildInputs = [
         buildPkgs.coreutils
         buildPkgs.findutils
+        buildPkgs.python3
         buildPkgs.zip
       ];
     }
     ''
       mkdir -p "$out"
+      archive="$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows.zip"
       cd ${librepaint}
-      find . -print | LC_ALL=C sort | zip -X -9 "$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows.zip" -@
+      find . -print | LC_ALL=C sort | zip -X -9 "$archive" -@
+
+      # Shortcuts in the root of the extracted folder start the application,
+      # and start it in the Animation and Minimal workspaces.
+      shortcuts="$(mktemp -d)"
+      cd "$shortcuts"
+      makeShortcut() {
+        local name="$1"
+        shift
+        python3 ${../../scripts/platform/make-windows-shortcut.py} "$name" 'bin\LibrePaint.exe' -- "$@"
+        touch -d @1 "$name"
+      }
+      makeShortcut LibrePaint.lnk
+      makeShortcut LibrePaint-animation.lnk --workspace Animation
+      makeShortcut LibrePaint-minimal.lnk --workspace Minimal
+      find . -name '*.lnk' -print | LC_ALL=C sort | zip -X -9 "$archive" -@
     '';
 
-  windowsDependencies = buildPkgs.runCommand "librepaint-windows-dependencies"
+  # The prebuilt Krita shell extension (thumbnails and properties of .kra,
+  # .krz and .ora in Explorer), as published by the Krita project. Only the
+  # two DLLs and the MIT license text are taken from it; the NSIS helper
+  # scripts live in packaging/windows/installer with LibrePaint names.
+  shellExtensionArchive = buildPkgs.fetchurl {
+    url = "https://files.kde.org/krita/build/dependencies/krita-nsis-v1.2.4d.zip";
+    sha256 = "163a7fa0a6b36fdaf2447042780965346f746ca5fed8237e51b2f08e53c4cd4f";
+  };
+
+  # Explorer thumbnails of .procreate and .clip files: COM servers that hand
+  # Explorer the PNG that the other application stored inside the document.
+  # The libraries and the C++ runtime are linked statically, so Explorer loads
+  # no further DLL from the installation. The readers are tested on the build
+  # host first.
+  mkThumbnailProvider =
+    {
+      format,
+      source,
+      buildTools ? [ ],
+      libraries ? [ ],
+      test,
+      flags,
+    }:
+    pkgs.stdenv.mkDerivation {
+      pname = "librepaint-${format}-thumbnail";
+      inherit (librepaintUnwrapped) version;
+      src = ../../packaging/windows/thumbnails;
+      depsBuildBuild = [ buildPkgs.stdenv.cc ] ++ buildTools;
+      nativeBuildInputs = [ buildPkgs.python3 ];
+      buildInputs = libraries;
+      dontConfigure = true;
+      buildPhase = ''
+        runHook preBuild
+        mkdir test-run
+        ${test}
+        $CXX -std=c++17 -O2 -Wall -Werror -shared -static -static-libgcc -static-libstdc++ \
+          -DUNICODE -D_UNICODE -I. StoredThumbnailServer.cpp ${source}.cpp ${source}.def \
+          ${flags} -lole32 -luuid -lwindowscodecs -lgdi32 \
+          -o librepaint-${format}-thumbnail64.dll
+        runHook postBuild
+      '';
+      installPhase = ''
+        runHook preInstall
+        install -Dm644 -t "$out" librepaint-${format}-thumbnail64.dll
+        runHook postInstall
+      '';
+    };
+  procreateThumbnailProvider = mkThumbnailProvider {
+    format = "procreate";
+    source = "LibrePaintProcreateThumbnail";
+    buildTools = [ buildPkgs.zlib ];
+    libraries = [ (pkgs.zlib.override { shared = false; }) ];
+    test = ''
+      $CXX_FOR_BUILD -std=c++17 -O2 -Wall -Werror -I. StoredThumbnailArchiveTest.cpp -lz -o test-run/archive-test
+      (cd test-run && python3 ../make_test_archives.py && ./archive-test)
+    '';
+    flags = "-l:libz.a";
+  };
+  clipThumbnailProvider =
+    let
+      sqlite = import ../sqlite-amalgamation.nix { pkgs = buildPkgs; };
+      sqliteFlags = "-w -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1";
+      # The macOS extensions compile the same reader.
+      reader = ../../libs/ui/utils/clipstoredpreview;
+    in
+    mkThumbnailProvider {
+      format = "clip";
+      source = "LibrePaintClipThumbnail";
+      test = ''
+        sanitize="-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined"
+        $CC_FOR_BUILD $sanitize ${sqliteFlags} -c ${sqlite}/sqlite3.c -o test-run/sqlite3.o
+        $CC_FOR_BUILD $sanitize -Wall -Werror -I${sqlite} -c ${reader}/clipstoredpreview.c \
+          -o test-run/clipstoredpreview.o
+        $CXX_FOR_BUILD -std=c++17 $sanitize -Wall -Werror -I${reader} ClipStoredPreviewTest.cpp \
+          test-run/clipstoredpreview.o test-run/sqlite3.o -o test-run/clip-test
+        test-run/clip-test ${../../plugins/impex/clip/tests/data/emptyimage.clip}
+        $CC -O2 ${sqliteFlags} -c ${sqlite}/sqlite3.c -o sqlite3.o
+        $CC -O2 -Wall -Werror -I${sqlite} -c ${reader}/clipstoredpreview.c -o clipstoredpreview.o
+      '';
+      flags = "-I${reader} clipstoredpreview.o sqlite3.o";
+    };
+
+  # NSIS installer of the packaged tree. makensis runs on the build host, so
+  # the installer needs no Windows machine.
+  librepaintInstaller = buildPkgs.runCommand "librepaint-windows-installer-${librepaintUnwrapped.version}"
+    {
+      nativeBuildInputs = [
+        buildPkgs.coreutils
+        buildPkgs.nsis
+        buildPkgs.unzip
+      ];
+    }
+    ''
+      work="$NIX_BUILD_TOP/installer"
+      mkdir -p "$work" "$out"
+      cp -r ${../../packaging/windows/installer}/. "$work/"
+      chmod -R u+w "$work"
+      unzip -q -j ${shellExtensionArchive} \
+        'krita-nsis/kritashellex32.dll' \
+        'krita-nsis/kritashellex64.dll' \
+        'krita-nsis/license.rtf' \
+        -d "$work"
+      cp ${librepaintUnwrapped}/installer/librepaint.ico ${librepaintUnwrapped}/installer/librepaintfile.ico "$work/"
+      cp ${procreateThumbnailProvider}/librepaint-procreate-thumbnail64.dll "$work/"
+      cp ${clipThumbnailProvider}/librepaint-clip-thumbnail64.dll "$work/"
+      cd "$work"
+      makensis \
+        -DKRITA_INSTALLER_64 \
+        -DKRITA_VERSION=${librepaintUnwrapped.version}.0 \
+        -DKRITA_VERSION_DISPLAY=${librepaintUnwrapped.version} \
+        -DKRITA_INSTALLER_OUTPUT_NAME="$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows-setup.exe" \
+        -DKRITA_PACKAGE_ROOT=${librepaint} \
+        -V2 -INPUTCHARSET UTF8 \
+        installer_krita.nsi
+      test -s "$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows-setup.exe"
+    '';
+
+  # Dependency-only output: forces the Qt, KDE and codec builds without the
+  # application, so a failed or interrupted bundle build can resume after the
+  # dependencies are in the store.  The G'MIC plugin compiles against the Krita
+  # build, so it belongs to the package and not to this source-independent
+  # aggregate.
+  dependencyInputs = buildPkgs.runCommand "librepaint-windows-dependency-inputs"
     { }
     ''
       mkdir -p "$out/nix-support"
       printf '%s\n' ${lib.escapeShellArgs (map toString librepaintUnwrapped.windowsRuntimeDependencies)} \
-        > "$out/nix-support/windows-dependency-members"
-      printf '%s\n' ${lib.escapeShellArg (toString librepaintGmic)} \
-        >> "$out/nix-support/windows-dependency-members"
+        > "$out/nix-support/dependency-members"
     '';
   devShell = pkgs.mkShell {
     inputsFrom = [ incrementalEnv ];
@@ -378,18 +528,21 @@ let
       export LIBREPAINT_WINDOWS_BUILD_PREPARER=${librepaintUnwrapped.buildPreparer}
       export PYTHONPATH=${librepaintUnwrapped.PYTHONPATH}
       echo "LibrePaint Windows cross environment (x86_64-w64-mingw32)"
-      echo "  build: build-incremental windows build"
+      echo "  build: build-incremental ${incrementalPlatform} build"
     '';
   };
 in
 {
   inherit
+    clipThumbnailProvider
+    dependencyInputs
     devShell
     incrementalEnv
     librepaint
     librepaintArchive
     librepaintGmic
+    librepaintInstaller
     librepaintUnwrapped
-    windowsDependencies
+    procreateThumbnailProvider
     ;
 }

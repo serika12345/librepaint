@@ -15,6 +15,10 @@
 *  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 */
 
+#include <KisLatencyProbe.h>
+#include <KisBuildChannel.h>
+#include <KConfig>
+#include <KisL1Switches.h>
 #include <KLocalizedTranslator>
 #include <klocalizedstring.h>
 #include <QByteArray>
@@ -30,6 +34,7 @@
 #include <QString>
 #include <QThread>
 #include <QTranslator>
+#include <QUrl>
 #include <QImageReader>
 
 #include <kaboutdata.h>
@@ -41,18 +46,33 @@
 #include <KoConfig.h>
 #include <KoResourcePaths.h>
 #include <application/kis_config.h>
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+#include <input/ui/kis_input_profile_manager.h>
+#endif
 #include <kis_debug.h>
+#include <KisQpaPlatformChoice.h>
 #include <kis_image_config.h>
 #include <kritaversion.h>
 #include <opengl/kis_opengl.h>
+#include <opengl/KisOpenGLStartupCheck.h>
 
 #include "application/ui/orchestration/KisApplicationArguments.h"
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <utils/KisAppimageThumbnails.h>
+#endif
 #include "document/KisDocument.h"
 #include "application/ui/orchestration/KisPart.h"
 #include "theme/KisUiFont.h"
 #include "application/ui/orchestration/KisQtWidgetsTweaker.h"
 #include "application/ui/workspace/kis_splash_screen.h"
-#include "config-qt-patches-present.h"
+#include "KisOverlayDiag.h"
+
+#ifdef Q_OS_WIN
+#include "KisWindowsPointerEventFilter.h"
+#include "KisWindowsPointerTimes.h"
+#include "wintab/KisWintabPacketPeeker.h"
+#include <dialogs/KisDlgCustomTabletResolution.h>
+#endif
 
 #ifdef Q_OS_IOS
 #include <QAction>
@@ -65,9 +85,12 @@
 #include <kactioncollection.h>
 #include <kis_config_notifier.h>
 
+#include "KisIOSCaptureHeartbeat.h"
 #include "KisIOSLifecycleHandler.h"
 #include "KisIOSMemoryWarningHandler.h"
 #include "KisIOSPencilInteraction.h"
+#include "KisIOSEditingGestures.h"
+#include "KisIOSPredictedTouches.h"
 #endif
 
 #ifdef Q_OS_ANDROID
@@ -77,16 +100,10 @@
 #endif
 
 #if defined Q_OS_WIN
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-// this include is Qt5-only, the switch to WinTab is embedded in Qt
-#  include "config_qt5_has_wintab_switch.h"
-#else
-#  include <QtGui/private/qguiapplication_p.h>
-#  include <QtGui/qpa/qplatformintegration.h>
-#endif
+#include <QtGui/private/qguiapplication_p.h>
+#include <QtGui/qpa/qplatformintegration.h>
 #include <windows.h>
 #include <winuser.h>
-#include <dialogs/KisDlgCustomTabletResolution.h>
 #include "config-high-dpi-scale-factor-rounding-policy.h"
 #include "config-set-has-border-in-full-screen-default.h"
 #ifdef HAVE_SET_HAS_BORDER_IN_FULL_SCREEN_DEFAULT
@@ -135,8 +152,8 @@ void tryInitDrMingw()
         return;
     }
 
-    // Set the log file path to %LocalAppData%\kritacrash.log
-    const QString logFile = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)).absoluteFilePath("kritacrash.log");
+    // Set the log file path to %LocalAppData%\librepaintcrash.log
+    const QString logFile = QDir(KisBuildChannel::configLocation()).absoluteFilePath("librepaintcrash.log");
     const QByteArray logFilePath = QDir::toNativeSeparators(logFile).toLocal8Bit();
     myExcHndlSetLogFileNameA(logFilePath.data());
 }
@@ -153,9 +170,9 @@ void persistKisIOSCanvasSuccessMarker()
 {
     // Keep the same successful-canvas marker used by Android. This lets the
     // normal startup path distinguish a suspended app from a prior GL failure.
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = KisBuildChannel::configLocation();
     if (!configPath.isEmpty()) {
-        QSettings displayConfig(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+        QSettings displayConfig(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
         displayConfig.setValue("canvasState", "OPENGL_SUCCESS");
         displayConfig.sync();
     }
@@ -352,11 +369,19 @@ void handleKisIOSPencilTap(KisIOSPencilTapAction tapAction)
         toolManager->switchInputDeviceRequested(KoInputDevice::stylus());
     }
 
-    const QString actionName = tapAction == KisIOSPencilTapAction::SwitchEraser
-        ? QStringLiteral("eraser_preset_action")
-        : QStringLiteral("previous_preset");
-
     KisMainWindow *mainWindow = KisPart::instance()->currentMainwindow();
+
+    // The tap erases with the brush in use. When the eraser brush is in use,
+    // the tap returns to the paint brush instead.
+    QString actionName = QStringLiteral("previous_preset");
+    if (tapAction == KisIOSPencilTapAction::SwitchEraser) {
+        const QAction *eraserPreset = mainWindow
+            ? mainWindow->actionCollection()->action(QStringLiteral("eraser_preset_action")) : nullptr;
+        actionName = eraserPreset && eraserPreset->isChecked()
+            ? QStringLiteral("eraser_preset_action")
+            : QStringLiteral("erase_action");
+    }
+
     QAction *action = mainWindow ? mainWindow->actionCollection()->action(actionName) : nullptr;
     if (!action || !action->isEnabled()) {
         qWarning() << "Apple Pencil double tap action is unavailable:" << actionName;
@@ -408,8 +433,8 @@ Java_org_krita_android_JNIWrappers_saveState(JNIEnv* /*env*/,
         doc->autoSaveOnPause();
     }
 
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     kritarc.setValue("canvasState", "OPENGL_SUCCESS");
 }
 
@@ -434,6 +459,12 @@ Java_org_krita_android_JNIWrappers_openFileFromIntent(JNIEnv* /*env*/,
     QJniObject jUri(str);
     if (jUri.isValid()) {
         QString uri = jUri.toString();
+        // Intents can carry a file URL, which QFile would read as a literal
+        // path. The manifest declares the file scheme, so open its local path.
+        const QUrl url(uri);
+        if (url.isLocalFile()) {
+            uri = url.toLocalFile();
+        }
         QMetaObject::invokeMethod(KisApplication::instance(), "fileOpenRequested",
                                   Qt::QueuedConnection, Q_ARG(QString, uri));
     }
@@ -455,6 +486,22 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
     KisAndroidUtils::performInitialSetup();
 #endif
 
+    // The per-user directories follow the application name, and the files of
+    // 1.0.3 have to reach the current names before anything reads them.
+    QCoreApplication::setApplicationName(KisBuildChannel::applicationName());
+    KisBuildChannel::migrateLegacyLocations();
+
+#ifdef Q_OS_WIN
+    // A measurement launch redirects stderr to app.err. Without a console,
+    // Qt's default handler sends every message to the debugger instead, so
+    // the renderer choice and the first frame check would not reach app.err.
+    // Only measurement runs change the destination.
+    if (qEnvironmentVariableIsSet("LIBREPAINT_LATENCY_LOG") &&
+        !qEnvironmentVariableIsSet("QT_FORCE_STDERR_LOGGING")) {
+        qputenv("QT_FORCE_STDERR_LOGGING", "1");
+    }
+#endif
+
 #ifdef Q_OS_WIN
     // Fix QCommandLineParser help output with UTF-8 codepage:
     if (GetACP() == CP_UTF8) {
@@ -466,7 +513,8 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
 
 #if defined HAVE_X11
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
-        qputenv("QT_QPA_PLATFORM", "xcb");
+        qputenv("QT_QPA_PLATFORM", kisDefaultQpaPlatform(qgetenv("XDG_SESSION_TYPE"),
+                                                         qgetenv("WAYLAND_DISPLAY")));
     }
 #elif defined Q_OS_WIN
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
@@ -478,7 +526,7 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
     qputenv("QT_BEARER_POLL_TIMEOUT", QByteArray::number(-1));
 
     // A per-user unique string, without /, because QLocalServer cannot use names with a / in it
-    QString key = "Krita5" + QStandardPaths::writableLocation(QStandardPaths::HomeLocation).replace("/", "_");
+    QString key = "Krita5" + KisBuildChannel::identitySuffix() + QStandardPaths::writableLocation(QStandardPaths::HomeLocation).replace("/", "_");
     key = key.replace(":", "_").replace("\\","_");
 
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts, true);
@@ -582,8 +630,12 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
     }
 #endif
 
-    const QDir configPath(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
-    QSettings kritarc(configPath.absoluteFilePath("kritadisplayrc"), QSettings::IniFormat);
+    const QDir configPath(KisBuildChannel::configLocation());
+    QSettings kritarc(configPath.absoluteFilePath("librepaintdisplayrc"), QSettings::IniFormat);
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    // Checked before anything writes the configuration of this run.
+    const bool isNewInstallation = !QFile::exists(configPath.absoluteFilePath("librepaintrc"));
+#endif
 
     // KFI18N is broken on Android. See kswitchlanguagedialog_p.cpp for details.
     // If/when removing this, also remove the matching logic from there!
@@ -652,17 +704,50 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
         logUsage = kritarc.value("LogUsage", true).toBool();
 
 #ifdef Q_OS_WIN
-        const QString preferredRendererString = kritarc.value("OpenGLRenderer", "angle").toString();
+        const QString preferredRendererString =
+            kritarc.value("OpenGLRenderer", KisOpenGL::defaultRendererConfig()).toString();
 #else
         const QString preferredRendererString = kritarc.value("OpenGLRenderer", "auto").toString();
 #endif
         preferredRenderer = KisOpenGL::convertConfigToOpenGLRenderer(preferredRendererString);
 
+        // H7 (no ANGLE): run the same build with the desktop OpenGL path.
+        // LIBREPAINT_L1_OPENGL_RENDERER is for the L1 measurements only;
+        // KisL1Switches.h owns the removal condition.
+        const QString l1Renderer = KisL1Switches::openGLRenderer();
+        if (l1Renderer == QStringLiteral("desktop")) {
+            preferredRenderer = KisOpenGL::RendererDesktopGL;
+        } else if (l1Renderer == QStringLiteral("angle")) {
+            preferredRenderer = KisOpenGL::RendererOpenGLES;
+        } else if (l1Renderer == QStringLiteral("auto")) {
+            preferredRenderer = KisOpenGL::RendererAuto;
+        }
+
+        // An explicit renderer (desktop, angle, software or none, from
+        // librepaintdisplayrc or the L1 switch) ignores the failure marks of the
+        // first frame check, so the user can always return to a renderer that
+        // was skipped automatically. "auto" and an absent setting follow the
+        // marks, so the automatic return also works where librepaintdisplayrc
+        // stores "auto" (as the Surface does).
+        const bool userForcedRenderer =
+            KisOpenGLStartupCheck::isUserForcedRenderer(preferredRendererString,
+                                                        kritarc.contains(QStringLiteral("OpenGLRenderer")),
+                                                        l1Renderer);
+
         const KisConfig::CanvasSurfaceBitDepthMode bitDepthMode =
             KisConfig::canvasSurfaceBitDepthMode(&kritarc);
 
-        const KisOpenGL::RendererConfig config =
-            KisOpenGL::selectSurfaceConfig(preferredRenderer, rootSurfaceFormat, bitDepthMode, enableOpenGLDebug);
+        KisOpenGL::RendererConfig config =
+            KisOpenGL::selectSurfaceConfig(preferredRenderer, rootSurfaceFormat, bitDepthMode, enableOpenGLDebug, userForcedRenderer);
+
+        // H3 (vertical sync): LIBREPAINT_L1_SWAP_INTERVAL=0 or 1 overrides the
+        // surface setting. -1 (unset) keeps the normal value. This switch is
+        // for the L1 measurements only; KisL1Switches.h owns the removal
+        // condition.
+        const int l1SwapInterval = KisL1Switches::swapInterval();
+        if (l1SwapInterval >= 0) {
+            config.format.setSwapInterval(l1SwapInterval);
+        }
 
         KisOpenGL::setDefaultSurfaceConfig(config);
         KisOpenGL::setDebugSynchronous(openGLDebugSynchronous);
@@ -673,53 +758,22 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     qputenv("QSG_RHI_BACKEND", "opengl");
 #endif
 
-#if defined Q_OS_WIN && QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    if (config.rendererId() == KisOpenGL::RendererOpenGLES) {
-        /**
-         * Activate anti-flickering workarounds in Qt for ANGLE backend.
-         * They should **not** be activated for openGL backend, because
-         * it may cause flickering :)
-         */
-        if (!qEnvironmentVariableIsSet("QT_USE_PREMATURE_RESIZE_EVENTS")) {
-            qInfo() << "INFO: activating QT_USE_PREMATURE_RESIZE_EVENTS...";
-            qputenv("QT_USE_PREMATURE_RESIZE_EVENTS", "1");
-        }
-        if (!qEnvironmentVariableIsSet("QT_ANGLE_MANUALLY_UPDATE_SURFACE_SIZE")) {
-            qInfo() << "INFO: activating QT_ANGLE_MANUALLY_UPDATE_SURFACE_SIZE...";
-            qputenv("QT_ANGLE_MANUALLY_UPDATE_SURFACE_SIZE", "1");
-        }
-        if (!qEnvironmentVariableIsSet("QT_PREFILL_RHI_SURFACE")) {
-            qInfo() << "INFO: activating QT_PREFILL_RHI_SURFACE...";
-            qputenv("QT_PREFILL_RHI_SURFACE", "1");
-        }
-    }
-#endif
-
 #if defined Q_OS_WIN
     /**
-     * Disabling accessibility at the runtime is currently available on Windows only
+     * Official Qt 6.11.3 does not read QT_DISABLE_ACCESSIBILITY (the switch
+     * came from the fork patch 9dc7c77358). Keep the setting at startup only:
+     * it still applies to fork builds, and the environment value is left for
+     * the user. Do not add a runtime toggle, because changing accessibility
+     * after QApplication exists has no public Qt API.
      */
     if (!qEnvironmentVariableIsSet("QT_DISABLE_ACCESSIBILITY")) {
         if (kritarc.value("DisableAccessibilityInQt", false).toBool()) {
-            qInfo() << "INFO: activating QT_DISABLE_ACCESSIBILITY via kritadisplayrc...";
+            qInfo() << "INFO: activating QT_DISABLE_ACCESSIBILITY via librepaintdisplayrc...";
             qputenv("QT_DISABLE_ACCESSIBILITY", "1");
         }
     } else {
         if (qEnvironmentVariableIntValue("QT_DISABLE_ACCESSIBILITY")) {
             qInfo() << "INFO: QT_DISABLE_ACCESSIBILITY is activated via environment...";
-        }
-    }
-#endif
-
-#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
-    if (!qEnvironmentVariableIsSet("QT_BACKING_STORE_USE_FAST_QIMAGE_TRANSFER")) {
-        qputenv("QT_BACKING_STORE_USE_FAST_QIMAGE_TRANSFER", "1");
-    }
-
-    if (!qEnvironmentVariableIsSet("QT_FRAME_RATE_OVERRIDE")) {
-        KisImageConfig cfg(true);
-        if (!cfg.detectFpsLimit()) {
-            qputenv("QT_FRAME_RATE_OVERRIDE", QString::number(cfg.fpsLimit()).toLatin1());
         }
     }
 #endif
@@ -754,6 +808,40 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 #endif
 
     dbgKrita << "Setting XDG_DATA_DIRS" << qgetenv("XDG_DATA_DIRS");
+
+#ifdef Q_OS_IOS
+    // iPadOS has no Fontconfig configuration. The text tool finds the system
+    // fonts through the one in the application and keeps their index in the
+    // cache directory of the application.
+    qputenv("FONTCONFIG_PATH", QFile::encodeName(root + "share/etc/fonts"));
+    qputenv("XDG_CACHE_HOME", QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)));
+#endif
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS || defined Q_OS_ANDROID || defined Q_OS_IOS
+    /**
+     * In Qt5 version of Krita we used to patch ki18n to look for translations
+     * in QStandardPaths::AppLocalDataLocation and then manually move them
+     * into this location in the AppImage creation script. It meant that
+     * translations wouldn't work for undeployed builds, e.g. the one in
+     * the docker, where the translations were automatically installed
+     * into the default location, i.e. krita.appdir/usr/share/locale.
+     *
+     * In Qt6 we dropped this patch over ki18n and it now searches
+     * translations in the correct location, i.e.
+     * in QStandardPaths::GenericDataLocation.
+     *
+     * On MacOS and Windows we should still be able to fetch translations
+     * without deploying the entire package
+     *
+     * On Android ki18n looks in assets:/share/locale, while the package
+     * extracts its catalogs to share/locale in the files directory. On iOS
+     * they are in the application bundle.
+     *
+     * ki18n looks the directory up once, at the first translated string, so
+     * register it before anything can ask for one.
+     */
+    KLocalizedString::addDomainLocaleDir("krita", QDir(root + "share/locale").absolutePath());
+#endif
 
     // Now that the paths are set, set the language. First check the override from the language
     // selection dialog.
@@ -861,22 +949,37 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     KisUsageLogger::writeLocaleSysInfo();
 
-#if defined Q_OS_WIN && QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && defined QT5_HAS_WINTAB_SWITCH
-    const bool forceWinTab = !KisConfig::useWin8PointerInputNoApp(&kritarc);
-    QCoreApplication::setAttribute(Qt::AA_MSWindowsUseWinTabAPI, forceWinTab);
-
-    if (qEnvironmentVariableIsEmpty("QT_WINTAB_DESKTOP_RECT") &&
-        qEnvironmentVariableIsEmpty("QT_IGNORE_WINTAB_MAPPING")) {
-
+#ifdef Q_OS_WIN
+    // Q4 stage 4 (fork commit 051139ed72): the Qt 6 startup path has to read
+    // wintabResolutionMode from librepaintdisplayrc before the first tablet event.
+    // The settings page calls the same function when the user accepts it.
+    {
         QRect customTabletRect;
-        KisDlgCustomTabletResolution::Mode tabletMode =
+        const KisDlgCustomTabletResolution::Mode tabletMode =
             KisDlgCustomTabletResolution::getTabletMode(&customTabletRect);
-        KisDlgCustomTabletResolution::applyConfiguration(tabletMode, customTabletRect);
+        KisDlgCustomTabletResolution::applyConfiguration(tabletMode,
+                                                        customTabletRect);
     }
 #endif
 
     // first create the application so we can create a pixmap
+    // The main configuration file follows the build channel, so a development
+    // build keeps its own librepaintrc beside the release's.
+    if (KisBuildChannel::isDevelopment()) {
+        KConfig::setMainConfigName(KisBuildChannel::configFile(QStringLiteral("librepaintrc")));
+    }
     KisApplication app(key, argc, argv);
+
+    if (!QImageReader::supportedImageFormats().contains("svg")) {
+        qWarning() << "Icon SVG support missing";
+    }
+
+#ifdef Q_OS_WIN
+    // Identify the GUI thread in the latency log so thread_cpu.csv can name
+    // the thread that spends the application's CPU. The value is the Win32
+    // thread ID that ProcessThread.Id reports.
+    KisLatencyProbe::mark("main_thread", static_cast<qint64>(GetCurrentThreadId()));
+#endif
 
 #ifdef Q_OS_IOS
     // Keep user documents outside Library/Application Support so they survive
@@ -888,8 +991,8 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     // Recovery files are private app state, not user documents. Do not place
     // them in Documents, Caches, tmp, or the system-managed Inbox directory.
-    const QString autosavePath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-        + QStringLiteral("/krita-autosave");
+    const QString autosavePath = KisBuildChannel::appLocalDataLocation()
+        + QStringLiteral("/librepaint-autosave");
     if (autosavePath.isEmpty() || !QDir().mkpath(autosavePath)) {
         qWarning() << "Could not initialize the iOS autosave directory:" << autosavePath;
     }
@@ -962,25 +1065,6 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     KisApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
 #endif
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS
-    /**
-     * In Qt5 version of Krita we used to patch ki18n to look for translations
-     * in QStandardPaths::AppLocalDataLocation and then manually move them
-     * into this location in the AppImage creation script. It meant that
-     * translations wouldn't work for undeployed builds, e.g. the one in
-     * the docker, where the translations were automatically installed
-     * into the default location, i.e. krita.appdir/usr/share/locale.
-     *
-     * In Qt6 we dropped this patch over ki18n and it now searches
-     * translations in the correct location, i.e.
-     * in QStandardPaths::GenericDataLocation.
-     *
-     * On MacOS and Windows we should still be able to fetch translations
-     * without deploying the entire package
-     */
-    KLocalizedString::addDomainLocaleDir("krita", QDir(root + "share/locale").absolutePath());
-#endif
-
     KLocalizedString::setApplicationDomain("krita");
 
     dbgLocale << "Available translations" << KLocalizedString::availableApplicationTranslations();
@@ -988,7 +1072,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     /// Initialize application info, it will be used by both, Qt and
     /// DrKonqi of the host system
-    KAboutData aboutData("krita",
+    KAboutData aboutData(KisBuildChannel::applicationName(),
                             i18n("LibrePaint"),
                             QStringLiteral(LIBREPAINT_VERSION_STRING),
                             i18n("LibrePaint is the free paint app"),
@@ -1056,6 +1140,19 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 #endif
     KisApplicationArguments args(app);
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (args.addThumbnails() || args.removeThumbnails()) {
+        KisAppimageThumbnails thumbnails;
+        // Outside an AppImage the package brings the thumbnailer.
+        const bool success = args.removeThumbnails() ? thumbnails.remove()
+                                                     : KisAppimageThumbnails::isAppimage() && thumbnails.install();
+        if (!success) {
+            qWarning("LibrePaint could not change the thumbnails of the file manager.");
+        }
+        return success ? 0 : 1;
+    }
+#endif
+
     if (app.isRunning()) {
         // only pass arguments to main instance if they are not for batch processing
         // any batch processing would be done in this separate instance
@@ -1084,7 +1181,9 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     KisApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #endif
     app.installEventFilter(KisQtWidgetsTweaker::instance());
-    app.setDesktopFileName(QStringLiteral("org.kde.krita"));
+    app.setDesktopFileName(KisBuildChannel::isDevelopment()
+                               ? QStringLiteral("io.github.serika12345.librepaint.dev")
+                               : QStringLiteral("io.github.serika12345.librepaint"));
 
     if (!args.noSplash()) {
         QWidget *splash = new KisSplashScreen();
@@ -1108,19 +1207,8 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
             }
         }
     }
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && defined QT5_HAS_WINTAB_SWITCH
-    // Check if WinTab/WinInk has actually activated
-    const bool useWinInkAPI = !KisApplication::testAttribute(Qt::AA_MSWindowsUseWinTabAPI);
-
-    if (useWinInkAPI != cfg.useWin8PointerInput()) {
-        KisUsageLogger::log("WARNING: WinTab tablet protocol is not supported on this device. Switching to WinInk...");
-
-        cfg.setUseWin8PointerInput(useWinInkAPI);
-        cfg.setUseRightMiddleTabletButtonWorkaround(true);
-    }
 #endif
-#endif
+
     KisApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents, false);
 
     // Set up remote arguments.
@@ -1144,6 +1232,12 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
             .arg(KisSupportedArchitectures::supportedInstructionSets()));
     KisUsageLogger::writeSysInfo("");
 
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    if (isNewInstallation) {
+        KisConfig(false).setCurrentInputProfile(KisInputProfileManager::defaultProfileName());
+    }
+#endif
+
     KisConfig(true).logImportantSettings();
 
     KisApplication::setFont(KisUiFont::normalFont());
@@ -1158,12 +1252,42 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     QWindow *window = mainWindow ? mainWindow->windowHandle() : nullptr;
     void *nativeView = window ? reinterpret_cast<void *>(window->winId()) : nullptr;
     installKisIOSPencilInteraction(nativeView, handleKisIOSPencilTap);
+    installKisIOSPredictedTouches(nativeView);
+    disableKisIOSEditingGestures(nativeView);
+    installKisIOSCaptureHeartbeat(nativeView);
 #endif
+
+    KisLatencyProbe::installNativeFilter(&app);
+
+#ifdef Q_OS_WIN
+    // msg.time only moves with the system timer, so Qt gives several samples
+    // of a fast pen the same time. The pointer samples keep the per-sample
+    // performance count for the tablet events.
+    {
+        LARGE_INTEGER frequency;
+        if (::QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0) {
+            auto *pointerTimes = new KisWindowsPointerTimes;
+            pointerTimes->setFrequency(quint64(frequency.QuadPart));
+            KisWindowsPointerTimes::install(pointerTimes);
+        }
+    }
+
+    // The window frame and the Windows Ink press-and-hold gesture never reach
+    // Qt as events. Q4 stage 3 (c41d66281e and 33a49f25d1) keeps the canvas
+    // Enter/Leave, the cursor and the long press working with official Qt.
+    app.installNativeEventFilter(new KisWindowsPointerEventFilter);
+
+    // Q4 stage 4 (051139ed72) reads the Wintab packet queue before Qt does
+    // and keeps the corrected position for the tablet events.
+    app.installNativeEventFilter(new KisWintabPacketPeeker);
+#endif
+
+    startOverlayDiagnostics();
 
     int state = KisApplication::exec();
 
     {
-        QSettings kritarc(configPath.absoluteFilePath("kritadisplayrc"), QSettings::IniFormat);
+        QSettings kritarc(configPath.absoluteFilePath("librepaintdisplayrc"), QSettings::IniFormat);
         kritarc.setValue("canvasState", "OPENGL_SUCCESS");
     }
 
@@ -1241,7 +1365,9 @@ void installQtTranslations(KisApplication &app)
     Q_FOREACH(const auto &localeToLoad, localeList) {
         Q_FOREACH(const auto &catalog, qtCatalogs) {
             QTranslator *translator = new QTranslator(&app);
-            if (translator->load(localeToLoad, catalog, QString(), translationsPath)) {
+            // The macOS, iPadOS and Android packages contain no Qt catalogs.
+            if (translator->load(localeToLoad, catalog, QString(), translationsPath)
+                || translator->load(localeToLoad, catalog, QString(), QStringLiteral(":/bundled-translations"))) {
                 dbgLocale << "Loaded Qt translations for" << localeToLoad << catalog;
                 translator->setObjectName(QStringLiteral("QTranslator.%1.%2").arg(localeToLoad.name(), catalog));
                 KisApplication::installTranslator(translator);
@@ -1314,12 +1440,12 @@ void installEcmTranslations(KisApplication &app)
             // KoResourcePaths::getAppDataLocation is correct here, because we
             // need to look into the installation folder, not the configured appdata
             // folder.
-            QString fullPath = QStandardPaths::locate(QStandardPaths::AppDataLocation, subPath);
+            QString fullPath = KisBuildChannel::locate(QStandardPaths::AppDataLocation, subPath);
 
             if (fullPath.isEmpty()) {
                 // ... but distro builds probably still use GenericDataLocation,
                 // so check that too.
-                fullPath = QStandardPaths::locate(QStandardPaths::GenericDataLocation, subPath);
+                fullPath = KisBuildChannel::locate(QStandardPaths::GenericDataLocation, subPath);
             }
 
             if (fullPath.isEmpty()) {
@@ -1327,12 +1453,16 @@ void installEcmTranslations(KisApplication &app)
                 fullPath = root + "/share/" + subPath;
             }
 #endif
-            if (!QFile::exists(fullPath)) {
+            QString catalogPath = fullPath;
+            if (!QFile::exists(catalogPath)) {
+                catalogPath = QStringLiteral(":/bundled-translations/") % catalog % QLatin1Char('_') % localeDirName % QStringLiteral(".qm");
+            }
+            if (!QFile::exists(catalogPath)) {
                 continue;
             }
 
             QTranslator *translator = new QTranslator(&app);
-            if (translator->load(fullPath)) {
+            if (translator->load(catalogPath)) {
                 dbgLocale << "Loaded ECM translations for" << localeDirName << catalog;
                 translator->setObjectName(QStringLiteral("QTranslator.%1.%2").arg(localeDirName, catalog));
                 KisApplication::installTranslator(translator);

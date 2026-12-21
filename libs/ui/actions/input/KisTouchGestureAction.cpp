@@ -11,11 +11,31 @@
 #include <application/ui/workspace/KisMainWindow.h>
 #include <application/ui/orchestration/KisPart.h>
 #include <QAction>
+#include <QCursor>
+#include <QMenu>
+#include <QTouchEvent>
 #include <kactioncollection.h>
 #include <qhash.h>
 #include <qhashfunctions.h>
 #include <qlogging.h>
 #include <QtGlobal>
+
+namespace {
+constexpr int RepeatIntervalMs = 150;
+
+QPoint globalCenter(QEvent *event)
+{
+    const auto *touchEvent = dynamic_cast<QTouchEvent *>(event);
+    if (!touchEvent || touchEvent->touchPoints().isEmpty()) {
+        return QCursor::pos();
+    }
+    QPointF sum;
+    for (const QTouchEvent::TouchPoint &point : touchEvent->touchPoints()) {
+        sum += point.screenPos();
+    }
+    return (sum / touchEvent->touchPoints().size()).toPoint();
+}
+}
 
 KisTouchGestureAction::KisTouchGestureAction()
     : KisAbstractInputAction("Touch Gestures")
@@ -39,13 +59,36 @@ KisTouchGestureAction::KisTouchGestureAction()
     shortcuts.insert(i18n("Freehand Selection Tool"), KisToolSelectContiguous);
     shortcuts.insert(i18n("Activate Move Tool"), KisToolMove);
     shortcuts.insert(i18n("Activate Transform Tool"), KisToolTransform);
+    shortcuts.insert(i18n("Clear Layer"), ClearLayer);
+    shortcuts.insert(i18n("Cut, Copy and Paste Menu"), CopyPasteMenu);
+    shortcuts.insert(i18n("Undo Repeatedly While Held"), RepeatUndo);
+    shortcuts.insert(i18n("Redo Repeatedly While Held"), RepeatRedo);
     setShortcutIndexes(shortcuts);
+
+    m_repeatTimer.setInterval(RepeatIntervalMs);
+    QObject::connect(&m_repeatTimer, &QTimer::timeout, &m_repeatTimer, [this]() {
+        trigger(m_shortcut == RepeatUndo ? QStringLiteral("edit_undo") : QStringLiteral("edit_redo"));
+    });
 }
 
 void KisTouchGestureAction::begin(int shortcut, QEvent *event)
 {
-    Q_UNUSED(event)
     m_shortcut = shortcut;
+    m_globalPosition = globalCenter(event);
+
+    if (shortcut == RepeatUndo || shortcut == RepeatRedo) {
+        trigger(shortcut == RepeatUndo ? QStringLiteral("edit_undo") : QStringLiteral("edit_redo"));
+        m_repeatTimer.start();
+    }
+}
+
+void KisTouchGestureAction::inputEvent(QEvent *event)
+{
+    // The fingers lift one after another, and the first one ends the hold.
+    const auto *touchEvent = dynamic_cast<QTouchEvent *>(event);
+    if (touchEvent && (touchEvent->touchPointStates() & Qt::TouchPointReleased)) {
+        m_repeatTimer.stop();
+    }
 }
 
 void KisTouchGestureAction::end(QEvent *event)
@@ -99,21 +142,69 @@ void KisTouchGestureAction::end(QEvent *event)
     case ToggleEraserPreset:
         actionName = QStringLiteral("eraser_preset_action");
         break;
+    case ClearLayer:
+        actionName = QStringLiteral("clear");
+        break;
+    case CopyPasteMenu:
+        showCopyPasteMenu(m_globalPosition);
+        return;
+    case RepeatUndo:
+    case RepeatRedo:
+        m_repeatTimer.stop();
+        return;
     }
 
     if (actionName.isEmpty()) {
         qWarning("KisTouchGestureAction: Unhandled shortcut %d", m_shortcut);
     } else {
-        KisKActionCollection *actionCollection = KisPart::instance()->currentMainwindow()->actionCollection();
-        QAction *action = actionCollection->action(actionName);
-        if (action) {
-            action->trigger();
-        } else {
-            qWarning("KisTouchGestureAction: unable to find action '%s' for shortcut %d",
-                     qUtf8Printable(actionName),
-                     m_shortcut);
+        trigger(actionName);
+    }
+}
+
+void KisTouchGestureAction::trigger(const QString &actionName)
+{
+    KisMainWindow *mainWindow = KisPart::instance()->currentMainwindow();
+    QAction *action = mainWindow ? mainWindow->actionCollection()->action(actionName) : nullptr;
+    if (action) {
+        action->trigger();
+    } else {
+        qWarning("KisTouchGestureAction: unable to find action '%s' for shortcut %d",
+                 qUtf8Printable(actionName),
+                 m_shortcut);
+    }
+}
+
+void KisTouchGestureAction::showCopyPasteMenu(const QPoint &globalPosition)
+{
+    KisMainWindow *mainWindow = KisPart::instance()->currentMainwindow();
+    if (!mainWindow) {
+        return;
+    }
+
+    auto *menu = new QMenu(mainWindow);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    // Rows that a finger can hit
+    menu->setStyleSheet(QStringLiteral("QMenu::item { padding: 12px 28px; }"));
+
+    const QStringList actionNames {
+        QStringLiteral("edit_cut"),
+        QStringLiteral("edit_copy"),
+        QStringLiteral("copy_merged"),
+        QStringLiteral("edit_paste"),
+        QStringLiteral("duplicatelayer"),
+        QStringLiteral("cut_selection_to_new_layer"),
+    };
+    for (const QString &name : actionNames) {
+        if (QAction *action = mainWindow->actionCollection()->action(name)) {
+            menu->addAction(action);
         }
     }
+
+    // The touch sequence is still being delivered. A popup that opens inside
+    // it would take the end of the sequence as a press outside.
+    QTimer::singleShot(0, menu, [menu, globalPosition]() {
+        menu->popup(globalPosition);
+    });
 }
 
 int KisTouchGestureAction::priority() const

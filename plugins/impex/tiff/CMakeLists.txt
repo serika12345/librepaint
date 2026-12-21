@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 if (TIFF_HAS_PSD_TAGS)
     set(libkritatiffpsd_SRCS
@@ -72,4 +74,4 @@ target_link_libraries(kritatiffexport
 
 install(TARGETS kritatiffexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_tiff.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_tiff.desktop DESTINATION ${KDE_INSTALL_APPDIR})

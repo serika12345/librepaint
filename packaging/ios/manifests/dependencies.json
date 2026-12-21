@@ -7,8 +7,8 @@
     "architecture": "arm64"
   },
   "toolchain": {
-    "qt": "6.11.1",
-    "kde_frameworks": "6.28.0",
+    "qt": "6.12.0",
+    "kde_frameworks": "6.31.0",
     "xcode": "26.6",
     "iphoneos_sdk": "26.5",
     "nix_minimum": "2.31"
@@ -26,6 +26,10 @@
     "QtOpenGL",
     "QtOpenGLWidgets",
     "QtCore5Compat",
+    "QtQml",
+    "QtQuick",
+    "QtQuickWidgets",
+    "QtQuickControls2",
     "KF6Config",
     "KF6WidgetsAddons",
     "KF6Completion",
@@ -67,18 +71,21 @@
     "pystring",
     "minizip-ng",
     "OpenColorIO",
-    "Poppler"
+    "Poppler",
+    "GSL",
+    "FFTW3",
+    "Mlt7",
+    "SDL2",
+    "FFmpeg libraries"
   ],
   "phase_one_optional": ["JPEG", "WebP", "TIFF"],
-  "deferred": ["FFTW3"],
+  "deferred": [],
   "excluded": [
     "QtPrintSupport",
     "Python",
     "SIP",
     "PyQt6",
-    "Mlt7",
-    "SDL2",
-    "FFmpeg",
+    "FFmpeg programs",
     "GMic"
   ]
 }

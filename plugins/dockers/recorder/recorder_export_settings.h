@@ -9,12 +9,13 @@
 #ifndef KRITA_RECORDER_EXPORT_SETTINGS_H
 #define KRITA_RECORDER_EXPORT_SETTINGS_H
 
+#include <KisMediaEncoderPlatform.h>
 #include <QString>
 #include <QList>
 #include <QSize>
 #include "recorder_format.h"
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
 #include <QVariantMap>
 #else
 struct RecorderProfile
@@ -38,7 +39,7 @@ struct RecorderExportSettings {
     int firstFrameSec = 2;
     int lastFrameSec = 5;
     QSize size;
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     QString selectedFormat;
     QVariantMap formatPreferences;
 #else
@@ -57,7 +58,7 @@ struct RecorderExportSettings {
     RecorderFormat format;
     QSize imageSize;
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     QStringList inputFilePaths;
 #else
     QString videoFileName;

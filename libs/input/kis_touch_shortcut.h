@@ -31,6 +31,7 @@ class KRITAINPUT_EXPORT KisTouchShortcut : public KisAbstractShortcut
 
         int priority() const override;
         bool isHoldType() const;
+        bool acceptsTouchPointCount(int count) const;
 
         void setMinimumTouchPoints( int min );
         void setMaximumTouchPoints( int max );
@@ -40,6 +41,9 @@ class KRITAINPUT_EXPORT KisTouchShortcut : public KisAbstractShortcut
         bool matchTapType(QTouchEvent *event);
         bool matchDragType(QTouchEvent *event);
         bool matchHoldType(QTouchEvent *event);
+        /// Scrub and SwipeDown are known only after the fingers lifted, so the
+        /// number of fingers comes from the caller.
+        bool matchStrokeType(KisTouchGestureType type, int touchPointCount);
         bool matchTouchPoint(QTouchEvent *event);
 
     private:

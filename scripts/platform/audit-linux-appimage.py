@@ -16,8 +16,17 @@ import sys
 import tempfile
 
 
-NIX_HASH = rb"[0-9abcdfghijklmnpqrsvwxyz]{32}"
+NIX_HASH_CHARS = rb"[0-9abcdfghijklmnpqrsvwxyz]"
+NIX_HASH = NIX_HASH_CHARS + rb"{32}"
 STORE_REFERENCE_PATTERN = re.compile(rb"/nix/store/(" + NIX_HASH + rb")-")
+# Qt keeps some QLibraryInfo paths, such as the translation directory, as
+# UTF-16LE, so the same store reference also occurs with a zero byte after
+# every character.
+STORE_REFERENCE_UTF16LE_PATTERN = re.compile(
+    rb"/\x00n\x00i\x00x\x00/\x00s\x00t\x00o\x00r\x00e\x00/\x00"
+    rb"((?:" + NIX_HASH_CHARS + rb"\x00){32})"
+    rb"-\x00"
+)
 NEEDED_PATTERN = re.compile(r"Shared library: \[([^]]+)\]")
 RPATH_PATTERN = re.compile(r"Library (?:rpath|runpath): \[([^]]*)\]")
 INTERPRETER_PATTERN = re.compile(r"Requesting program interpreter: ([^]]+)\]")
@@ -52,9 +61,7 @@ ALLOWED_HOST_RPATHS = frozenset(
         "/run/opengl-driver-32/lib",
     }
 )
-FORBIDDEN_STORE_ITEMS = {
-    "Qt WebEngine": "-qtwebengine-",
-}
+FORBIDDEN_STORE_ITEMS: dict[str, str] = {"Qt WebEngine": "-qtwebengine-"}
 FORBIDDEN_EXECUTABLES = frozenset(
     {
         "assistant",
@@ -102,6 +109,7 @@ REQUIRED_FEATURES = {
     "JPEG XL export plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritajxlexport.so",
     "OpenRaster import plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaoraimport.so",
     "OpenRaster export plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaoraexport.so",
+    "CLIP STUDIO PAINT import plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaclipimport.so",
     "XCF import plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritaxcfimport.so",
     "G'MIC plugin": "nix/store/*/lib/kritaplugins/krita_gmic_qt.so",
     "G'MIC runtime data": "nix/store/*/share/gmic/gmic_cluts.gmz",
@@ -115,6 +123,7 @@ REQUIRED_FEATURES = {
     "Qt Wayland platform plugin": "nix/store/*/lib/qt-6/plugins/platforms/libqwayland.so",
     "Breeze icon theme": "nix/store/*/share/icons/breeze/index.theme",
     "fontconfig configuration": "nix/store/*/etc/fonts/fonts.conf",
+    "AppImage update tool": "nix/store/*/bin/appimageupdatetool",
     "Krita translation catalog": "nix/store/*-librepaint-linux-unwrapped-*/share/locale/*/LC_MESSAGES/krita.mo",
 }
 
@@ -274,7 +283,11 @@ def _referenced_store_hashes(path: Path) -> set[bytes]:
         while chunk := stream.read(1024 * 1024):
             data = overlap + chunk
             references.update(STORE_REFERENCE_PATTERN.findall(data))
-            overlap = data[-80:]
+            references.update(
+                match.replace(b"\x00", b"")
+                for match in STORE_REFERENCE_UTF16LE_PATTERN.findall(data)
+            )
+            overlap = data[-100:]
     return references
 
 

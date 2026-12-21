@@ -14,6 +14,7 @@ class KisSelectionDecorationTest : public QObject
     Q_OBJECT
 private Q_SLOTS:
     void testConcurrentSelectionFetches();
+    void testAnimationRequestsOnlyTheSelectionOutline();
 };
 
 #endif /* __KIS_SELECTION_DECORATION_TEST_H */

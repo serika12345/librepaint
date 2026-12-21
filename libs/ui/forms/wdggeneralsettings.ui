@@ -1108,6 +1108,50 @@
          </item>
         </widget>
        </item>
+       <item row="3" column="1">
+        <widget class="QCheckBox" name="m_chkStrokePrediction">
+         <property name="toolTip">
+          <string>Draws the line a little ahead of the pen to reduce the visible lag. Only the screen is affected: the image, its history and the saved file are not.</string>
+         </property>
+         <property name="text">
+          <string>Predict pen movement and draw the line a little ahead</string>
+         </property>
+        </widget>
+       </item>
+       <item row="4" column="1">
+        <widget class="QCheckBox" name="m_chkQuickShape">
+         <property name="toolTip">
+          <string>With the freehand brush, draw a line or a closed ellipse and hold the pen still before lifting it. Keep the pen down to adjust the shape, and tap with a finger to switch between an ellipse and a circle.</string>
+         </property>
+         <property name="text">
+          <string>Hold the pen still to turn the stroke into a line or an ellipse</string>
+         </property>
+        </widget>
+       </item>
+       <item row="5" column="1">
+        <layout class="QVBoxLayout" name="quickShapeBrushLayout">
+         <item>
+        <widget class="QCheckBox" name="m_chkQuickShapeBrushPreview">
+         <property name="toolTip">
+          <string>Draws the held shape with the brush itself, so that it looks the same before and after lifting the pen. When off, a sample of the brush follows the outline.</string>
+         </property>
+         <property name="text">
+          <string>Draw the held shape with the brush texture</string>
+         </property>
+        </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="m_chkQuickShapeBrushRedraw">
+           <property name="toolTip">
+            <string>Draws the shape again while it moves, so that the width and the grain of the line stay as the brush sets them. When off, they grow and shrink with the shape.</string>
+           </property>
+           <property name="text">
+            <string>Keep the line width while the held shape changes its size</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
        <item row="7" column="1">
         <widget class="QCheckBox" name="m_chkSwitchSelectionCtrlAlt">
          <property name="text">
@@ -1759,6 +1803,16 @@ To restore the old behavior you can force LibrePaint to use Display DPI for font
             </widget>
            </item>
            <item row="15" column="0" colspan="2">
+            <widget class="QCheckBox" name="chkFileManagerThumbnails">
+             <property name="toolTip">
+              <string>Adds an entry to your home folder that lets the file manager show the picture stored in a document. Formats that another application already handles stay as they are.</string>
+             </property>
+             <property name="text">
+              <string>Show thumbnails of documents in the file manager</string>
+             </property>
+            </widget>
+           </item>
+           <item row="16" column="0" colspan="2">
             <spacer name="verticalSpacer">
              <property name="orientation">
               <enum>Qt::Vertical</enum>

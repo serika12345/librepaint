@@ -111,6 +111,7 @@ private Q_SLOTS:
     void slotExpanded(const QModelIndex &index);
 
     void slotSelectOpaque();
+    void slotTouchGesture(int gesture, const QPoint &globalPos);
     void slotNodeCollapsedChanged();
 
     void slotEditGlobalSelection(bool showSelections);

@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+#
+#  SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Signs a LibrePaint AppImage with a GPG key, checks the embedded signature,
+# and regenerates the .zsync file that AppImageUpdate downloads.
+#
+#   sign-appimage <AppImage> <GPG key id>     sign, verify, write <AppImage>.zsync
+#   sign-appimage --verify <AppImage>         verify the embedded signature
+#
+# The AppImage runtime reserves the ELF sections .sha256_sig and .sig_key.
+# The signature covers the SHA-256 digest of the image with both sections
+# zeroed, which is what AppImageUpdate validates after a download.
+
+set -euo pipefail
+
+usage() {
+    sed -n '5,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+}
+
+for tool in gpg objdump sha256sum dd; do
+    command -v "$tool" >/dev/null || { echo "sign-appimage: $tool is required" >&2; exit 1; }
+done
+
+# Prints "<offset> <length>" in decimal for one ELF section.
+section_range() {
+    local image="$1" section="$2" length offset
+    read -r length offset < <(objdump -h "$image" | awk -v name="$section" '$2 == name { print $3, $6 }')
+    if [ -z "${offset:-}" ]; then
+        echo "sign-appimage: $image has no $section section" >&2
+        exit 1
+    fi
+    echo "$((16#$offset)) $((16#$length))"
+}
+
+zero_section() {
+    local image="$1" offset="$2" length="$3"
+    dd if=/dev/zero of="$image" bs=1 seek="$offset" count="$length" conv=notrunc status=none
+}
+
+# The digest has no trailing newline; AppImageUpdate rejects one.
+unsigned_digest() {
+    local image="$1" copy="$2"
+    cp "$image" "$copy"
+    zero_section "$copy" "$sig_offset" "$sig_length"
+    zero_section "$copy" "$key_offset" "$key_length"
+    sha256sum "$copy" | cut -d ' ' -f 1 | tr -d '\n'
+}
+
+verify() {
+    local image="$1"
+    unsigned_digest "$image" "$workdir/unsigned" > "$workdir/digest"
+    dd if="$image" of="$workdir/signature" bs=1 skip="$sig_offset" count="$sig_length" status=none
+    dd if="$image" of="$workdir/pubkey" bs=1 skip="$key_offset" count="$key_length" status=none
+    # The sections are padded with zero bytes after the armored text.
+    tr -d '\0' < "$workdir/signature" > "$workdir/signature.asc"
+    tr -d '\0' < "$workdir/pubkey" > "$workdir/pubkey.asc"
+    if [ ! -s "$workdir/signature.asc" ] || [ ! -s "$workdir/pubkey.asc" ]; then
+        echo "sign-appimage: $image is not signed" >&2
+        exit 1
+    fi
+    mkdir -m 700 "$workdir/gnupg"
+    gpg --homedir "$workdir/gnupg" --batch --quiet --import "$workdir/pubkey.asc"
+    gpg --homedir "$workdir/gnupg" --batch --verify "$workdir/signature.asc" "$workdir/digest"
+}
+
+mode=sign
+if [ "${1:-}" = "--verify" ]; then
+    mode=verify
+    shift
+fi
+image="${1:-}"
+[ -n "$image" ] && [ -f "$image" ] || usage
+
+workdir="$(mktemp -d)"
+trap 'rm -rf "$workdir"' EXIT
+
+read -r sig_offset sig_length < <(section_range "$image" .sha256_sig)
+read -r key_offset key_length < <(section_range "$image" .sig_key)
+
+if [ "$mode" = verify ]; then
+    verify "$image"
+    exit 0
+fi
+
+key="${2:-}"
+[ -n "$key" ] || usage
+command -v zsyncmake >/dev/null || { echo "sign-appimage: zsyncmake is required" >&2; exit 1; }
+
+unsigned_digest "$image" "$workdir/unsigned-source" > "$workdir/sign-digest"
+gpg --batch --yes --detach-sign --armor -u "$key" -o "$workdir/sign.asc" "$workdir/sign-digest"
+gpg --batch --export --armor "$key" > "$workdir/sign-pubkey.asc"
+
+for pair in "sign.asc:$sig_length" "sign-pubkey.asc:$key_length"; do
+    if [ "$(stat -c %s "$workdir/${pair%%:*}")" -gt "${pair##*:}" ]; then
+        echo "sign-appimage: ${pair%%:*} does not fit into its section; use a smaller key" >&2
+        exit 1
+    fi
+done
+
+zero_section "$image" "$sig_offset" "$sig_length"
+zero_section "$image" "$key_offset" "$key_length"
+dd if="$workdir/sign.asc" of="$image" bs=1 seek="$sig_offset" conv=notrunc status=none
+dd if="$workdir/sign-pubkey.asc" of="$image" bs=1 seek="$key_offset" conv=notrunc status=none
+
+verify "$image"
+
+# The .zsync file describes the signed bytes and names the image by its
+# file name, which resolves next to the .zsync file in the release.
+name="$(basename "$image")"
+(cd "$(dirname "$image")" && zsyncmake -u "$name" -o "$name.zsync" "$name")
+echo "signed $image and wrote $image.zsync"

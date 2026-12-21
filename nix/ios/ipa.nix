@@ -70,6 +70,9 @@ stdenvNoCC.mkDerivation {
         ${python3}/bin/python3 ${./ipa-permissions.py} check-ipa "$ipa" \
           --staged-app "$NIX_BUILD_TOP/ipa-stage/${appArchiveRoot}"
 
+        ${python3}/bin/python3 ${../../packaging/ios/scripts/check-ipa-assets.py} \
+          "$ipa" --source ${krita-ios-app.src}
+
         ${python3}/bin/python3 - "$ipa" <<'PY'
     import hashlib
     import sys
@@ -82,6 +85,8 @@ stdenvNoCC.mkDerivation {
         required = {
             "${appArchiveRoot}/Info.plist",
             "${appArchiveRoot}/${executableName}",
+            "${appArchiveRoot}/PlugIns/LibrePaintThumbnail.appex/Info.plist",
+            "${appArchiveRoot}/PlugIns/LibrePaintThumbnail.appex/LibrePaintThumbnail",
             "${appArchiveRoot}/share/krita/actions/krita.action",
             "${appArchiveRoot}/share/krita/bundles/Krita_4_Default_Resources.bundle",
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/CC-BY-3.0.txt",
@@ -98,8 +103,10 @@ stdenvNoCC.mkDerivation {
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/default-resource-bundle-licenses.json",
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/non-code-licenses.md",
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/qtbase-icc-attribution.json",
+            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/installed-drawing-assets.md",
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/retained-functional-assets.md",
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/static-dependency-resources.json",
+            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/installed-asset-licenses.json",
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/ios-image-licenses.json",
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/bundles/README",
             "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/profiles/elles-icc-profiles/plain-text-README-for-elles-well-behaved-icc-profiles.txt",

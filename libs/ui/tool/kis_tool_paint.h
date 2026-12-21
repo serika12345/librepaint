@@ -32,6 +32,8 @@ public:
 
     KisPopupWidgetInterface *popupWidget() override;
 
+    void setHoverOutlineVisible(bool visible) override;
+
 public Q_SLOTS:
     void activate(const QSet<KoShape *> &shapes) override;
     void deactivate() override;

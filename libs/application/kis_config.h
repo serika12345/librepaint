@@ -659,6 +659,41 @@ public:
     void setEnableBrushSpeedLogging(bool value) const;
     bool enableBrushSpeedLogging(bool defaultValue = false) const;
 
+    /// Holding the pen still at the end of a stroke snaps it to a line or an ellipse.
+    /// Draw the edited quick shape with the brush itself; off keeps the
+    /// overlay that repeats one brush sample along the outline.
+    bool quickShapeBrushPreview(bool defaultValue = false) const;
+    void setQuickShapeBrushPreview(bool value) const;
+    bool quickShapeBrushRedraw(bool defaultValue = false) const;
+    void setQuickShapeBrushRedraw(bool value) const;
+
+    void setUseQuickShape(bool value) const;
+    bool useQuickShape(bool defaultValue = false) const;
+
+    void setUseStrokePrediction(bool value) const;
+    bool useStrokePrediction(bool defaultValue = false) const;
+    /// True when the prediction line runs, with the environment variable
+    /// LIBREPAINT_STROKE_PREDICTION overriding the stored setting.
+    bool strokePredictionActive() const;
+
+    /// Hidden setting: anchor window in milliseconds.
+    qreal strokePredictionAnchorMs(bool defaultValue = false) const;
+    qreal strokePredictionMaxMoveDiameters(bool defaultValue = false) const;
+    /// Hidden setting: how long the prediction line stays on screen after the
+    /// last pointer event, clamped to [5, 100] ms.
+    qreal strokePredictionExpiryMs(bool defaultValue = false) const;
+    /// Hidden setting kept for compatibility: the AOSP model predictor is the
+    /// only predictor, and every stored value reads as "aosp-model".
+    QString strokePredictionPredictor(bool defaultValue = false) const;
+    /// Hidden setting: the quantile of the measured input-to-display delay
+    /// that the prediction horizon uses, clamped to 0 to 1.
+    qreal strokePredictionHorizonQuantile(bool defaultValue = false) const;
+    /// Hidden setting: the number of refreshes between the vertical blank
+    /// that a frame meets and the display of its composition on Windows,
+    /// clamped to 0 to 8. The default of 1 comes from the presentation mode
+    /// "Composed: Copy with GPU GDI".
+    int strokePredictionWindowsComposeFrames(bool defaultValue = false) const;
+
     void setDisableVectorOptimizations(bool value);
     bool disableVectorOptimizations(bool defaultValue = false) const;
 

@@ -2,28 +2,34 @@
 
 ## Purpose
 
-The iOS build uses a deliberately restricted set of installed non-code data
-while LibrePaint's asset provenance is reviewed. This document defines that
-build and packaging boundary. The source tree remains a GPL-licensed Krita
-derivative; component-specific terms and notices remain applicable.
+The iOS build installs a selected set of non-code data with documented license
+and provenance evidence. This document defines that build and packaging boundary.
+The source tree remains a GPL-licensed Krita derivative; component-specific terms
+and notices remain applicable.
 
 ## Installed on iOS
 
-`krita/data/CMakeLists.txt` installs only these data groups on iOS:
+`krita/data/CMakeLists.txt` installs these data groups on iOS:
 
 - action descriptions;
-- the restricted bundle set described below;
+- the bundles described below;
+- brushes, patterns, gradients, palettes, symbols, brush presets and their
+  tags, preset icons, gamut masks, and templates;
+- SeExpr scripts when the SeExpr generator is built;
 - ICC color profiles;
 - workspaces, themes, predefined image sizes, input profiles, and shortcuts;
-- metadata schemas.
+- metadata schemas;
+- the translations in `po`, under the license of the application as each file
+  header states.
 
-These groups are kept because they provide functional configuration or required
-color-management data. Each group retains its applicable license. Existing
+These groups give the iPad the same drawing assets as the Android version. Each group retains its applicable license. Existing
 license and provenance notices for the ICC profiles are installed verbatim
 under `share/doc/librepaint/non-code-licenses/profiles`.
 
-The iOS bundle set is limited to `README` and
-`Krita_4_Default_Resources.bundle`. Its `meta.xml` explicitly declares `CC-0`
+The iOS bundle set is `README`, `Krita_4_Default_Resources.bundle`, and
+`RGBA_brushes.bundle`. The RGBA bundle by Ramon Miranda declares the license of
+the default brushes, which `krita/data/README` places under CC-BY-3.0. The
+`meta.xml` of the default bundle explicitly declares `CC-0`
 as the bundle license; Krita's resource-bundle editor reads and writes this
 field as the license of the bundle. The more-specific unmodified notice in
 `krita/data/README` takes precedence for the 31 GIH and six GBR brushes and
@@ -41,26 +47,29 @@ The bundle metadata records its historical generator, authorship, source
 website, and other provenance. Its root preview is a separate branding surface
 derived from the CC0 LibrePaint icon.
 
-## Source-only data groups
+## Drawing assets
 
-The iOS data CMake branch leaves the following source-tree directories outside
-the installed application:
+`packaging/ios/manifests/installed-asset-licenses.json` maps every file that iOS
+installs from the drawing asset directories to one license group, with its
+basis, attribution, and notices.
+`packaging/ios/notices/installed-drawing-assets.md` carries the credits. Both are
+installed with the app. `scripts/tests/test_ios_installed_asset_licenses.py`
+compares the manifest with the CMake install lists, so adding a file without a
+license group fails `verify-quick`.
 
-- `brushes`, `patterns`, `gradients`, and `paintoppresets`;
-- `templates`;
-- `palettes`, `symbols`, `preset_icons`, and `gamutmasks`;
-- `seexpr_scripts` and `windowlayouts`.
+Files without a notice of their own follow Krita's project-wide GPL-3.0-only
+declaration, as the functional images below do.
 
-These collections are source-only in the current profile. Parts of them still
-await a complete file-to-license mapping or artwork and branding review, while
-the initial iPad runtime uses the selected data groups above. Separately
-compiled Qt resources carry explicit SPDX notices and have a separate adopted
-scope from this install-directory boundary.
+`Krita_Artists_SeExpr_examples.bundle` declares CC-BY-SA without a version. It is
+distributed under version 4.0, the version that the KDE licensing policy accepted
+when upstream published the bundle. The English animation template embeds the
+Hewlett-Packard sRGB profile unchanged, with its license text.
 
-The iOS bundle profile also leaves out `Krita_3_Default_Resources.bundle`,
-`Krita_Artists_SeExpr_examples.bundle`, and `RGBA_brushes.bundle`. In
-particular, the RGBA bundle's license field is scoped to the default brushes,
-and the SeExpr bundle records CC-BY-SA without a version.
+`libs/flake/styles/markers.svg` supplies the line markers.
+
+Two groups stay outside, as on Android: `Krita_3_Default_Resources.bundle` and
+`windowlayouts`. `predictor` stays outside because iPadOS predicts the touches
+itself.
 
 Splash, application icons, document icons, and bundle previews use the CC0
 LibrePaint artwork described in
@@ -96,9 +105,12 @@ branding surfaces use LibrePaint's CC0 artwork, and the macOS DMG background
 uses the same LibrePaint splash.
 
 Static Qt and KDE Frameworks dependencies add a separate, closed resource
-boundary. Seven retained groups contain 253 files: 247 functional Qt style
-PNGs, the unmodified Qt about-dialog logo, two Qt backing-store shaders, one
-ICC sRGB profile used by PDF output, and two KColorScheme color definitions.
+boundary. Twenty-five retained groups contain 403 files: 295 functional Qt
+style PNGs, the unmodified Qt about-dialog logo, 104 compiled shaders of the Qt
+backing store, scene graph and shapes, one ICC sRGB profile used by PDF output,
+and two KColorScheme color definitions. The text tool brings the Qt Quick part
+of this set. The QML sources of the linked Qt modules are code and are listed by
+resource name only.
 Their exact source inventory, pinned archive hashes, generated initializer
 objects, archive payload members, license evidence, and final
 `qInitResources_*` symbols are recorded in
@@ -124,12 +136,14 @@ database whose pinned KF6 archive lacks a self-contained file-to-license
 mapping. The final-binary check requires zero `KCharSelect` symbols, keeping
 future use of this data behind an explicit boundary update.
 
-The profile set is restricted to 23 Elle Stone profiles under CC-BY-SA-3.0 and
-eight YCbCr profiles under CC-BY-SA-4.0. Three legacy profiles with ambiguous or
-conflicting local license records (`scRGB.icm`, `cmyk.icm`, and
-`krita25_lcms-builtin-sRGB_g100-truegamma.icc`) are excluded on iOS. The
-original profile documentation and both Creative Commons license texts are
-installed unchanged.
+The profile set is 23 Elle Stone profiles under CC-BY-SA-3.0, eight YCbCr
+profiles under CC-BY-SA-4.0, and three profiles recorded in
+`installed-asset-licenses.json`: `cmyk.icm`, the default CMYK and soft proofing
+profile, `scRGB.icm`, and `krita25_lcms-builtin-sRGB_g100-truegamma.icc`. The
+license evidence of the three is the copyright tag inside each file, the upstream
+commit that added it, and `krita/data/profiles/licenses.txt`. The remark in
+`krita/data/profiles/README` dates from 2004 and describes earlier files. The
+original profile documentation and the license texts are installed unchanged.
 
 Seven MyPaint brush definitions installed by the static plugin retain their own
 embedded comments: five state CC0-1.0 and two state GPL-2.0-or-later. Their

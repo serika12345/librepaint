@@ -19,6 +19,7 @@ private Q_SLOTS:
     void platformRendererEnumsKeepStableCodes();
     void rendererConfigDefaultsAndClassifiesValueOnlyFormats();
     void rendererConfigStringsRoundTripKnownBackends();
+    void platformDefaultRendererConfigSelectsTheSameRenderer();
 };
 
 void KisOpenGLRendererConfigContractTest::filterModesKeepStableOrdinals()
@@ -110,6 +111,27 @@ void KisOpenGLRendererConfigContractTest::rendererConfigStringsRoundTripKnownBac
     QCOMPARE(KisOpenGL::convertConfigToOpenGLRenderer(QStringLiteral("Desktop")), KisOpenGL::RendererAuto);
     QCOMPARE(KisOpenGL::convertConfigToOpenGLRenderer(QStringLiteral(" desktop ")), KisOpenGL::RendererAuto);
     QCOMPARE(KisOpenGL::convertConfigToOpenGLRenderer(QStringLiteral("vulkan")), KisOpenGL::RendererAuto);
+}
+
+void KisOpenGLRendererConfigContractTest::platformDefaultRendererConfigSelectsTheSameRenderer()
+{
+    // On Windows the old absent-setting default "angle" asked for ANGLE.
+    // Official Qt has no ANGLE, so the OpenGLES candidate fails to probe and
+    // selectSurfaceConfig chooses the desktop renderer that the default
+    // "desktop" now requests directly. The explicit names still map as before.
+    QCOMPARE(KisOpenGL::convertConfigToOpenGLRenderer(QStringLiteral("angle")),
+             KisOpenGL::RendererOpenGLES);
+#ifdef Q_OS_WIN
+    QCOMPARE(KisOpenGL::defaultRendererConfig(), QStringLiteral("desktop"));
+    QCOMPARE(KisOpenGL::convertConfigToOpenGLRenderer(KisOpenGL::defaultRendererConfig()),
+             KisOpenGL::RendererDesktopGL);
+    QCOMPARE(KisOpenGL::convertOpenGLRendererToConfig(KisOpenGL::RendererDesktopGL),
+             KisOpenGL::defaultRendererConfig());
+#else
+    QCOMPARE(KisOpenGL::defaultRendererConfig(), QStringLiteral("auto"));
+    QCOMPARE(KisOpenGL::convertConfigToOpenGLRenderer(KisOpenGL::defaultRendererConfig()),
+             KisOpenGL::RendererAuto);
+#endif
 }
 
 QTEST_GUILESS_MAIN(KisOpenGLRendererConfigContractTest)

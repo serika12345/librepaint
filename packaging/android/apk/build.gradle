@@ -84,6 +84,14 @@ tasks.register('copyMltPlugins', Copy) {
 
 tasks.register('copyAndroidRuntimeJars', Copy) {
     dependsOn('configure')
+    doFirst {
+        // androiddeployqt also copies the Qt jars read-only.
+        fileTree('libs').matching { include '*.jar' }.each {
+            if (!it.setWritable(true, true)) {
+                throw new GradleException("Could not make Android runtime jar writable: $it")
+            }
+        }
+    }
     from "$installPrefix/jar"
     into 'libs/'
     include 'Qt6Android*.jar', 'SDL2Android.jar'
@@ -180,6 +188,13 @@ android {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
                     'proguard-rules.pro'
+            // The device check starts this release APK with the LIBREPAINT_*
+            // intent extras that MainActivity applies only to a debuggable
+            // process. check.sh sets this Gradle property for its own build;
+            // the product build leaves it unset.
+            if (project.hasProperty('librepaintDebuggable')) {
+                debuggable true
+            }
         }
         nightly {
             initWith release
@@ -192,6 +207,17 @@ android {
 
     defaultConfig {
         applicationId "io.github.serika12345.librepaint"
+        // The development channel installs beside the release: its own
+        // application ID, label and (through ${applicationId}) provider
+        // authority. Release packaging passes -PlibrepaintChannel=release.
+        def librepaintChannel = project.findProperty("librepaintChannel") ?: "dev"
+        if (!(librepaintChannel in ["dev", "release"])) {
+            throw new GradleException("librepaintChannel must be dev or release: ${librepaintChannel}")
+        }
+        if (librepaintChannel == "dev") {
+            applicationIdSuffix ".dev"
+        }
+        manifestPlaceholders += [librepaintLabel: librepaintChannel == "dev" ? "LibrePaint Dev" : "LibrePaint"]
         // even though buildToolsVersion is deprecated,
         // we should still explicitly state it. Otherwise,
         // AGP will use the default one

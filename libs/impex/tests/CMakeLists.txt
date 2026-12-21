@@ -1,3 +1,13 @@
+kis_add_test(
+    KisClipboardImageContractTest.cpp
+    LINK_LIBRARIES
+        Qt${QT_MAJOR_VERSION}::Gui
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_include_directories(KisClipboardImageContractTest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ui
+)
+
 kis_add_tests(
     TestImportExportBoundary.cpp
     LINK_LIBRARIES kritaimpexadditionalchecksobjects kritaimpexfilterregistryobjects Qt${QT_MAJOR_VERSION}::Test
@@ -183,6 +193,7 @@ target_include_directories(TestImportExportPublicHeaders
         ${CMAKE_SOURCE_DIR}/libs/image
         ${CMAKE_BINARY_DIR}/libs/image
         ${CMAKE_CURRENT_SOURCE_DIR}/..
+        ${CMAKE_CURRENT_SOURCE_DIR}/../animation
 )
 
 kis_add_tests(

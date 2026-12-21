@@ -6,11 +6,15 @@
 
 #include "TestNodeView.h"
 
+#include <QPointingDevice>
+#include <QSignalSpy>
 #include <QTest>
+#include <QTouchEvent>
 #include <QDialog>
 #include <QVBoxLayout>
 #include <QGridLayout>
 
+#include <KisLayerTouchGesture.h>
 #include <NodeView.h>
 
 #include "document/KisDocument.h"
@@ -111,6 +115,66 @@ void NodeViewTest::testColorLabels()
 
     dlg.resize(280, 400);
     dlg.exec();
+}
+
+void NodeViewTest::twoRestingFingersHold_data()
+{
+    QTest::addColumn<bool>("landTogether");
+    QTest::addColumn<int>("restMs");
+    QTest::addColumn<int>("gesture");
+
+    using G = KisLayerTouchGesture;
+    QTest::newRow("together, hold") << true << 2 * G::HoldMs << int(G::TwoFingerHold);
+    QTest::newRow("one after the other, hold") << false << 2 * G::HoldMs << int(G::TwoFingerHold);
+    QTest::newRow("together, tap") << true << 0 << int(G::TwoFingerTap);
+    QTest::newRow("one after the other, tap") << false << 0 << int(G::TwoFingerTap);
+}
+
+void NodeViewTest::twoRestingFingersHold()
+{
+    QFETCH(bool, landTogether);
+    QFETCH(int, restMs);
+    QFETCH(int, gesture);
+
+    constructImage();
+    m_shapeController->setImage(m_image);
+
+    KisNodeModel model(0);
+    NodeView view;
+    view.setModel(&model);
+    model.setDummiesFacade(m_shapeController, m_image, m_shapeController, 0, 0);
+    view.resize(280, 400);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+    const QModelIndex index = model.index(0, NodeView::DEFAULT_COL);
+    QVERIFY(index.isValid());
+    const QPointF first = view.viewport()->mapToGlobal(view.visualRect(index).center());
+    const QPointF second = first + QPointF(30, 0);
+
+    QSignalSpy gestures(&view, &NodeView::touchGestureRequested);
+    QPointingDevice device;
+    auto send = [&](QEvent::Type type, const QList<QEventPoint> &points) {
+        QTouchEvent event(type, &device, Qt::NoModifier, points);
+        view.trackTouch(&event);
+    };
+    auto point = [](int id, QEventPoint::State state, const QPointF &pos) {
+        return QEventPoint(id, state, pos, pos);
+    };
+
+    // The fingers rest, so nothing arrives between the landing and the lift.
+    if (landTogether) {
+        send(QEvent::TouchBegin, {point(0, QEventPoint::Pressed, first), point(1, QEventPoint::Pressed, second)});
+    } else {
+        send(QEvent::TouchBegin, {point(0, QEventPoint::Pressed, first)});
+        send(QEvent::TouchUpdate, {point(0, QEventPoint::Stationary, first), point(1, QEventPoint::Pressed, second)});
+    }
+    QTest::qWait(restMs);
+    send(QEvent::TouchEnd, {point(0, QEventPoint::Released, first), point(1, QEventPoint::Released, second)});
+    QTest::qWait(50);
+
+    QCOMPARE(gestures.size(), 1);
+    QCOMPARE(gestures.first().first().toInt(), gesture);
 }
 
 KISTEST_MAIN(NodeViewTest)

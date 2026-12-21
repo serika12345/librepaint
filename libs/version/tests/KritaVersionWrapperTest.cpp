@@ -34,7 +34,11 @@ void KritaVersionWrapperTest::versionStringUsesConfiguredMetadata()
 
 void KritaVersionWrapperTest::developerBuildClassification()
 {
+#ifdef LIBREPAINT_CHANNEL_DEV
     QVERIFY(KritaVersionWrapper::isDevelopersBuild());
+#else
+    QVERIFY(!KritaVersionWrapper::isDevelopersBuild());
+#endif
 }
 
 QTEST_GUILESS_MAIN(KritaVersionWrapperTest)

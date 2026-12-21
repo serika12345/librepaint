@@ -11,6 +11,8 @@
 #ifndef KIS_PAINTOP_H_
 #define KIS_PAINTOP_H_
 
+#include <QTransform>
+#include <QList>
 #include <QVector>
 
 #include <utility>
@@ -29,6 +31,8 @@ class KisPaintInformation;
 class KisRunnableStrokeJobData;
 class KisSpacingInformation;
 class KisTimingInformation;
+struct KisRenderedDab;
+
 
 /**
  * KisPaintOp are use by tools to draw on a paint device. A paintop takes settings
@@ -37,7 +41,11 @@ class KisTimingInformation;
 class KRITAIMAGE_EXPORT KisPaintOp : public KisShared
 {
     struct Private;
+    struct PlacedDabs;
 public:
+    /// Default period in milliseconds of one paint-op update or of the first
+    /// freehand stroke update.
+    static constexpr int kDefaultUpdatePeriodMs = 40;
 
     KisPaintOp(KisPainter * painter);
     virtual ~KisPaintOp();
@@ -94,6 +102,17 @@ public:
                                   );
 
     /**
+     * Places the dabs of the following lines and curves by an even scaling, a
+     * rotation and a move. The line itself decides about the number of dabs,
+     * their order and their random values; the dabs keep the size of the brush.
+     * The same line thus gets the same grain at every place and scale. Every
+     * dab gets random values of its own, because the threads that render the
+     * dabs would take the values of a common source in a changing order.
+     */
+    void setDabPlacement(const QTransform &placement);
+    const QTransform &dabPlacement() const;
+
+    /**
     * Whether this paintop can paint. Can be false in case that some setting isn't read correctly.
     * @return if paintop is ready for painting, default is true
     */
@@ -114,6 +133,10 @@ public:
      * @return a pair of <the desired FPS rate (period of updates); are there any unprocessed update jobs left?>
      */
     virtual std::pair<int, bool> doAsynchronousUpdate(QVector<KisRunnableStrokeJobData*> &jobs);
+
+    /// Dabs that the paintop has accepted but not written to its painter's
+    /// device yet, rendered for a display-only preview. The default has none.
+    virtual QList<KisRenderedDab> renderPendingDabsForPreview(int *lastTakenSeqNo);
 
 protected:
     friend class KisPaintInformation;

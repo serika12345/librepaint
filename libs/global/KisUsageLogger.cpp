@@ -4,6 +4,7 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "KisUsageLogger.h"
+#include <KisBuildChannel.h>
 
 #include <QScreen>
 #include <QGlobalStatic>
@@ -62,11 +63,11 @@ struct KisUsageLogger::Private {
 KisUsageLogger::KisUsageLogger()
     : d(new Private)
 {
-    if (!QFileInfo(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).exists()) {
-        QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
+    if (!QFileInfo(KisBuildChannel::genericDataLocation()).exists()) {
+        QDir().mkpath(KisBuildChannel::genericDataLocation());
     }
-    d->logFile.setFileName(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/librepaint.log");
-    d->sysInfoFile.setFileName(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/librepaint-sysinfo.log");
+    d->logFile.setFileName(KisBuildChannel::genericDataLocation() + "/librepaint.log");
+    d->sysInfoFile.setFileName(KisBuildChannel::genericDataLocation() + "/librepaint-sysinfo.log");
 
     QFileInfo fi(d->logFile.fileName());
     if (fi.size() > 100 * 1000 * 1000) { // 100 mb seems a reasonable max
@@ -318,7 +319,7 @@ void KisUsageLogger::rotateLog()
         QString log = QString::fromUtf8(d->logFile.readAll());
         if (!log.split(s_sectionHeader).last().contains("CLOSING SESSION")) {
             log.append("\nLIBREPAINT DID NOT CLOSE CORRECTLY\n");
-            QString crashLog = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kritacrash.log");
+            QString crashLog = KisBuildChannel::configLocation() + QStringLiteral("/librepaintcrash.log");
             QFile f(crashLog);
             if (f.open(QFile::ReadOnly)) {
                 QString crashes = QString::fromUtf8(f.readAll());

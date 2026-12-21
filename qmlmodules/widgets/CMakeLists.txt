@@ -5,6 +5,7 @@ set(kritaqmlwidgets_SRCS
 
 )
 
+krita_ios_add_static_resource(kisquickwidgets)
 kis_add_library(kritaqmlwidgets SHARED ${kritaqmlwidgets_SRCS})
 generate_export_header(kritaqmlwidgets)
 
@@ -27,4 +28,6 @@ set_target_properties(kritaqmlwidgets PROPERTIES
 
 install(TARGETS kritaqmlwidgets ${INSTALL_TARGETS_DEFAULT_ARGS})
 
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()

@@ -32,6 +32,7 @@ class QPainter;
 class QPainterPath;
 class QPolygonF;
 class KisOptimizedBrushOutline;
+struct KisTouchContact;
 
 //activation id for Krita tools, Krita tools are always active and handle locked and invisible layers by themselves
 static const QString KRITA_TOOL_ACTIVATION_ID = "flake/always";
@@ -50,6 +51,13 @@ public:
     ~KisTool() override;
 
     virtual int flags() const { return 0; }
+
+    /**
+     * Show or hide the brush outline of a hovering stylus. Tools without a
+     * hover outline ignore it. Android uses it when the stylus leaves
+     * proximity, because no pointer move follows to recompute the outline.
+     */
+    virtual void setHoverOutlineVisible(bool visible) { Q_UNUSED(visible); }
 
     void deleteSelection() override;
 // KoToolBase Implementation.
@@ -166,6 +174,14 @@ public:
     virtual bool alternateActionSupportsHiResEvents(AlternateAction action) const;
     virtual bool supportsPaintingAssistants() const;
 
+    /**
+     * Called when a finger touches, moves on, or leaves the canvas while the
+     * primary action is running, for example while the user paints with a
+     * stylus. Returns true when the tool uses the finger, so that it does not
+     * start a canvas gesture. The base implementation returns false.
+     */
+    virtual bool touchDuringStroke(const KisTouchContact &contact);
+
     void mousePressEvent(KoPointerEvent *event) override;
     void mouseDoubleClickEvent(KoPointerEvent *event) override;
     void mouseTripleClickEvent(KoPointerEvent *event) override;
@@ -263,6 +279,14 @@ protected:
      * (Responding to the request is optional)
      */
     virtual void listenToModifiers(bool listen);
+
+public:
+    /**
+     * The current mode as a plain integer (KisTool::ToolMode), for the
+     * latency probe's focus and press markers. This is an L1/L2 (pen latency)
+     * measurement aid: remove it with the probe markers that read it.
+     */
+    int latencyProbeToolMode() const;
 
 protected:
     KisImageWSP image() const;

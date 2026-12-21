@@ -28,8 +28,10 @@
 #include <QMutexLocker>
 #include <QPointer>
 #include <KoUpdater.h>
+#include <KisL1Switches.h>
 #include <KisSignalMapper.h>
 #include <QTabBar>
+#include <QTimer>
 #include <QMoveEvent>
 #include <QUrl>
 #include <QMessageBox>
@@ -153,10 +155,8 @@
 #include "kis_custom_image_widget.h"
 #include <KisMpl.h>
 #include <KisUsageLogger.h>
-#ifndef Q_OS_IOS
 #include <KisAnimationRender.h>
 #include <KisDlgAnimationRenderer.h>
-#endif
 #include <document/KisDocument.h>
 #include <KisImportExportFilter.h>
 #include "KisImportExportManager.h"
@@ -188,14 +188,9 @@
 #include <KisResourceUserOperations.h>
 #include "KisRecentFilesManager.h"
 #include "KisWidgetConnectionUtils.h"
-#include <config-qmdiarea-always-show-subwindow-title.h>
-#include <config-qt-patches-present.h>
 
 #include <mutex>
 
-#if defined(Q_OS_ANDROID) && KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-#include <canvas/KisAndroidScaling.h>
-#endif
 
 class ToolDockerFactory : public KoDockFactoryBase
 {
@@ -247,9 +242,6 @@ public:
         mdiArea->setActivationOrder(QMdiArea::ActivationHistoryOrder);
         mdiArea->setDocumentMode(true);
         mdiArea->setOption(QMdiArea::DontMaximizeSubWindowOnActivation);
-#ifdef HAVE_QMDIAREA_ALWAYS_SHOW_SUBWINDOW_TITLE
-        mdiArea->setOption(QMdiArea::AlwaysShowSubwindowNameInTitleBar);
-#endif /* HAVE_QMDIAREA_ALWAYS_SHOW_SUBWINDOW_TITLE */
 
         commandBar = new KateCommandBar(parent);
     }
@@ -295,11 +287,7 @@ public:
     KisAction *toggleDockers {nullptr};
     KisAction *resetConfigurations {nullptr};
     KisAction *toggleDockerTitleBars {nullptr};
-#ifdef Q_OS_ANDROID
-#if KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-    KisAction *changeInterfaceScale {nullptr};
-#endif
-#else
+#ifndef Q_OS_ANDROID
     KisAction *toggleDetachCanvas {nullptr};
     KisAction *newWindow {nullptr};
 #endif
@@ -634,7 +622,15 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     d->viewManager->updateGUI();
     d->viewManager->updateIcons();
 
-    QTimer::singleShot(1000, Qt::CoarseTimer, this, SLOT(checkSanity()));
+    // Keep the timer as a child QTimer with a name so tests can stop the
+    // delayed sanity check before it opens modal warning dialogs.
+    QTimer *sanityCheckTimer = new QTimer(this);
+    sanityCheckTimer->setObjectName(QStringLiteral("sanityCheckTimer"));
+    sanityCheckTimer->setSingleShot(true);
+    sanityCheckTimer->setTimerType(Qt::CoarseTimer);
+    sanityCheckTimer->setInterval(1000);
+    connect(sanityCheckTimer, &QTimer::timeout, this, &KisMainWindow::checkSanity);
+    sanityCheckTimer->start();
 
     {
         using namespace std::placeholders; // For _1 placeholder
@@ -670,19 +666,6 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     s->setOrientationUpdateMask(Qt::LandscapeOrientation|Qt::InvertedLandscapeOrientation|Qt::PortraitOrientation|Qt::InvertedPortraitOrientation);
 #endif
     connect(s, SIGNAL(orientationChanged(Qt::ScreenOrientation)), this, SLOT(orientationChanged()));
-
-#if KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-    // When the screen's UI scale changes, we have to hide and show it to get
-    // its contents to update, otherwise it fails to re-render altogether.
-    KisAndroidScaling *androidScaling = KisAndroidScaling::instance();
-    if (androidScaling) {
-        connect(androidScaling,
-                &KisAndroidScaling::sigInterfaceScaleChanged,
-                this,
-                &KisMainWindow::slotFlashWindowHack,
-                Qt::QueuedConnection);
-    }
-#endif
 
     // When Krita starts, Java side sends an event to set applicationState() to active. But, before
     // the event could reach KisApplication's platform integration, it is cleared by KisOpenGLModeProber::probeFormat.
@@ -1163,7 +1146,10 @@ bool KisMainWindow::openDocumentInternal(const QString &path, OpenFlags flags)
             (   path.startsWith(QDir::tempPath())
                 || path.startsWith(QDir::homePath())
                 ) &&
-            (      QFileInfo(path).fileName().startsWith(".krita")
+            (      QFileInfo(path).fileName().startsWith(".librepaint")
+                   || QFileInfo(path).fileName().startsWith("librepaint")
+                   // The names of LibrePaint 1.0.3.
+                   || QFileInfo(path).fileName().startsWith(".krita")
                    || QFileInfo(path).fileName().startsWith("krita")
                    )
             )
@@ -1763,6 +1749,9 @@ void KisMainWindow::setActiveView(KisView* view)
     d->viewManager->setCurrentView(view);
 
     d->activeViewConnections.clear();
+    d->activeViewConnections.addConnection(view, &QWidget::windowTitleChanged,
+                                           this, &KisMainWindow::updateWindowTitleForActiveView);
+    updateWindowTitleForActiveView();
     d->activeViewConnections.addConnection(view->document(),
                                            SIGNAL(sigPathChanged(QString)),
                                            this, SLOT(slotUpdateSaveActionTitle(QString)));
@@ -1780,8 +1769,19 @@ void KisMainWindow::setActiveView(KisView* view)
 void KisMainWindow::unsetActiveView()
 {
     d->activeViewConnections.clear();
+    setWindowTitle(QString());
     slotUpdateSaveActionTitle(QString());
     slotUpdateReadWriteMode(false);
+}
+
+void KisMainWindow::updateWindowTitleForActiveView()
+{
+    if (d->activeView) {
+        // QMdiSubWindow updates the window title only for a maximized or
+        // floating child. The tab view needs the active document name in the
+        // title bar as well, so follow the view's own title here.
+        setWindowTitle(d->activeView->windowTitle());
+    }
 }
 
 void KisMainWindow::dragMove(QDragMoveEvent * event)
@@ -1883,16 +1883,6 @@ void KisMainWindow::slotFileSave()
     if (saveDocument(d->activeView->document(), false, false,false)) {
         Q_EMIT documentSaved();
     }
-}
-
-void KisMainWindow::slotChangeInterfaceScale()
-{
-#if defined(Q_OS_ANDROID) && KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-    KisAndroidScaling *androidScaling = KisAndroidScaling::instance();
-    if (androidScaling) {
-        androidScaling->showDialog();
-    }
-#endif
 }
 
 void KisMainWindow::slotFileSaveAs()
@@ -2238,7 +2228,7 @@ void KisMainWindow::importVideoAnimation()
     KisDlgImportVideoAnimation dlg(this, activeView());
 
     if (dlg.exec() == QDialog::Accepted) {
-        const QTemporaryDir outputLocation(QDir::tempPath() + QDir::separator() + "krita" + QDir::separator() + "import_files");
+        const QTemporaryDir outputLocation(QDir::tempPath() + QDir::separator() + "librepaint" + QDir::separator() + "import_files");
         RenderedFrames renderedFrames = dlg.renderFrames(QDir(outputLocation.path()));
         dbgFile << "Frames rendered to directory: " << outputLocation.path();
         QStringList documentInfoList = dlg.documentInfo();
@@ -2314,7 +2304,6 @@ void KisMainWindow::importVideoAnimation()
 
 void KisMainWindow::renderAnimation()
 {
-#ifndef Q_OS_IOS
     if (!activeView()) return;
 
     KisDocument *doc = viewManager()->document();
@@ -2326,12 +2315,10 @@ void KisMainWindow::renderAnimation()
         KisAnimationRenderingOptions encoderOptions = dlgAnimationRenderer.getEncoderOptions();
         KisAnimationRender::render(doc, viewManager(), encoderOptions);
     }
-#endif
 }
 
 void KisMainWindow::renderAnimationAgain()
 {
-#ifndef Q_OS_IOS
     if (!activeView()) return;
 
     KisDocument *doc = viewManager()->document();
@@ -2340,7 +2327,6 @@ void KisMainWindow::renderAnimationAgain()
     const KisAnimationRenderingOptions encoderOptions = KisAnimationRenderingOptions::loadLastUsed();
 
     KisAnimationRender::render(doc, viewManager(), encoderOptions);
-#endif
 }
 
 void KisMainWindow::slotConfigureToolbars()
@@ -3119,7 +3105,6 @@ void KisMainWindow::createActions()
     connect(d->importVideoAnimation, SIGNAL(triggered()), this, SLOT(importVideoAnimation()));
 #endif
 
-#ifndef Q_OS_IOS
     d->renderAnimation = actionManager->createAction("render_animation");
     d->renderAnimation->setActivationFlags(KisAction::IMAGE_HAS_ANIMATION);
     connect( d->renderAnimation, SIGNAL(triggered()), this, SLOT(renderAnimation()));
@@ -3127,7 +3112,6 @@ void KisMainWindow::createActions()
     d->renderAnimationAgain = actionManager->createAction("render_animation_again");
     d->renderAnimationAgain->setActivationFlags(KisAction::IMAGE_HAS_ANIMATION);
     connect( d->renderAnimationAgain, SIGNAL(triggered()), this, SLOT(renderAnimationAgain()));
-#endif
 
     d->closeAll = actionManager->createAction("file_close_all");
     connect(d->closeAll, SIGNAL(triggered()), this, SLOT(slotFileCloseAll()));
@@ -3190,15 +3174,7 @@ void KisMainWindow::createActions()
     d->mdiPreviousWindow = actionManager->createAction("windows_previous");
     connect(d->mdiPreviousWindow, SIGNAL(triggered()), d->mdiArea, SLOT(activatePreviousSubWindow()));
 
-#ifdef Q_OS_ANDROID
-#if KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-    KisAndroidScaling *androidScaling = KisAndroidScaling::instance();
-    if (androidScaling && androidScaling->isSupported()) {
-        d->changeInterfaceScale = actionManager->createAction("change_interface_scale");
-        connect(d->changeInterfaceScale, &QAction::triggered, this, &KisMainWindow::slotChangeInterfaceScale);
-    }
-#endif
-#else
+#ifndef Q_OS_ANDROID
     d->newWindow = actionManager->createAction("view_newwindow");
     connect(d->newWindow, SIGNAL(triggered(bool)), this, SLOT(newWindow()));
 #endif
@@ -3277,6 +3253,11 @@ void KisMainWindow::initializeGeometry()
 
         move(x,y);
         setGeometry(geometry().x(), geometry().y(), w, h);
+    }
+
+    // L3 (display path per session type): see KisL1Switches.h.
+    if (KisL1Switches::maximizeWindow()) {
+        setWindowState(windowState() | Qt::WindowMaximized);
     }
 #ifdef Q_OS_ANDROID
     // We handle full-screening differently on Android, see viewFullScreen.

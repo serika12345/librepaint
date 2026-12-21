@@ -41,6 +41,8 @@ public:
     bool canvasOnly() const;
     bool noSplash() const;
     bool fullScreen() const;
+    bool addThumbnails() const;
+    bool removeThumbnails() const;
     bool doNewImage() const;
     KisDocument *createDocumentFromArguments() const;
 

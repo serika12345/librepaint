@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(kritatgaexport_SOURCES
     kis_tga_export.cpp
@@ -24,4 +26,4 @@ target_link_libraries(kritatgaimport kritaapplicationui)
 
 install(TARGETS kritatgaimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_tga.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_tga.desktop DESTINATION ${KDE_INSTALL_APPDIR})

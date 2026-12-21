@@ -16,4 +16,14 @@ class JNIWrappers {
     public static native void onSplashDialogDismissed();
     public static native void onScalingDialogShown();
     public static native void onScalingDialogDismissed();
+    public static native void setPredictionAvailable(boolean available);
+    public static native void pushPredictedPoints(long keyMs, int[] dxPx, int[] dyPx, float[] dtMs);
+    public static native void recordStylusEventTime(long eventTimeMs, long eventTimeNanos, int historySize);
+    public static native void recordDispatchedEvent(long eventTimeNanos);
+    public static native void recordUiStall(long gapNanos);
+    public static native boolean latencyProbeEnabled();
+    public static native boolean strokePredictionEnabled();
+    public static native boolean androidUnbufferedInputEnabled();
+    public static native void quickShapeContact(int serial, int phase, int id, float x, float y,
+            float majorAxis, long timeMs);
 }

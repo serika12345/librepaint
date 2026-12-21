@@ -1605,6 +1605,32 @@ set_target_properties(kritauiopenglrendererconfigobjects PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+add_library(kritauiopenglstartupcheckobjects OBJECT
+    opengl/KisOpenGLStartupCheck.cpp
+)
+target_compile_definitions(kritauiopenglstartupcheckobjects PRIVATE
+    kritaapplicationui_EXPORTS
+)
+target_include_directories(kritauiopenglstartupcheckobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/libs>
+        $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/libs/ui>
+        $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/libs/application>
+)
+target_link_libraries(kritauiopenglstartupcheckobjects
+    PUBLIC
+        kritaglobal
+        Qt${QT_MAJOR_VERSION}::Core
+        Qt${QT_MAJOR_VERSION}::Gui
+        Qt${QT_MAJOR_VERSION}::OpenGL
+)
+set_target_properties(kritauiopenglstartupcheckobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
 add_library(kritauiscreeninformationobjects OBJECT
     opengl/KisScreenInformationAdapter.cpp
 )
@@ -1726,6 +1752,21 @@ set_target_properties(kritauiinmemoryframecacheswapperobjects PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+add_library(kritauiquickshapepreviewobjects OBJECT
+    tool/KisQuickShapePreview.cpp
+)
+target_include_directories(kritauiquickshapepreviewobjects
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+)
+target_link_libraries(kritauiquickshapepreviewobjects
+    PUBLIC Qt${QT_MAJOR_VERSION}::Gui
+    PRIVATE kritatoolsquickshapeobjects
+)
+set_target_properties(kritauiquickshapepreviewobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
 add_library(kritauiopenglupdateinfobuilderstateobjects OBJECT
     opengl/KisOpenGLUpdateInfoBuilderState.cpp
 )
@@ -1783,10 +1824,13 @@ if(WIN32)
     )
 endif()
 
-add_subdirectory( tests )
+if(BUILD_TESTING)
+    add_subdirectory( tests )
+endif()
 
 set(kritaui_LIB_SRCS
     $<TARGET_OBJECTS:kritauiopenglrendererconfigobjects>
+    $<TARGET_OBJECTS:kritauiopenglstartupcheckobjects>
     $<TARGET_OBJECTS:kritauiopenglupdateinfoobjects>
     $<TARGET_OBJECTS:kritauiabstractframecacheswapperobjects>
     $<TARGET_OBJECTS:kritauiinmemoryframecacheswapperobjects>
@@ -1847,7 +1891,12 @@ set(kritaui_LIB_SRCS
     $<TARGET_OBJECTS:kritauinodemodelsetdataobjects>
 
     canvas/kis_canvas_widget_base.cpp
+    canvas/KisAndroidPrediction.cpp
+    canvas/KisQuickShapeTouchSource.cpp
+    tool/KisQuickShapeSwitchButton.cpp
     canvas/kis_canvas2.cpp
+    canvas/KisCanvasOverlay.cpp
+    canvas/KisCanvasFramePacer.cpp
     canvas/kis_canvas_tool_support.cpp
     canvas/kis_canvas_updates_compressor.cpp
     canvas/kis_canvas_controller.cpp
@@ -1968,6 +2017,8 @@ set(kritaui_LIB_SRCS
 
     opengl/kis_opengl.cpp
     opengl/kis_opengl_canvas2.cpp
+    opengl/KisOpenGLChildWindowCanvas.cpp
+    opengl/KisCanvasSurfaceWindow.cpp
     opengl/kis_opengl_canvas_debugger.cpp
     opengl/kis_opengl_image_textures.cpp
     opengl/kis_texture_tile.cpp
@@ -1983,7 +2034,9 @@ set(kritaui_LIB_SRCS
     canvas/kis_fps_decoration.cpp
 
     tool/kis_selection_tool_helper.cpp
+    tool/KisStrokePredictorFactory.cpp
     tool/kis_tool_freehand.cc
+    $<TARGET_OBJECTS:kritauiquickshapepreviewobjects>
     tool/kis_painting_information_builder_adapters.cpp
     tool/kis_tool_freehand_helper.cpp
     tool/kis_scratch_pad.cpp
@@ -2191,12 +2244,15 @@ if(WIN32)
         ${kritaui_LIB_SRCS}
         dialogs/KisDlgCustomTabletResolution.cpp
         )
-elseif(ANDROID)
-    if(KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT)
-        list(APPEND kritaui_LIB_SRCS
-            canvas/KisAndroidScaling.cpp
-        )
-    endif()
+endif()
+
+if (ANDROID)
+    set(kritaui_LIB_SRCS
+        ${kritaui_LIB_SRCS}
+        canvas/KisAndroidInputBridge.cpp
+        opengl/KisAndroidFrontBufferInkProbe.cpp
+        opengl/KisAndroidPresentationProbe.cpp
+    )
 endif()
 
     set(kritaui_LIB_SRCS
@@ -2323,6 +2379,13 @@ add_dependencies(
     kritaapplicationui
     kritaapplicationui_generated_ui_headers
 )
+# This object library includes kis_dlg_preferences.h, which includes generated
+# UI headers (ui_WdgPopupPaletteSettings.h). Without the dependency a clean
+# parallel make compiles it before the headers exist (Issue #130).
+add_dependencies(
+    kritauiselectionactionspanelsourceobjects
+    kritaapplicationui_generated_ui_headers
+)
 
 target_sources(
     kritaapplicationui
@@ -2331,6 +2394,59 @@ target_sources(
         ${kritaui_HEADERS_MOC}
         ${kritaui_LIB_SRCS}
 )
+
+# An object library for the same reason as the latency probe below: the code
+# generated for the resources is visible only in this directory.
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+    set(kritauiappimagethumbnailsobjects_SRCS utils/KisAppimageThumbnails.cpp)
+    qt_add_resources(kritauiappimagethumbnailsobjects_SRCS
+        ${CMAKE_SOURCE_DIR}/krita/thumbnailer/appimage-thumbnails.qrc
+    )
+    add_library(kritauiappimagethumbnailsobjects OBJECT ${kritauiappimagethumbnailsobjects_SRCS})
+    target_compile_definitions(kritauiappimagethumbnailsobjects PRIVATE kritaapplicationui_EXPORTS)
+    target_include_directories(kritauiappimagethumbnailsobjects PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
+        ${CMAKE_BINARY_DIR}/libs/application
+    )
+    target_link_libraries(kritauiappimagethumbnailsobjects PRIVATE Qt${QT_MAJOR_VERSION}::Core)
+    set_target_properties(kritauiappimagethumbnailsobjects PROPERTIES
+        AUTOMOC OFF
+        POSITION_INDEPENDENT_CODE ON
+    )
+    target_sources(kritaapplicationui PRIVATE $<TARGET_OBJECTS:kritauiappimagethumbnailsobjects>)
+endif()
+
+# The latency probe records the wp_presentation time of the canvas window on
+# Wayland (KisWaylandPresentationProbe.h).
+# kritaapplicationui is defined in libs/application, where the protocol code
+# generated here is not visible, so the probe is an object library.
+if (HAVE_WAYLAND)
+    add_library(kritauiwaylandpresentationobjects OBJECT
+        opengl/KisWaylandPresentationProbe.cpp
+    )
+    qt6_generate_wayland_protocol_client_sources(kritauiwaylandpresentationobjects
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/opengl/protocols/presentation-time.xml
+    )
+    target_include_directories(kritauiwaylandpresentationobjects
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_link_libraries(kritauiwaylandpresentationobjects
+        PRIVATE
+            Qt::Gui
+            Qt::GuiPrivate
+            Qt::WaylandClient
+            kritaglobal
+    )
+    set_target_properties(kritauiwaylandpresentationobjects PROPERTIES
+        AUTOMOC OFF
+        POSITION_INDEPENDENT_CODE ON
+    )
+    target_sources(kritaapplicationui PRIVATE $<TARGET_OBJECTS:kritauiwaylandpresentationobjects>)
+    target_compile_definitions(kritaapplicationui PRIVATE LIBREPAINT_WAYLAND_PRESENTATION_PROBE)
+    target_link_libraries(kritaapplicationui PRIVATE Qt::WaylandClient)
+endif()
 
 if(IOS)
     # Qt 6 exposes the GLES backend through QT_CONFIG(opengles2), while this
@@ -2344,6 +2460,19 @@ if(IOS)
     )
 endif()
 
+if(APPLE)
+    # CADisplayLink gives KisCanvasFramePacer the refresh grid on iOS and
+    # macOS 14 and later.
+    target_sources(kritaapplicationui PRIVATE canvas/KisAppleDisplayTiming.mm)
+    find_library(QUARTZCORE_LIBRARY QuartzCore)
+    target_link_libraries(kritaapplicationui PRIVATE ${QUARTZCORE_LIBRARY})
+    if(IOS)
+        target_sources(kritaapplicationui PRIVATE canvas/KisQuickShapeTouchSource.mm)
+        find_library(UIKIT_LIBRARY UIKit)
+        target_link_libraries(kritaapplicationui PRIVATE ${UIKIT_LIBRARY})
+    endif()
+endif()
+
 target_sources(kritaapplicationui
   PRIVATE
     resources/kis_abstract_resources.h
@@ -2353,13 +2482,11 @@ target_sources(kritaapplicationui
     $<TARGET_OBJECTS:kritaimpexutilsobjects>
 )
 
-if(NOT IOS)
-    target_sources(kritaapplicationui PRIVATE
-        $<TARGET_OBJECTS:kritaimpexanimationoptionsstateobjects>
-        $<TARGET_OBJECTS:kritaimpexanimationoptionspersistenceobjects>
-        $<TARGET_OBJECTS:kritaimpexanimationrenderdimensionsobjects>
-    )
-endif()
+target_sources(kritaapplicationui PRIVATE
+    $<TARGET_OBJECTS:kritaimpexanimationoptionsstateobjects>
+    $<TARGET_OBJECTS:kritaimpexanimationoptionspersistenceobjects>
+    $<TARGET_OBJECTS:kritaimpexanimationrenderdimensionsobjects>
+)
 
 target_link_libraries(kritaapplicationui
     PUBLIC
@@ -2397,6 +2524,22 @@ target_link_libraries(kritaapplicationui
         kritaxmlserialization
 )
 
+# The recent documents and the file dialog show the preview stored in a .clip
+# document, which is an SQLite database. A build without SQLite has no .clip
+# import either.
+find_package(SQLite3)
+if(SQLite3_FOUND)
+    target_sources(kritaapplicationui PRIVATE utils/clipstoredpreview/clipstoredpreview.c)
+    set_source_files_properties(utils/KisFileIconCreator.cpp
+        TARGET_DIRECTORY kritaapplicationui
+        PROPERTIES COMPILE_DEFINITIONS LIBREPAINT_CLIP_PREVIEW
+    )
+    # The target belongs to libs/application, where the imported target of this
+    # find_package call is not visible.
+    target_include_directories(kritaapplicationui PRIVATE ${SQLite3_INCLUDE_DIRS})
+    target_link_libraries(kritaapplicationui PRIVATE ${SQLite3_LIBRARIES})
+endif()
+
 if (KRITA_USE_SURFACE_COLOR_MANAGEMENT_API)
     target_link_libraries(kritaapplicationui
         PRIVATE
@@ -2405,7 +2548,10 @@ if (KRITA_USE_SURFACE_COLOR_MANAGEMENT_API)
 endif()
 
 if(WIN32)
-    target_link_libraries(kritaapplicationui PRIVATE dxgi)
+    # d3d11 supplies ID3D11Device1 for the L1 H1 (frames queued ahead) switch;
+    # dwmapi reports the display refresh for KisCanvasFramePacer; opengl32
+    # supplies the WGL entry points.
+    target_link_libraries(kritaapplicationui PRIVATE dxgi d3d11 dwmapi opengl32)
 
     # Private headers are needed for:
     #    * KisDlgCustomTabletResolution
@@ -2417,18 +2563,24 @@ if(WIN32)
         PROPERTIES
         INCLUDE_DIRECTORIES "${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS}"
         )
-elseif(ANDROID)
-    # Private headers are required to access QPlatformScreen::densityAdjustment
-    # and QPlatformScreen::setDensityAdjustment. These are patched into our Qt
-    # to allow us to dynamically change the UI scale on Android.
-    if(KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT)
-        set_source_files_properties(
-            canvas/KisAndroidScaling.cpp
-            TARGET_DIRECTORY kritaapplicationui
-            PROPERTIES
-            INCLUDE_DIRECTORIES "${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS}"
-        )
+endif()
+
+if (ANDROID)
+    # The Android input bridge forwards a stylus hover as a QTabletEvent and
+    # registers a QtAndroidPrivate generic motion listener, so it needs the
+    # QtCore private header qjnihelpers_p.h and the QtGui private headers.
+    set(android_bridge_private_include_dirs
+        "${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS}")
+    if (Qt${QT_MAJOR_VERSION}Core_PRIVATE_INCLUDE_DIRS)
+        list(APPEND android_bridge_private_include_dirs
+            "${Qt${QT_MAJOR_VERSION}Core_PRIVATE_INCLUDE_DIRS}")
     endif()
+    set_source_files_properties(
+        canvas/KisAndroidInputBridge.cpp
+        TARGET_DIRECTORY kritaapplicationui
+        PROPERTIES
+        INCLUDE_DIRECTORIES "${android_bridge_private_include_dirs}"
+        )
 endif()
 
 if (HAVE_X11)
@@ -2454,11 +2606,20 @@ if (Mlt7_FOUND)
 endif()
 
 if (ANDROID)
-    target_link_libraries(kritaapplicationui PRIVATE GLESv3)
+    # android carries ALooper and AChoreographer, which the frame pacer reads
+    # the display refresh from.
+    target_link_libraries(kritaapplicationui PRIVATE GLESv3 android)
     target_link_libraries(kritaapplicationui PUBLIC Qt${QT_MAJOR_VERSION}::Gui)
-    if(TARGET LibAV)
-        target_link_libraries(kritaapplicationui PRIVATE LibAV)
-    endif()
+endif()
+
+# Android and iPadOS encode videos inside the process.
+if(TARGET LibAV)
+    target_link_libraries(kritaapplicationui PRIVATE LibAV)
+endif()
+if(IOS)
+    foreach(framework AVFoundation CoreMedia CoreVideo)
+        target_link_libraries(kritaapplicationui PRIVATE "-framework ${framework}")
+    endforeach()
 endif()
 
 if (HAIKU)

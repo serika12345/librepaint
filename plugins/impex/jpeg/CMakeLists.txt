@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(ICCJPEG_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/lcms")
 
@@ -78,4 +80,4 @@ endif()
 
 install(TARGETS kritajpegexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_jpeg.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_jpeg.desktop DESTINATION ${KDE_INSTALL_APPDIR})

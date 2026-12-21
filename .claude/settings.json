@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/perf/issue_body.py\" hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

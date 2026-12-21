@@ -138,6 +138,24 @@ endif()
 ######################
 set(LIBREPAINT_VERSION_STRING "1.0.3" CACHE STRING "LibrePaint release version")
 
+# The channel separates a development build from an installed release: the
+# application identifier, display name, per-user settings and data locations,
+# and the single-instance name follow it. Release packaging sets "release".
+set(LIBREPAINT_CHANNEL "dev" CACHE STRING "LibrePaint build channel: release or dev")
+set_property(CACHE LIBREPAINT_CHANNEL PROPERTY STRINGS release dev)
+if(LIBREPAINT_CHANNEL STREQUAL "dev")
+    set(LIBREPAINT_CHANNEL_DEV 1)
+    set(LIBREPAINT_CHANNEL_ID_SUFFIX ".dev")
+    set(LIBREPAINT_CHANNEL_NAME_SUFFIX " Dev")
+elseif(LIBREPAINT_CHANNEL STREQUAL "release")
+    unset(LIBREPAINT_CHANNEL_DEV)
+    set(LIBREPAINT_CHANNEL_ID_SUFFIX "")
+    set(LIBREPAINT_CHANNEL_NAME_SUFFIX "")
+else()
+    message(FATAL_ERROR "LIBREPAINT_CHANNEL must be release or dev, not ${LIBREPAINT_CHANNEL}")
+endif()
+message(STATUS "LibrePaint build channel: ${LIBREPAINT_CHANNEL}")
+
 if (BUILD_WITH_QT6)
 set(KRITA_VERSION_STRING "6.1.0-prealpha")
 set(KRITA_STABLE_VERSION_MAJOR 6)
@@ -315,6 +333,21 @@ endif ()
 
 option(HIDE_SAFE_ASSERTS "Don't show message box for \"safe\" asserts, just ignore them automatically and dump a message to the terminal." ON)
 add_feature_info("Hide safe asserts" HIDE_SAFE_ASSERTS "Don't show message box for \"safe\" asserts, just ignore them automatically and dump a message to the terminal.")
+
+# Update notifications: the welcome page can ask GitHub for the latest
+# LibrePaint release, and an AppImage can update itself. Android and iPadOS
+# update through their own installation channels.
+if(ANDROID OR IOS)
+    set(ENABLE_UPDATERS_DEFAULT OFF)
+else()
+    set(ENABLE_UPDATERS_DEFAULT ON)
+endif()
+option(ENABLE_UPDATERS "Enable updaters/update notifications" ${ENABLE_UPDATERS_DEFAULT})
+add_feature_info("Enable updaters" ENABLE_UPDATERS "Enable updaters/update notifications.")
+configure_file(libs/application/ui/update/config-updaters.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-updaters.h)
+
+option(KRITA_INSTALL_NSIS_INSTALLER "Install the NSIS installer definition with the application on Windows" ON)
+add_feature_info("Install NSIS installer definition" KRITA_INSTALL_NSIS_INSTALLER "Install the NSIS installer definition with the application on Windows")
 
 option(INSTALL_BENCHMARKS "Install benchmarks into the installation root to make them packagable" OFF)
 add_feature_info("Install benchmarks" INSTALL_BENCHMARKS "Install benchmarks into the installation root to make them packagable")
@@ -678,127 +711,6 @@ endif()
 
 configure_file(cmake/config/config-use-surface-color-management-api.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-use-surface-color-management-api.h)
 
-#
-# Check for the presence of custom patches in Qt
-#
-set(CMAKE_REQUIRED_INCLUDES ${Qt${QT_MAJOR_VERSION}Gui_INCLUDE_DIRS})
-set(CMAKE_REQUIRED_LIBRARIES ${Qt${QT_MAJOR_VERSION}Gui_LIBRARIES})
-
-check_cxx_symbol_exists(QT_HAS_ENTER_LEAVE_PATCH "QtGui/qevent.h" KRITA_QT_HAS_ENTER_LEAVE_PATCH)
-
-if (QT_MAJOR_VERSION STREQUAL "5")
-    # in Qt5 we didn't have a separate definition for key-press/release patch
-    set(KRITA_QT_HAS_UNBALANCED_KEY_PRESS_RELEASE_PATCH ${KRITA_QT_HAS_ENTER_LEAVE_PATCH})
-else()
-    check_cxx_symbol_exists(QT_HAS_UNBALANCED_KEY_PRESS_RELEASE_PATCH "QtGui/qevent.h" KRITA_QT_HAS_UNBALANCED_KEY_PRESS_RELEASE_PATCH)
-endif()
-
-unset(CMAKE_REQUIRED_INCLUDES)
-unset(CMAKE_REQUIRED_LIBRARIES)
-
-
-if (QT_MAJOR_VERSION STREQUAL "5")
-    # in Qt5 we didn't have a separate definition for key-press/release patch
-    set(KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH FALSE)
-else()
-    set(CMAKE_REQUIRED_INCLUDES ${Qt6Gui_INCLUDE_DIRS} ${Qt6Gui_PRIVATE_INCLUDE_DIRS})
-    set(CMAKE_REQUIRED_LIBRARIES ${Qt6Gui_LIBRARIES})
-
-    CHECK_CXX_SOURCE_COMPILES("
-#include <QtGui/rhi/qrhi.h>
-int main(int, char *[]) {
-bool (QRhi::*x)() const;
-x = &QRhi::isLastFrameCompletedOnGPU;
-Q_UNUSED(x);
-return 0;
-}
-"
-    KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
-    )
-
-    unset(CMAKE_REQUIRED_INCLUDES)
-    unset(CMAKE_REQUIRED_LIBRARIES)
-
-endif()
-
-option(KRITA_QT_HAS_ENTER_LEAVE_PATCH "Qt has a custom patch for unbalanced enter/leave events" ON)
-add_feature_info("Qt: Unbalanced Enter/Leave patch" KRITA_QT_HAS_ENTER_LEAVE_PATCH "Krita will disable internal workarounds for unbalanced Enter/Leave")
-
-option(KRITA_QT_HAS_UNBALANCED_KEY_PRESS_RELEASE_PATCH "Qt has a custom patch for unbalanced KeyPress/KeyRelease events in non-latin layouts" ON)
-add_feature_info("Qt: Unbalanced KeyPress/KeyRelease in non-latin layout patch" KRITA_QT_HAS_UNBALANCED_KEY_PRESS_RELEASE_PATCH "Krita will disable internal workarounds for unbalanced KeyPress/KeyRelease events")
-
-option(KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH "Qt has a custom patch for limiting FPS to the screen framerate" ON)
-add_feature_info("Qt: Compressed updates patch" KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH "Krita will compress the screen updates to the maximum FPS of available displays")
-
-
-#
-# Check for the presence the Wintab switch in Qt5
-#
-if (WIN32 AND QT_MAJOR_VERSION STREQUAL "5")
-    set(CMAKE_REQUIRED_INCLUDES ${Qt5Core_INCLUDE_DIRS})
-    set(CMAKE_REQUIRED_LIBRARIES ${Qt5Core_LIBRARIES})
-
-    CHECK_CXX_SOURCE_COMPILES("
-#include <QCoreApplication>
-int main(int argc, char *argv[]) {
-QCoreApplication::setAttribute(Qt::AA_MSWindowsUseWinTabAPI);
-}
-"
-    QT5_HAS_WINTAB_SWITCH
-    )
-
-    unset(CMAKE_REQUIRED_INCLUDES)
-    unset(CMAKE_REQUIRED_LIBRARIES)
-
-#QT5_HAS_WINTAB_SWITCH
-
-configure_file(cmake/config/config_qt5_has_wintab_switch.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config_qt5_has_wintab_switch.h)
-endif ()
-
-
-
-if (WIN32)
-    if (QT_MAJOR_VERSION STREQUAL "5")
-        set(CMAKE_REQUIRED_INCLUDES ${Qt5Core_INCLUDE_DIRS} ${Qt5Gui_INCLUDE_DIRS} ${Qt5Widgets_INCLUDE_DIRS})
-        set(CMAKE_REQUIRED_LIBRARIES ${Qt5Core_LIBRARIES} ${Qt5Gui_LIBRARIES} ${Qt5Widgets_LIBRARIES})
-
-        CHECK_CXX_SOURCE_COMPILES("
-            #include <QSurfaceFormat>
-            int main(int argc, char *argv[]) {
-                QSurfaceFormat fmt;
-                fmt.setColorSpace(QSurfaceFormat::scRGBColorSpace);
-                fmt.setColorSpace(QSurfaceFormat::bt2020PQColorSpace);
-            }
-            "
-            HAVE_HDR
-        )
-
-        unset(CMAKE_REQUIRED_INCLUDES)
-        unset(CMAKE_REQUIRED_LIBRARIES)
-
-    else()
-
-        set(CMAKE_REQUIRED_INCLUDES ${Qt6Core_INCLUDE_DIRS} ${Qt6Gui_INCLUDE_DIRS} ${Qt6Widgets_INCLUDE_DIRS} ${Qt6OpenGLWidgets_INCLUDE_DIRS})
-        set(CMAKE_REQUIRED_LIBRARIES ${Qt6Core_LIBRARIES} ${Qt6Gui_LIBRARIES} ${Qt6Widgets_LIBRARIES} ${Qt6OpenGLWidgets_LIBRARIES})
-
-        CHECK_CXX_SOURCE_COMPILES("
-            #include <QOpenGLWidget>
-            #include <QColorSpace>
-            int main(int argc, char *argv[]) {
-                QOpenGLWidget *w = nullptr;
-                w->setTextureColorSpace(QColorSpace());
-            }
-            "
-            HAVE_HDR
-        )
-
-        unset(CMAKE_REQUIRED_INCLUDES)
-        unset(CMAKE_REQUIRED_LIBRARIES)
-
-    endif()
-endif()
-configure_file(cmake/config/config-hdr.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-hdr.h)
-
 set(CMAKE_REQUIRED_INCLUDES ${Qt5Core_INCLUDE_DIRS} ${Qt5Gui_INCLUDE_DIRS} ${Qt5Widgets_INCLUDE_DIRS})
 set(CMAKE_REQUIRED_LIBRARIES ${Qt5Core_LIBRARIES} ${Qt5Gui_LIBRARIES} ${Qt5Widgets_LIBRARIES})
 
@@ -814,17 +726,6 @@ HAVE_HIGH_DPI_SCALE_FACTOR_ROUNDING_POLICY
 )
 configure_file(cmake/config/config-high-dpi-scale-factor-rounding-policy.h.in ${CMAKE_CURRENT_BINARY_DIR}/config-high-dpi-scale-factor-rounding-policy.h)
 
-CHECK_CXX_SOURCE_COMPILES("
-#include <QMdiArea>
-int main(int argc, char *argv[]) {
-QMdiArea area;
-area.setOption(QMdiArea::AlwaysShowSubwindowNameInTitleBar);
-}
-"
-HAVE_QMDIAREA_ALWAYS_SHOW_SUBWINDOW_TITLE
-)
-configure_file(cmake/config/config-qmdiarea-always-show-subwindow-title.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-qmdiarea-always-show-subwindow-title.h)
-
 if (WIN32)
     CHECK_CXX_SOURCE_COMPILES("
 #include <QtPlatformHeaders/QWindowsWindowFunctions>
@@ -838,69 +739,6 @@ QWindowsWindowFunctions::setHasBorderInFullScreenDefault(true);
 
 endif (WIN32)
 
-
-CHECK_CXX_SOURCE_COMPILES("
-#include <QCoreApplication>
-int main(int argc, char *argv[]) {
-QCoreApplication::setKritaAttribute(KRITA_QATTRIBUTE_ANDROID_EMULATE_MOUSE_BUTTONS_FOR_PAGE_UP_DOWN);
-}
-"
-KRITA_QT_HAS_ANDROID_EMULATE_MOUSE_BUTTONS_FOR_PAGE_UP_DOWN
-)
-
-CHECK_CXX_SOURCE_COMPILES("
-#include <QCoreApplication>
-int main(int argc, char *argv[]) {
-QCoreApplication::setKritaAttribute(KRITA_QATTRIBUTE_ANDROID_IGNORE_HISTORIC_TABLET_EVENTS);
-}
-"
-KRITA_QT_HAS_ANDROID_IGNORE_HISTORIC_TABLET_EVENTS
-)
-
-CHECK_CXX_SOURCE_COMPILES("
-#include <QCoreApplication>
-int main(int argc, char *argv[]) {
-QCoreApplication::setKritaAttribute(KRITA_QATTRIBUTE_ANDROID_EMULATE_MOUSE_BUTTONS_FOR_HIGH_FUNCTION_KEYS);
-}
-"
-KRITA_QT_HAS_ANDROID_EMULATE_MOUSE_BUTTONS_FOR_HIGH_FUNCTION_KEYS
-)
-
-CHECK_CXX_SOURCE_COMPILES("
-#include <QScroller>
-#ifndef KRITA_QSCROLLER_PATCH
-#error \"QScroller filter patch not present\"
-#endif
-int main(int argc, char *argv[]) {}
-"
-KRITA_QT_HAS_QSCROLLER_FILTER
-)
-
-CHECK_CXX_SOURCE_COMPILES("
-#include <QCoreApplication>
-int main(int argc, char *argv[]) {
-return Qt::ANDROID_INPUT_PLATFORM_DATA_SOFT_INPUT_ADJUST_NOTHING;
-}
-"
-KRITA_QT_HAS_ANDROID_INPUT_PLATFORM_DATA_SOFT_INPUT_ADJUST_NOTHING
-)
-
-
-set(CMAKE_REQUIRED_INCLUDES ${Qt${QT_MAJOR_VERSION}Gui_INCLUDE_DIRS} ${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS})
-set(CMAKE_REQUIRED_LIBRARIES ${Qt${QT_MAJOR_VERSION}Gui_LIBRARIES})
-
-CHECK_CXX_SOURCE_COMPILES("
-#include <qpa/qplatformscreen.h>
-int main(int argc, char *argv[]) {
-QPlatformScreen *screen = nullptr;
-screen->setDensityAdjustment(1.0);
-return screen->densityAdjustment();
-}
-"
-KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-)
-
-configure_file(cmake/config/config-qt-patches-present.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-qt-patches-present.h)
 
 unset(CMAKE_REQUIRED_INCLUDES)
 unset(CMAKE_REQUIRED_LIBRARIES)
@@ -1714,15 +1552,15 @@ set_package_properties(Poppler PROPERTIES
     PURPOSE "Required by the Krita PDF filter.")
 
 ##
-## Test for libav on Android
+## Test for libav on Android and iPadOS
 ##
-if(ANDROID)
+if(ANDROID OR IOS)
     find_package(PkgConfig REQUIRED)
     set_package_properties(PkgConfig PROPERTIES
         DESCRIPTION "pkg-config"
         URL "https://www.freedesktop.org/wiki/Software/pkg-config/"
         TYPE REQUIRED
-        PURPOSE "Needed to find ffmpeg libraries on Android."
+        PURPOSE "Needed to find ffmpeg libraries on Android and iPadOS."
     )
 
     pkg_check_modules(LibAV REQUIRED IMPORTED_TARGET GLOBAL
@@ -1733,6 +1571,13 @@ if(ANDROID)
         libswscale
     )
     if(TARGET PkgConfig::LibAV)
+        if(APPLE AND LibAV_LDFLAGS_OTHER)
+            # CMake removes repeated link options, which leaves one -framework
+            # for several names. Keep the options together as one item.
+            list(JOIN LibAV_LDFLAGS_OTHER " " LIBAV_LINK_OPTIONS)
+            set_property(TARGET PkgConfig::LibAV PROPERTY
+                INTERFACE_LINK_OPTIONS "SHELL:${LIBAV_LINK_OPTIONS}")
+        endif()
         add_library(LibAV ALIAS PkgConfig::LibAV)
     endif()
 
@@ -1748,7 +1593,7 @@ if(ANDROID)
         DESCRIPTION "FFmpeg libraries"
         URL "https://ffmpeg.org/"
         TYPE REQUIRED
-        PURPOSE "Needed to render animations and timelapses on Android."
+        PURPOSE "Needed to render animations and timelapses on Android and iPadOS."
     )
 endif()
 
@@ -1885,7 +1730,9 @@ include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}
                            ${CMAKE_CURRENT_BINARY_DIR}
 )
 
-add_subdirectory(sdk/tests)
+if(BUILD_TESTING)
+    add_subdirectory(sdk/tests)
+endif()
 
 add_subdirectory(libs)
 if(NOT IOS OR KRITA_IOS_BUILD_QML_MODULES)
@@ -1923,7 +1770,7 @@ configure_file(cmake/config/KoConfig.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/KoConfi
 configure_file(cmake/config/KoTestConfig.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/KoTestConfig.h )
 configure_file(cmake/config/config_convolution.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config_convolution.h)
 
-if(WIN32)
+if(WIN32 AND KRITA_INSTALL_NSIS_INSTALLER)
     include(${CMAKE_CURRENT_LIST_DIR}/packaging/windows/installer/ConfigureInstallerNsis.cmake)
 endif()
 
@@ -1937,6 +1784,8 @@ if(APPLE AND NOT IOS)
     macos_test_fixrpath(${KRITA_TESTS_TARGET})
 endif()
 
+# scripts/check-build-configuration.py compares this file between the builds.
+feature_summary(FILENAME "${CMAKE_BINARY_DIR}/feature-summary.txt" WHAT ALL)
 feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)
 
 if(ANDROID)

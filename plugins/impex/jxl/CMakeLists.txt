@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(kritajxlimport_SOURCES
     JPEGXLImport.cpp
@@ -24,4 +26,4 @@ target_link_libraries(kritajxlexport kritaapplicationui kritalibkra kritaimpex $
 
 install(TARGETS kritajxlexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_jxl.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_jxl.desktop DESTINATION ${KDE_INSTALL_APPDIR})

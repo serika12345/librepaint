@@ -328,46 +328,44 @@ set_target_properties(kritaimpexutilsobjects PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
-if(NOT IOS)
-    add_library(kritaimpexanimationoptionsstateobjects OBJECT
-        animation/KisAnimationRenderingOptions.cpp
-    )
-    add_library(kritaimpexanimationoptionspersistenceobjects OBJECT
-        animation/KisAnimationRenderingOptionsPersistence.cpp
-    )
-    add_library(kritaimpexanimationrenderdimensionsobjects OBJECT
-        animation/KisAnimationRenderDimensions.cpp
-    )
-    foreach(target
-            kritaimpexanimationoptionsstateobjects
-            kritaimpexanimationoptionspersistenceobjects
-            kritaimpexanimationrenderdimensionsobjects)
-        target_compile_definitions(${target} PRIVATE kritaapplicationui_EXPORTS)
-        target_include_directories(${target}
-            PUBLIC
-                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/animation>
-                $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/libs/application>
-        )
-        set_target_properties(${target} PROPERTIES
-            AUTOMOC OFF
-            POSITION_INDEPENDENT_CODE ON
-        )
-    endforeach()
-    target_link_libraries(kritaimpexanimationoptionsstateobjects
+add_library(kritaimpexanimationoptionsstateobjects OBJECT
+    animation/KisAnimationRenderingOptions.cpp
+)
+add_library(kritaimpexanimationoptionspersistenceobjects OBJECT
+    animation/KisAnimationRenderingOptionsPersistence.cpp
+)
+add_library(kritaimpexanimationrenderdimensionsobjects OBJECT
+    animation/KisAnimationRenderDimensions.cpp
+)
+foreach(target
+        kritaimpexanimationoptionsstateobjects
+        kritaimpexanimationoptionspersistenceobjects
+        kritaimpexanimationrenderdimensionsobjects)
+    target_compile_definitions(${target} PRIVATE kritaapplicationui_EXPORTS)
+    target_include_directories(${target}
         PUBLIC
-            kritaimpexfilterheaders
-            kritaglobal
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/animation>
+            $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/libs/application>
     )
-    target_link_libraries(kritaimpexanimationoptionspersistenceobjects
-        PUBLIC
-            kritaimpexfilterheaders
-            kritaimage
+    set_target_properties(${target} PROPERTIES
+        AUTOMOC OFF
+        POSITION_INDEPENDENT_CODE ON
     )
-    target_link_libraries(kritaimpexanimationrenderdimensionsobjects
-        PUBLIC
-            kritaimpexfilterheaders
-    )
-endif()
+endforeach()
+target_link_libraries(kritaimpexanimationoptionsstateobjects
+    PUBLIC
+        kritaimpexfilterheaders
+        kritaglobal
+)
+target_link_libraries(kritaimpexanimationoptionspersistenceobjects
+    PUBLIC
+        kritaimpexfilterheaders
+        kritaimage
+)
+target_link_libraries(kritaimpexanimationrenderdimensionsobjects
+    PUBLIC
+        kritaimpexfilterheaders
+)
 
 set(kritaimpexui_LIB_SRCS
     ui/KisImportExportAsyncFeedback.cpp
@@ -391,32 +389,48 @@ ki18n_wrap_ui(kritaimpexui_LIB_SRCS
     ui/forms/wdgdlgpngimport.ui
 )
 
-if(NOT IOS)
+list(APPEND kritaimpexui_LIB_SRCS
+    animation/KisVideoSaver.cpp
+    animation/KisAnimationRender.cpp
+    animation/KisDlgAnimationRenderer.cpp
+)
+ki18n_wrap_ui(kritaimpexui_LIB_SRCS
+    animation/wdg_animationrenderer.ui
+)
+
+# Android and iPadOS encode videos inside the process; the other systems start
+# FFmpeg. See animation/KisMediaEncoderPlatform.h.
+if(ANDROID OR IOS)
+    list(APPEND kritaimpexui_LIB_SRCS
+        animation/KisLibavMediaEncoderRunnable.cpp
+        animation/KisMediaEncoderFormatPreferencesDialog.cpp
+        animation/KisMediaEncoderWrapper.cpp
+    )
+endif()
+if(ANDROID)
+    list(APPEND kritaimpexui_LIB_SRCS
+        animation/KisAndroidMediaEncoderRunnable.cpp
+    )
+endif()
+if(IOS)
+    list(APPEND kritaimpexui_LIB_SRCS
+        animation/KisAppleMediaEncoderRunnable.cpp
+        animation/KisAppleVideoWriter.mm
+    )
+    set_source_files_properties(animation/KisAppleVideoWriter.mm
+        PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+else()
     list(APPEND kritaimpexui_LIB_SRCS
         animation/KisFFMpegWrapper.cpp
-        animation/KisVideoSaver.cpp
-        animation/KisAnimationRender.cpp
-        animation/KisDlgAnimationRenderer.cpp
         animation/VideoExportOptionsDialog.cpp
         animation/VideoHDRMetadataOptionsDialog.cpp
         animation/KisHDRMetadataOptions.cpp
         animation/KisDlgImportVideoAnimation.cpp
     )
-
     ki18n_wrap_ui(kritaimpexui_LIB_SRCS
-        animation/wdg_animationrenderer.ui
         animation/video_export_options_dialog.ui
         animation/VideoHDRMetadataOptionsDialog.ui
         animation/VideoImportDialog.ui
-    )
-endif()
-
-if(ANDROID)
-    list(APPEND kritaimpexui_LIB_SRCS
-        animation/KisAndroidMediaEncoderRunnable.cpp
-        animation/KisLibavMediaEncoderRunnable.cpp
-        animation/KisMediaEncoderFormatPreferencesDialog.cpp
-        animation/KisMediaEncoderWrapper.cpp
     )
 endif()
 
@@ -465,7 +479,7 @@ target_link_libraries(kritaimpexui
         ${PNG_LIBRARIES}
 )
 
-if(ANDROID)
+if(ANDROID OR IOS)
     if(TARGET LibAV)
         target_link_libraries(kritaimpexui PRIVATE LibAV)
     endif()
@@ -475,4 +489,6 @@ if(ANDROID)
     endif()
 endif()
 
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()

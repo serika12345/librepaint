@@ -16,6 +16,7 @@
 template<class T> class KisSharedPtr;
 
 class KisCanvas2;
+class KisCanvasOverlay;
 class KisCanvasWidgetBase;
 class KisCoordinatesConverter;
 class KisViewManager;
@@ -82,7 +83,12 @@ private:
 
 
     void drawAnchorWhileMoving(QPainter &painter) const;
-    void drawActionBarBackground(QPainter &gc, const KoColorDisplayRendererInterface *displayRendererInterface) const;
+    void drawActionBarBackground(QPainter &gc, const KoColorDisplayRendererInterface *displayRendererInterface,
+                                 const QPoint &barPosition) const;
+    /// True when the bar is painted through the canvas decoration instead of
+    /// the overlay container's own surface.
+    bool drawsBarInDecoration() const;
+    void paintContainer();
 
     void drawDebugRectangle(QPainter &painter, Position position);
     void drawDebugRectanglesForFreeFloatingBehaviour(QPainter &painter);
@@ -93,14 +99,14 @@ private:
 
     ///Moves all the widgets that are a part of the panel
     void movePanelWidgets();
+    /// Restricts input to the buttons and the handle on a Wayland native child.
+    void applyInputMask();
 
     QPoint mouseEventPos(const QMouseEvent *mouseEvent);
     QPoint tabletEventPos(const QTabletEvent *tabletEvent);
     // Touch events can have zero touch points when pressing an entire palm on
     // the screen on Android, so this returns false if this is a non-touch.
     bool touchEventPos(const QTouchEvent *touchEvent, QPoint &outPos);
-
-    QPoint transformHandleCoords(QPoint pos);
 
     struct Private;
     QScopedPointer<Private> d;

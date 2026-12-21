@@ -56,14 +56,14 @@
         </dict>
     </array>
     <key>CFBundleDisplayName</key>
-    <string>LibrePaint</string>
+    <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
     <key>CFBundleExecutable</key>
     <string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
     <key>CFBundleIdentifier</key>
     <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
     <key>CFBundleIconFiles</key>
     <array>
-        <string>1024-apps-krita.png</string>
+        <string>1024-apps-librepaint.png</string>
     </array>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
@@ -116,6 +116,26 @@
                 </array>
                 <key>public.mime-type</key>
                 <string>application/x-krita</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.content</string>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>LibrePaint compressed document</string>
+            <key>UTTypeIdentifier</key>
+            <string>org.krita.krz</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>krz</string>
+                </array>
+                <key>public.mime-type</key>
+                <string>application/x-krita-krz</string>
             </dict>
         </dict>
     </array>

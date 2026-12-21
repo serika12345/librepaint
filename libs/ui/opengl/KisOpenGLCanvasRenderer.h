@@ -10,6 +10,8 @@
 
 #include <QtGlobal>
 
+#include <QOpenGLContext>
+
 #ifndef Q_OS_MACOS
 #include <QOpenGLFunctions>
 #else
@@ -57,7 +59,7 @@ public:
 
 public:
     void resizeGL(int width, int height);
-    void initializeGL();
+    void initializeGL(bool uploadImage = true);
 
     /**
      * Paint only the canvas background and image tiles.
@@ -140,6 +142,15 @@ protected:
     virtual KisCoordinatesConverter *coordinatesConverter() const = 0;
     virtual QColor borderColor() const = 0;
     virtual GLenum internalTextureFormat() const = 0;
+    /**
+     * The framebuffer that paintCanvasOnly() blits the image into.
+     *
+     * A QOpenGLWidget redirects its default framebuffer to its own FBO. A
+     * canvas that owns its FBO returns that handle instead.
+     */
+    virtual GLuint targetFramebuffer() const {
+        return openglContext()->defaultFramebufferObject();
+    }
 };
 
 #endif // KIS_OPENGL_CANVAS_RENDERER_H

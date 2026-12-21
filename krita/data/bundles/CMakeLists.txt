@@ -2,6 +2,8 @@ if(IOS)
     set (krita_BUNDLE_FILES
          README
          Krita_4_Default_Resources.bundle
+         Krita_Artists_SeExpr_examples.bundle
+         RGBA_brushes.bundle
     )
 else()
     set (krita_BUNDLE_FILES

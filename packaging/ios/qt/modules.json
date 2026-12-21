@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "qt_version": "6.11.1",
+  "qt_version": "6.12.0",
   "modules": [
     {
       "name": "qtbase",
-      "version": "6.11.1",
+      "version": "6.12.0",
       "source": {
         "flake_attr": "source-qtbase",
-        "archive_name": "qtbase-everywhere-src-6.11.1.tar.xz",
-        "archive_sha256": "d9594a31228aa23ad6b531719a29b45f0f3989fe6c136d45767ea179f233c1ac"
+        "archive_name": "qtbase-everywhere-src-6.12.0.tar.xz",
+        "archive_sha256": "a951bd163c7b80fc6b8c88d7668fb56abf91c152373e13c10666763238131307"
       },
       "dependencies": {
         "target_packages": [
@@ -21,7 +21,7 @@
       },
       "host_tools": {
         "flake_attr": "host-qtbase",
-        "version": "6.11.1",
+        "version": "6.12.0",
         "cmake_packages": [
           "Qt6HostInfo",
           "Qt6CoreTools",
@@ -167,7 +167,7 @@
       },
       "artifacts": {
         "expected_counts": {
-          "static_archives": 34,
+          "static_archives": 35,
           "standalone_objects": 24
         },
         "exact_static_archive_set": true,
@@ -180,6 +180,7 @@
           "lib/libQt6Concurrent.a",
           "lib/libQt6Core.a",
           "lib/libQt6DeviceDiscoverySupport.a",
+          "lib/libQt6EntryPoint.a",
           "lib/libQt6FbSupport.a",
           "lib/libQt6Gui.a",
           "lib/libQt6Network.a",
@@ -244,10 +245,10 @@
           "include/QtConcurrent/QtConcurrent",
           "include/QtCore/QtCore",
           "include/QtCore/qconfig.h",
-          "include/QtCore/6.11.1/QtCore/private/qglobal_p.h",
+          "include/QtCore/6.12.0/QtCore/private/qglobal_p.h",
           "include/QtGui/QtGui",
           "include/QtGui/qtgui-config.h",
-          "include/QtGui/6.11.1/QtGui/private/qrhi_p.h",
+          "include/QtGui/6.12.0/QtGui/private/qrhi_p.h",
           "include/QtJpeg/jpeglib.h",
           "include/QtNetwork/QtNetwork",
           "include/QtNetwork/qtnetwork-config.h",
@@ -323,11 +324,11 @@
     },
     {
       "name": "qtsvg",
-      "version": "6.11.1",
+      "version": "6.12.0",
       "source": {
         "flake_attr": "source-qtsvg",
-        "archive_name": "qtsvg-everywhere-src-6.11.1.tar.xz",
-        "archive_sha256": "7f3cf02f4824bf03c2c5859ea6db173bf1482a1daf24e6cdf7bc78cfa26a8a94"
+        "archive_name": "qtsvg-everywhere-src-6.12.0.tar.xz",
+        "archive_sha256": "e4ab39534ec97987b1b9b60ef7f4d3253d5912a69f8c713a01753174a4029331"
       },
       "dependencies": {
         "target_packages": [
@@ -339,7 +340,7 @@
       },
       "host_tools": {
         "flake_attr": "host-qtbase",
-        "version": "6.11.1",
+        "version": "6.12.0",
         "cmake_packages": [
           "Qt6HostInfo",
           "Qt6CoreTools",
@@ -411,7 +412,7 @@
           "include/QtSvg/QtSvg",
           "include/QtSvg/QSvgGenerator",
           "include/QtSvg/QSvgRenderer",
-          "include/QtSvg/6.11.1/QtSvg/private/qsvgdocument_p.h",
+          "include/QtSvg/6.12.0/QtSvg/private/qsvgdocument_p.h",
           "include/QtSvgWidgets/QtSvgWidgets",
           "include/QtSvgWidgets/QSvgWidget",
           "lib/cmake/Qt6Svg/Qt6SvgConfig.cmake",
@@ -423,12 +424,12 @@
           "lib/libQt6SvgWidgets.prl",
           "metatypes/qt6svg_metatypes.json",
           "metatypes/qt6svgwidgets_metatypes.json",
-        "mkspecs/modules/qt_lib_svg.pri",
-        "mkspecs/modules/qt_lib_svg_private.pri",
-        "mkspecs/modules/qt_lib_svgwidgets.pri",
-        "mkspecs/modules/qt_plugin_qsvg.pri",
-        "mkspecs/modules/qt_plugin_qsvgicon.pri",
-        "modules/Svg.json",
+          "mkspecs/modules/qt_lib_svg.pri",
+          "mkspecs/modules/qt_lib_svg_private.pri",
+          "mkspecs/modules/qt_lib_svgwidgets.pri",
+          "mkspecs/modules/qt_plugin_qsvg.pri",
+          "mkspecs/modules/qt_plugin_qsvgicon.pri",
+          "modules/Svg.json",
           "modules/SvgWidgets.json",
           "plugins/iconengines/libqsvgicon.prl",
           "plugins/imageformats/libqsvg.prl"
@@ -460,11 +461,11 @@
     },
     {
       "name": "qt5compat",
-      "version": "6.11.1",
+      "version": "6.12.0",
       "source": {
         "flake_attr": "source-qt5compat",
-        "archive_name": "qt5compat-everywhere-src-6.11.1.tar.xz",
-        "archive_sha256": "cfcb9fdaa051aad54b0e61b24ac5693b4887a86e07609f665fea67328a6f161b"
+        "archive_name": "qt5compat-everywhere-src-6.12.0.tar.xz",
+        "archive_sha256": "78cf1c283795312a7fa31c73eb7f7f556b48374adc484f10ad5a3c0bcb59264e"
       },
       "dependencies": {
         "target_packages": [],
@@ -474,7 +475,7 @@
       },
       "host_tools": {
         "flake_attr": "host-qtbase",
-        "version": "6.11.1",
+        "version": "6.12.0",
         "cmake_packages": [
           "Qt6HostInfo",
           "Qt6CoreTools",
@@ -547,7 +548,7 @@
           "include/QtCore5Compat/QLinkedList",
           "include/QtCore5Compat/QStringRef",
           "include/QtCore5Compat/qtcore5compat-config.h",
-          "include/QtCore5Compat/6.11.1/QtCore5Compat/private/qtcore5compat-config_p.h",
+          "include/QtCore5Compat/6.12.0/QtCore5Compat/private/qtcore5compat-config_p.h",
           "lib/cmake/Qt6Core5Compat/Qt6Core5CompatConfig.cmake",
           "lib/cmake/Qt6Core5CompatPrivate/Qt6Core5CompatPrivateConfig.cmake",
           "lib/libQt6Core5Compat.prl",
@@ -577,6 +578,103 @@
           ],
           "reference_environment_values": [
             "NIX_BUILD_TOP"
+          ]
+        }
+      }
+    },
+    {
+      "name": "qtdeclarative",
+      "version": "6.12.0",
+      "source": {
+        "flake_attr": "source-qtdeclarative",
+        "archive_name": "qtdeclarative-everywhere-src-6.12.0.tar.xz",
+        "archive_sha256": "311f3a2603e1973bb59baef9dfa740a376de713157d4782ee043681e889c9260"
+      },
+      "dependencies": {
+        "target_packages": [
+          "zlib"
+        ],
+        "qt_modules": [
+          "qtbase"
+        ]
+      },
+      "host_tools": {
+        "flake_attr": "host-qtdeclarative",
+        "version": "6.12.0",
+        "cmake_packages": [
+          "Qt6QmlTools",
+          "Qt6QuickTools",
+          "Qt6ShaderToolsTools"
+        ],
+        "executables": [
+          "libexec/qmlcachegen",
+          "libexec/qmlimportscanner",
+          "libexec/qmltyperegistrar"
+        ]
+      },
+      "configure": {
+        "feature_locks": {
+          "enabled": [
+            "quickcontrols2_basic",
+            "quickcontrols2_fusion"
+          ],
+          "disabled": [
+            "pkg_config",
+            "qml_debug",
+            "qml_designsupport",
+            "qml_jit",
+            "qml_labs",
+            "qml_preview",
+            "qml_profiler",
+            "qml_xmllistmodel",
+            "qmlcontextpropertydump",
+            "quick_designer",
+            "quick_dialogs",
+            "quick_particles",
+            "quick_vectorimage",
+            "quickcontrols2_fluentwinui3",
+            "quickcontrols2_imagine",
+            "quickcontrols2_ios",
+            "quickcontrols2_material",
+            "quickcontrols2_stylekit",
+            "quickcontrols2_universal",
+            "quickshapes_designhelpers"
+          ]
+        }
+      },
+      "artifacts": {
+        "required_paths": [
+          "lib/libQt6Qml.a",
+          "lib/libQt6QmlModels.a",
+          "lib/libQt6QmlWorkerScript.a",
+          "lib/libQt6Quick.a",
+          "lib/libQt6QuickControls2.a",
+          "lib/libQt6QuickControls2Fusion.a",
+          "lib/libQt6QuickLayouts.a",
+          "lib/libQt6QuickShapes.a",
+          "lib/libQt6QuickTemplates2.a",
+          "lib/libQt6QuickWidgets.a",
+          "lib/cmake/Qt6Qml/Qt6QmlConfig.cmake",
+          "lib/cmake/Qt6Quick/Qt6QuickConfig.cmake",
+          "lib/cmake/Qt6QuickControls2/Qt6QuickControls2Config.cmake",
+          "lib/cmake/Qt6QuickWidgets/Qt6QuickWidgetsConfig.cmake",
+          "qml/QtQml/Models/qmldir",
+          "qml/QtQuick/qmldir",
+          "qml/QtQuick/Controls/Basic/qmldir",
+          "qml/QtQuick/Controls/Fusion/qmldir",
+          "qml/QtQuick/Layouts/qmldir",
+          "qml/QtQuick/Shapes/qmldir",
+          "qml/QtQuick/Window/qmldir"
+        ],
+        "forbidden": {
+          "paths": [
+            "bin",
+            "libexec",
+            "qml/QtQuick/Controls/Imagine",
+            "qml/QtQuick/Controls/Material",
+            "qml/QtQuick/Controls/Universal",
+            "qml/QtQuick/Controls/iOS",
+            "qml/QtQuick/Particles"
           ]
         }
       }

@@ -13,6 +13,8 @@
 
 #include "kritalayerdocker_export.h"
 
+class QTouchEvent;
+
 class QStyleOptionViewItem;
 class KisNodeModel;
 
@@ -37,6 +39,10 @@ Q_SIGNALS:
      */
     void contextMenuRequested(const QPoint &globalPos, const QModelIndex &index);
     void selectionChanged(const QModelIndexList &);
+
+    /// Two fingers tapped, swiped or rest on a layer, which is now active.
+    /// \p gesture is a KisLayerTouchGesture::Gesture.
+    void touchGestureRequested(int gesture, const QPoint &globalPos);
 public:
 
     enum ColumnIndex {
@@ -65,6 +71,9 @@ public:
 
     void dragLeaveEvent(QDragLeaveEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     /**
      * Add toggle actions for all the properties associated with the
@@ -145,8 +154,14 @@ private:
 
     void updateSelectedCheckboxColumn();
 
+    void trackTouch(QTouchEvent *event);
+    void updateTouchHoldTimer();
+    void finishTouchGesture(int gesture, const QPoint &globalPos);
+
     std::optional<QModelIndex> getActiveItem();
     void setExclusiveActiveItem(QModelIndex index);
+
+    friend class NodeViewTest;
 
     bool m_draggingFlag;
 

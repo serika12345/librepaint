@@ -8,6 +8,7 @@
 
 #include <QElapsedTimer>
 
+#include <KisLatencyProbe.h>
 #include <KisRunnableStrokeJobsInterface.h>
 #include <KisRunnableStrokeJobData.h>
 
@@ -142,6 +143,7 @@ void KisDabRenderingJobRunner::run()
 
     executionTime = executeOneJob(m_job.data(), resources, m_parentQueue);
     QList<KisDabRenderingJobSP> jobs = m_parentQueue->notifyJobFinished(m_job->seqNo, executionTime);
+    KisLatencyProbe::mark("dab_job_completed", m_job->seqNo);
 
     while (!jobs.isEmpty()) {
         QVector<KisRunnableStrokeJobData*> dataList;
@@ -160,6 +162,7 @@ void KisDabRenderingJobRunner::run()
         KisDabRenderingJobSP job = jobs.first();
         executionTime = executeOneJob(job.data(), resources, m_parentQueue);
         jobs = m_parentQueue->notifyJobFinished(job->seqNo, executionTime);
+        KisLatencyProbe::mark("dab_job_completed", job->seqNo);
     }
 
     m_parentQueue->putResourcesToCache(resources);

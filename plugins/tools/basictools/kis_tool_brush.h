@@ -68,6 +68,9 @@ public:
     qreal delayDistance() const;
 
     bool finishStabilizedCurve() const;
+
+    bool strokePredictionSupported() const override { return true; }
+    bool quickShapeSupported() const override { return true; }
     bool stabilizeSensors() const;
 
 protected:

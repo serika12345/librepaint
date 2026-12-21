@@ -115,6 +115,12 @@ public:
     /**
      * Set the resolved profile files and writable directory used by profile operations.
      */
+    /**
+     * The profile for a new installation and for a reset to the defaults. An
+     * installation that never stored a choice keeps "LibrePaint Default".
+     */
+    static QString defaultProfileName();
+
     void setProfileLocations(const QStringList &profileFiles,
                              const QString &profileStorageDirectory);
 

@@ -38,6 +38,7 @@ required_assets=(
     "SHA256SUMS.android"
     "LibrePaint-${version_name}-x86_64-windows.zip"
     "LibrePaint-${version_name}-x86_64.AppImage"
+    "LibrePaint-${version_name}-x86_64.AppImage.zsync"
     "LibrePaint-iOS-${release_tag}-unsigned.ipa"
     "LibrePaint-${version_name}-aarch64-macos.dmg"
 )

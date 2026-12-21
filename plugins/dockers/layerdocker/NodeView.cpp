@@ -4,6 +4,7 @@
   SPDX-License-Identifier: LGPL-2.0-or-later
 */
 #include "NodeView.h"
+#include "KisLayerTouchGesture.h"
 #include "NodePropertyAction_p.h"
 #include "NodeDelegate.h"
 #include "kis_base_node.h"
@@ -17,6 +18,10 @@
 #include <application/kis_config.h>
 #include <KisKineticScroller.h>
 
+#include <QPointer>
+#include <QTimer>
+#include <QTouchEvent>
+#include <QWindow>
 #include <QtDebug>
 #include <QContextMenuEvent>
 #include <QHeaderView>
@@ -85,6 +90,17 @@ public:
     bool shiftClickFix;
 #endif
     bool ignoreDataChanged = false;
+
+    // The view watches the touch events of its window, because a widget that
+    // accepts touch events gets no mouse events, and the scrolling and the
+    // dragging of layers work with those.
+    QPointer<QWindow> touchWindow;
+    KisLayerTouchGesture touchGesture;
+    QTimer touchHoldTimer;
+    QPoint touchPosition;
+    QPersistentModelIndex touchedIndex;
+    QPersistentModelIndex indexBeforeTouch;
+    QList<QPersistentModelIndex> selectionBeforeTouch;
 };
 
 
@@ -101,6 +117,17 @@ NodeView::NodeView(QWidget *parent)
     setVerticalScrollMode(QAbstractItemView::ScrollPerItem);
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setRootIsDecorated(false);
+
+    d->touchHoldTimer.setSingleShot(true);
+    d->touchHoldTimer.setInterval(KisLayerTouchGesture::HoldMs);
+    connect(&d->touchHoldTimer, &QTimer::timeout, this, [this]() {
+        if (d->touchGesture.canHold()) {
+            // The gesture stays active until the fingers lift, so a long press
+            // of the first finger opens no context menu on top.
+            d->touchGesture.finishHold();
+            finishTouchGesture(KisLayerTouchGesture::TwoFingerHold, d->touchPosition);
+        }
+    });
 
     header()->hide();
     setDragEnabled(true);
@@ -256,6 +283,9 @@ bool NodeView::viewportEvent(QEvent *e)
             d->hovered = QModelIndex();
         } break;
         case QEvent::MouseMove: {
+            if (d->touchGesture.takesMouse()) {
+                return true;
+            }
 #ifdef DRAG_WHILE_DRAG_WORKAROUND
             if (d->isDragging) {
                 return false;
@@ -304,8 +334,168 @@ bool NodeView::viewportEvent(QEvent *e)
     return QTreeView::viewportEvent(e);
 }
 
+void NodeView::showEvent(QShowEvent *event)
+{
+    QTreeView::showEvent(event);
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    // The touch UI moves the list into a window of its own.
+    QWindow *newWindow = window()->windowHandle();
+    if (d->touchWindow != newWindow) {
+        if (d->touchWindow) {
+            d->touchWindow->removeEventFilter(this);
+        }
+        d->touchWindow = newWindow;
+        if (d->touchWindow) {
+            d->touchWindow->installEventFilter(this);
+        }
+    }
+#endif
+}
+
+void NodeView::hideEvent(QHideEvent *event)
+{
+    QTreeView::hideEvent(event);
+    d->touchGesture.cancel();
+    d->touchHoldTimer.stop();
+    if (d->touchWindow) {
+        d->touchWindow->removeEventFilter(this);
+        d->touchWindow = nullptr;
+    }
+}
+
+bool NodeView::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == d->touchWindow) {
+        switch (event->type()) {
+        case QEvent::TouchBegin:
+        case QEvent::TouchUpdate:
+        case QEvent::TouchEnd:
+        case QEvent::TouchCancel:
+            trackTouch(static_cast<QTouchEvent*>(event));
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+    return QTreeView::eventFilter(watched, event);
+}
+
+void NodeView::trackTouch(QTouchEvent *event)
+{
+    if (event->type() == QEvent::TouchCancel || !model()) {
+        d->touchGesture.cancel();
+        d->touchHoldTimer.stop();
+        return;
+    }
+
+    QMap<int, QPointF> contacts;
+    for (const QTouchEvent::TouchPoint &point : event->touchPoints()) {
+        if (point.state() != Qt::TouchPointReleased) {
+            contacts.insert(point.id(), point.screenPos());
+        }
+    }
+
+    const qint64 timeMs = qint64(event->timestamp());
+
+    if (event->type() == QEvent::TouchBegin) {
+        d->touchGesture.cancel();
+        d->touchHoldTimer.stop();
+        if (contacts.isEmpty()) {
+            return;
+        }
+        const QPoint globalPos = contacts.first().toPoint();
+        const QPoint pos = viewport()->mapFromGlobal(globalPos);
+        if (!viewport()->rect().contains(pos)) {
+            return;
+        }
+        const QModelIndex index = indexAt(pos);
+        // The visibility column switches the layers as the finger moves.
+        if (!index.isValid() || index.column() == VISIBILITY_COL) {
+            return;
+        }
+        d->touchedIndex = model()->buddy(index);
+        d->touchPosition = globalPos;
+        // Qt sends the press to the list as well, and it selects the layer.
+        d->indexBeforeTouch = currentIndex();
+        d->selectionBeforeTouch.clear();
+        const QModelIndexList selected = selectionModel()->selectedRows();
+        for (const QModelIndex &row : selected) {
+            d->selectionBeforeTouch.append(row);
+        }
+        d->touchGesture.begin(contacts, timeMs);
+        // Two fingers that land together give no update while they rest.
+        updateTouchHoldTimer();
+        return;
+    }
+
+    if (!d->touchGesture.isActive()) {
+        return;
+    }
+
+    d->touchGesture.update(contacts, timeMs);
+    updateTouchHoldTimer();
+
+    if (event->type() == QEvent::TouchEnd) {
+        const int gesture = d->touchGesture.result();
+        const QPoint position = d->touchPosition;
+        // The mouse release of this touch comes after this event.
+        QTimer::singleShot(0, this, [this, gesture, position]() {
+            d->touchGesture.cancel();
+            finishTouchGesture(gesture, position);
+        });
+    }
+}
+
+void NodeView::updateTouchHoldTimer()
+{
+    if (!d->touchGesture.canHold()) {
+        d->touchHoldTimer.stop();
+    } else if (!d->touchHoldTimer.isActive()) {
+        d->touchHoldTimer.start();
+    }
+}
+
+void NodeView::finishTouchGesture(int gesture, const QPoint &globalPos)
+{
+    if (gesture == KisLayerTouchGesture::None || !d->touchedIndex.isValid()) {
+        return;
+    }
+
+    if (gesture != KisLayerTouchGesture::SwipeRight) {
+        selectionModel()->setCurrentIndex(d->touchedIndex,
+                                          QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        Q_EMIT touchGestureRequested(gesture, globalPos);
+        return;
+    }
+
+    const bool wasSelected = d->selectionBeforeTouch.contains(d->touchedIndex);
+    if (d->indexBeforeTouch.isValid()) {
+        selectionModel()->setCurrentIndex(d->indexBeforeTouch, QItemSelectionModel::NoUpdate);
+    }
+
+    QItemSelection selection;
+    for (const QPersistentModelIndex &index : std::as_const(d->selectionBeforeTouch)) {
+        if (index.isValid()) {
+            selection.select(index, index);
+        }
+    }
+    if (d->indexBeforeTouch.isValid()) {
+        selection.select(d->indexBeforeTouch, d->indexBeforeTouch);
+    }
+    selection.merge(QItemSelection(d->touchedIndex, d->touchedIndex),
+                    wasSelected && d->touchedIndex != d->indexBeforeTouch
+                        ? QItemSelectionModel::Deselect
+                        : QItemSelectionModel::Select);
+    selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+}
+
 void NodeView::contextMenuEvent(QContextMenuEvent *e)
 {
+    if (d->touchGesture.takesMouse()) {
+        e->accept();
+        return;
+    }
     QTreeView::contextMenuEvent(e);
     QModelIndex i = indexAt(e->pos());
     if (model())

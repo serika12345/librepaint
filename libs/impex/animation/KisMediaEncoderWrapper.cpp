@@ -22,6 +22,9 @@
 #ifdef Q_OS_ANDROID
 #include "KisAndroidMediaEncoderRunnable.h"
 #endif
+#ifdef Q_OS_IOS
+#include "KisAppleMediaEncoderRunnable.h"
+#endif
 #include "KisLibavMediaEncoderRunnable.h"
 
 void KisMediaEncoderRunnable::slotHandleCancelRequested()
@@ -304,6 +307,9 @@ const QVector<KisMediaEncoderFormat *> &KisMediaEncoderWrapper::getSupportedForm
 #ifdef Q_OS_ANDROID
         KisAndroidMediaEncoderRunnable::getSupportedFormats(*supportedFormats);
 #endif
+#ifdef Q_OS_IOS
+        KisAppleMediaEncoderRunnable::getSupportedFormats(*supportedFormats);
+#endif
         KisLibavMediaEncoderRunnable::getSupportedFormats(*supportedFormats);
     }
     return *supportedFormats;
@@ -329,6 +335,11 @@ KisMediaEncoderRunnable *KisMediaEncoderWrapper::makeSupportedRunnable(const Kis
         if (androidRunnable) {
             return androidRunnable;
         }
+    }
+#endif
+#ifdef Q_OS_IOS
+    if (KisAppleMediaEncoderRunnable *appleRunnable = KisAppleMediaEncoderRunnable::create(settings)) {
+        return appleRunnable;
     }
 #endif
     {

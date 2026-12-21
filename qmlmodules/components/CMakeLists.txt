@@ -2,10 +2,18 @@ include(ECMQmlModule)
 
 if (QT_MAJOR_VERSION STREQUAL "6")
 
+    # iPadOS links the module into the application executable. ECM adds STATIC
+    # to the module when BUILD_SHARED_LIBS is off.
+    set(KRITA_QML_COMPONENTS_LIBRARY_TYPE SHARED)
+    if (IOS)
+        set(KRITA_QML_COMPONENTS_LIBRARY_TYPE)
+        set(BUILD_SHARED_LIBS OFF)
+    endif()
+
     ecm_add_qml_module(kritaqmlcomponents
         URI "org.krita.components"
         VERSION 1.0
-        SHARED
+        ${KRITA_QML_COMPONENTS_LIBRARY_TYPE}
         GENERATE_PLUGIN_SOURCE
     )
 

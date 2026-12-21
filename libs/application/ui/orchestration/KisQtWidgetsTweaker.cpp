@@ -20,6 +20,7 @@
 #include <QtGlobal>
 
 #include "opengl/kis_opengl_canvas2.h"
+#include "opengl/KisOpenGLChildWindowCanvas.h"
 #include "canvas/kis_qpainter_canvas.h"
 #include "application/ui/workspace/KisMainWindow.h"
 
@@ -164,7 +165,8 @@ public:
         Q_UNUSED(event);
 
         if (qobject_cast<KisQPainterCanvas*>(receiver) != nullptr||
-            qobject_cast<KisOpenGLCanvas2*> (receiver) != nullptr) {
+            qobject_cast<KisOpenGLCanvas2*> (receiver) != nullptr ||
+            qobject_cast<KisOpenGLChildWindowCanvas*> (receiver) != nullptr) {
 
             return DecisionOnShortcutOverride::dontOverrideShortcut;
         } else {

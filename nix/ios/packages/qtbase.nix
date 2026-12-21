@@ -84,8 +84,8 @@ assert lib.assertMsg (
 ) "Qtbase source archive name does not match its pinned version";
 assert lib.assertMsg (
   packageSpec.source.archive_sha256
-  == "d9594a31228aa23ad6b531719a29b45f0f3989fe6c136d45767ea179f233c1ac"
-) "Qtbase source archive hash differs from the audited Qt 6.11.1 archive";
+  == "a951bd163c7b80fc6b8c88d7668fb56abf91c152373e13c10666763238131307"
+) "Qtbase source archive hash differs from the audited Qt 6.12.0 archive";
 assert lib.assertMsg (
   packageSpec.host_tools.flake_attr == "host-qtbase"
 ) "Qtbase host-tool manifest must use the host-qtbase flake output";
@@ -178,6 +178,7 @@ mkIOSCMakePackage {
   pname = "qtbase-ios";
   inherit (packageSpec) version;
   src = qtbase.src;
+  patches = [ ../patches/qtbase-accessibility-destroyed-objects.patch ];
 
   targetDependencies = [
     zlib-ios

@@ -7,6 +7,7 @@ kis_add_test(
     TestInputShortcutMatcher.cpp
     LINK_LIBRARIES
         kritainputshortcutmatcherobjects
+        kritainputtouchstrokerecognizerobjects
         kritainputsingleactionshortcutobjects
         kritainputstrokeshortcutobjects
         kritainputtouchshortcutobjects
@@ -15,6 +16,7 @@ kis_add_test(
         kritacanvasinputactiongroupobjects
         Qt${QT_MAJOR_VERSION}::Gui
         Qt${QT_MAJOR_VERSION}::Test
+        Qt${QT_MAJOR_VERSION}::GuiPrivate
 )
 target_compile_definitions(TestInputShortcutMatcher PRIVATE
     kritacanvas_EXPORTS
@@ -73,6 +75,15 @@ kis_add_test(
 )
 target_include_directories(KisQuickPinchRecognizerContractTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_compile_definitions(KisQuickPinchRecognizerContractTest PRIVATE kritainput_EXPORTS)
+
+kis_add_test(
+    KisTouchStrokeRecognizerContractTest.cpp
+    LINK_LIBRARIES
+        kritainputtouchstrokerecognizerobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_include_directories(KisTouchStrokeRecognizerContractTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_definitions(KisTouchStrokeRecognizerContractTest PRIVATE kritainput_EXPORTS)
 
 kis_add_test(
     KisTouchGestureTypeContractTest.cpp

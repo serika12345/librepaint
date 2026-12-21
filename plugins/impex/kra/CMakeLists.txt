@@ -18,4 +18,4 @@ target_link_libraries(kritakraexport kritaapplicationui kritalibkra kritaimpex)
 
 install(TARGETS kritakraexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_kra.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_kra.desktop DESTINATION ${KDE_INSTALL_APPDIR})

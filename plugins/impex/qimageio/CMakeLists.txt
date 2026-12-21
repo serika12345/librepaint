@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(kritaqimageioexport_SOURCES
     kis_qimageio_export.cpp
@@ -24,4 +26,4 @@ target_link_libraries(kritaqimageioimport kritaapplicationui)
 
 install(TARGETS kritaqimageioimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_qimageio.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_qimageio.desktop DESTINATION ${KDE_INSTALL_APPDIR})

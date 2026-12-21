@@ -1,0 +1,8 @@
+motion_predictor_model.tflite
+
+Source: https://android.googlesource.com/platform/frameworks/native/+/main/data/etc/input/
+Copyright: The Android Open Source Project
+License: Apache License 2.0
+SHA-256: 66dd372bbbc7717cf64067c1257117d35d6a2c727506ea39cb1cb51b83d03bd7
+
+The model file is unmodified.

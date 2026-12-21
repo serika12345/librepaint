@@ -18,8 +18,33 @@
 #include <simpletest.h>
 #include <testui.h>
 
+#include <QWidget>
+
 namespace
 {
+// Answers the input method like the canvas widget does and records the answers.
+class InputMethodWidget final : public QWidget
+{
+public:
+    InputMethodWidget()
+    {
+        setAttribute(Qt::WA_InputMethodEnabled);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override
+    {
+        const QVariant answer = cursor ? cursor->inputMethodQuery(query) : QVariant(false);
+        if (query == Qt::ImEnabled) {
+            enabledAnswers.append(answer.toBool());
+        }
+        return answer;
+    }
+
+    SvgTextCursor *cursor = nullptr;
+    mutable QList<bool> enabledAnswers;
+};
+
 class CommandExecutingCanvas final : public MockCanvas
 {
 public:
@@ -507,6 +532,33 @@ void SvgTextCursorTest::test_set_transforms_on_text_command()
             QCOMPARE(rotate, info.rotateDeg);
         }
     }
+}
+
+void SvgTextCursorTest::test_shape_change_updates_input_method_enabled()
+{
+    KoSvgTextShape textShape;
+    KoSvgTextShapeMarkupConverter converter(&textShape);
+    converter.convertFromSvg("<text style=\"font-size:10.0;font-family:Deja Vu Sans\">Text</text>",
+                             QString(), QRectF(0, 0, 300, 300), 72.0);
+
+    MockCanvas canvas;
+    SvgTextCursor cursor(&canvas);
+    InputMethodWidget widget;
+    widget.cursor = &cursor;
+    widget.show();
+    widget.activateWindow();
+    widget.setFocus();
+    QTRY_COMPARE(qApp->focusObject(), &widget);
+
+    widget.enabledAnswers.clear();
+    cursor.setShape(&textShape);
+    QVERIFY(!widget.enabledAnswers.isEmpty());
+    QCOMPARE(widget.enabledAnswers.last(), true);
+
+    widget.enabledAnswers.clear();
+    cursor.setShape(nullptr);
+    QVERIFY(!widget.enabledAnswers.isEmpty());
+    QCOMPARE(widget.enabledAnswers.last(), false);
 }
 
 SIMPLE_TEST_MAIN(SvgTextCursorTest)

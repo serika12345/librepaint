@@ -1045,7 +1045,12 @@ QList<KoFontFamilyWWSRepresentation> KoFFWWSConverter::collectFamilies() const
 
         for (auto wws = childBegin(typographic); wws != childEnd(typographic); wws++) {
 
-            collection.append(createRepresentation(wws, typographic, singleFamily));
+            const KoFontFamilyWWSRepresentation representation = createRepresentation(wws, typographic, singleFamily);
+            // Apple marks the fonts reserved for the system interface with a
+            // leading dot; font lists leave them out.
+            if (!representation.fontFamilyName.startsWith(QLatin1Char('.'))) {
+                collection.append(representation);
+            }
         }
     }
     return collection;

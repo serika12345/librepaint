@@ -24,6 +24,8 @@
 #include <application/ui/orchestration/KisPart.h>
 #include <application/ui/workspace/KisView.h>
 #include <application/ui/workspace/KisViewManager.h>
+#include <canvas/kis_canvas2.h>
+#include <kis_image.h>
 #include <kis_transform_mask.h>
 #include <opengl/kis_opengl.h>
 
@@ -38,6 +40,8 @@
 
 #include <testui.h>
 #include <util.h>
+
+#include <thread>
 
 void KisViewSignalsTest::initTestCase()
 {
@@ -57,12 +61,14 @@ void KisViewSignalsTest::initTestCase()
     QVERIFY(m_viewManager);
     m_viewManager->setCurrentView(m_kisView);
 
-    const auto timers = m_mainWindow->findChildren<QTimer*>();
-    for (QTimer *timer : timers) {
-        if (timer && timer->isSingleShot() && timer->interval() == 1000) {
-            timer->stop();
-        }
-    }
+    // The delayed sanity check opens modal resource warnings when the test
+    // environment has no presets. Stop it so it cannot interrupt a test
+    // function with a nested dialog event loop.
+    QTimer *sanityCheckTimer = m_mainWindow->findChild<QTimer *>(
+        QStringLiteral("sanityCheckTimer"));
+    QVERIFY(sanityCheckTimer);
+    sanityCheckTimer->stop();
+    QVERIFY(!sanityCheckTimer->isActive());
 
     QApplication::processEvents();
 
@@ -257,6 +263,46 @@ void KisViewSignalsTest::testConfigureActionOpensToolsPreferences()
     QVERIFY(dialogWasShown);
     QCOMPARE(pageName, QStringLiteral("General"));
     QCOMPARE(tabName, QStringLiteral("Tools"));
+}
+
+void KisViewSignalsTest::testCanvasResizesBeforeItTakesTheNewPixels()
+{
+    KisCanvas2 *canvas = m_kisView->canvasBase();
+    KisImageSP image = m_document->image();
+    QVERIFY(canvas);
+    QVERIFY(image);
+
+    image->waitForDone();
+    QTest::qWait(100);
+
+    QStringList events;
+    connect(canvas, &KisCanvas2::sigContinueResizeImage, this, [&events](qint32 w, qint32 h) {
+        events << QStringLiteral("resize %1x%2").arg(w).arg(h);
+    });
+    connect(canvas, &KisCanvas2::sigProjectionRectsUploaded, this, [&events](const QVector<QRect> &rects) {
+        for (const QRect &rect : rects) {
+            events << QStringLiteral("upload %1x%2").arg(rect.width()).arg(rect.height());
+        }
+    });
+
+    // The image announces a new size from a stroke thread.
+    std::thread strokeThread([canvas]() { canvas->startResizingImage(); });
+    strokeThread.join();
+
+    // The frame pacer takes the pending updates like this, before the event
+    // loop delivers any queued signal of the resize.
+    QVERIFY(QMetaObject::invokeMethod(canvas, "updateCanvasProjection", Qt::DirectConnection));
+    const QStringList eventsOfTheFrame = events;
+    QTest::qWait(100);
+    disconnect(canvas, nullptr, this, nullptr);
+
+    const QString size = QStringLiteral("%1x%2").arg(image->width()).arg(image->height());
+    const QString resize = QStringLiteral("resize ") + size;
+    // The software canvas uploads the image in patches.
+    QVERIFY2(eventsOfTheFrame.size() >= 2, qPrintable(eventsOfTheFrame.join(QLatin1String(", "))));
+    QCOMPARE(eventsOfTheFrame.first(), resize);
+    QCOMPARE(events.count(resize), 1);
+    QCOMPARE(events.size(), eventsOfTheFrame.size());
 }
 
 KISTEST_MAIN(KisViewSignalsTest)

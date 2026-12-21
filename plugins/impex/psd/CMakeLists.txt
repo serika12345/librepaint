@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(LIB_PSD_SRCS 
     psd_colormode_block.cpp
@@ -39,4 +41,4 @@ target_link_libraries(kritapsdexport kritapsd_static kritaapplicationui kritapsd
 
 install(TARGETS kritapsdexport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_psd.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_psd.desktop DESTINATION ${KDE_INSTALL_APPDIR})

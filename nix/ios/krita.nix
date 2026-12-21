@@ -21,6 +21,8 @@
   qt5compat-ios,
   qtXcrunShim,
   qtbase-ios,
+  qt6Packages,
+  qtdeclarative-ios,
   qtsvg-ios,
   quazip-ios,
   toolchain,
@@ -52,7 +54,12 @@
   libintl-ios,
   fribidi-ios,
   giflib-ios,
+  gsl-ios,
+  fftw-ios,
   kseexpr-ios,
+  ffmpeg-ios,
+  sdl2-ios,
+  mlt-ios,
   libheif-ios,
   libjxl-ios,
   libkdcraw-ios,
@@ -95,15 +102,21 @@ let
     libintl-ios
     fribidi-ios
     giflib-ios
+    gsl-ios
+    fftw-ios
     libheif-ios
     libjxl-ios
     libkdcraw-ios
     opencolorio-ios
     poppler-ios
     kseexpr-ios
+    ffmpeg-ios
+    sdl2-ios
+    mlt-ios
     qtbase-ios
     qtsvg-ios
     qt5compat-ios
+    qtdeclarative-ios
     quazip-ios
     kconfig-ios
     kwidgetsaddons-ios
@@ -116,16 +129,25 @@ let
     kcolorscheme-ios
   ];
 
+  # The audit reads manifests/static-dependency-resources.json relative to its
+  # own path.  Other files below packaging/ios stay out of this derivation.
+  staticResourceAudit = lib.fileset.toSource {
+    root = ../../packaging/ios;
+    fileset = lib.fileset.unions [
+      ../../packaging/ios/scripts/audit-static-dependency-resources.py
+      ../../packaging/ios/manifests/static-dependency-resources.json
+    ];
+  };
   pluginProfile = builtins.fromJSON (builtins.readFile pluginProfileFile);
 in
 assert lib.assertMsg (
-  builtins.length targetDependencies == 46
-  && builtins.length (lib.unique (map toString targetDependencies)) == 46
-) "Krita iOS must consume the complete 46-package direct target dependency set";
+  builtins.length targetDependencies == 52
+  && builtins.length (lib.unique (map toString targetDependencies)) == 52
+) "Krita iOS must consume the complete 52-package direct target dependency set";
 assert lib.assertMsg (pluginProfile.schema == 1) "unsupported Krita iOS plugin profile schema";
 assert lib.assertMsg (
-  builtins.length pluginProfile.targets == 162
-  && builtins.length (lib.unique pluginProfile.targets) == 162
+  builtins.length pluginProfile.targets == 168
+  && builtins.length (lib.unique pluginProfile.targets) == 168
 ) "Krita iOS initial plugin target inventory changed";
 mkIOSCMakePackage {
   pname = "krita-ios-app";
@@ -151,20 +173,20 @@ mkIOSCMakePackage {
     unzip
   ];
 
-  buildTargets = [ "krita" ];
+  buildTargets = [
+    "krita"
+    "pofiles"
+  ];
   installScripts = [
     "krita/data/cmake_install.cmake"
     "plugins/cmake_install.cmake"
+    "libs/flake/styles/cmake_install.cmake"
   ];
 
   cmakeFlags = [
+    "-DLIBREPAINT_CHANNEL:STRING=release"
     "-DBUILD_TESTING:BOOL=OFF"
     "-DBUILD_WITH_QT6:BOOL=ON"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_GSL:BOOL=TRUE"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_FFTW3:BOOL=TRUE"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_Mlt7:BOOL=TRUE"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick:BOOL=TRUE"
-    "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6QuickWidgets:BOOL=TRUE"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient:BOOL=TRUE"
     "-DCMAKE_FIND_PACKAGE_TARGETS_GLOBAL:BOOL=ON"
     "-DCMAKE_FIND_USE_PACKAGE_REGISTRY:BOOL=OFF"
@@ -177,7 +199,7 @@ mkIOSCMakePackage {
     "-DKF_IGNORE_PLATFORM_CHECK:BOOL=ON"
     "-DKRITA_ENABLE_PCH:BOOL=OFF"
     "-DLIBREPAINT_VERSION_STRING:STRING=${librePaintVersion}"
-    "-DKRITA_IOS_BUILD_QML_MODULES:BOOL=OFF"
+    "-DKRITA_IOS_BUILD_QML_MODULES:BOOL=ON"
     "-DKRITA_IOS_BUILD_PLUGINS:BOOL=ON"
     "-DKRITA_IOS_PLATFORM:STRING=DEVICE"
     "-DKRITA_IOS_PLUGIN_BASIC_TOOLS:BOOL=ON"
@@ -202,16 +224,21 @@ mkIOSCMakePackage {
     "-DQuaZip-Qt6_DIR:PATH=${quazip-ios}/lib/cmake/QuaZip-Qt6-1.5"
     "-DQt6Core5Compat_DIR:PATH=${qt5compat-ios}/lib/cmake/Qt6Core5Compat"
     "-DQt6LinguistTools_DIR:PATH=${hostQtTools}/lib/cmake/Qt6LinguistTools"
+    "-DQt6QmlTools_DIR:PATH=${qt6Packages.qtdeclarative}/lib/cmake/Qt6QmlTools"
+    "-DQt6QuickTools_DIR:PATH=${qt6Packages.qtdeclarative}/lib/cmake/Qt6QuickTools"
     "-DQt6Svg_DIR:PATH=${qtsvg-ios}/lib/cmake/Qt6Svg"
     "-DQt6SvgWidgets_DIR:PATH=${qtsvg-ios}/lib/cmake/Qt6SvgWidgets"
   ];
 
   requiredPaths = [
-    "LibrePaint.app/1024-apps-krita.png"
+    "LibrePaint.app/1024-apps-librepaint.png"
     "LibrePaint.app/Info.plist"
     "LibrePaint.app/LaunchScreen.storyboard"
     "LibrePaint.app/LibrePaint"
     "LibrePaint.app/share/color/icc/krita"
+    "LibrePaint.app/share/etc/fonts/fonts.conf"
+    "LibrePaint.app/share/krita/actions/SvgTextTool.action"
+    "LibrePaint.app/share/locale/ja/LC_MESSAGES/krita.mo"
     "LibrePaint.app/share/krita/actions/iostouchui.action"
     "LibrePaint.app/share/krita/actions/krita.action"
     "LibrePaint.app/share/krita/actions/kritamenu.action"
@@ -262,10 +289,23 @@ mkIOSCMakePackage {
     check_cache_value BUILD_WITH_QT6 ON
     check_cache_value LIBREPAINT_VERSION_STRING ${lib.escapeShellArg librePaintVersion}
     check_cache_value KRITA_IOS_BUILD_PLUGINS ON
-    check_cache_value KRITA_IOS_BUILD_QML_MODULES OFF
+    check_cache_value KRITA_IOS_BUILD_QML_MODULES ON
     check_cache_value KF6_HOST_TOOLING ${lib.escapeShellArg (toString kf6HostTooling)}
     check_cache_value Qt6LinguistTools_DIR \
       ${lib.escapeShellArg "${hostQtTools}/lib/cmake/Qt6LinguistTools"}
+
+    # The transform tool scales with handles through GSL, and the
+    # convolution worker uses FFTW; both must come from the target
+    # packages.
+    grep -Fx '#define HAVE_GSL 1' config-gsl.h
+    grep -Fx '#define HAVE_FFTW3 1' config_convolution.h
+    # Animation playback with audio uses MLT and the SDL2 audio output.
+    grep -Fx '#define HAVE_MLT 1' config-mlt.h
+    check_cache_value Mlt7_DIR ${lib.escapeShellArg "${mlt-ios}/lib/cmake/Mlt7"}
+    check_cache_value SDL2_DIR ${lib.escapeShellArg "${sdl2-ios}/lib/cmake/SDL2"}
+    check_cache_value GSL_LIBRARY ${lib.escapeShellArg "${gsl-ios}/lib/libgsl.a"}
+    check_cache_value GSL_CBLAS_LIBRARY ${lib.escapeShellArg "${gsl-ios}/lib/libgslcblas.a"}
+    check_cache_value FFTW3_LIBRARY ${lib.escapeShellArg "${fftw-ios}/lib/libfftw3.a"}
 
     # KoConfig.h normally embeds CMAKE_BINARY_DIR for a developer-only
     # launch guard. Keep the guard while making the shipped binary independent
@@ -294,6 +334,15 @@ mkIOSCMakePackage {
     # runtime share tree is copied into the application bundle.
     rm -rf -- "$out/share/applications"
 
+    # The top-level install script owns the translations.
+    cmake -DCMAKE_INSTALL_PREFIX="$out" -DCMAKE_INSTALL_LOCAL_ONLY=TRUE -P cmake_install.cmake
+
+    # MLT reads its profiles, presets and module descriptions from the
+    # application bundle; the static MLT sets the paths to this place.
+    mkdir -p "$out/share/mlt-7"
+    cp -R "${mlt-ios}/share/mlt/." "$out/share/mlt-7/"
+    chmod -R u+w "$out/share/mlt-7"
+
     cp -R bin/LibrePaint.app "$out/LibrePaint.app"
     cp -R "$out/share" "$out/LibrePaint.app/share"
     rm -rf "$out/share"
@@ -304,7 +353,7 @@ mkIOSCMakePackage {
         binary="$app/LibrePaint"
 
         ${python3}/bin/python3 \
-          "${kritaSource}/packaging/ios/scripts/audit-static-dependency-resources.py" \
+          "${staticResourceAudit}/scripts/audit-static-dependency-resources.py" \
           --binary "$binary" \
           --nm "${toolchain.nm}"
 
@@ -322,6 +371,31 @@ mkIOSCMakePackage {
         for qt_svg_plugin in QSvgIconPlugin QSvgPlugin; do
           if ! grep -Fq "qt_static_plugin_$qt_svg_plugin" <<<"$binary_symbols"; then
             echo "error: Krita omits the static Qt SVG plugin $qt_svg_plugin" >&2
+            exit 1
+          fi
+        done
+        # The text tool resolves these QML modules from plugins that the import
+        # scan links into the executable.
+        for qml_plugin in QtQuick2Plugin QtQuickControls2Plugin QtQuickControls2FusionStylePlugin \
+          QtQuickLayoutsPlugin QmlShapesPlugin QtQuick_WindowPlugin \
+          org_krita_componentsPlugin; do
+          if ! grep -Fq "qt_static_plugin_$qml_plugin" <<<"$binary_symbols"; then
+            echo "error: LibrePaint omits the static QML plugin $qml_plugin" >&2
+            exit 1
+          fi
+        done
+        for numeric_symbol in _gsl_multimin_fminimizer_alloc _fftw_execute \
+          _mlt_factory_init _mlt_register_core _mlt_register_avformat \
+          _mlt_register_plus _mlt_register_sdl2 _avformat_open_input _SDL_OpenAudioDevice \
+          __ZN19KisAppleVideoWriter5startEv; do
+          if ! grep -Eq "[[:space:]][Tt][[:space:]]+$numeric_symbol$" <<<"$binary_symbols"; then
+            echo "error: LibrePaint does not link $numeric_symbol from its static dependency archives" >&2
+            exit 1
+          fi
+        done
+        for static_plugin in kritabuginfo kritastoryboarddocker kritatextproperties krita_tool_svgtext; do
+          if ! grep -Fq "qt_static_plugin_''${static_plugin}_factory" <<<"$binary_symbols"; then
+            echo "error: LibrePaint omits the static plugin $static_plugin" >&2
             exit 1
           fi
         done
@@ -376,12 +450,19 @@ mkIOSCMakePackage {
         bundle_count="$(find "$app/share/krita/bundles" -type f -name '*.bundle' | wc -l | tr -d ' ')"
         profile_count="$(find "$app/share/color/icc/krita" -type f \( -name '*.icc' -o -name '*.icm' \) | wc -l | tr -d ' ')"
         action_count="$(find "$app/share/krita/actions" -type f -name '*.action' | wc -l | tr -d ' ')"
-        test "$bundle_count" -eq 1
-        test "$profile_count" -eq 31
+        test "$bundle_count" -eq 3
+        test "$profile_count" -eq 34
         test "$action_count" -gt 0
         test -s "$app/share/krita/actions/iostouchui.action"
+        test -s "$app/share/mlt-7/profiles/dv_pal"
+        test -s "$app/share/mlt-7/core/loader.ini"
         test -s "$app/share/krita/bundles/Krita_4_Default_Resources.bundle"
+        test -s "$app/share/krita/bundles/RGBA_brushes.bundle"
+        test -s "$app/share/krita/patterns/01_canvas.png"
+        test -s "$app/share/krita/templates/comics/.directory"
         for notice in \
+          Apache-2.0.txt \
+          CC-PDDC.txt \
           CC-BY-3.0.txt \
           CC-BY-SA-3.0.txt \
           CC-BY-SA-4.0.txt \
@@ -392,21 +473,24 @@ mkIOSCMakePackage {
           LGPL-2.0-or-later.txt \
           LGPL-3.0-only.txt \
           LGPL-3.0-or-later.txt \
+          LicenseRef-HP-sRGB.txt \
           LicenseRef-ICC-License.txt \
           default-resource-bundle-licenses.json \
           non-code-licenses.md \
           qtbase-icc-attribution.json \
           retained-functional-assets.md \
           static-dependency-resources.json \
+          installed-asset-licenses.json \
+          installed-drawing-assets.md \
+          patterns/dith_license.txt \
           ios-image-licenses.json; do
           test -s "$app/share/doc/librepaint/non-code-licenses/$notice"
         done
         test -s "$app/share/doc/librepaint/non-code-licenses/bundles/README"
         test -s "$app/share/doc/librepaint/non-code-licenses/profiles/elles-icc-profiles/plain-text-README-for-elles-well-behaved-icc-profiles.txt"
         test -s "$app/share/doc/librepaint/non-code-licenses/profiles/ycbcr-icc-profiles/LICENSE-PROFILES.txt"
-        test ! -e "$app/share/color/icc/krita/scRGB.icm"
-        test ! -e "$app/share/color/icc/krita/cmyk.icm"
-        test ! -e "$app/share/color/icc/krita/krita25_lcms-builtin-sRGB_g100-truegamma.icc"
+        test -s "$app/share/color/icc/krita/cmyk.icm"
+        test -s "$app/share/krita/styles/markers.svg"
         grep -q '<Action name="copy_merged">' "$app/share/krita/actions/kritamenu.action"
         grep -q '<Action name="view_show_ios_touch_ui">' "$app/share/krita/actions/iostouchui.action"
 

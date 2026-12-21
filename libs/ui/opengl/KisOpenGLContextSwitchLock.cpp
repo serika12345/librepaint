@@ -6,6 +6,8 @@
 
 #include "KisOpenGLContextSwitchLock.h"
 
+#include <KisLatencyProbe.h>
+
 #include <QOpenGLContext>
 #include <QOpenGLWidget>
 #include <QtGlobal>
@@ -37,17 +39,48 @@ KisOpenGLContextSwitchLockAdapter::KisOpenGLContextSwitchLockAdapter(QOpenGLWidg
 {
 }
 
+KisOpenGLContextSwitchLockAdapter::KisOpenGLContextSwitchLockAdapter(QOpenGLContext *context, QSurface *surface)
+    : m_context(context)
+    , m_surface(surface)
+{
+}
+
+QOpenGLContext *KisOpenGLContextSwitchLockAdapter::targetContext() const
+{
+    return m_targetWidget ? m_targetWidget->context() : m_context;
+}
+
 void KisOpenGLContextSwitchLockAdapter::lock() {
     m_oldContext = QOpenGLContext::currentContext();
     m_oldSurface = m_oldContext ? m_oldContext->surface() : nullptr;
-    m_targetWidget->makeCurrent();
+    const bool alreadyCurrent =
+        m_oldContext && m_oldContext == targetContext();
+
+    // The L1 context probe counts every activation so a frame can be charged
+    // for redundant switches.
+    KisLatencyProbe::mark("gl_make_current", 0, 0,
+                          (alreadyCurrent ? 1 : 0) | 2);
+    KisLatencyProbe::ScopedInterval interval("gl_make_current_time");
+    if (m_targetWidget) {
+        m_targetWidget->makeCurrent();
+    } else if (m_context && m_surface) {
+        m_context->makeCurrent(m_surface);
+    }
 }
 
 void KisOpenGLContextSwitchLockAdapter::unlock() {
     if (m_oldContext) {
+        KisLatencyProbe::mark("gl_make_current", 0, 0, 4);
+        KisLatencyProbe::ScopedInterval interval("gl_context_restore_time");
         m_oldContext->makeCurrent(m_oldSurface);
     } else {
-        m_targetWidget->doneCurrent();
+        KisLatencyProbe::mark("gl_done_current", 0, 0, 1);
+        KisLatencyProbe::ScopedInterval interval("gl_done_current_time");
+        if (m_targetWidget) {
+            m_targetWidget->doneCurrent();
+        } else if (m_context) {
+            m_context->doneCurrent();
+        }
     }
 }
 

@@ -14,6 +14,7 @@ set(KRITA_TEXTPROPERTIES_SOURCES
 
 qt_add_resources(KRITA_TEXTPROPERTIES_SOURCES textproperties.qrc)
 
+krita_ios_add_static_resource(textproperties)
 kis_add_library(kritatextproperties MODULE ${KRITA_TEXTPROPERTIES_SOURCES})
 target_link_libraries(kritatextproperties 
     kritaapplication

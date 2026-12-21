@@ -8,7 +8,10 @@
 #define __FREEHAND_STROKE_H
 
 
+#include <functional>
+#include "KisStrokePathRenderer.h"
 #include <QPen>
+#include <functional>
 #include "kritapainting_export.h"
 #include "kis_types.h"
 #include "kis_node.h"
@@ -26,7 +29,8 @@ public:
     enum Flag {
         None = 0x0,
         SupportsContinuedInterstrokeData = 0x1,
-        SupportsTimedMergeId = 0x2
+        SupportsTimedMergeId = 0x2,
+        SupportsPrediction = 0x4
     };
     Q_DECLARE_FLAGS(Flags, Flag)
 
@@ -44,7 +48,9 @@ public:
             ELLIPSE,
             PAINTER_PATH,
             QPAINTER_PATH,
-            QPAINTER_PATH_FILL
+            QPAINTER_PATH_FILL,
+            PREDICTION,
+            RENDERED_PATH
         };
 
         Data(int _strokeInfoId,
@@ -107,6 +113,26 @@ public:
             pen(_pen), customColor(_customColor)
         {}
 
+        /// points are the predicted positions, dtMs their times after the
+        /// latest real point and pressures their pressure. An empty pressures
+        /// keeps the pressure of the latest real point for every point.
+        Data(int _strokeInfoId,
+             const QVector<QPointF> &_points,
+             const QVector<qreal> &_dtMs,
+             const QVector<qreal> &_pressures = QVector<qreal>())
+            : KisStrokeJobData(KisStrokeJobData::UNIQUELY_CONCURRENT),
+              strokeInfoId(_strokeInfoId),
+              type(PREDICTION), points(_points), dtMs(_dtMs), pressures(_pressures)
+        {}
+
+        /// Copies pixels that renderPath returns for the level of detail of the
+        /// stroke. The painters of the stroke draw nothing.
+        explicit Data(std::function<KisRenderedStrokePath(int)> _renderPath)
+            : KisStrokeJobData(KisStrokeJobData::UNIQUELY_CONCURRENT),
+              strokeInfoId(0),
+              type(RENDERED_PATH), renderPath(std::move(_renderPath))
+        {}
+
         KisStrokeJobData* createLodClone(int levelOfDetail) override {
             return new Data(*this, levelOfDetail);
         }
@@ -157,6 +183,15 @@ public:
                 pen = rhs.pen;
                 customColor = rhs.customColor;
                 break;
+            case Data::PREDICTION:
+                points = t.map(rhs.points);
+                dtMs = rhs.dtMs;
+                pressures = rhs.pressures;
+                break;
+            case Data::RENDERED_PATH:
+                renderPath = rhs.renderPath;
+                renderLevelOfDetail = levelOfDetail;
+                break;
             };
         }
     public:
@@ -169,10 +204,14 @@ public:
         QPointF control2;
 
         vQPointF points;
+        QVector<qreal> dtMs;
+        QVector<qreal> pressures;
         QRectF rect;
         QPainterPath path;
         QPen pen;
         KoColor customColor;
+        std::function<KisRenderedStrokePath(int)> renderPath;
+        int renderLevelOfDetail {0};
     };
 
 public:
@@ -196,6 +235,22 @@ public:
 
     void initStrokeCallback() override;
     void finishStrokeCallback() override;
+    void cancelStrokeCallback() override;
+
+    /**
+     * Reports whether paintersInitialized() created the prediction renderer;
+     * tests read it to observe the state during a stroke.
+     */
+    bool hasPredictionRenderer() const;
+
+    /**
+     * Test hook: registers a reader called with the target projection after
+     * the prediction of an update has been merged into it. The reader also
+     * receives the last confirmed point and the first predicted point, so
+     * tests can check the seam between the confirmed line and the prediction.
+     */
+    void setPredictionProjectionReaderForTest(
+        std::function<void(KisPaintDeviceSP, const QPointF &, const QPointF &)> reader);
 
     void doStrokeCallback(KisStrokeJobData *data) override;
 
@@ -207,11 +262,16 @@ public:
 protected:
     FreehandStrokeStrategy(const FreehandStrokeStrategy &rhs, int levelOfDetail);
 
+    void paintersInitialized() override;
+
 private:
     void init(FreehandStrokeStrategy::Flags flags);
 
-    void tryDoUpdate(bool forceEnd = false);
+    void tryDoUpdate(bool forceEnd = false, bool framePull = false);
+    void tryDoUpdateOnNewData();
+    void copyRenderedPath(const KisRenderedStrokePath &rendered);
     void issueSetDirtySignals();
+    void clearLayerPrediction();
 
 private:
     struct Private;

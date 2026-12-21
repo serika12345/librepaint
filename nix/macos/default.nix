@@ -11,17 +11,13 @@ let
       inherit (frameworks) ki18n;
     };
   };
-  python = pkgs.python3;
-  pythonPackages = pkgs.python3Packages;
-  pythonVersion = python.pythonVersion;
-  runtimePyQt = pythonPackages.pyqt6.override {
-    withLocation = false;
-    withMultimedia = false;
-    withPdf = false;
-    withSerialPort = false;
-    withSpeech = false;
-    withWebSockets = false;
+  python = import ../pyqt6.nix {
+    inherit lib;
+    python = pkgs.python3;
   };
+  pythonPackages = python.pkgs;
+  pythonVersion = python.pythonVersion;
+  runtimePyQt = pythonPackages.pyqt6;
   runtimePython = python.withPackages (packages: [
     runtimePyQt
     packages."pyqt6-sip"
@@ -61,16 +57,23 @@ let
         ln -s Versions/Current/Python "$out/Python"
         ln -s Versions/Current/Resources "$out/Resources"
       '';
-  librepaint = import ./krita.nix {
+  krita = import ./krita.nix {
     inherit
       pkgs
       source
       frameworks
       kseexpr
+      pythonPackages
       pythonRuntime
       ;
   };
-  macosDependencyMembers = librepaint.macosDependencyMembers;
+  inherit (krita)
+    bundleTools
+    librepaint
+    librepaintGmic
+    librepaintUnwrapped
+    ;
+  macosDependencyMembers = librepaintUnwrapped.macosDependencyMembers;
   # Keep a source-independent reference to every direct input used by the
   # macOS app recipe. The manifest makes the members part of this output's
   # runtime closure without trying to merge their overlapping directory trees.
@@ -85,7 +88,7 @@ let
           > "$out/nix-support/macos-dependency-members"
       '';
   devShell = pkgs.mkShell {
-    inputsFrom = [ librepaint ];
+    inputsFrom = [ librepaintUnwrapped ];
     packages = [ pkgs.nixfmt ];
 
     shellHook = ''
@@ -96,10 +99,13 @@ let
 in
 {
   inherit
+    bundleTools
     devShell
     frameworks
     kseexpr
     librepaint
+    librepaintGmic
+    librepaintUnwrapped
     macosDependencies
     ;
 }

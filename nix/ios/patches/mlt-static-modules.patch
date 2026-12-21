@@ -1,0 +1,242 @@
+diff -ruN a/src/CMakeLists.txt b/src/CMakeLists.txt
+--- a/src/CMakeLists.txt	2026-12-19 22:29:53.942132033 +0900
++++ b/src/CMakeLists.txt	2026-12-19 22:49:56.962810727 +0900
+@@ -1,5 +1,4 @@
+ add_subdirectory(framework)
+-add_subdirectory(melt)
+ add_subdirectory(mlt++)
+ add_subdirectory(modules)
+ 
+diff -ruN a/src/framework/CMakeLists.txt b/src/framework/CMakeLists.txt
+--- a/src/framework/CMakeLists.txt	2026-12-19 22:29:53.942728142 +0900
++++ b/src/framework/CMakeLists.txt	2026-12-19 22:49:56.962360907 +0900
+@@ -33,7 +33,7 @@
+   mlt_version.h
+ )
+ 
+-add_library(mlt SHARED
++add_library(mlt STATIC
+   mlt_animation.c
+   mlt_audio.c
+   mlt_cache.c
+@@ -130,6 +130,9 @@
+   target_compile_definitions(mlt PRIVATE RELOCATABLE)
+ endif()
+ 
++# The modules are linked into the application and registered by name.
++target_compile_definitions(mlt PRIVATE MLT_STATIC_MODULES)
++
+ install(TARGETS mlt
+   EXPORT MltTargets
+   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+diff -ruN a/src/framework/mlt_consumer.c b/src/framework/mlt_consumer.c
+--- a/src/framework/mlt_consumer.c	2026-12-19 22:29:54.273851315 +0900
++++ b/src/framework/mlt_consumer.c	2026-12-19 22:49:56.964625810 +0900
+@@ -30,6 +30,10 @@
+ #include <stdatomic.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++
++#ifdef MLT_STATIC_MODULES
++#define system(command) (-1)
++#endif
+ #include <string.h>
+ 
+ #ifdef _MSC_VER
+diff -ruN a/src/framework/mlt_factory.c b/src/framework/mlt_factory.c
+--- a/src/framework/mlt_factory.c	2026-12-19 22:29:53.945150515 +0900
++++ b/src/framework/mlt_factory.c	2026-12-19 22:49:56.964276894 +0900
+@@ -107,8 +107,43 @@
+  * \return the repository
+  */
+ 
++#ifdef MLT_STATIC_MODULES
++#include <mach-o/dyld.h>
++
++/** Point the data, profile and preset paths at the application bundle.
++ *
++ * Values already present in the environment are kept.
++ */
++
++static void mlt_static_environment(void)
++{
++    char path[4096];
++    uint32_t size = sizeof(path);
++    if (_NSGetExecutablePath(path, &size) != 0)
++        return;
++    char *separator = strrchr(path, '/');
++    if (!separator)
++        return;
++    separator[0] = '\0';
++
++    char value[4096 + 64];
++    setenv("MLT_ROOT_DIR", path, 0);
++    setenv("MLT_REPOSITORY", path, 0);
++    snprintf(value, sizeof(value), "%s/share/mlt-7", path);
++    setenv("MLT_DATA", value, 0);
++    snprintf(value, sizeof(value), "%s/share/mlt-7/profiles", path);
++    setenv("MLT_PROFILES_PATH", value, 0);
++    snprintf(value, sizeof(value), "%s/share/mlt-7/presets", path);
++    setenv("MLT_PRESETS_PATH", value, 0);
++}
++#endif
++
+ mlt_repository mlt_factory_init(const char *directory)
+ {
++#ifdef MLT_STATIC_MODULES
++    mlt_static_environment();
++#endif
++
+     if (!global_properties)
+         global_properties = mlt_properties_new();
+ 
+diff -ruN a/src/framework/mlt_repository.c b/src/framework/mlt_repository.c
+--- a/src/framework/mlt_repository.c	2026-12-19 22:29:53.949475450 +0900
++++ b/src/framework/mlt_repository.c	2026-12-19 22:49:56.964005876 +0900
+@@ -59,6 +59,13 @@
+  * \return a new repository or NULL if failed
+  */
+ 
++#ifdef MLT_STATIC_MODULES
++extern void mlt_register_core(mlt_repository repository);
++extern void mlt_register_avformat(mlt_repository repository);
++extern void mlt_register_plus(mlt_repository repository);
++extern void mlt_register_sdl2(mlt_repository repository);
++#endif
++
+ mlt_repository mlt_repository_init(const char *directory)
+ {
+     // Safety check
+@@ -80,6 +87,17 @@
+     int i;
+     int plugin_count = 0;
+ 
++#ifdef MLT_STATIC_MODULES
++    // The modules are part of the executable, so no shared object is
++    // opened from the directory.
++    count = 0;
++    mlt_register_core(self);
++    mlt_register_avformat(self);
++    mlt_register_plus(self);
++    mlt_register_sdl2(self);
++    plugin_count = 4;
++#endif
++
+ #ifdef _WIN32
+     char *syspath = getenv("PATH");
+     char *exedir = mlt_environment("MLT_APPDIR");
+diff -ruN a/src/mlt++/CMakeLists.txt b/src/mlt++/CMakeLists.txt
+--- a/src/mlt++/CMakeLists.txt	2026-12-19 22:29:53.952008449 +0900
++++ b/src/mlt++/CMakeLists.txt	2026-12-19 22:49:56.962628087 +0900
+@@ -29,7 +29,7 @@
+   MltTransition.h
+ )
+ 
+-add_library(mlt++ SHARED
++add_library(mlt++ STATIC
+   MltAnimation.cpp
+   MltAudio.cpp
+   MltChain.cpp
+diff -ruN a/src/modules/avformat/CMakeLists.txt b/src/modules/avformat/CMakeLists.txt
+--- a/src/modules/avformat/CMakeLists.txt	2026-12-19 22:29:53.957540300 +0900
++++ b/src/modules/avformat/CMakeLists.txt	2026-12-19 22:49:56.963214332 +0900
+@@ -1,4 +1,4 @@
+-add_library(mltavformat MODULE
++add_library(mltavformat STATIC
+   common.c common.h
+   factory.c
+   filter_avcolour_space.c
+@@ -28,6 +28,7 @@
+ 
+ include(GenerateExportHeader)
+ generate_export_header(mltavformat)
++target_compile_definitions(mltavformat PRIVATE mlt_register=mlt_register_avformat)
+ target_compile_options(mltavformat PRIVATE ${MLT_COMPILE_OPTIONS})
+ 
+ target_include_directories(mltavformat SYSTEM PRIVATE ${FFMPEG_INCLUDE_DIRS})
+@@ -57,7 +58,7 @@
+ 
+ set_target_properties(mltavformat PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${MLT_MODULE_OUTPUT_DIRECTORY}")
+ 
+-install(TARGETS mltavformat LIBRARY DESTINATION ${MLT_INSTALL_MODULE_DIR})
++install(TARGETS mltavformat ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+ 
+ install(FILES
+   consumer_avformat.yml
+diff -ruN a/src/modules/core/CMakeLists.txt b/src/modules/core/CMakeLists.txt
+--- a/src/modules/core/CMakeLists.txt	2026-12-19 22:29:53.962343695 +0900
++++ b/src/modules/core/CMakeLists.txt	2026-12-19 22:49:56.963011876 +0900
+@@ -1,4 +1,4 @@
+-add_library(mltcore MODULE
++add_library(mltcore STATIC
+   consumer_multi.c
+   consumer_null.c
+   factory.c
+@@ -55,6 +55,7 @@
+ )
+ include(GenerateExportHeader)
+ generate_export_header(mltcore)
++target_compile_definitions(mltcore PRIVATE mlt_register=mlt_register_core)
+ target_compile_options(mltcore PRIVATE ${MLT_COMPILE_OPTIONS})
+ 
+ target_link_libraries(mltcore PRIVATE mlt Threads::Threads)
+@@ -82,7 +83,7 @@
+ 
+ set_target_properties(mltcore PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${MLT_MODULE_OUTPUT_DIRECTORY}")
+ 
+-install(TARGETS mltcore LIBRARY DESTINATION ${MLT_INSTALL_MODULE_DIR})
++install(TARGETS mltcore ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+ 
+ install(FILES
+   ${YML}
+diff -ruN a/src/modules/plus/CMakeLists.txt b/src/modules/plus/CMakeLists.txt
+--- a/src/modules/plus/CMakeLists.txt	2026-12-19 22:29:54.215375742 +0900
++++ b/src/modules/plus/CMakeLists.txt	2026-12-19 22:49:56.963418433 +0900
+@@ -1,4 +1,4 @@
+-add_library(mltplus MODULE
++add_library(mltplus STATIC
+   subtitles/subtitles.cpp
+   consumer_blipflash.c
+   factory.c
+@@ -40,6 +40,7 @@
+ )
+ include(GenerateExportHeader)
+ generate_export_header(mltplus)
++target_compile_definitions(mltplus PRIVATE mlt_register=mlt_register_plus)
+ target_compile_options(mltplus PRIVATE ${MLT_COMPILE_OPTIONS})
+ target_include_directories(mltplus PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+ target_link_libraries(mltplus PRIVATE mlt Threads::Threads)
+@@ -66,7 +67,7 @@
+ 
+ set_target_properties(mltplus PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${MLT_MODULE_OUTPUT_DIRECTORY}")
+ 
+-install(TARGETS mltplus LIBRARY DESTINATION ${MLT_INSTALL_MODULE_DIR})
++install(TARGETS mltplus ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+ 
+ install(FILES
+   consumer_blipflash.yml
+diff -ruN a/src/modules/sdl2/CMakeLists.txt b/src/modules/sdl2/CMakeLists.txt
+--- a/src/modules/sdl2/CMakeLists.txt	2026-12-19 22:29:54.241555044 +0900
++++ b/src/modules/sdl2/CMakeLists.txt	2026-12-19 22:49:56.963600829 +0900
+@@ -1,4 +1,4 @@
+-add_library(mltsdl2 MODULE
++add_library(mltsdl2 STATIC
+   common.c
+   consumer_sdl2_audio.c
+   consumer_sdl2.c
+@@ -11,6 +11,7 @@
+ )
+ include(GenerateExportHeader)
+ generate_export_header(mltsdl2)
++target_compile_definitions(mltsdl2 PRIVATE mlt_register=mlt_register_sdl2)
+ target_compile_options(mltsdl2 PRIVATE ${MLT_COMPILE_OPTIONS})
+ target_include_directories(mltsdl2 PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+ target_link_libraries(mltsdl2 PRIVATE mlt Threads::Threads SDL2::SDL2)
+@@ -26,6 +27,6 @@
+ 
+ set_target_properties(mltsdl2 PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${MLT_MODULE_OUTPUT_DIRECTORY}")
+ 
+-install(TARGETS mltsdl2 LIBRARY DESTINATION ${MLT_INSTALL_MODULE_DIR})
++install(TARGETS mltsdl2 ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+ 
+ install(FILES consumer_sdl2_audio.yml consumer_sdl2.yml DESTINATION ${MLT_INSTALL_DATA_DIR}/sdl2)

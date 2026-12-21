@@ -5,6 +5,7 @@
  */
 
 #include "KisTemporaryFileConfiguration.h"
+#include <KisBuildChannel.h>
 
 #include <KConfigGroup>
 #include <QDebug>
@@ -38,7 +39,7 @@ QString writableTemporaryFileLocation(KConfigGroup config,
             location = sandboxHome.path();
         }
     } else {
-        location = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + '/' + suffix;
+        location = KisBuildChannel::appLocalDataLocation() + '/' + suffix;
     }
 #else
     Q_UNUSED(suffix);

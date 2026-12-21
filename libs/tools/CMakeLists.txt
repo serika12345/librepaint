@@ -22,6 +22,75 @@ set_target_properties(kritatoolsspeedsmootherobjects PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+add_library(kritatoolsstrokepredictionobjects OBJECT
+    KisAospModelStrokePredictor.cpp
+    KisPlatformPredictionBuffer.cpp
+    KisPlatformPredictorSelection.cpp
+    KisPlatformStrokePredictor.cpp
+    KisStrokePredictionCap.cpp
+    KisStrokeSampleHistory.cpp
+    KisTfliteMiniModel.cpp
+)
+target_compile_definitions(kritatoolsstrokepredictionobjects PRIVATE kritatools_EXPORTS)
+target_include_directories(kritatoolsstrokepredictionobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritatoolsstrokepredictionobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+        Qt${QT_MAJOR_VERSION}::Gui
+        kritaresources
+)
+set_target_properties(kritatoolsstrokepredictionobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
+# The prediction horizon reads the canvas estimator, so only the freehand tool
+# and its contract test link this object; the other prediction users keep the
+# plain predictor.
+add_library(kritatoolsstrokepredictionhorizonobjects OBJECT
+    KisStrokePredictionHorizon.cpp
+)
+target_compile_definitions(kritatoolsstrokepredictionhorizonobjects PRIVATE kritatools_EXPORTS)
+target_include_directories(kritatoolsstrokepredictionhorizonobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+    PRIVATE
+        $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/libs/global>
+        $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/libs/global>
+)
+target_link_libraries(kritatoolsstrokepredictionhorizonobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+)
+set_target_properties(kritatoolsstrokepredictionhorizonobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
+add_library(kritatoolspredictiondrawobjects OBJECT
+    KisStrokePredictionPolicy.cpp
+)
+target_compile_definitions(kritatoolspredictiondrawobjects PRIVATE kritatools_EXPORTS)
+target_include_directories(kritatoolspredictiondrawobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritatoolspredictiondrawobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+        Qt${QT_MAJOR_VERSION}::Gui
+)
+set_target_properties(kritatoolspredictiondrawobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
 add_library(kritatoolsrectangleinteractionobjects OBJECT
     kis_rectangle_interaction.cpp
 )
@@ -36,6 +105,27 @@ target_link_libraries(kritatoolsrectangleinteractionobjects
     PRIVATE Qt${QT_MAJOR_VERSION}::Gui
 )
 set_target_properties(kritatoolsrectangleinteractionobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
+add_library(kritatoolsquickshapeobjects OBJECT
+    KisFingerHoldDetector.cpp
+    kis_quick_shape.cpp
+    kis_quick_shape_fit.cpp
+)
+target_compile_definitions(kritatoolsquickshapeobjects PRIVATE kritatools_EXPORTS)
+target_include_directories(kritatoolsquickshapeobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritatoolsquickshapeobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+        Qt${QT_MAJOR_VERSION}::Gui
+)
+set_target_properties(kritatoolsquickshapeobjects PROPERTIES
     AUTOMOC OFF
     POSITION_INDEPENDENT_CODE ON
 )
@@ -183,7 +273,11 @@ set(kritatools_LIB_SRCS
 kis_add_library(kritatools SHARED
     ${kritatools_LIB_SRCS}
     $<TARGET_OBJECTS:kritatoolsspeedsmootherobjects>
+    $<TARGET_OBJECTS:kritatoolsstrokepredictionobjects>
+    $<TARGET_OBJECTS:kritatoolsstrokepredictionhorizonobjects>
+    $<TARGET_OBJECTS:kritatoolspredictiondrawobjects>
     $<TARGET_OBJECTS:kritatoolsrectangleinteractionobjects>
+    $<TARGET_OBJECTS:kritatoolsquickshapeobjects>
     $<TARGET_OBJECTS:kritatoolactionmappingobjects>
     $<TARGET_OBJECTS:kritatoolsdelegatedtoolpolicyobjects>
     $<TARGET_OBJECTS:kritatoolssmoothingoptionsobjects>
@@ -222,5 +316,7 @@ set_target_properties(kritatools
 
 install(TARGETS kritatools ${INSTALL_TARGETS_DEFAULT_ARGS})
 
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 add_subdirectory(ui)

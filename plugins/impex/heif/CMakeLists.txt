@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(kritaheifimport_SOURCES
     HeifImport.cpp
@@ -32,4 +34,4 @@ target_link_libraries(kritaheifexport kritaapplication kritaapplicationui krital
 
 install(TARGETS kritaheifexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_heif.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_heif.desktop DESTINATION ${KDE_INSTALL_APPDIR})

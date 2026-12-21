@@ -85,6 +85,35 @@ public:
     KoPointerEventWrapper deepCopyEvent() const;
 
     /**
+     * Marks a Qt event as one that came from the operating system for as
+     * long as this object is alive.
+     *
+     * QCoreApplication::sendEvent() clears the spontaneous flag of the event
+     * it delivers, so a widget that receives a forwarded event sees
+     * spontaneous() as false. While the Qt event is registered,
+     * KoPointerEvent::spontaneous() reports it as spontaneous. Use the
+     * registration on the GUI thread only. Registrations nest: a registered
+     * event stays marked until every registration of it is destroyed.
+     */
+    class KRITAFLAKE_EXPORT SpontaneousEventRegistration
+    {
+    public:
+        explicit SpontaneousEventRegistration(const QEvent *event);
+        ~SpontaneousEventRegistration();
+
+        SpontaneousEventRegistration(const SpontaneousEventRegistration &) = delete;
+        SpontaneousEventRegistration &operator=(const SpontaneousEventRegistration &) = delete;
+
+        /**
+         * Returns true when event has at least one active registration.
+         */
+        static bool isRegistered(const QEvent *event);
+
+    private:
+        const QEvent *m_event;
+    };
+
+    /**
      * For classes that are handed this event, you can choose to accept (default) this event.
      * Acceptance signifies that you have handled this event and found it useful, the effect
      * of that will be that the event will not be handled to other event handlers.
@@ -108,6 +137,7 @@ public:
     bool isAccepted() const;
 
     /// return if this event was spontaneous (see QMouseEvent::spontaneous())
+    /// or if its Qt event is registered with SpontaneousEventRegistration
     bool spontaneous() const;
 
     /// return button pressed (see QMouseEvent::button());

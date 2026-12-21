@@ -1,0 +1,4 @@
+LIBRARY librepaint-clip-thumbnail64
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

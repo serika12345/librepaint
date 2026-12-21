@@ -7,6 +7,7 @@
 
 #include "KisQStringListFwd.h"
 #include "KisWraparoundAxis.h"
+#include "KisLatencyProbe.h"
 #include "KoCanvasResourcesIds.h"
 #include "KoColorDisplayRendererInterface.h"
 #include "KoCompositeOpIds.h"
@@ -15,6 +16,9 @@
 #include "kis_global.h"
 #include "kis_update_info.h"
 #include "opengl/kis_opengl.h"
+#if defined(QT_OPENGL_ES_3)
+#include <GLES3/gl3.h>
+#endif
 #include "opengl/kis_opengl_image_textures.h"
 #include "opengl/kis_opengl_update_info.h"
 #include "opengl/kis_texture_tile.h"
@@ -54,6 +58,7 @@
 #include <QOpenGLBuffer>
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFramebufferObjectFormat>
+#include <QOpenGLExtraFunctions>
 #include <QMessageBox>
 #include <QVector3D>
 #include <KoCompositeOpRegistry.h>
@@ -263,14 +268,14 @@ WrapAroundAxis KisOpenGLCanvasRenderer::wrapAroundViewingModeAxis() const
     return d->wrapAroundModeAxis;
 }
 
-void KisOpenGLCanvasRenderer::initializeGL()
+void KisOpenGLCanvasRenderer::initializeGL(bool uploadImage)
 {
     KisOpenGL::initializeContext(context());
     initializeOpenGLFunctions();
 
     KisConfig cfg(true);
     d->openGLImageTextures->setProofingConfig(canvas()->proofingConfiguration());
-    d->openGLImageTextures->initGL(context()->functions());
+    d->openGLImageTextures->initGL(context()->functions(), uploadImage);
     d->openGLImageTextures->generateCheckerTexture(KisCanvasWidgetBase::createCheckersImage(cfg.checkSize()));
 
     initializeShaders();
@@ -350,6 +355,8 @@ void KisOpenGLCanvasRenderer::reportFailedShaderCompilation(const QString &conte
 {
     KisConfig cfg(false);
 
+    KisLatencyProbe::mark("opengl_shader_failure", 1);
+
     qDebug() << "Shader Compilation Failure: " << context;
     // TODO: Should do something else when using QtQuick2
     QMessageBox::critical(qApp->activeWindow(), i18nc("@title:window", "LibrePaint"),
@@ -403,8 +410,33 @@ void KisOpenGLCanvasRenderer::paintCanvasOnly(const QRect &canvasImageDirtyRect,
             const QTransform scale = QTransform::fromScale(1.0, -1.0) * QTransform::fromTranslate(0, d->pixelAlignedWidgetSize.height()) * QTransform::fromScale(devicePixelRatioF(), devicePixelRatioF());
             blitRect = scale.mapRect(QRectF(viewportUpdateRect)).toAlignedRect();
         }
-        QOpenGLFramebufferObject::blitFramebuffer(nullptr, blitRect, d->canvasFBO.data(), blitRect, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        QOpenGLFramebufferObject::bindDefault();
+
+        const GLuint targetFramebuffer = d->canvasBridge->targetFramebuffer();
+        QOpenGLContext *context = d->canvasBridge->openglContext();
+
+        if (targetFramebuffer == context->defaultFramebufferObject()) {
+            QOpenGLFramebufferObject::blitFramebuffer(nullptr, blitRect, d->canvasFBO.data(), blitRect, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            QOpenGLFramebufferObject::bindDefault();
+        } else {
+#if defined(GL_READ_FRAMEBUFFER) && defined(GL_DRAW_FRAMEBUFFER)
+            QOpenGLExtraFunctions *gl = context->extraFunctions();
+            gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, d->canvasFBO->handle());
+            gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer);
+            gl->glBlitFramebuffer(blitRect.x(), blitRect.y(),
+                                  blitRect.x() + blitRect.width(),
+                                  blitRect.y() + blitRect.height(),
+                                  blitRect.x(), blitRect.y(),
+                                  blitRect.x() + blitRect.width(),
+                                  blitRect.y() + blitRect.height(),
+                                  GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            gl->glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
+#else
+            // A GL version without glBlitFramebuffer cannot drive the child
+            // window canvas; the default target keeps the old canvas working.
+            QOpenGLFramebufferObject::blitFramebuffer(nullptr, blitRect, d->canvasFBO.data(), blitRect, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            QOpenGLFramebufferObject::bindDefault();
+#endif
+        }
     } else {
         QRect fullUpdateRect = canvasImageDirtyRect | viewportUpdateRect;
         if (fullUpdateRect.isEmpty()) {

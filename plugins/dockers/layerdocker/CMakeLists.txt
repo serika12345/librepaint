@@ -1,6 +1,9 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(kritalayerdocker_static_SRCS
+    KisLayerTouchGesture.cpp
     LayerBox.cpp
     NodeDelegate.cpp
     NodeToolTip.cpp

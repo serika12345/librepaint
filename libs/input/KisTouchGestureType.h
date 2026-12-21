@@ -10,7 +10,9 @@ enum class KisTouchGestureType {
     Unsupported,
     Tap,
     Drag,
-    Hold
+    Hold,
+    Scrub,
+    SwipeDown
 };
 
 #endif

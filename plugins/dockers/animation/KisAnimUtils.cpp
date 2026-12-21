@@ -38,15 +38,25 @@
 
 
 namespace KisAnimUtils {
-    const QString lazyFrameCreationActionName = i18n("Auto Frame Mode");
-    const QString dropFramesActionName = i18n("Drop Frames");
+    QString dropFramesActionName()
+    {
+        return i18n("Drop Frames");
+    }
 
-    const QString newLayerActionName = i18n("New Layer");
-    const QString pinExistingLayerActionName = i18n("Pin Existing Layer");
-    const QString removeLayerActionName = i18n("Remove Layer");
+    QString newLayerActionName()
+    {
+        return i18n("New Layer");
+    }
 
-    const QString addTransformKeyframeActionName = i18n("Add transform keyframe");
-    const QString removeTransformKeyframeActionName = i18n("Remove transform keyframe");
+    QString pinExistingLayerActionName()
+    {
+        return i18n("Pin Existing Layer");
+    }
+
+    QString removeLayerActionName()
+    {
+        return i18n("Remove Layer");
+    }
 
     KUndo2Command* createKeyframeCommand(KisImageSP image, KisNodeSP node, const QString &channelId, int time, bool copy, KUndo2Command *parentCommand) {
         KUndo2Command *cmd = new KisCommandUtils::LambdaCommand(

@@ -60,6 +60,7 @@ shift
 : "${LIBREPAINT_ANDROID_CONFIG_ID:?Android configuration identity is unavailable}"
 : "${LIBREPAINT_ANDROID_DEPENDENCY_PREFIX:?Android dependency prefix is unavailable}"
 : "${LIBREPAINT_ANDROID_PROFILE:?Android profile is unavailable}"
+: "${LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN:?Android Qt platform plugin is unavailable}"
 : "${ANDROID_ABI:?Android ABI is unavailable}"
 
 if [[ "$LIBREPAINT_ANDROID_PROFILE" != "$requested_profile" \
@@ -130,7 +131,15 @@ configure_tree() {
 
     python3 "$boundary_checker" --prepare-query "$build_dir"
     mapfile -t cmake_args <"$LIBREPAINT_ANDROID_CMAKE_FLAGS_FILE"
-    cmake -S "$repo_root" -B "$build_dir" -G Ninja \
+    # The native build derivation only compiles the shared library, so its
+    # CMake flags name Qt's template APK. The incremental tree also packages
+    # the product APK, which needs LibrePaint's own manifest, activity and
+    # Gradle configuration.
+    cmake_args+=("-DANDROID_APK_DIR:PATH=$repo_root/packaging/android/apk")
+    # build/ is a symbolic link into the state root. AUTOMOC writes moc include
+    # paths relative to the logical build directory, which the compiler resolves
+    # through the link; configuring with the physical path keeps them valid.
+    cmake -S "$repo_root" -B "$(realpath -m -- "$build_dir")" -G Ninja \
         "${cmake_args[@]}" \
         -DCMAKE_INSTALL_PREFIX:PATH="$install_dir" \
         -DCMAKE_FIND_ROOT_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$install_dir" \
@@ -183,7 +192,8 @@ package_android_product() {
     cmake --install "$build_dir"
     cmake -E remove_directory "$package_prefix"
     mkdir -p "$package_prefix"
-    for runtime_prefix in "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" "$install_dir"; do
+    for runtime_prefix in "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" "$install_dir" \
+        "$LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN"; do
         for runtime_tree in lib share etc translations jar plugins qml; do
             if [[ -e "$runtime_prefix/$runtime_tree" ]]; then
                 mkdir -p "$package_prefix/$runtime_tree"

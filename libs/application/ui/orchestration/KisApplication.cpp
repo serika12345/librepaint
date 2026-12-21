@@ -6,6 +6,7 @@
  */
 
 #include "application/ui/orchestration/KisApplication.h"
+#include <KisBuildChannel.h>
 #include "KisQStringListFwd.h"
 #include "KisResourceTypes.h"
 #include "KoColorSpaceConstants.h"
@@ -102,6 +103,9 @@
 #include <input/ui/kis_extended_modifiers_mapper.h>
 #include <input/ui/kis_input_profile_manager.h>
 #include <KisUsageLogger.h>
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <utils/KisAppimageThumbnails.h>
+#endif
 
 namespace
 {
@@ -190,7 +194,6 @@ public:
 #include <input/ui/KisExtendedModifiersMapperPluginInterface.h>
 #include <application/ui/orchestration/KisPlatformPluginInterfaceFactory.h>
 
-#include <config-qt-patches-present.h>
 #include <config-use-surface-color-management-api.h>
 
 #if KRITA_USE_SURFACE_COLOR_MANAGEMENT_API
@@ -200,10 +203,6 @@ public:
 #include <canvas/KisSRGBSurfaceColorSpaceManager.h>
 
 #endif /* KRITA_USE_SURFACE_COLOR_MANAGEMENT_API */
-
-#if defined(Q_OS_ANDROID) && KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-#include <canvas/KisAndroidScaling.h>
-#endif
 
 namespace {
 const QTime appStartTime(QTime::currentTime());
@@ -259,9 +258,6 @@ public:
     QScopedPointer<KisExtendedModifiersMapperPluginInterface> extendedModifiersPluginInterface;
 #ifdef Q_OS_ANDROID
     KisAndroidSplash *androidSplash {nullptr};
-#if KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-    KisAndroidScaling *androidScaling {nullptr};
-#endif
 #endif
 };
 
@@ -290,10 +286,12 @@ KisApplication::KisApplication(const QString &key, int &argc, char **argv)
     : QtSingleApplication(key, argc, argv)
     , d(new Private)
 {
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     // The hardware renderer backend on Android doesn't support proper stacking,
     // causing windows with QtQuick widgets to always stack behind everything
-    // else, including our own dialog decorations.
+    // else, including our own dialog decorations. On iPadOS a hardware rendered
+    // QQuickWidget would switch the main window from raster flushing to RHI
+    // composition, which adds a step between the canvas and the display.
     qputenv("QT_QUICK_BACKEND", "software");
 #endif
 #ifdef Q_OS_MACOS
@@ -508,7 +506,7 @@ bool KisApplication::registerResources()
     QString databaseLocation = KoResourcePaths::getAppDataLocation();
 #else
     // Sqlite doesn't support content URIs (obviously). So, we make database location unconfigurable on android.
-    QString databaseLocation = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QString databaseLocation = KisBuildChannel::appDataLocation();
 #endif
 
     if (!KisResourceCacheDb::initialize(databaseLocation)) {
@@ -539,6 +537,47 @@ void KisApplication::loadPlugins()
     KoDockRegistry::instance();
     KoPluginLoader::instance()->load("Krita/Metadata");
 }
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+/// Asks once whether to add thumbnails to the file manager.
+static void offerAppimageThumbnails(QWidget *parent, bool mayAsk)
+{
+    KisAppimageThumbnails thumbnails;
+    if (thumbnails.isRegistered()) {
+        thumbnails.refresh();
+        return;
+    }
+
+    KConfigGroup group(KSharedConfig::openConfig(), "AppimageThumbnails");
+    if (!mayAsk || !thumbnails.isAvailable() || group.readEntry("Asked", false)) {
+        return;
+    }
+    if (thumbnails.offeredTypes().isEmpty()) {
+        // The settings still offer the entry, should that change.
+        group.writeEntry("Asked", true);
+        return;
+    }
+
+    auto *question = new QMessageBox(QMessageBox::Question,
+                                     i18nc("@title:window", "LibrePaint"),
+                                     i18n("Show thumbnails of your documents in the file manager?"),
+                                     QMessageBox::Yes | QMessageBox::No,
+                                     parent);
+    question->setInformativeText(i18n("LibrePaint adds an entry to your home folder. Formats that another application already handles stay as they are. "
+                                      "You can change this later in the general settings."));
+    question->setAttribute(Qt::WA_DeleteOnClose);
+    QObject::connect(question, &QMessageBox::finished, parent, [parent](int answer) {
+        KConfigGroup group(KSharedConfig::openConfig(), "AppimageThumbnails");
+        group.writeEntry("Asked", true);
+        // Written right away, so that a session that ends abnormally does not ask again.
+        group.sync();
+        if (answer == QMessageBox::Yes && !KisAppimageThumbnails().install()) {
+            QMessageBox::warning(parent, i18nc("@title:window", "LibrePaint"), i18n("LibrePaint could not add the thumbnails."));
+        }
+    });
+    question->open();
+}
+#endif
 
 bool KisApplication::start(const KisApplicationArguments &args)
 {
@@ -581,10 +620,6 @@ bool KisApplication::start(const KisApplicationArguments &args)
     setSplashScreenLoadingText(i18n("Initializing Globals..."));
     processEvents();
     initializeGlobals(args);
-
-#if defined(Q_OS_ANDROID) && KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-    d->androidScaling = new KisAndroidScaling(cfg, this);
-#endif
 
     const bool doNewImage = args.doNewImage();
     const bool doTemplate = args.doTemplate();
@@ -691,8 +726,11 @@ bool KisApplication::start(const KisApplicationArguments &args)
         }
     }
 
-    // Check for autosave files that can be restored, if we're not running a batch run (test)
-    if (!d->batchRun) {
+    // Check for autosave files that can be restored, if we're not running a batch run (test).
+    // Measurement launches end by terminating the process, which leaves an
+    // autosave file, and the next launch must open its new image directly
+    // (scripts/perf/ipad-pen/run-ipad.sh).
+    if (!d->batchRun && !qEnvironmentVariableIsSet("LIBREPAINT_SKIP_AUTOSAVE_RECOVERY")) {
         checkAutosaveFiles();
     }
 
@@ -711,53 +749,6 @@ bool KisApplication::start(const KisApplicationArguments &args)
     KisConfigNotifier *cfgNotifier = KisConfigNotifier::instance();
     connect(cfgNotifier, &KisConfigNotifier::sigLongPressChanged, this, &KisApplication::slotSetLongPress);
     slotSetLongPress(cfg.longPressEnabled());
-
-    // Xiaomi workaround: their stylus inexplicably inputs page up and down keys
-    // when pressing stylus buttons. This flag causes the Android platform
-    // integration to turn those into right and middle clicks instead.
-#if KRITA_QT_HAS_ANDROID_EMULATE_MOUSE_BUTTONS_FOR_PAGE_UP_DOWN
-    auto setPageUpDownMouseButtonEmulationWorkaround = [](bool enabled) {
-        QCoreApplication::setKritaAttribute(KRITA_QATTRIBUTE_ANDROID_EMULATE_MOUSE_BUTTONS_FOR_PAGE_UP_DOWN, enabled);
-    };
-    connect(cfgNotifier,
-            &KisConfigNotifier::sigUsePageUpDownMouseButtonEmulationWorkaroundChanged,
-            this,
-            setPageUpDownMouseButtonEmulationWorkaround);
-    setPageUpDownMouseButtonEmulationWorkaround(cfg.usePageUpDownMouseButtonEmulationWorkaround());
-#endif
-
-    // OnePlus workaround: their stylus inexplicably inputs the F21 key when
-    // pressing the stylus button. This flag causes the Android platform
-    // integration to turn it into middle clicks instead. Currently
-    // unconditional because a setting requires translation-relevant text
-    // changes, but later versions of Krita let you toggle it like the Xiaomi
-    // workarounds above.
-#if KRITA_QT_HAS_ANDROID_EMULATE_MOUSE_BUTTONS_FOR_HIGH_FUNCTION_KEYS
-    QCoreApplication::setKritaAttribute(KRITA_QATTRIBUTE_ANDROID_EMULATE_MOUSE_BUTTONS_FOR_HIGH_FUNCTION_KEYS, true);
-    auto setHighFunctionKeyMouseButtonEmulationWorkaround = [](bool enabled) {
-        // QCoreApplication::setKritaAttribute(KRITA_QATTRIBUTE_ANDROID_EMULATE_MOUSE_BUTTONS_FOR_HIGH_FUNCTION_KEYS, enabled);
-    };
-    connect(cfgNotifier,
-            &KisConfigNotifier::sigUseHighFunctionKeyMouseButtonEmulationWorkaroundChanged,
-            this,
-            setHighFunctionKeyMouseButtonEmulationWorkaround);
-    setHighFunctionKeyMouseButtonEmulationWorkaround(cfg.useHighFunctionKeyMouseButtonEmulationWorkaround());
-#endif
-
-    // Xiaomi workaround: historic tablet motion events are garbage, they just
-    // connect the actual points that the tablet sampled with a straight line
-    // and no pressure emulation, leading to jagged curves that don't get
-    // smoothed out. This flag disables reading those historic events.
-#if KRITA_QT_HAS_ANDROID_IGNORE_HISTORIC_TABLET_EVENTS
-    auto setIgnoreHistoricTabletEventsWorkaround = [](bool enabled) {
-        QCoreApplication::setKritaAttribute(KRITA_QATTRIBUTE_ANDROID_IGNORE_HISTORIC_TABLET_EVENTS, enabled);
-    };
-    connect(cfgNotifier,
-            &KisConfigNotifier::sigUseIgnoreHistoricTabletEventsWorkaroundChanged,
-            this,
-            setIgnoreHistoricTabletEventsWorkaround);
-    setIgnoreHistoricTabletEventsWorkaround(cfg.useIgnoreHistoricTabletEventsWorkaround());
-#endif
 
     // Create a new image, if needed
     if (doNewImage) {
@@ -919,6 +910,15 @@ bool KisApplication::start(const KisApplicationArguments &args)
     }
 
     verifyMetatypeRegistration();
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    // Measurement launches skip every dialog, as above.
+    if (!d->batchRun && d->mainWindow && KisAppimageThumbnails::isAppimage()
+        && !qEnvironmentVariableIsSet("LIBREPAINT_SKIP_AUTOSAVE_RECOVERY")) {
+        const bool opensDocument = doNewImage || argsCount > 0 || !d->earlyFileOpenEvents.isEmpty();
+        offerAppimageThumbnails(d->mainWindow, !opensDocument);
+    }
+#endif
 
     // not calling this before since the program will quit there.
     return true;
@@ -1321,8 +1321,8 @@ void KisApplication::resetConfig()
     config->markAsClean();
     
     // find user settings file
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QString kritarcPath = configPath + QStringLiteral("/kritarc");
+    const QString configPath = KisBuildChannel::configLocation();
+    QString kritarcPath = configPath + QStringLiteral("/librepaintrc");
     
     QFile kritarcFile(kritarcPath);
     
@@ -1403,12 +1403,6 @@ KisAndroidSplash *KisApplication::androidSplash()
 
 KisAndroidScaling *KisApplication::androidScaling()
 {
-#if KRITA_QT_HAS_ANDROID_QPLATFORMSCREEN_DENSITY_ADJUSTMENT
-    // Should get initialized during startup and not accessed before.
-    KIS_SAFE_ASSERT_RECOVER_RETURN_VALUE(d->androidScaling, nullptr);
-    return d->androidScaling;
-#else
     return nullptr;
-#endif
 }
 #endif

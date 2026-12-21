@@ -89,6 +89,32 @@ let
       EOF
     '';
   };
+  # The .clip import links SQLite. Its symbols stay hidden in the plugin,
+  # apart from the copy inside the SQL driver of Qt.
+  sqlite = mkCMakePackage {
+    pname = "sqlite-android-${androidAbi}";
+    inherit (pkgs.sqlite) version;
+    src = import ../sqlite-amalgamation.nix { inherit pkgs; };
+    preConfigureCommands = ''
+      cat > CMakeLists.txt <<'EOF'
+      cmake_minimum_required(VERSION 3.22)
+      project(sqlite C)
+      add_library(sqlite3 STATIC sqlite3.c)
+      target_compile_definitions(sqlite3 PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1)
+      set_target_properties(sqlite3 PROPERTIES C_VISIBILITY_PRESET hidden)
+      install(TARGETS sqlite3 ARCHIVE DESTINATION lib)
+      install(FILES sqlite3.h DESTINATION include)
+      EOF
+    '';
+    requiredPaths = [
+      "include/sqlite3.h"
+      "lib/libsqlite3.a"
+    ];
+    meta = {
+      description = "SQLite built from source for Android ${androidAbi}";
+      inherit (pkgs.sqlite.meta) license;
+    };
+  };
   libdeflate = cmakePackage "libdeflate" pkgs.libdeflate [ ] { };
   expat = cmakePackage "expat" pkgs.expat [ ] { };
   libpng = cmakePackage "libpng" pkgs.libpng [ zlib ] { };
@@ -221,6 +247,19 @@ let
       runHook preInstall
       mkdir -p "$out/include" "$out/lib/cmake/Boost-${boostSpec.version}"
       cp -a boost "$out/include/boost"
+    '' + lib.optionalString (androidAbi == "x86_64") ''
+      # Android x86_64 long double is IEEE binary128, but Boost.Math's x86 fp_traits
+      # branch assumes the 80-bit format. Remove when upstream selects by
+      # LDBL_MANT_DIG before the architecture.
+      substituteInPlace "$out/include/boost/math/special_functions/detail/fp_traits.hpp" \
+        --replace-fail \
+        '#elif defined(__i386) || defined(__i386__) || defined(_M_IX86) \' \
+        '#elif (LDBL_MANT_DIG == 64) && (defined(__i386) || defined(__i386__) || defined(_M_IX86) \' \
+        --replace-fail \
+        '    || defined(__x86_64) || defined(__x86_64__) || defined(_M_X64)' \
+        '    || defined(__x86_64) || defined(__x86_64__) || defined(_M_X64))'
+      test "$(grep -c '(LDBL_MANT_DIG == 64) && (defined(__i386)' "$out/include/boost/math/special_functions/detail/fp_traits.hpp")" = 1
+    '' + ''
       cat > "$out/lib/cmake/Boost-${boostSpec.version}/BoostConfig.cmake" <<'EOF'
       get_filename_component(_BOOST_PREFIX "''${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
       set(Boost_FOUND TRUE)
@@ -516,6 +555,7 @@ in
     openjpeg
     pcre2
     quazip
+    sqlite
     xsimd
     zlib
     zug

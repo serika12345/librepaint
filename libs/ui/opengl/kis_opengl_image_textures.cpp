@@ -7,6 +7,7 @@
 #include "opengl/kis_opengl_image_textures.h"
 #include "KisQStringListFwd.h"
 #include "KisResourceTypes.h"
+#include <KisLatencyProbe.h>
 #include <klocalizedstring.h>
 #include "KoChannelInfo.h"
 #include "kis_assert.h"
@@ -18,6 +19,7 @@
 #include "opengl/kis_texture_tile.h"
 #include "opengl/kis_texture_tile_update_info.h"
 #include <QtGlobal>
+#include <utility>
 #include <qbitarray.h>
 #include <qimage.h>
 #include <qlist.h>
@@ -50,6 +52,7 @@
 #include <KoColorModelStandardIds.h>
 
 #include "kis_image.h"
+#include "KisImageBarrierLock.h"
 #include "application/kis_config.h"
 #include "application/ui/orchestration/KisPart.h"
 #include "KisOpenGLModeProber.h"
@@ -121,7 +124,7 @@ KisOpenGLImageTextures::KisOpenGLImageTextures(KisImageWSP image,
     Q_ASSERT(renderingIntent < 4);
 }
 
-void KisOpenGLImageTextures::initGL(QOpenGLFunctions *f)
+void KisOpenGLImageTextures::initGL(QOpenGLFunctions *f, bool uploadImage)
 {
     if (f) {
         m_glFuncs = f;
@@ -138,17 +141,44 @@ void KisOpenGLImageTextures::initGL(QOpenGLFunctions *f)
         s_poolRegistry.poolForTileSize(m_texturesInfo.width, m_texturesInfo.height));
 
     m_checkerTexture = GLuint();
+    KisLatencyProbe::mark("gpu_texture_create");
     m_glFuncs->glGenTextures(1, &(*m_checkerTexture));
-    recreateImageTextureTiles();
+    recreateImageTextureTiles(m_image->bounds());
 
-    KisOpenGLUpdateInfoSP info = updateCache(m_image->bounds(), m_image);
+    if (uploadImage) {
+        refetchImage();
+    }
+}
+
+void KisOpenGLImageTextures::refetchImage()
+{
+    if (!m_initialized || !m_image) {
+        return;
+    }
+
+    KisOpenGLUpdateInfoSP info;
+    {
+        KisImageReadOnlyBarrierLock lock(m_image);
+        info = updateCache(m_image->bounds(), m_image);
+    }
+
+    if (m_fullImageUpdateObserver) {
+        m_fullImageUpdateObserver(info);
+    }
     recalculateCache(info, false);
+}
+
+void KisOpenGLImageTextures::testingSetFullImageUpdateObserver(
+        std::function<void(KisOpenGLUpdateInfoSP)> observer)
+{
+    m_fullImageUpdateObserver = std::move(observer);
 }
 
 KisOpenGLImageTextures::~KisOpenGLImageTextures()
 {
     destroyImageTextureTiles();
     if (m_checkerTexture) {
+        KisLatencyProbe::mark("gpu_texture_destroy");
         m_glFuncs->glDeleteTextures(1, &(*m_checkerTexture));
     }
 }
@@ -182,7 +212,7 @@ KisOpenGLImageTexturesSP KisOpenGLImageTextures::createImageTextures(KisImageWSP
     return new KisOpenGLImageTextures(image, monitorProfile, renderingIntent, conversionFlags);
 }
 
-void KisOpenGLImageTextures::recreateImageTextureTiles()
+void KisOpenGLImageTextures::recreateImageTextureTiles(const QRect &imageBounds)
 {
 
     destroyImageTextureTiles();
@@ -197,9 +227,9 @@ void KisOpenGLImageTextures::recreateImageTextureTiles()
     }
 
 
-    m_storedImageBounds = m_image->bounds();
-    const int lastCol = xToCol(m_image->width());
-    const int lastRow = yToRow(m_image->height());
+    m_storedImageBounds = imageBounds;
+    const int lastCol = xToCol(imageBounds.width());
+    const int lastRow = yToRow(imageBounds.height());
 
     m_numCols = lastCol + 1;
 
@@ -229,7 +259,7 @@ void KisOpenGLImageTextures::recreateImageTextureTiles()
 
         for (int row = 0; row <= lastRow; row++) {
             for (int col = 0; col <= lastCol; col++) {
-                QRect tileRect = m_updateInfoBuilder.calculateEffectiveTileRect(col, row, m_image->bounds());
+                QRect tileRect = m_updateInfoBuilder.calculateEffectiveTileRect(col, row, imageBounds);
 
                 KisTextureTile *tile = new KisTextureTile(tileRect,
                                                           &m_texturesInfo,
@@ -285,6 +315,7 @@ void KisOpenGLImageTextures::destroyImageTextureTiles()
         delete tile;
     }
     m_textureTiles.clear();
+    KisLatencyProbe::mark("gpu_buffer_destroy", 0, 0, 2);
     m_tileVertexBuffer.destroy();
     m_tileTexCoordBuffer.destroy();
     m_storedImageBounds = QRect();
@@ -311,6 +342,11 @@ void KisOpenGLImageTextures::recalculateCache(KisUpdateInfoSP info, bool blockMi
 {
     if (!m_initialized) {
         dbgUI << "OpenGL: Tried to edit image texture cache before it was initialized.";
+        return;
+    }
+
+    if (m_textureTiles.isEmpty()) {
+        dbgUI << "OpenGL: Tried to edit image texture cache before the tiles were created.";
         return;
     }
 
@@ -396,6 +432,7 @@ void KisOpenGLImageTextures::generateCheckerTexture(const QImage &checkImage)
         GLint internalFormat = m_texturesInfo.internalFormat;
         GLint type = m_texturesInfo.type;
 
+        KisLatencyProbe::mark("gpu_texture_image");
         f->glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, BACKGROUND_TEXTURE_SIZE, BACKGROUND_TEXTURE_SIZE,
                         0, format, type, checkers.data());
 
@@ -414,6 +451,7 @@ GLuint KisOpenGLImageTextures::checkerTexture()
     if (m_glFuncs) {
         if (!m_checkerTexture) {
             m_checkerTexture = GLuint();
+            KisLatencyProbe::mark("gpu_texture_create");
             m_glFuncs->glGenTextures(1, &(*m_checkerTexture));
         }
         return *m_checkerTexture;
@@ -453,9 +491,17 @@ void KisOpenGLImageTextures::testingForceInitialized()
     m_updateInfoBuilder.setEffectiveTextureSize(QSize(248, 248));
 }
 
-void KisOpenGLImageTextures::slotImageSizeChanged(qint32 /*w*/, qint32 /*h*/)
+void KisOpenGLImageTextures::slotImageSizeChanged(qint32 w, qint32 h)
 {
-    recreateImageTextureTiles();
+    // Use the announced size: the image may already have a newer one, while the
+    // updates that follow were built for this one.
+    const QRect imageBounds(0, 0, w, h);
+
+    // Tiles of the same size only wait for their new pixels. Recreating them
+    // would show an empty image until those arrive.
+    if (!m_textureTiles.isEmpty() && m_storedImageBounds == imageBounds) return;
+
+    recreateImageTextureTiles(imageBounds);
 }
 
 KisOpenGLUpdateInfoBuilder &KisOpenGLImageTextures::updateInfoBuilder()
@@ -475,7 +521,7 @@ void KisOpenGLImageTextures::setMonitorProfile(const KoColorProfile *monitorProf
     m_renderingIntent = renderingIntent;
     m_conversionFlags = conversionFlags;
 
-    recreateImageTextureTiles();
+    recreateImageTextureTiles(m_image->bounds());
 }
 
 bool KisOpenGLImageTextures::setImageColorSpace(const KoColorSpace *cs)
@@ -483,7 +529,7 @@ bool KisOpenGLImageTextures::setImageColorSpace(const KoColorSpace *cs)
     Q_UNUSED(cs);
     // TODO: implement lazy update: do not re-upload textures when not needed
 
-    recreateImageTextureTiles();
+    recreateImageTextureTiles(m_image->bounds());
     return true;
 }
 
@@ -566,7 +612,7 @@ bool KisOpenGLImageTextures::setInternalColorManagementActive(bool value, bool i
             // During initialization process the textures might be not ready yet,
             // so we shouldn't try to recreate them. They will be created during
             // the initGL() call later.
-            recreateImageTextureTiles();
+            recreateImageTextureTiles(m_image->bounds());
         }
 
         // at this point the value of m_internalColorManagementActive might

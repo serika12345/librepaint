@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(kritagifexport_SOURCES
     kis_gif_export.cpp
@@ -26,4 +28,4 @@ target_link_libraries(kritagifimport kritaapplicationui GIF::GIF)
 
 install(TARGETS kritagifimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_gif.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_gif.desktop DESTINATION ${KDE_INSTALL_APPDIR})

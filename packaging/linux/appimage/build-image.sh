@@ -155,9 +155,9 @@ done
 for required_file in \
   "$BUILD_DIR/libs/version/kritaversion.h" \
   "$APPDIR/usr/bin/krita" \
-  "$APPDIR/usr/share/applications/org.kde.krita.desktop" \
-  "$APPDIR/usr/share/metainfo/org.kde.krita.appdata.xml" \
-  "$APPDIR/usr/share/icons/hicolor/256x256/apps/krita.png"; do
+  "$APPDIR/usr/share/applications/io.github.serika12345.librepaint.desktop" \
+  "$APPDIR/usr/share/metainfo/io.github.serika12345.librepaint.appdata.xml" \
+  "$APPDIR/usr/share/icons/hicolor/256x256/apps/librepaint.png"; do
   if [ ! -f "$required_file" ]; then
     fail "Required build output is missing: $required_file (run build-krita.sh first)."
   fi
@@ -376,14 +376,14 @@ if [ "$DATE" = "" ] ; then
         DATE=$(date +%Y-%m-%d)
 fi
 
-sed -e "s|<release version=\"\" date=\"\" />|<release version=\"$VERSION\" date=\"$DATE\" type=\"$VERSION_TYPE\"/>|" -i "$APPDIR/usr/share/metainfo/org.kde.krita.appdata.xml"
+sed -e "s|<release version=\"\" date=\"\" />|<release version=\"$VERSION\" date=\"$DATE\" type=\"$VERSION_TYPE\"/>|" -i "$APPDIR/usr/share/metainfo/io.github.serika12345.librepaint.appdata.xml"
 
 # Return to our build root
 cd "$BUILD_PREFIX"
 
 # place the icon where linuxdeployqt seems to expect it
-find "$APPDIR" -name krita.png
-cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/krita.png" "$APPDIR"
+find "$APPDIR" -name librepaint.png
+cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/librepaint.png" "$APPDIR"
 ls "$APPDIR"
 
 if [ -n "$STRIP_APPIMAGE" ]; then
@@ -445,7 +445,7 @@ if [ -f "$RUNTIME_FILE" ]; then
 fi
 
 # Step 4: Build the image!!!
-linuxdeployqt "$APPDIR/usr/share/applications/org.kde.krita.desktop" \
+linuxdeployqt "$APPDIR/usr/share/applications/io.github.serika12345.librepaint.desktop" \
   "-executable=$APPDIR/usr/bin/krita" \
   "${MLT_BINARIES[@]}" \
   "${FFMPEG_BINARIES[@]}" \

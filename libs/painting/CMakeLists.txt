@@ -10,6 +10,8 @@ set(kritapainting_LIB_SRCS
     kis_painting_utils.cpp
 
     strokes/freehand_stroke.cpp
+    strokes/KisStrokePathRenderer.cpp
+    strokes/KisStrokePredictionRenderer.cpp
     strokes/KisStrokeEfficiencyMeasurer.cpp
     strokes/kis_painter_based_stroke_strategy.cpp
     strokes/kis_filter_stroke_strategy.cpp
@@ -107,6 +109,7 @@ target_link_libraries(kritapainting
         kritaimage
         kritapaintingundo
         KF${KF_MAJOR}::I18n
+        Qt${QT_MAJOR_VERSION}::Concurrent
         Qt${QT_MAJOR_VERSION}::Core
         Boost::boost
 )
@@ -124,4 +127,6 @@ set_target_properties(kritapainting PROPERTIES
 
 install(TARGETS kritapainting ${INSTALL_TARGETS_DEFAULT_ARGS})
 
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()

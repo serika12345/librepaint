@@ -5,6 +5,7 @@
  */
 
 #include "DlgAndroidLogcatDumper.h"
+#include <KisBuildChannel.h>
 
 #include <QDebug>
 #include <QProcess>
@@ -89,7 +90,7 @@ QString DlgAndroidLogcatDumper::defaultNewFileName() { return "LibrePaintLogcatD
 
 QString DlgAndroidLogcatDumper::originalFileName()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/krita-logcatdump.log";
+    return KisBuildChannel::genericDataLocation() + "/krita-logcatdump.log";
 }
 
 QString DlgAndroidLogcatDumper::captionText()

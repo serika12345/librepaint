@@ -4,6 +4,7 @@
  */
 
 #include "KisAnimationRender.h"
+#include <KisMediaEncoderPlatform.h>
 #include "KisAnimationRenderingOptions.h"
 
 namespace
@@ -11,7 +12,7 @@ namespace
 
 bool looksLikeMp4(const QString &videoType)
 {
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     return videoType.contains(QStringLiteral("mp4"));
 #else
     return videoType == QStringLiteral("video/mp4");
@@ -20,7 +21,7 @@ bool looksLikeMp4(const QString &videoType)
 
 bool looksLikeMatroska(const QString &videoType)
 {
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     return videoType.contains(QStringLiteral("matroska"));
 #else
     return videoType == QStringLiteral("video/x-matroska");

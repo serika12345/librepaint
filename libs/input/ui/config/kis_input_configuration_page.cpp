@@ -165,10 +165,10 @@ void KisInputConfigurationPage::setDefaults()
 {
     KisSignalsBlocker(ui->profileComboBox, KisInputProfileManager::instance());
 
-    KisInputConfig(false).setCurrentInputProfile("LibrePaint Default");
+    KisInputConfig(false).setCurrentInputProfile(KisInputProfileManager::defaultProfileName());
     KisInputProfileManager::instance()->resetAll();
-    changeCurrentProfile("LibrePaint Default");
-    ui->profileComboBox->setCurrentItem("LibrePaint Default");
+    changeCurrentProfile(KisInputProfileManager::defaultProfileName());
+    ui->profileComboBox->setCurrentItem(KisInputProfileManager::defaultProfileName());
 }
 
 void KisInputConfigurationPage::editProfilesButtonClicked()

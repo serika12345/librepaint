@@ -205,7 +205,7 @@ void KisDocumentFilesTest::generatesAdjacentAndFallbackAutoSaveNames()
                                                 42,
                                                 QStringLiteral("document7"),
                                                 false),
-             recoveryDirectory.filePath(QStringLiteral("krita-42-document7-autosave.kra")));
+             recoveryDirectory.filePath(QStringLiteral("librepaint-42-document7-autosave.kra")));
 }
 
 void KisDocumentFilesTest::usesDefaultAutoSaveLocations()

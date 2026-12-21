@@ -5,6 +5,7 @@
  */
 
 #include "kis_config.h"
+#include <KisBuildChannel.h>
 
 #include <QtGlobal>
 #include <QApplication>
@@ -32,6 +33,7 @@
 #include "KoColorSpaceConstants.h"
 #include "kis_assert.h"
 #include "kis_config_notifier.h"
+#include "KisL1Switches.h"
 #include "kis_global.h"
 #include "kis_snap_config.h"
 
@@ -758,15 +760,15 @@ void KisConfig::setCanvasSurfaceBitDepthMode(QSettings *settings, CanvasSurfaceB
 
 KisConfig::CanvasSurfaceBitDepthMode KisConfig::canvasSurfaceBitDepthMode(bool defaultValue) const
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     return canvasSurfaceBitDepthMode(&kritarc, defaultValue);
 }
 
 void KisConfig::setCanvasSurfaceBitDepthMode(CanvasSurfaceBitDepthMode value)
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     setCanvasSurfaceBitDepthMode(&kritarc, value);
 }
 
@@ -1002,16 +1004,16 @@ bool KisConfig::useOpenGL(bool defaultValue) const
         return true;
     }
 
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
 
     return kritarc.value("OpenGLRenderer", "auto").toString() != "none";
 }
 
 void KisConfig::disableOpenGL() const
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
 
     kritarc.setValue("OpenGLRenderer", "none");
 }
@@ -1053,15 +1055,15 @@ bool KisConfig::preferXcbEglProvider(const QSettings *settings, bool defaultValu
 
 bool KisConfig::preferXcbEglProvider(bool defaultValue) const
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     return preferXcbEglProvider(&kritarc, defaultValue);
 }
 
 void KisConfig::setPreferXcbEglProvider(bool value)
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     kritarc.setValue("preferXcbEglProvider", value);
 }
 
@@ -1504,8 +1506,8 @@ void KisConfig::setShowFilterGalleryLayerMaskDialog(bool showFilterGallery) cons
 
 QString KisConfig::canvasState(bool defaultValue) const
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
     return (defaultValue ? "OPENGL_NOT_TRIED" : kritarc.value("canvasState", "OPENGL_NOT_TRIED").toString());
 }
 
@@ -1516,8 +1518,8 @@ void KisConfig::setCanvasState(const QString& state) const
         acceptableStates << "OPENGL_SUCCESS" << "TRY_OPENGL" << "OPENGL_NOT_TRIED" << "OPENGL_FAILED";
     }
     if (acceptableStates.contains(state)) {
-        const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-        QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+        const QString configPath = KisBuildChannel::configLocation();
+        QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
         kritarc.setValue("canvasState", state);
     }
 }
@@ -1568,8 +1570,8 @@ void KisConfig::setPressureTabletCurve(const QString& curveString) const
 bool KisConfig::useWin8PointerInput(bool defaultValue) const
 {
 #ifdef Q_OS_WIN
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
 
     return useWin8PointerInputNoApp(&kritarc, defaultValue);
 #else
@@ -1585,8 +1587,8 @@ void KisConfig::setUseWin8PointerInput(bool value)
     // Special handling: Only set value if changed
     // I don't want it to be set if the user hasn't touched it
     if (useWin8PointerInput() != value) {
-        const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-        QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+        const QString configPath = KisBuildChannel::configLocation();
+        QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
         setUseWin8PointerInputNoApp(&kritarc, value);
     }
 
@@ -2382,6 +2384,112 @@ void KisConfig::setEnableBrushSpeedLogging(bool value) const
     m_cfg.writeEntry("enableBrushSpeedLogging", value);
 }
 
+bool KisConfig::useQuickShape(bool defaultValue) const
+{
+    return defaultValue ? true : m_cfg.readEntry("useQuickShape", true);
+}
+
+bool KisConfig::quickShapeBrushPreview(bool defaultValue) const
+{
+    return defaultValue ? true : m_cfg.readEntry("quickShapeBrushPreview", true);
+}
+
+void KisConfig::setQuickShapeBrushPreview(bool value) const
+{
+    m_cfg.writeEntry("quickShapeBrushPreview", value);
+}
+
+bool KisConfig::quickShapeBrushRedraw(bool defaultValue) const
+{
+    return defaultValue ? true : m_cfg.readEntry("quickShapeBrushRedraw", true);
+}
+
+void KisConfig::setQuickShapeBrushRedraw(bool value) const
+{
+    m_cfg.writeEntry("quickShapeBrushRedraw", value);
+}
+
+void KisConfig::setUseQuickShape(bool value) const
+{
+    m_cfg.writeEntry("useQuickShape", value);
+}
+
+bool KisConfig::useStrokePrediction(bool defaultValue) const
+{
+    // The prediction line is on by default on every platform, and the user
+    // can turn it off in the settings. This is the user's instruction of
+    // 2026-12-14 (CHARTER, prediction line).
+    if (defaultValue) return true;
+    return m_cfg.readEntry("useStrokePrediction", true);
+}
+
+bool KisConfig::strokePredictionActive() const
+{
+    return KisL1Switches::resolveStrokePrediction(
+        KisL1Switches::strokePredictionSwitch(), useStrokePrediction());
+}
+
+void KisConfig::setUseStrokePrediction(bool value) const
+{
+    m_cfg.writeEntry("useStrokePrediction", value);
+}
+
+qreal KisConfig::strokePredictionHorizonQuantile(bool defaultValue) const
+{
+    // The horizon follows a low quantile of the measured delay: the
+    // prediction line overshoots on a sudden stop, so reaching a little less
+    // than the median delay helps more than reaching all of it
+    // (DECISIONS.md 2026-12-13).
+    // DECISIONS.md 2026-12-13 (line 335): the horizon is derived from the
+    // measured input-to-display delay quantile. DECISIONS.md 2026-12-14
+    // (line 340): 0.4 was chosen from 10 paired runs on a Linux GNOME Wayland
+    // host; the cited row does not name the machine. The default of 0.4 also
+    // appears in KisPredictionHorizonEstimator.
+    const qreal value = defaultValue ? 0.4
+                                     : m_cfg.readEntry("strokePredictionHorizonQuantile", 0.4);
+    return qBound(0.0, value, 1.0);
+}
+
+int KisConfig::strokePredictionWindowsComposeFrames(bool defaultValue) const
+{
+    // DECISIONS.md 2026-12-14 (line 348): measured on Surface Pro 7 with
+    // Windows over 10 pairs; 1 is the assumption from PresentMon reporting
+    // "Composed: Copy with GPU GDI", not verified by an external measurement.
+    const int value = defaultValue
+        ? 1
+        : m_cfg.readEntry("strokePredictionWindowsComposeFrames", 1);
+    return qBound(0, value, 8);
+}
+
+qreal KisConfig::strokePredictionAnchorMs(bool defaultValue) const
+{
+    return (defaultValue ? 24.0 : m_cfg.readEntry("strokePredictionAnchorMs", 24.0));
+}
+
+qreal KisConfig::strokePredictionMaxMoveDiameters(bool defaultValue) const
+{
+    // DECISIONS.md 2026-11-20 (line 193) and 2026-11-22 (line 200): 8 brush
+    // diameters was chosen from Linux X11 measurements; the cited rows do not
+    // name the machine.
+    return (defaultValue ? 8.0 : m_cfg.readEntry("strokePredictionMaxMoveDiameters", 8.0));
+}
+
+qreal KisConfig::strokePredictionExpiryMs(bool defaultValue) const
+{
+    // DECISIONS.md 2026-11-19 (line 192): Linux X11 arrival intervals reached
+    // 18.3 ms, so 20 ms was kept; DECISIONS.md 2026-12-14 (line 345) kept
+    // 20 ms on Linux GNOME Wayland. The cited rows do not name the machine.
+    const qreal value = defaultValue ? 20.0
+                                     : m_cfg.readEntry("strokePredictionExpiryMs", 20.0);
+    return qBound(5.0, value, 100.0);
+}
+
+QString KisConfig::strokePredictionPredictor(bool defaultValue) const
+{
+    Q_UNUSED(defaultValue);
+    return QStringLiteral("aosp-model");
+}
+
 void KisConfig::setDisableVectorOptimizations(bool value)
 {
     // use the old key name for compatibility
@@ -2681,16 +2789,16 @@ void KisConfig::setSelectionActionBarOrientation(KisConfig::SelectionActionsBarO
 
 KisConfig::RootSurfaceFormat KisConfig::rootSurfaceFormat(bool defaultValue) const
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
 
     return rootSurfaceFormat(&kritarc, defaultValue);
 }
 
 void KisConfig::setRootSurfaceFormat(KisConfig::RootSurfaceFormat value)
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
 
     setRootSurfaceFormat(&kritarc, value);
 }
@@ -2805,7 +2913,7 @@ void  KisConfig::setAssistantsDrawMode(AssistantsDrawMode value)
 
 bool KisConfig::longPressEnabled(bool defaultValue) const
 {
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     bool defaultEnabled = true;
 #else
     bool defaultEnabled = false;

@@ -5,6 +5,7 @@
  */
 
 #include "recorder_export.h"
+#include <KisMediaEncoderPlatform.h>
 #include "recorder_format.h"
 #include "ui_recorder_export.h"
 #include "recorder_export_config.h"
@@ -42,10 +43,12 @@
 #include <qscopedpointer.h>
 
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
 #include <KisMediaEncoderFormatPreferencesDialog.h>
 #include <KisMediaEncoderWrapper.h>
+#ifdef Q_OS_ANDROID
 #include <KisAndroidUtils.h>
+#endif
 #else
 #include <KisFFMpegWrapper.h>
 #include "recorder_profile_settings.h"
@@ -61,7 +64,7 @@ enum ExportPageIndex
     PageDone = 2
 };
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
 using Exporter = KisMediaEncoderWrapper;
 #else
 using Exporter = KisFFMpegWrapper;
@@ -93,7 +96,7 @@ public:
     {
     }
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     void checkExporter()
     {
         const QJsonObject ffmpegJson = KisFFMpegWrapper::findFFMpeg(settings->ffmpegPath);
@@ -130,7 +133,7 @@ public:
         {
             QSignalBlocker blocker(ui->comboProfile);
             ui->comboProfile->clear();
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
             const QVector<KisMediaEncoderFormat *> formats = KisMediaEncoderWrapper::getSupportedFormats();
             int count = formats.size();
             if (count == 0) {
@@ -172,7 +175,7 @@ public:
             settings->imageSize.rwidth() &= ~1;
             settings->imageSize.rheight() &= ~1;
         }
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
         // QDir::entryList is mind-bogglingly slow on Android, so we only load
         // this once and cache the result. Not like these are supposed to change
         // while this modal dialog is up anyway.
@@ -184,7 +187,7 @@ public:
 #endif
     }
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     void updateVideoFilePath()
     {
         if (settings->videoDirectory.isEmpty())
@@ -248,7 +251,7 @@ public:
         return false;
     }
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     QStringList splitCommand(const QString &command)
     {
         QStringList args;
@@ -294,7 +297,7 @@ public:
     {
         Q_ASSERT(exporter == nullptr);
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
         // We don't do this again on Android, it's mind-bogglingly slow.
         updateFrameInfo();
 #endif
@@ -305,7 +308,7 @@ public:
         QObject::connect(exporter.data(), SIGNAL(sigFinishedWithError(QString)), q, SLOT(onExporterFinishedWithError(QString)));
         QObject::connect(exporter.data(), SIGNAL(sigProgressUpdated(int)), q, SLOT(onExporterProgressUpdated(int)));
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
         KisMediaEncoderWrapperSettings exporterSettings = {
             settings->videoFilePath,
             settings->inputFilePaths,
@@ -346,7 +349,7 @@ public:
         }
     }
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     QString applyVariables(const QString &templateArguments)
     {
         const QSize &outSize = settings->resize ? settings->size : settings->imageSize;
@@ -477,7 +480,7 @@ RecorderExport::RecorderExport(RecorderExportSettings *s, QWidget *parent)
 {
     d->ui->setupUi(this);
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     d->ui->labelFfmpegLocation->hide();
     d->ui->editFfmpegPath->hide();
     d->ui->buttonBrowseFfmpeg->hide();
@@ -530,7 +533,7 @@ RecorderExport::RecorderExport(RecorderExportSettings *s, QWidget *parent)
     connect(d->ui->resultPreviewCheckBox, SIGNAL(toggled(bool)), d->ui->spinFirstFrameSec, SLOT(setEnabled(bool)));
     connect(d->ui->extendResultCheckBox, SIGNAL(toggled(bool)), d->ui->spinLastFrameSec, SLOT(setEnabled(bool)));
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     connect(d->ui->buttonBrowseFfmpeg, SIGNAL(clicked()), SLOT(onButtonBrowseFfmpegClicked()));
     connect(d->ui->buttonBrowseExport, SIGNAL(clicked()), SLOT(onButtonBrowseExportClicked()));
     connect(d->ui->editVideoFilePath, SIGNAL(textChanged(QString)), SLOT(onEditVideoPathChanged(QString)));
@@ -540,7 +543,7 @@ RecorderExport::RecorderExport(RecorderExportSettings *s, QWidget *parent)
     if (settings->realTimeCaptureMode)
         d->ui->buttonBox->button(QDialogButtonBox::Close)->setText("OK");
     d->ui->buttonBox->button(QDialogButtonBox::Save)->setText(i18n("Export"));
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     d->ui->editVideoFilePath->installEventFilter(this);
 #endif
 }
@@ -601,7 +604,7 @@ void RecorderExport::setup()
     d->ui->buttonLockFps->setChecked(settings->lockFps);
     d->ui->buttonLockFps->setIcon(settings->lockFps ? KisIconUtils::loadIcon("locked") : KisIconUtils::loadIcon("unlocked"));
     d->fillComboProfiles();
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     d->checkExporter();
     d->updateVideoFilePath();
 #endif
@@ -733,7 +736,7 @@ void RecorderExport::onButtonLockFpsToggled(bool checked)
     d->updateWarningVisibility();
 }
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
 void RecorderExport::onButtonBrowseFfmpegClicked()
 {
     KoFileDialog dialog(this, KoFileDialog::OpenFile, "SelectFFmpeg");
@@ -750,7 +753,7 @@ void RecorderExport::onButtonBrowseFfmpegClicked()
 
 void RecorderExport::onComboProfileIndexChanged(int index)
 {
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     QString format = d->ui->comboProfile->itemData(index).toString();
     d->settings->selectedFormat = format;
     RecorderExportConfig(false).setSelectedFormat(format);
@@ -763,7 +766,7 @@ void RecorderExport::onComboProfileIndexChanged(int index)
 
 void RecorderExport::onButtonEditProfileClicked()
 {
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     QString key = settings->selectedFormat;
     KisMediaEncoderFormat *format = KisMediaEncoderWrapper::getFormatByKey(key);
     KIS_SAFE_ASSERT_RECOVER_RETURN(format);
@@ -790,7 +793,7 @@ void RecorderExport::onButtonEditProfileClicked()
 #endif
 }
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
 void RecorderExport::onEditVideoPathChanged(const QString &videoFilePath)
 {
     QFileInfo fileInfo(videoFilePath);
@@ -800,7 +803,7 @@ void RecorderExport::onEditVideoPathChanged(const QString &videoFilePath)
 }
 #endif
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
 void RecorderExport::onButtonBrowseExportClicked()
 {
     QString videoFileName = d->requestFile(settings->profiles[settings->profileIndex].extension, settings->videoDirectory);
@@ -821,7 +824,7 @@ void RecorderExport::onButtonExportClicked()
         return;
     }
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     KisMediaEncoderFormat *format = KisMediaEncoderWrapper::getFormatByKey(settings->selectedFormat);
     KIS_SAFE_ASSERT_RECOVER_RETURN(format);
     settings->videoFilePath = d->requestFile(format->extension());
@@ -888,7 +891,7 @@ void RecorderExport::onButtonWatchItClicked()
     Private::desktopServicesOpenPath(settings->videoFilePath);
 }
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
 void RecorderExport::onButtonShowInFolderClicked()
 {
     Private::desktopServicesOpenPath(settings->videoDirectory);
@@ -928,7 +931,7 @@ void RecorderExport::onCleanUpFinished()
     d->ui->buttonRemoveSnapshots->hide();
 }
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
 bool RecorderExport::eventFilter(QObject *obj, QEvent *event)
 {
     if (obj == d->ui->editVideoFilePath && event->type() == QEvent::FocusOut)

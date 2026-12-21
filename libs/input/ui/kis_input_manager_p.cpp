@@ -11,7 +11,13 @@
 #include "kis_assert.h"
 #include "kis_debug.h"
 #include "kis_input_event_normalizer_p.h"
+#include "kis_canvas_enter_leave_guard.h"
 
+#include "wintab/KisWintabPacketPeeker.h"
+
+#include <algorithm>
+#include <limits>
+#include <KisFingerHoldDetector.h>
 #include <QMap>
 #include <QApplication>
 #include <QScopedPointer>
@@ -33,8 +39,6 @@
 #include "kis_native_gesture_shortcut.h"
 #include "kis_input_profile_manager.h"
 #include "kis_extended_modifiers_mapper.h"
-
-#include "config-qt-patches-present.h"
 
 #include <boost/preprocessor/repetition/repeat_from_to.hpp>
 #include <memory>
@@ -204,6 +208,7 @@ KisInputManager::Private::Private(KisInputManager *qq)
     , priorityEventFilterSeqNo(0)
     , popupWidget(nullptr)
     , touchHoldTimer(new QTimer(qq))
+    , multiTouchHoldTimer(new QTimer(qq))
     , canvasSwitcher(this, qq)
     , eventSuppressor(KisInputConfig(true).useRightMiddleTabletButtonWorkaround(),
                       supportsSyntheticMouseSuppression())
@@ -227,19 +232,11 @@ KisInputManager::Private::Private(KisInputManager *qq)
         });
 
     /**
-     * On Windows and Linux we have a proper fix for this bug
-     * patched into our local version of Qt. We don't have a fix
-     * for macOS
+     * Official Qt 6.11.3 does not carry the fork's unbalanced
+     * KeyPress/KeyRelease fixes (747423036c, f8a61ebc5b, 21d400db4f), so the
+     * workaround is needed on Windows as well as on Linux and macOS.
      */
-#ifdef Q_OS_MACOS
-    useUnbalancedKeyPressEventWorkaround = true;
-#endif
-
-    /**
-     * In Linux distributions Qt is not patched, so we should
-     * use workaround for them
-     */
-#if defined Q_OS_LINUX &&  !KRITA_QT_HAS_UNBALANCED_KEY_PRESS_RELEASE_PATCH
+#if defined Q_OS_WIN || defined Q_OS_MACOS || defined Q_OS_LINUX
     useUnbalancedKeyPressEventWorkaround = true;
 #endif
 
@@ -251,6 +248,11 @@ KisInputManager::Private::Private(KisInputManager *qq)
     touchHoldTimer->setSingleShot(true);
     touchHoldTimer->setInterval(TOUCH_HOLD_DELAY_MS);
     connect(touchHoldTimer, &QTimer::timeout, qq, &KisInputManager::slotTouchHoldTriggered);
+
+    multiTouchHoldTimer->setTimerType(Qt::CoarseTimer);
+    multiTouchHoldTimer->setSingleShot(true);
+    multiTouchHoldTimer->setInterval(TOUCH_HOLD_DELAY_MS);
+    connect(multiTouchHoldTimer, &QTimer::timeout, qq, &KisInputManager::slotMultiTouchHoldTriggered);
 }
 
 static const int InputWidgetsThreshold = 2000;
@@ -392,6 +394,17 @@ bool KisInputManager::Private::CanvasSwitcher::eventFilter(QObject* object, QEve
             widget->setFocus();
             break;
         }
+        case QEvent::TouchBegin: {
+            // Where the platform moves the focus on the release of a touch
+            // (iPadOS), Qt does not do it for a widget that accepts touches.
+            // The focus moves before the stroke starts, as it does for a pen:
+            // a focus change resets the state of a running stroke.
+            QWidget *widget = static_cast<QWidget*>(object);
+            if (!widget->hasFocus()) {
+                widget->setFocus();
+            }
+            break;
+        }
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonRelease:
         case QEvent::TabletPress:
@@ -447,12 +460,40 @@ bool KisInputManager::Private::ProximityNotifier::eventFilter(QObject* object, Q
         // Don't block mouse events on tablet since tablet move events are not generated until
         // after tablet press.
 #ifndef Q_OS_MACOS
+        d->setTabletInProximity(true);
         d->blockMouseEvents();
 #endif
+        // A new proximity decides the Wintab trust check again.
+        if (KisWintabPacketPeeker *peeker = KisWintabPacketPeeker::instance()) {
+            peeker->beginProximity();
+        }
         break;
     case QEvent::TabletLeaveProximity:
         d->debugEvent<QEvent, false>(event);
+        if (KisWintabPacketPeeker *peeker = KisWintabPacketPeeker::instance()) {
+            peeker->endProximity();
+        }
+        d->setTabletInProximity(false);
         d->allowMouseEvents();
+        if (d->toolProxy) {
+            // No pointer move follows the proximity out, so the hover
+            // outline would otherwise stay on the canvas.
+            d->toolProxy->setHoverOutlineVisible(false);
+        }
+        {
+#ifdef Q_OS_ANDROID
+            // QCursor::pos() keeps the last synthetic stylus hover, so it
+            // still reports the canvas after the pen leaves proximity. The
+            // proximity out sent by KisAndroidInputBridge is the leave signal.
+            const bool cursorFollowsStylusHover = false;
+#else
+            const bool cursorFollowsStylusHover = true;
+#endif
+            if (KisInputManagerDetail::confirmLeaveAfterProximity(
+                    d->pointerInsideCanvas(), cursorFollowsStylusHover)) {
+                d->confirmCanvasLeave();
+            }
+        }
         break;
 #ifdef Q_OS_WIN
     case QEvent::KeyPress:
@@ -627,6 +668,22 @@ void KisInputManager::Private::addTouchShortcut(KisAbstractInputAction* action, 
         type = KisTouchGestureType::Hold;
         touchPoints = 1;
         break;
+    case KisShortcutConfiguration::ThreeFingerScrub:
+        type = KisTouchGestureType::Scrub;
+        touchPoints = 3;
+        break;
+    case KisShortcutConfiguration::ThreeFingerSwipeDown:
+        type = KisTouchGestureType::SwipeDown;
+        touchPoints = 3;
+        break;
+    case KisShortcutConfiguration::TwoFingerHold:
+        type = KisTouchGestureType::Hold;
+        touchPoints = 2;
+        break;
+    case KisShortcutConfiguration::ThreeFingerHold:
+        type = KisTouchGestureType::Hold;
+        touchPoints = 3;
+        break;
     case KisShortcutConfiguration::TwoFingerTap:
         type = KisTouchGestureType::Tap;
         touchPoints = 2;
@@ -758,6 +815,78 @@ inline QPointF multiplyPoints(const QPointF &pt1, const QPointF &pt2) {
 }
 #endif
 
+bool KisInputManager::Private::pointerInsideCanvas() const
+{
+    if (!canvas) {
+        return false;
+    }
+    QWidget *widget = canvas->canvasWidget();
+    if (!widget) {
+        return false;
+    }
+    return widget->rect().contains(widget->mapFromGlobal(QCursor::pos()));
+}
+
+bool KisInputManager::Private::shouldIgnoreCanvasLeave() const
+{
+    const KisInputManagerDetail::CanvasPointerState state{
+        tabletInProximity, tabletPressed, touchActive};
+    return KisInputManagerDetail::canvasLeaveAction(state, pointerInsideCanvas()) ==
+        KisInputManagerDetail::CanvasLeaveAction::Ignore;
+}
+
+/**
+ * A pointer message from the window frame is not a Qt event, so the window
+ * frame cannot tell Qt to send Enter or Leave. Enter is the same recovery as a
+ * tablet move; Leave goes through the same guard as a Qt Leave, with the point
+ * known to be outside the canvas. Repeated messages for the same state are
+ * no-ops. Q4 stage 3 reimplements the fork commit c41d66281e.
+ */
+bool KisInputManager::Private::handleNonClientPointer(bool insideCanvas)
+{
+    if (insideCanvas) {
+        if (containsPointer) {
+            return false;
+        }
+        synthesizeCanvasEnter();
+        return true;
+    }
+
+    const KisInputManagerDetail::CanvasPointerState state{
+        tabletInProximity, tabletPressed, touchActive};
+    if (KisInputManagerDetail::canvasLeaveAction(state, false) ==
+        KisInputManagerDetail::CanvasLeaveAction::Confirm) {
+        confirmCanvasLeave();
+    }
+    return false;
+}
+
+void KisInputManager::Private::confirmCanvasLeave()
+{
+    containsPointer = false;
+    allowMouseEvents();
+    touchHasBlockedPressEvents = false;
+
+    matcher.leaveEvent();
+}
+
+void KisInputManager::Private::synthesizeCanvasEnter()
+{
+    if (containsPointer) {
+        return;
+    }
+
+    containsPointer = true;
+    touchHasBlockedPressEvents = false;
+    matcher.enterEvent();
+}
+
+void KisInputManager::Private::setTabletInProximity(bool value)
+{
+    tabletInProximity = value;
+    eventSuppressor.setTabletInProximity(value);
+}
+
 void KisInputManager::Private::blockMouseEvents()
 {
     if (!eventSuppressor.isBlockingMouseEvents() &&
@@ -827,6 +956,44 @@ void KisInputManager::Private::cancelTouchHoldTimer()
     touchHoldTimer->stop();
 }
 
+void KisInputManager::Private::updateMultiTouchHold(QTouchEvent *touchEvent)
+{
+    const auto &points = touchEvent->touchPoints();
+    const int count = points.size();
+
+    const bool still = std::all_of(points.begin(), points.end(), [](const QTouchEvent::TouchPoint &point) {
+        const QPointF delta = point.pos() - point.startPos();
+        return point.state() != Qt::TouchPointReleased
+            && QPointF::dotProduct(delta, delta) <= KisShortcutMatcher::TOUCH_SLOP_SQUARED;
+    });
+
+    // A gesture that moved or lost a finger cannot become a hold any more.
+    if (!still || count < multiTouchHoldCount) {
+        multiTouchHoldCount = std::numeric_limits<int>::max();
+        multiTouchHoldTimer->stop();
+        return;
+    }
+
+    if (count > multiTouchHoldCount) {
+        multiTouchHoldCount = count;
+        multiTouchHoldTimer->stop();
+        if (count > 1 && matcher.hasTouchHoldShortcut(count)) {
+#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
+            KoPointerEvent::copyQtPointerEvent(touchEvent, multiTouchHoldEvent);
+#else
+            multiTouchHoldEvent.reset(touchEvent->clone());
+#endif
+            multiTouchHoldTimer->start();
+        }
+    }
+}
+
+void KisInputManager::Private::cancelMultiTouchHold()
+{
+    multiTouchHoldTimer->stop();
+    multiTouchHoldCount = 0;
+}
+
 bool KisInputManager::Private::isPendingTouchHold() const
 {
     return touchHoldTimer->isActive();
@@ -848,6 +1015,41 @@ void KisInputManager::Private::bufferTouchEvent(QTouchEvent *touchEvent)
 #else
     bufferedTouchEvents.append(touchEvent->clone());
 #endif
+}
+
+bool KisInputManager::Private::notifyTouchDuringStroke(QTouchEvent *touchEvent)
+{
+    bool used = false;
+    if (toolProxy && matcher.hasRunningShortcut()) {
+        for (const QEventPoint &point : touchEvent->points()) {
+            KisTouchContact contact;
+            contact.id = point.id();
+            contact.position = point.position();
+            contact.timeMs = qint64(touchEvent->timestamp());
+            contact.majorAxis = qMax(point.ellipseDiameters().width(), point.ellipseDiameters().height());
+            if (touchEvent->type() == QEvent::TouchCancel) {
+                contact.phase = KisTouchContact::Cancel;
+            } else if (point.state() == QEventPoint::Pressed) {
+                contact.phase = KisTouchContact::Press;
+            } else if (point.state() == QEventPoint::Released) {
+                contact.phase = KisTouchContact::Release;
+            } else {
+                contact.phase = KisTouchContact::Move;
+            }
+            used = toolProxy->touchDuringStroke(contact) || used;
+        }
+    }
+
+    // A sequence belongs to the tool from its first event to its last one, so
+    // that the canvas gestures never see a part of a sequence.
+    if (touchEvent->type() == QEvent::TouchBegin) {
+        touchSequenceUsedByTool = used;
+    }
+    const bool consumed = touchSequenceUsedByTool;
+    if (touchEvent->type() == QEvent::TouchEnd || touchEvent->type() == QEvent::TouchCancel) {
+        touchSequenceUsedByTool = false;
+    }
+    return consumed;
 }
 
 void KisInputManager::Private::flushBufferedTouchEvents()

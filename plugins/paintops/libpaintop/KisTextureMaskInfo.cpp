@@ -119,6 +119,10 @@ QRect KisTextureMaskInfo::maskBounds() const {
     return m_maskBounds;
 }
 
+const QByteArray &KisTextureMaskInfo::alphaMask() const {
+    return m_alphaMask;
+}
+
 bool KisTextureMaskInfo::fillProperties(const KisPropertiesConfiguration *setting, KisResourcesInterfaceSP resourcesInterface, bool invertAdditionally)
 {
     KisTextureOptionData data;
@@ -252,6 +256,12 @@ void KisTextureMaskInfo::recalculateMask()
         m_mask->convertFromQImage(mask, 0);
     }
     m_maskBounds = QRect(0, 0, width, height);
+
+    m_alphaMask.clear();
+    if (!m_preserveAlpha) {
+        m_alphaMask.resize(qsizetype(width) * height);
+        m_mask->readBytes(reinterpret_cast<quint8*>(m_alphaMask.data()), m_maskBounds);
+    }
 }
 
 bool KisTextureMaskInfo::hasAlpha() {

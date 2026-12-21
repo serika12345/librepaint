@@ -42,6 +42,9 @@ public:
     void toggleSelectionVisibility();
     bool selectionVisible();
 
+    static QRectF animationUpdateDocumentRect(const QPainterPath &outlineImagePath,
+                                              const KisCoordinatesConverter *converter);
+
 protected:
     void drawDecoration(QPainter& gc, const QRectF& updateRect, const KisCoordinatesConverter *converter,KisCanvas2* canvas) override;
 

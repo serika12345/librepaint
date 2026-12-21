@@ -5,6 +5,14 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <KisComposedDisplayEstimate.h>
+#include <KisLatencyProbe.h>
+#include <KisPredictionHorizonEstimator.h>
+
+#include <memory>
+#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+#include "opengl/KisWaylandPresentationProbe.h"
+#endif
 #include "KisQStringListFwd.h"
 #include "KisWraparoundAxis.h"
 #include "kis_assert.h"
@@ -33,6 +41,7 @@
 #define GL_GLEXT_PROTOTYPES
 
 #include <QEvent>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QOpenGLContext>
 #include <QResizeEvent>
@@ -47,6 +56,7 @@
 #include "opengl/kis_opengl_canvas_debugger.h"
 
 #include "canvas/kis_canvas2.h"
+#include "canvas/KisCanvasFramePacer.h"
 #include <kis_image.h>
 #include <canvas/kis_canvas_resource_provider.h>
 #include "application/kis_config.h"
@@ -57,12 +67,21 @@
 
 #include "KisOpenGLModeProber.h"
 #include "KisOpenGLContextSwitchLock.h"
+#ifdef Q_OS_ANDROID
+#include "opengl/KisAndroidPresentationProbe.h"
+#endif
 #include <application/ui/orchestration/KisPlatformPluginInterfaceFactory.h>
 #include <canvas/KisDisplayConfig.h>
 
-#include "config-qt-patches-present.h"
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 static bool OPENGL_SUCCESS = false;
+
+namespace {
+constexpr int kMaxContextRetryDelayMs = 1000;
+}
 
 class KisOpenGLCanvas2::CanvasBridge
     : public KisOpenGLCanvasRenderer::CanvasBridge
@@ -103,12 +122,24 @@ public:
     }
 
     boost::optional<QRect> updateRect;
-#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
-    bool shouldSkipRenderingPass = false;
-#endif
     QRect canvasImageDirtyRect;
     KisOpenGLCanvasRenderer *renderer;
     QScopedPointer<KisOpenGLSync> glSyncObject;
+    // The fence of the frame before glSyncObject. isBusy() waits for this one,
+    // so one frame may still be on the GPU when the next one is painted.
+    QScopedPointer<KisOpenGLSync> previousGlSyncObject;
+    /// Times the composition and swap between aboutToCompose and frameSwapped.
+    QElapsedTimer composeTimer;
+#ifdef Q_OS_WIN
+    /// The composition timing and the vertical blank that the estimated
+    /// prediction horizon reads.
+    std::unique_ptr<KisDisplayTiming> predictionTiming;
+    /// The newest pen input when paintGL started, in performance-counter
+    /// nanoseconds. The swap pairs it with the frame's estimated display.
+    qint64 predictionInputNs = -1;
+    /// The refreshes from the vertical blank to the display, read once.
+    int predictionComposeFrames = -1;
+#endif
     KisRepaintDebugger repaintDbg;
 #ifdef Q_OS_IOS
     bool applicationActive {true};
@@ -147,6 +178,89 @@ KisOpenGLCanvas2::KisOpenGLCanvas2(KisCanvas2 *canvas,
     cfg.setCanvasState("OPENGL_STARTED");
 
     d->renderer = new KisOpenGLCanvasRenderer(new CanvasBridge(this), image, displayConfig, displayFilter);
+    connect(this, &QOpenGLWidget::frameSwapped, this, [this, canvas] {
+#ifdef Q_OS_WIN
+        // frameSwapped runs just after the buffer swap, so its time is the
+        // submission time of the frame. Windows reports the composition
+        // timing but not when a composited frame reaches the screen.
+        if (!d->predictionTiming) {
+            d->predictionTiming = KisDisplayTiming::createForPlatform();
+        }
+        const qint64 submitNs = d->predictionTiming ? d->predictionTiming->nowNs() : 0;
+        const qint64 predictionInputNs = d->predictionInputNs;
+        d->predictionInputNs = -1;
+#endif
+        if (d->composeTimer.isValid()) {
+            KisLatencyProbe::mark("frame_compose_time",
+                                  double(d->composeTimer.nsecsElapsed()) / 1000.0);
+            d->composeTimer.invalidate();
+        }
+        KisLatencyProbe::mark("frame_swapped");
+#ifdef Q_OS_ANDROID
+        const quint64 frameId = KisAndroidPresentationProbe::frameSwapped();
+        if (frameId != 0) {
+            KisLatencyProbe::mark("android_frame_id", double(frameId), 0,
+                                  KisAndroidPresentationProbe::pendingFrameCount());
+        }
+#endif
+#ifdef Q_OS_WIN
+        // DWM composites the swapped frame at a vertical blank and the screen
+        // shows the composition after it. The predicted line uses the delay
+        // from the input of this frame to that display as an estimated
+        // sample.
+        {
+            qint64 vblankNs = 0;
+            qint64 periodNs = 0;
+            const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimator =
+                canvas ? canvas->predictionHorizonEstimator() : nullptr;
+            if (horizonEstimator && predictionInputNs >= 0 && d->predictionTiming
+                && d->predictionTiming->vblank(&vblankNs, &periodNs)) {
+                if (d->predictionComposeFrames < 0) {
+                    KisConfig cfg(true);
+                    d->predictionComposeFrames = cfg.strokePredictionWindowsComposeFrames();
+                }
+                const qint64 displayNs = estimateComposedDisplayNs(
+                    submitNs, vblankNs, periodNs, d->predictionComposeFrames);
+                horizonEstimator->addSample(predictionInputNs, displayNs,
+                                            KisPredictionHorizonEstimator::Kind::Estimated);
+                KisLatencyProbe::mark("dwm_estimate",
+                                      double(displayNs - submitNs) / 1000000.0, 0,
+                                      d->predictionComposeFrames);
+            }
+        }
+#endif
+    });
+    connect(this, &QOpenGLWidget::aboutToResize, this, [] { KisLatencyProbe::mark("gpu_fbo_recreate"); });
+    // Qt emits this after paintGL and before the backing store is composited.
+    // The gap from paintgl_end to here is Qt's composition setup; the gap
+    // from here to frame_swapped contains the platform swap (SwapBuffers on
+    // desktop OpenGL, the ANGLE exchange).
+    // On Wayland the compose ends with the commit of the surface that shows the
+    // canvas: its own window when the canvas is native, otherwise the
+    // top-level window. The presentation feedback requested here belongs to
+    // that commit.
+    connect(this, &QOpenGLWidget::aboutToCompose, this, [this, canvas] {
+        d->composeTimer.start();
+        KisLatencyProbe::mark("canvas_about_to_compose", 0, 0, windowHandle() ? 1 : 0);
+#ifdef Q_OS_ANDROID
+        KisAndroidPresentationProbe::aboutToCompose();
+#endif
+#ifdef LIBREPAINT_WAYLAND_PRESENTATION_PROBE
+        // No canvas keeps a pacer on Wayland, so only the latency log needs
+        // the presented time. The prediction horizon also pairs the reply
+        // with the newest pen input of this frame.
+        {
+            const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimator =
+                canvas ? canvas->predictionHorizonEstimator() : nullptr;
+            const qint64 inputNs = horizonEstimator ? horizonEstimator->latestInputNs() : -1;
+            if (KisLatencyProbe::enabled() || inputNs >= 0) {
+                KisWaylandPresentationProbe::requestFeedback(
+                    windowHandle() ? windowHandle() : window()->windowHandle(),
+                    inputNs, horizonEstimator);
+            }
+        }
+#endif
+    });
 
     connect(d->renderer->openGLImageTextures().data(),
             SIGNAL(sigShowFloatingMessage(QString, int, bool)),
@@ -261,10 +375,12 @@ KisOpenGLCanvas2::~KisOpenGLCanvas2()
      * is closed.
      */
 
+    KisLatencyProbe::mark("gl_make_current", 0, 0, 2);
     makeCurrent();
 
     delete d;
 
+    KisLatencyProbe::mark("gl_done_current", 0, 0, 1);
     doneCurrent();
 }
 
@@ -359,6 +475,10 @@ void KisOpenGLCanvas2::initializeGL()
 
     d->renderer->initializeGL();
     KisOpenGLSync::init(context());
+    // Counts the canvas initializations and records the context format. The
+    // official Qt Windows run painted a few frames and then stopped; a second
+    // initialization would mean the canvas was recreated.
+    KisLatencyProbe::mark("canvas_initialize_gl", 0, 0, context() ? 1 : 0);
 
 #ifdef Q_OS_IOS
     d->rendererInitialized = true;
@@ -381,6 +501,7 @@ void KisOpenGLCanvas2::resizeGL(int width, int height)
 
     d->renderer->resizeGL(width, height);
     d->canvasImageDirtyRect = QRect(0, 0, width, height);
+    KisLatencyProbe::mark("canvas_resize_gl", width, height);
 }
 
 void KisOpenGLCanvas2::paintGL()
@@ -392,11 +513,35 @@ void KisOpenGLCanvas2::paintGL()
     }
 #endif
 
-#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
-    if (d->shouldSkipRenderingPass) {
-        return;
+#ifdef Q_OS_WIN
+    // Record the thread that paints once per process, so thread_cpu.csv can
+    // separate the GUI thread from driver threads.
+    static bool paintThreadMarked = false;
+    if (!paintThreadMarked) {
+        paintThreadMarked = true;
+        KisLatencyProbe::mark("paintgl_thread", static_cast<qint64>(GetCurrentThreadId()));
     }
 #endif
+
+    KisLatencyProbe::mark("paintgl_begin");
+#ifdef Q_OS_WIN
+    // The newest pen input when the drawing of this frame starts is the input
+    // that this frame shows; frameSwapped pairs it with the display time.
+    {
+        const std::shared_ptr<KisPredictionHorizonEstimator> horizonEstimator =
+            canvas() ? canvas()->predictionHorizonEstimator() : nullptr;
+        d->predictionInputNs = horizonEstimator ? horizonEstimator->latestInputNs() : -1;
+    }
+#endif
+    struct ProbePaintEnd {
+        QElapsedTimer timer;
+        ProbePaintEnd() { timer.start(); }
+        ~ProbePaintEnd()
+        {
+            KisLatencyProbe::mark("paintgl_end",
+                                  double(timer.nsecsElapsed()) / 1000.0);
+        }
+    } probePaintEnd;
 
     const QRect updateRect = d->updateRect ? *d->updateRect : QRect();
 
@@ -431,6 +576,7 @@ void KisOpenGLCanvas2::paintGL()
     // commands in a frame, not just the OpenGL canvas itself. Putting it
     // outside of KisOpenGLRenderer allows the canvas widget to do extra
     // rendering, which a QtQuick2-based canvas will need.
+    d->previousGlSyncObject.reset(d->glSyncObject.take());
     d->glSyncObject.reset(new KisOpenGLSync());
 
     if (!OPENGL_SUCCESS) {
@@ -450,6 +596,15 @@ void KisOpenGLCanvas2::paintEvent(QPaintEvent *e)
     }
 #endif
 
+    // x/y = the paint event rect, extra bit 1 = the widget is visible, bit 2 =
+    // the widget is minimized, bit 4 = the previous updateRect was still set
+    // (the assert below drops the paint in that case). Together with
+    // canvas_update_issued this separates "Qt never delivered a paint event"
+    // from "a paint event arrived but painted nothing".
+    KisLatencyProbe::mark("canvas_paint_event", e->rect().width(), e->rect().height(),
+                          (isVisible() ? 1 : 0) | (isMinimized() ? 2 : 0) |
+                          (d->updateRect ? 4 : 0));
+
     KIS_SAFE_ASSERT_RECOVER_RETURN(!d->updateRect);
 
     if (qFuzzyCompare(devicePixelRatioF(), qRound(devicePixelRatioF()))) {
@@ -465,28 +620,8 @@ void KisOpenGLCanvas2::paintEvent(QPaintEvent *e)
         d->updateRect = this->rect();
     }
 
-#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
-    /**
-     * When using Qt with a proper update paint event compression, then we don't
-     * need to implement our own one in KisCanvas2, instead we should just skip
-     * frames in paintEvent(), when the previous frame hasn't completed yet.
-     */
-    if (isBusy()) {
-        //qWarning() << "WARNING: paint event delivered with the canvas non-ready, rescheduling...";
-        d->shouldSkipRenderingPass = true;
-        QOpenGLWidget::paintEvent(e);
-        d->shouldSkipRenderingPass = false;
-        QTimer::singleShot(0, this,
-            [this, updateRect = *d->updateRect] () {
-                if (updateRect.isEmpty()) {
-                    this->update();
-                } else {
-                    this->update(updateRect);
-                }
-            });
-    } else
-#endif
     {
+        KisLatencyProbe::ScopedInterval interval("canvas_paint_time");
         QOpenGLWidget::paintEvent(e);
     }
 
@@ -592,7 +727,7 @@ void KisOpenGLCanvas2::replayIOSDeferredOpenGLWork()
             }
 
             const int retryDelayMs = d->contextRetryDelayMs;
-            d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, 1000);
+            d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, kMaxContextRetryDelayMs);
             scheduleIOSForegroundRefresh(retryDelayMs);
             return;
         }
@@ -610,7 +745,7 @@ void KisOpenGLCanvas2::replayIOSDeferredOpenGLWork()
             }
 
             const int retryDelayMs = d->contextRetryDelayMs;
-            d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, 1000);
+            d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, kMaxContextRetryDelayMs);
             scheduleIOSForegroundRefresh(retryDelayMs);
             return;
         }
@@ -621,7 +756,7 @@ void KisOpenGLCanvas2::replayIOSDeferredOpenGLWork()
         }
 
         const int retryDelayMs = d->contextRetryDelayMs;
-        d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, 1000);
+        d->contextRetryDelayMs = qMin(d->contextRetryDelayMs * 2, kMaxContextRetryDelayMs);
         scheduleIOSForegroundRefresh(retryDelayMs);
         return;
     }
@@ -704,7 +839,13 @@ bool KisOpenGLCanvas2::isBusy() const
     }
 #endif
 
-    const bool isBusyStatus = d->glSyncObject && !d->glSyncObject->isSignaled();
+    KisLatencyProbe::ScopedInterval interval("canvas_busy_time");
+    // One frame may be in flight. Waiting for the newest fence deferred about
+    // 75 % of the stroke updates on GNOME Wayland by about 3 ms, because a
+    // stroke update usually arrives within 1.5 ms after the previous paint
+    // (Issue #108, 2026-12-02). The fence of the frame before still keeps the
+    // GPU queue from growing beyond two frames.
+    const bool isBusyStatus = d->previousGlSyncObject && !d->previousGlSyncObject->isSignaled();
     KisOpenglCanvasDebugger::instance()->notifySyncStatus(isBusyStatus);
     return isBusyStatus;
 }
@@ -829,6 +970,7 @@ QRect KisOpenGLCanvas2::updateCanvasProjection(KisUpdateInfoSP info)
     }
 #endif
 
+    KisLatencyProbe::ScopedInterval interval("projection_upload_time");
     return d->renderer->updateCanvasProjection(info);
 }
 
@@ -842,6 +984,7 @@ QVector<QRect> KisOpenGLCanvas2::updateCanvasProjection(const QVector<KisUpdateI
     }
 #endif
 
+    KisLatencyProbe::ScopedInterval interval("projection_upload_time");
     KisOpenGLContextSwitchLockSkipOnQt5 contextLock(this);
     return KisCanvasWidgetBase::updateCanvasProjection(infoObjects);
 }
@@ -849,11 +992,18 @@ QVector<QRect> KisOpenGLCanvas2::updateCanvasProjection(const QVector<KisUpdateI
 void KisOpenGLCanvas2::updateCanvasImage(const QRect &imageUpdateRect)
 {
     d->canvasImageDirtyRect |= imageUpdateRect;
+    // x/y = the requested region. The count is the number of QWidget::update
+    // calls the canvas makes; a desktop path that issues more of them than
+    // the ANGLE path is a candidate for its extra CPU time.
+    KisLatencyProbe::mark("canvas_widget_update_request", imageUpdateRect.width(),
+                          imageUpdateRect.height(), 1);
     update(imageUpdateRect);
 }
 
 void KisOpenGLCanvas2::updateCanvasDecorations(const QRect &decoUpdateRect)
 {
+    KisLatencyProbe::mark("canvas_widget_update_request", decoUpdateRect.width(),
+                          decoUpdateRect.height(), 2);
     update(decoUpdateRect);
 }
 bool KisOpenGLCanvas2::callFocusNextPrevChild(bool next)

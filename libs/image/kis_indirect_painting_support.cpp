@@ -20,6 +20,7 @@
 #include "kis_painter.h"
 #include <KisFakeRunnableStrokeJobsExecutor.h>
 #include <mutex>
+#include <atomic>
 #include <QtGlobal>
 #include <qscopedpointer.h>
 #include <qsharedpointer.h>
@@ -40,6 +41,19 @@ struct Q_DECL_HIDDEN KisIndirectPaintingSupport::Private {
 
     QReadWriteLock lock;
     bool finalMergeInProgress = true;
+
+    KisPaintDeviceSP predictionDevice;
+    QRect predictionRect;
+    KisIndirectPaintingSupport::PredictionMode predictionMode =
+        KisIndirectPaintingSupport::PredictionMode::ReplaceOriginal;
+
+    /**
+     * A lock-free mirror of hasPredictionUnlocked(), so that
+     * hasPrediction() can be queried while the current thread already
+     * holds the write lock (e.g. from KisPaintLayer::needProjection()
+     * inside writeMergeData()).
+     */
+    std::atomic<bool> hasPrediction {false};
 };
 
 
@@ -60,6 +74,10 @@ void KisIndirectPaintingSupport::setCurrentColor(const KoColor &color)
 
 void KisIndirectPaintingSupport::setTemporaryTarget(KisPaintDeviceSP t)
 {
+    if (!t) {
+        clearPrediction();
+    }
+
     d->temporaryTarget = t;
 }
 
@@ -130,6 +148,51 @@ bool KisIndirectPaintingSupport::hasTemporaryTarget() const
     return d->temporaryTarget;
 }
 
+void KisIndirectPaintingSupport::setPrediction(KisPaintDeviceSP device, const QRect &rect, PredictionMode mode)
+{
+    WriteLocker locker(this);
+
+    d->predictionDevice = device;
+    d->predictionRect = rect;
+    d->predictionMode = mode;
+    d->hasPrediction.store(hasPredictionUnlocked(), std::memory_order_relaxed);
+}
+
+void KisIndirectPaintingSupport::clearPrediction()
+{
+    WriteLocker locker(this);
+
+    d->predictionDevice.clear();
+    d->predictionRect = QRect();
+    d->predictionMode = PredictionMode::ReplaceOriginal;
+    d->hasPrediction.store(false, std::memory_order_relaxed);
+}
+
+bool KisIndirectPaintingSupport::hasPrediction() const
+{
+    return d->hasPrediction.load(std::memory_order_relaxed);
+}
+
+KisPaintDeviceSP KisIndirectPaintingSupport::predictionDevice() const
+{
+    return d->predictionDevice;
+}
+
+QRect KisIndirectPaintingSupport::predictionRect() const
+{
+    return d->predictionRect;
+}
+
+KisIndirectPaintingSupport::PredictionMode KisIndirectPaintingSupport::predictionMode() const
+{
+    return d->predictionMode;
+}
+
+bool KisIndirectPaintingSupport::hasPredictionUnlocked() const
+{
+    return bool(d->predictionDevice) && !d->predictionRect.isEmpty();
+}
+
 void KisIndirectPaintingSupport::setupTemporaryPainter(KisPainter *painter) const
 {
      painter->setOpacityF(d->compositeOpacity);
@@ -140,6 +203,8 @@ void KisIndirectPaintingSupport::setupTemporaryPainter(KisPainter *painter) cons
 
 void KisIndirectPaintingSupport::mergeToLayer(KisNodeSP layer, KUndo2Command *parentCommand, const KUndo2MagicString &transactionText, int timedID)
 {
+    clearPrediction();
+
     QVector<KisRunnableStrokeJobData*> jobs;
     mergeToLayerThreaded(layer, parentCommand, transactionText, timedID, &jobs);
 

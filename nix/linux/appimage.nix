@@ -9,7 +9,20 @@
 
 let
   name = "LibrePaint-${librepaint.version}-x86_64.AppImage";
-  runtimeClosure = pkgs.closureInfo { rootPaths = [ librepaint ]; };
+  # AppImageUpdate reads this from the image, finds the newest GitHub release
+  # and downloads only the changed blocks through its .zsync file.
+  updateInformation = "gh-releases-zsync|serika12345|librepaint|latest|LibrePaint-*-x86_64.AppImage.zsync";
+  # The welcome page starts this tool to check for and download a new image.
+  entrypoint = pkgs.writeShellScript "librepaint-appimage-entrypoint" ''
+    export LIBREPAINT_APPIMAGE_UPDATER=${pkgs.appimageupdate}/bin/appimageupdatetool
+    exec ${librepaint}/bin/LibrePaint "$@"
+  '';
+  runtimeClosure = pkgs.closureInfo {
+    rootPaths = [
+      librepaint
+      entrypoint
+    ];
+  };
   # Runtime store paths remain intact; development outputs and tools are
   # excluded while assembling the filesystem, before its dependency audit.
   exclusions = pkgs.writeText "librepaint-appimage-exclusions" (
@@ -97,6 +110,7 @@ let
     pkgs.runCommand name
       {
         nativeBuildInputs = [
+          pkgs.binutils
           pkgs.patchelf
           pkgs.python3
           pkgs.rsync
@@ -107,57 +121,53 @@ let
         mkdir root
         rsync -a -r --chmod=Du+w --files-from=${runtimeClosure}/store-paths \
           --exclude-from=${exclusions} / root/
-        ln -s ${librepaint}/bin/LibrePaint root/entrypoint
+        ln -s ${entrypoint} root/entrypoint
         rsync -a --chmod=Du+w ${appImageAppRun}/ root/
         ${appImageExtraFiles} ${librepaint}/bin/LibrePaint
         cp -a extras/. root/
 
         # Nixpkgs bootstrap removes these libraries' build-time libc references
-        # with nuke-refs. Drop its inert markers from the staged ELF search paths.
-        python3 - <<'PYTHON'
-        from pathlib import Path
-        import stat
-        import subprocess
-
-        for pattern in ("*-libidn2-*/lib/libidn2.so.*.*", "*-libunistring-*/lib/libunistring.so.*.*"):
-            for library in Path("root/nix/store").glob(pattern):
-                if library.is_symlink() or not library.is_file():
-                    continue
-                rpath = subprocess.check_output(["patchelf", "--print-rpath", str(library)], text=True).rstrip("\n")
-                entries = rpath.split(":")
-                retained = [entry for entry in entries
-                            if not entry.startswith("/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-")]
-                if entries == retained:
-                    continue
-                if retained == [""]:
-                    raise ValueError(f"{library}: removing erased markers would hide an empty RPATH entry")
-                mode = stat.S_IMODE(library.stat().st_mode)
-                library.chmod(mode | stat.S_IWUSR)
-                try:
-                    operation = ["--set-rpath", ":".join(retained)] if retained else ["--remove-rpath"]
-                    subprocess.run(["patchelf", *operation, str(library)], check=True)
-                finally:
-                    library.chmod(mode)
-        PYTHON
+        # with nuke-refs. Drop its inert markers from the staged ELF search
+        # paths. Issue #80: OpenColorIO's install RPATH prefixes an absolute
+        # libdir with $ORIGIN/..; rewrite the malformed entries to the absolute
+        # store path. Remove the OpenColorIO rule when upstream supports an
+        # absolute install libdir in its default RPATH calculation.
+        python3 ${../../scripts/platform/clean-appimage-rpaths.py} root
 
         mksquashfs root "$out" -noappend -all-root -comp zstd -Xcompression-level 19 \
           -processors "$NIX_BUILD_CORES" -offset $(stat -L -c%s ${appImageRuntime})
         dd if=${appImageRuntime} of="$out" conv=notrunc status=none
+
+        # The runtime reserves the .upd_info section for the update source.
+        read -r length offset < <(objdump -h "$out" | awk '$2 == ".upd_info" { print $3, $6 }')
+        test -n "$offset"
+        test "${toString (builtins.stringLength updateInformation)}" -le "$((16#$length))"
+        printf '%s' '${updateInformation}' \
+          | dd of="$out" bs=1 seek="$((16#$offset))" conv=notrunc status=none
         chmod 755 "$out"
       '';
+  image =
+    # Audit changes reuse the compressed filesystem and inspect the final artifact.
+    pkgs.runCommand name
+      {
+        nativeBuildInputs = [
+          pkgs.binutils
+          pkgs.python3
+          pkgs.squashfsTools
+        ];
+        passthru = { inherit zsync; };
+      }
+      ''
+        python3 ${auditLinuxAppImage} ${unverified} \
+          --readelf ${pkgs.binutils}/bin/readelf \
+          --unsquashfs ${pkgs.squashfsTools}/bin/unsquashfs
+        cp ${unverified} "$out"
+      '';
+  # The release publishes this file next to the image. Signing changes the
+  # image, so scripts/platform/sign-appimage regenerates it for a signed image.
+  zsync = pkgs.runCommand "${name}.zsync" { nativeBuildInputs = [ pkgs.zsync ]; } ''
+    cp ${image} ${name}
+    zsyncmake -u ${name} -o "$out" ${name}
+  '';
 in
-# Audit changes reuse the compressed filesystem and inspect the final artifact.
-pkgs.runCommand name
-  {
-    nativeBuildInputs = [
-      pkgs.binutils
-      pkgs.python3
-      pkgs.squashfsTools
-    ];
-  }
-  ''
-    python3 ${auditLinuxAppImage} ${unverified} \
-      --readelf ${pkgs.binutils}/bin/readelf \
-      --unsquashfs ${pkgs.squashfsTools}/bin/unsquashfs
-    cp ${unverified} "$out"
-  ''
+image

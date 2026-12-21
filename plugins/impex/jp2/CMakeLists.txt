@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(libkritaconverter_LIB_SRCS
     jp2_converter.cc
@@ -15,4 +17,4 @@ target_link_libraries(kritajp2import kritaapplicationui OpenJPEG::openjp2)
 
 install(TARGETS kritajp2import DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_jp2.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_jp2.desktop DESTINATION ${KDE_INSTALL_APPDIR})

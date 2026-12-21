@@ -23,6 +23,7 @@
 #include "kis_spontaneous_job.h"
 #include "kis_types.h"
 #include "kis_updater_context.h"
+#include <KisLatencyProbe.h>
 
 
 //#define ENABLE_DEBUG_JOIN
@@ -105,11 +106,15 @@ bool KisSimpleUpdateQueue::processOneJob(KisUpdaterContext &updaterContext)
     bool jobAdded = false;
 
     int currentLevelOfDetail = updaterContext.currentLevelOfDetail();
+    qint64 holdReason = 0;
 
     while(iter.hasNext()) {
         item = iter.next();
 
-        if ((currentLevelOfDetail < 0 || currentLevelOfDetail == item->levelOfDetail()) &&
+        const bool levelOfDetailMatches =
+            currentLevelOfDetail < 0 || currentLevelOfDetail == item->levelOfDetail();
+
+        if (levelOfDetailMatches &&
             !item->checksumValid()) {
 
             m_overrideLevelOfDetail = item->levelOfDetail();
@@ -117,14 +122,25 @@ bool KisSimpleUpdateQueue::processOneJob(KisUpdaterContext &updaterContext)
             m_overrideLevelOfDetail = -1;
         }
 
-        if ((currentLevelOfDetail < 0 || currentLevelOfDetail == item->levelOfDetail()) &&
+        if (levelOfDetailMatches &&
             updaterContext.isJobAllowed(item)) {
 
             updaterContext.addMergeJob(item);
+            // The walker left the update queue for an updater slot. extra is
+            // the number of walkers that were queued, this one included.
+            KisLatencyProbe::mark("projection_merge_queued", 0, 0, m_updatesList.size());
             iter.remove();
             jobAdded = true;
             break;
         }
+
+        // The walker stays queued: the level of detail of the running jobs
+        // differs, or a running merge job intersects its access rect.
+        holdReason |= levelOfDetailMatches ? 2 : 1;
+    }
+
+    if (!jobAdded && !m_updatesList.isEmpty()) {
+        KisLatencyProbe::mark("update_hold", 0, 0, holdReason);
     }
 
     if (jobAdded) return true;
@@ -252,6 +268,11 @@ void KisSimpleUpdateQueue::addJob(KisNodeSP node, const QVector<QRect> &rects,
         m_updatesList.append(walkers);
         m_lock.unlock();
     }
+
+    // A dirty request of one stroke job reaching the update queue. extra is the
+    // number of walkers this request added; 0 means it was split or collected
+    // into a walker that was already queued.
+    KisLatencyProbe::mark("update_enqueue", 0, 0, walkers.size());
 }
 
 void KisSimpleUpdateQueue::addSpontaneousJob(KisSpontaneousJob *spontaneousJob)

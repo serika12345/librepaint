@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(libkritaconverter_LIB_SRCS
     exr_converter.cc
@@ -43,4 +45,4 @@ install( FILES
     exrchannels.schema
     DESTINATION ${KDE_INSTALL_DATADIR}/krita/metadata/schemas)
 
-install(FILES krita_exr.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_exr.desktop DESTINATION ${KDE_INSTALL_APPDIR})

@@ -44,6 +44,17 @@ KisOpenGL::OpenGLRenderer KisOpenGL::convertConfigToOpenGLRenderer(QString rende
     }
 }
 
+QString KisOpenGL::defaultRendererConfig()
+{
+#ifdef Q_OS_WIN
+    // Official Qt does not include ANGLE, so the former "angle" default fell
+    // back to the desktop renderer; "desktop" names that renderer directly.
+    return QStringLiteral("desktop");
+#else
+    return QStringLiteral("auto");
+#endif
+}
+
 KisOpenGL::OpenGLRenderer KisOpenGL::RendererConfig::rendererId() const
 {
     KisOpenGL::OpenGLRenderer result = RendererAuto;

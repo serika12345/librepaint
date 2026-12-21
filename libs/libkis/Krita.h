@@ -200,7 +200,7 @@ public Q_SLOTS:
 
 
     /**
-     * @brief return all recent documents registered in the RecentFiles group of the kritarc
+     * @brief return all recent documents registered in the RecentFiles group of the librepaintrc
      */
     QStringList recentDocuments() const;
 
@@ -285,7 +285,7 @@ add_document_to_window()
     void addDockWidgetFactory(DockWidgetFactoryBase* factory );
 
     /**
-     * @brief writeSetting write the given setting under the given name to the kritarc file in
+     * @brief writeSetting write the given setting under the given name to the librepaintrc file in
      * the given settings group.
      * @param group The group the setting belongs to. If empty, then the setting is written in the
      * general section
@@ -295,7 +295,7 @@ add_document_to_window()
     void writeSetting(const QString &group, const QString &name, const QString &value);
 
     /**
-     * @brief readSetting read the given setting value from the kritarc file.
+     * @brief readSetting read the given setting value from the librepaintrc file.
      * @param group The group the setting is part of. If empty, then the setting is read from
      * the general group.
      * @param name The name of the setting

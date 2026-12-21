@@ -74,7 +74,7 @@
    <item row="7" column="0" colspan="2">
     <widget class="QGroupBox" name="grpIOSTouchUI">
      <property name="title">
-      <string>iPad drawing controls</string>
+      <string>Drawing controls</string>
      </property>
      <layout class="QFormLayout" name="iosTouchUILayout">
       <item row="0" column="0" colspan="2">

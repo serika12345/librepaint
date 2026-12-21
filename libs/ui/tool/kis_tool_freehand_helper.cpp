@@ -4,6 +4,7 @@
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <KisLatencyProbe.h>
 #include "kis_tool_freehand_helper.h"
 
 #include <QTimer>
@@ -47,6 +48,7 @@
 #include "strokes/freehand_stroke.h"
 #include "strokes/KisFreehandStrokeInfo.h"
 #include "KisAsynchronousStrokeUpdateHelper.h"
+#include <KisFramePullClock.h>
 #include <KisOptimizedBrushOutline.h>
 
 #include <math.h>
@@ -74,12 +76,30 @@ const qreal SPACING_UPDATE_INTERVAL = 50.0;
 // used when airbrushing.
 const qreal TIMING_UPDATE_INTERVAL = 50.0;
 
+namespace {
+void assignAndroidInkEventTime(KisPaintInformation &info)
+{
+#ifdef Q_OS_ANDROID
+    if (!KisLatencyProbe::enabled()) return;
+    KisLatencyProbe::AndroidInkContactInput input;
+    if (KisLatencyProbe::lastAndroidInkContactInput(&input)) {
+        info.setInputEventTimeNanos(input.kernelTimeNanos);
+    }
+#else
+    Q_UNUSED(info);
+#endif
+}
+}
+
 struct KisToolFreehandHelper::Private
 {
     KoCanvasResourceProvider *resourceManager;
     KisPaintingInformationBuilder *infoBuilder;
     KisStrokesFacade *strokesFacade;
     KisAsynchronousStrokeUpdateHelper asyncUpdateHelper;
+    /// The brush line of this helper is counted in the frame pull clock while
+    /// it runs, so the Android canvas keeps its single buffer for the contact.
+    bool brushStrokeCounted = false;
 
     KUndo2MagicString transactionText;
 
@@ -94,6 +114,7 @@ struct KisToolFreehandHelper::Private
     QVector<KisFreehandStrokeInfo*> strokeInfos;
     KisResourcesSnapshotSP resources;
     KisStrokeId strokeId;
+    bool strokePredictionEnabled = false;
 
     KisPaintInformation previousPaintInformation;
     // Used only by basic, weighted and pixel smoothing.
@@ -186,6 +207,10 @@ KisToolFreehandHelper::KisToolFreehandHelper(KisPaintingInformationBuilder *info
 
 KisToolFreehandHelper::~KisToolFreehandHelper()
 {
+    if (m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = false;
+        KisFramePullClock::instance()->brushStrokeEnded();
+    }
     delete m_d;
 }
 
@@ -197,6 +222,20 @@ void KisToolFreehandHelper::setSmoothness(KisSmoothingOptionsSP smoothingOptions
 KisSmoothingOptionsSP KisToolFreehandHelper::smoothingOptions() const
 {
     return m_d->smoothingOptions;
+}
+
+KisPaintInformation KisToolFreehandHelper::currentPaintInformation() const
+{
+    if (m_d->stabilizerDelayedPaintHelper.running() &&
+        m_d->stabilizerDelayedPaintHelper.hasLastPaintInformation()) {
+        return m_d->stabilizerDelayedPaintHelper.lastPaintInformation();
+    }
+    return m_d->previousPaintInformation;
+}
+
+KisResourcesSnapshotSP KisToolFreehandHelper::currentResourcesSnapshot() const
+{
+    return m_d->resources;
 }
 
 KisOptimizedBrushOutline KisToolFreehandHelper::paintOpOutline(const QPointF &savedCursorPos,
@@ -213,12 +252,7 @@ KisOptimizedBrushOutline KisToolFreehandHelper::paintOpOutline(const QPointF &sa
 
     if (!m_d->strokeInfos.isEmpty()) {
         settings = m_d->resources->currentPaintOpPreset()->settings();
-        if (m_d->stabilizerDelayedPaintHelper.running() &&
-                m_d->stabilizerDelayedPaintHelper.hasLastPaintInformation()) {
-            info = m_d->stabilizerDelayedPaintHelper.lastPaintInformation();
-        } else {
-            info = m_d->previousPaintInformation;
-        }
+        info = currentPaintInformation();
 
         /**
          * When LoD mode is active it may happen that the helper has
@@ -260,13 +294,10 @@ KisOptimizedBrushOutline KisToolFreehandHelper::paintOpOutline(const QPointF &sa
     if (m_d->resources &&
         m_d->smoothingOptions->smoothingType() == KisSmoothingOptions::STABILIZER &&
         m_d->smoothingOptions->useDelayDistance()) {
-
         const qreal R = m_d->smoothingOptions->delayDistance() /
             m_d->resources->effectiveZoom();
-
         outline.addEllipse(info.pos(), R, R);
     }
-
     return outline;
 }
 
@@ -298,6 +329,7 @@ void KisToolFreehandHelper::initPaint(KoPointerEvent *event,
     m_d->strokeTime.start();
     KisPaintInformation pi =
         m_d->infoBuilder->startStroke(event, elapsedStrokeTime(), m_d->resourceManager);
+    assignAndroidInkEventTime(pi);
     qreal startAngle = KisAlgebra2D::directionBetweenPoints(prevPoint, pixelCoords, 0.0);
 
     initPaintImpl(startAngle,
@@ -313,6 +345,22 @@ void KisToolFreehandHelper::initPaint(KoPointerEvent *event,
 bool KisToolFreehandHelper::isRunning() const
 {
     return bool(m_d->strokeId);
+}
+
+void KisToolFreehandHelper::setStrokePredictionEnabled(bool value)
+{
+    m_d->strokePredictionEnabled = value;
+}
+
+void KisToolFreehandHelper::paintPrediction(const QVector<QPointF> &points,
+                                            const QVector<qreal> &dtMs,
+                                            const QVector<qreal> &pressures)
+{
+    if (!m_d->strokePredictionEnabled || !isRunning()) return;
+
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
+    m_d->strokesFacade->addJob(m_d->strokeId,
+                               new FreehandStrokeStrategy::Data(0, points, dtMs, pressures));
 }
 
 void KisToolFreehandHelper::initPaintImpl(qreal startAngle,
@@ -354,14 +402,25 @@ void KisToolFreehandHelper::initPaintImpl(qreal startAngle,
     createPainters(m_d->strokeInfos,
                    startDist);
 
+    FreehandStrokeStrategy::Flags strokeFlags =
+        FreehandStrokeStrategy::SupportsContinuedInterstrokeData |
+        FreehandStrokeStrategy::SupportsTimedMergeId;
+    if (m_d->strokePredictionEnabled) {
+        strokeFlags |= FreehandStrokeStrategy::SupportsPrediction;
+    }
+
     KisStrokeStrategy *stroke =
         new FreehandStrokeStrategy(m_d->resources,
                                    m_d->strokeInfos,
                                    m_d->transactionText,
-                                   FreehandStrokeStrategy::SupportsContinuedInterstrokeData |
-                                   FreehandStrokeStrategy::SupportsTimedMergeId);
+                                   strokeFlags);
 
     m_d->strokeId = m_d->strokesFacade->startStroke(stroke);
+
+    if (!m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = true;
+        KisFramePullClock::instance()->brushStrokeStarted();
+    }
 
     m_d->history.clear();
     m_d->distanceHistory.clear();
@@ -503,6 +562,7 @@ void KisToolFreehandHelper::paintEvent(KoPointerEvent *event)
     KisPaintInformation info =
             m_d->infoBuilder->continueStroke(event,
                                              elapsedStrokeTime());
+    assignAndroidInkEventTime(info);
     KisUpdateTimeMonitor::instance()->reportMouseMove(info.pos());
 
     paint(info);
@@ -750,12 +810,20 @@ void KisToolFreehandHelper::endPaint()
     m_d->strokeInfos.clear();
 
     // last update to complete rendering if there is still something pending
-    m_d->strokesFacade->addJob(m_d->strokeId,
-       new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
+    {
+        KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
+        m_d->strokesFacade->addJob(m_d->strokeId,
+           new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
+    }
 
     m_d->strokesFacade->endStroke(m_d->strokeId);
     m_d->strokeId.clear();
     m_d->infoBuilder->reset();
+
+    if (m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = false;
+        KisFramePullClock::instance()->brushStrokeEnded();
+    }
 }
 
 void KisToolFreehandHelper::cancelPaint()
@@ -786,6 +854,12 @@ void KisToolFreehandHelper::cancelPaint()
     m_d->strokesFacade->cancelStroke(m_d->strokeId);
     m_d->strokeId.clear();
 
+    if (m_d->brushStrokeCounted) {
+        m_d->brushStrokeCounted = false;
+        KisFramePullClock::instance()->brushStrokeEnded();
+    }
+
+    m_d->infoBuilder->reset();
 }
 
 int KisToolFreehandHelper::elapsedStrokeTime() const
@@ -838,6 +912,7 @@ KisToolFreehandHelper::getStabilizedPaintInfo(const QQueue<KisPaintInformation> 
     result.setCanvasRotation(lastPaintInfo.canvasRotation());
     result.setCanvasMirroredH(lastPaintInfo.canvasMirroredH());
     result.setCanvasMirroredV(lastPaintInfo.canvasMirroredV());
+    result.setInputEventTimeNanos(lastPaintInfo.inputEventTimeNanos());
 
     if (queue.size() > 1) {
         QQueue<KisPaintInformation>::const_iterator it = queue.constBegin();
@@ -1027,7 +1102,9 @@ qreal KisToolFreehandHelper::currentPhysicalZoom() const
 void KisToolFreehandHelper::paintAt(int strokeInfoId,
                                     const KisPaintInformation &pi)
 {
+    KisLatencyProbe::mark("stroke_paint", pi.pos().x(), pi.pos().y());
     m_d->hasPaintAtLeastOnce = true;
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId, pi));
 
@@ -1037,7 +1114,9 @@ void KisToolFreehandHelper::paintLine(int strokeInfoId,
                                       const KisPaintInformation &pi1,
                                       const KisPaintInformation &pi2)
 {
+    KisLatencyProbe::mark("stroke_paint", pi2.pos().x(), pi2.pos().y());
     m_d->hasPaintAtLeastOnce = true;
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId, pi1, pi2));
 
@@ -1049,6 +1128,11 @@ void KisToolFreehandHelper::paintBezierCurve(int strokeInfoId,
                                              const QPointF &control2,
                                              const KisPaintInformation &pi2)
 {
+    // The curve job carries the point to the stroke directly, without
+    // paintLine. Mark it here so the stroke intervals exist on the canvases
+    // whose smoothing sends every point through this path.
+    KisLatencyProbe::mark("stroke_paint", pi2.pos().x(), pi2.pos().y());
+    m_d->hasPaintAtLeastOnce = true;
 
 #ifdef DEBUG_BEZIER_CURVES
     KisPaintInformation tpi1;
@@ -1074,7 +1158,7 @@ void KisToolFreehandHelper::paintBezierCurve(int strokeInfoId,
     paintLine(tpi1, tpi2);
 #endif
 
-    m_d->hasPaintAtLeastOnce = true;
+    KisLatencyProbe::ScopedInterval strokeJobInterval("stroke_job_time");
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId,
                                                                 pi1, control1, control2, pi2));

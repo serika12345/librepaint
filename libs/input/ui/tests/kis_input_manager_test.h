@@ -19,7 +19,12 @@ private Q_SLOTS:
     void testKeyEvents();
     void testReleaseUnnecessaryModifiers();
     void testMouseMoves();
+    void testMoveEventCompressionDecision();
     void testSuppressionEventNormalization();
+    void testCanvasLeaveGuard();
+    void testTabletMoveAcceptance();
+    void testWintabPacketCorrection();
+    void testWintabTrustRejectsCorrection();
 
     void testIncrementalAverage();
 };

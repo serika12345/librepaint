@@ -64,6 +64,7 @@ class MacOSReleaseBundleTest(unittest.TestCase):
         symlinks: dict[str, str] | None = None,
         verify_signature: bool = False,
         signature_returncode: int = 0,
+        entitlements: str = "",
     ) -> audit.BundleReport:
         with tempfile.TemporaryDirectory() as directory:
             app = (Path(directory) / "LibrePaint.app").resolve()
@@ -85,6 +86,8 @@ class MacOSReleaseBundleTest(unittest.TestCase):
                 command: list[str], **_kwargs: object
             ) -> subprocess.CompletedProcess[str]:
                 tool = Path(command[0]).name
+                if tool == "codesign" and "-d" in command:
+                    return subprocess.CompletedProcess(command, 0, entitlements, "")
                 if tool == "codesign":
                     return subprocess.CompletedProcess(
                         command,
@@ -288,6 +291,23 @@ class MacOSReleaseBundleTest(unittest.TestCase):
                 verify_signature=True,
                 signature_returncode=1,
             )
+
+    def test_application_extension_requires_sandbox_entitlement(self) -> None:
+        records = self.valid_records()
+        records[
+            "Contents/PlugIns/LibrePaintThumbnail.appex/Contents/MacOS/LibrePaintThumbnail"
+        ] = {"dependencies": ("/usr/lib/libz.1.dylib",)}
+
+        with self.assertRaisesRegex(
+            audit.AuditError, "sandbox entitlement: LibrePaintThumbnail.appex"
+        ):
+            self.inspect(records, verify_signature=True)
+
+        self.inspect(
+            records,
+            verify_signature=True,
+            entitlements="<key>com.apple.security.app-sandbox</key><true/>",
+        )
 
     def test_required_runtime_features_are_checked(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -705,9 +725,13 @@ class MacOSReleaseBundleTest(unittest.TestCase):
                 if copy_mock.call_count > 1:
                     raise AssertionError("repeated copying without progress")
 
+            def inspect(command, **kwargs):
+                return subprocess.CompletedProcess(command, 0, otool_l(str(consumer), ()), "")
+
             with mock.patch.object(Path, "exists", lambda p: p == dependency or original_exists(p)), \
                     mock.patch.object(deploy.shutil, "copy2", side_effect=copy) as copy_mock, \
-                    mock.patch.object(deploy, "getLinkedLibs", return_value=[dependency]):
+                    mock.patch.object(deploy, "getLinkedLibs", return_value=[dependency]), \
+                    mock.patch.object(deploy.subprocess, "run", side_effect=inspect):
                 with self.assertRaisesRegex(RuntimeError, "invalid.dylib"):
                     deploy.copyNixStoreDependencyClosure(app)
 
@@ -920,6 +944,36 @@ class MacOSReleaseBundleTest(unittest.TestCase):
         with mock.patch.object(deploy.subprocess, "run", side_effect=failure):
             with self.assertRaises(subprocess.CalledProcessError):
                 deploy.signAppBundle(app, "-")
+
+    def test_deployment_signs_application_extensions_with_entitlements(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "LibrePaint.app"
+            source = Path(directory) / "source"
+            plugins = app / "Contents/PlugIns"
+            for name in ("LibrePaintThumbnail.appex", "LibrePaintPreview.appex", "platforms"):
+                (plugins / name).mkdir(parents=True)
+            entitlements = source / "krita/integration/common/appex_sandbox.entitlements"
+
+            with mock.patch.object(deploy.subprocess, "run") as run:
+                deploy.signAppBundle(app, "-", source)
+
+        def sign_extension(name: str) -> mock._Call:
+            return mock.call(
+                ["codesign", "--force", "--sign", "-", "--entitlements", entitlements, plugins / name],
+                check=True,
+            )
+
+        # The deep signature drops entitlements, so the extensions follow it,
+        # and the application seal follows the extensions.
+        self.assertEqual(
+            run.call_args_list,
+            [
+                mock.call(["codesign", "--force", "--deep", "--sign", "-", app], check=True),
+                sign_extension("LibrePaintPreview.appex"),
+                sign_extension("LibrePaintThumbnail.appex"),
+                mock.call(["codesign", "--force", "--sign", "-", app], check=True),
+            ],
+        )
 
     def test_deployment_audits_before_and_after_signing(self) -> None:
         app = Path("/tmp/LibrePaint.app")

@@ -76,6 +76,99 @@ kis_add_test(
 target_compile_definitions(KisSpeedSmootherContractTest PRIVATE kritatools_EXPORTS)
 
 kis_add_test(
+    KisStrokePredictionContractTest.cpp
+    LINK_LIBRARIES
+        kritatoolsstrokepredictionhorizonobjects
+        kritaglobalpredictionhorizonobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisStrokePredictionContractTest PRIVATE kritatools_EXPORTS)
+
+kis_add_test(
+    KisTfliteMiniModelContractTest.cpp
+    LINK_LIBRARIES
+        kritatoolsstrokepredictionobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisTfliteMiniModelContractTest PRIVATE
+    kritatools_EXPORTS
+    AOSP_MODEL_PATH="${CMAKE_SOURCE_DIR}/krita/data/predictor/motion_predictor_model.tflite"
+    AOSP_MODEL_REFERENCE_CSV="${CMAKE_SOURCE_DIR}/libs/tools/tests/data/aosp_model_reference.csv"
+)
+
+kis_add_test(
+    KisPlatformStrokePredictorContractTest.cpp
+    LINK_LIBRARIES
+        kritatoolsstrokepredictionobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisPlatformStrokePredictorContractTest PRIVATE kritatools_EXPORTS)
+
+kis_add_test(
+    KisAospModelStrokePredictorContractTest.cpp
+    LINK_LIBRARIES
+        kritaapplicationui
+        kritatools
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisAospModelStrokePredictorContractTest PRIVATE
+    kritatools_EXPORTS
+    AOSP_MODEL_PATH="${CMAKE_SOURCE_DIR}/krita/data/predictor/motion_predictor_model.tflite"
+    AOSP_SOURCE_DATA_DIR="${CMAKE_SOURCE_DIR}/krita/data"
+    AOSP_BUILD_DIR="${CMAKE_BINARY_DIR}"
+)
+
+kis_add_test(
+    KisStrokeSampleHistoryContractTest.cpp
+    LINK_LIBRARIES
+        kritatoolsstrokepredictionobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisStrokeSampleHistoryContractTest PRIVATE kritatools_EXPORTS)
+
+kis_add_test(
+    KisStrokePredictionCapContractTest.cpp
+    LINK_LIBRARIES
+        kritatoolsstrokepredictionobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisStrokePredictionCapContractTest PRIVATE kritatools_EXPORTS)
+
+kis_add_test(
+    KisStrokePredictionReplayContractTest.cpp
+    KisStrokePredictionReplay.cpp
+    TEST_NAME KisStrokePredictionReplayContractTest
+    LINK_LIBRARIES
+        kritatoolsstrokepredictionobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisStrokePredictionReplayContractTest PRIVATE
+    kritatools_EXPORTS
+    AOSP_MODEL_PATH="${CMAKE_SOURCE_DIR}/krita/data/predictor/motion_predictor_model.tflite"
+)
+
+# Command line replay of the recorded strokes for the L2P measurements. It is a
+# measurement tool, so it is not registered with ctest.
+add_executable(KisStrokePredictionReplay
+    KisStrokePredictionReplayMain.cpp
+    KisStrokePredictionReplay.cpp
+)
+target_link_libraries(KisStrokePredictionReplay
+    kritatoolsstrokepredictionobjects
+    Qt${QT_MAJOR_VERSION}::Core
+)
+target_compile_definitions(KisStrokePredictionReplay PRIVATE kritatools_EXPORTS)
+ecm_mark_nongui_executable(KisStrokePredictionReplay)
+
+kis_add_test(
+    KisStrokePredictionPolicyContractTest.cpp
+    LINK_LIBRARIES
+        kritatoolspredictiondrawobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisStrokePredictionPolicyContractTest PRIVATE kritatools_EXPORTS)
+
+kis_add_test(
     KisToolChangesTrackerDataContractTest.cpp
     LINK_LIBRARIES
         kritatoolschangestrackerdataobjects
@@ -99,6 +192,22 @@ kis_add_test(
         Qt${QT_MAJOR_VERSION}::Test
 )
 target_compile_definitions(KisRectangleInteractionContractTest PRIVATE kritatools_EXPORTS)
+
+kis_add_test(
+    KisQuickShapeContractTest.cpp
+    LINK_LIBRARIES
+        kritatoolsquickshapeobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisQuickShapeContractTest PRIVATE kritatools_EXPORTS)
+
+kis_add_test(
+    KisFingerHoldDetectorContractTest.cpp
+    LINK_LIBRARIES
+        kritatoolsquickshapeobjects
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_compile_definitions(KisFingerHoldDetectorContractTest PRIVATE kritatools_EXPORTS)
 
 kis_add_test(
     KisSmoothingOptionsRemainderContractTest.cpp

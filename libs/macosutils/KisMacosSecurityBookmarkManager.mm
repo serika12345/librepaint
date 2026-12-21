@@ -13,6 +13,7 @@
 #import <AppKit/AppKit.h>
 #endif
 
+#include <QDir>
 #include <QStandardPaths>
 #include <QSettings>
 #include <QHash>
@@ -36,6 +37,18 @@
 #endif
 
 Q_GLOBAL_STATIC(KisMacosSecurityBookmarkManager, s_instance)
+
+// kritaglobal links this library, so the channel directory is spelled here
+// instead of calling KisBuildChannel::configLocation(). Keep both in step.
+static QString securityBookmarkConfigLocation()
+{
+    QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+#ifdef LIBREPAINT_CHANNEL_DEV
+    path += QStringLiteral("/librepaint-dev");
+    QDir().mkpath(path);
+#endif
+    return path;
+}
 
 class KisMacosSecurityBookmarkManager::Private
 {
@@ -114,7 +127,7 @@ void KisMacosSecurityBookmarkManager::createBookmarkFromPath(const QString &path
 
         QString base64Data = QString::fromNSString(bookmarkString);
         // write to file
-        const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        const QString configPath = securityBookmarkConfigLocation();
         QSettings kritarc(configPath + QStringLiteral("/securitybookmarkrc"), QSettings::NativeFormat);
 
         // get array current size
@@ -136,7 +149,7 @@ void KisMacosSecurityBookmarkManager::createBookmarkFromPath(const QString &path
 
 void KisMacosSecurityBookmarkManager::loadKeysFromArray(SecurityBookmarkType arrayKey)
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString configPath = securityBookmarkConfigLocation();
     QSettings kritarc(configPath + QStringLiteral("/securitybookmarkrc"), QSettings::NativeFormat);
 
     int size = kritarc.beginReadArray(securityBookmarkTypeToString(arrayKey));

@@ -196,6 +196,15 @@ void KisInputProfileManager::setActions(const QList<KisAbstractInputAction *> &a
     d->actions = actions;
 }
 
+QString KisInputProfileManager::defaultProfileName()
+{
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    return QStringLiteral("Procreate Compatible");
+#else
+    return QStringLiteral("LibrePaint Default");
+#endif
+}
+
 void KisInputProfileManager::setProfileLocations(const QStringList &profileFiles,
                                                   const QString &profileStorageDirectory)
 {

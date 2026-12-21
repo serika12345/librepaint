@@ -39,6 +39,8 @@ private Q_SLOTS:
 
     void test_set_transforms_on_text_command_data();
     void test_set_transforms_on_text_command();
+
+    void test_shape_change_updates_input_method_enabled();
 };
 
 #endif // SVGTEXTCURSORTEST_H

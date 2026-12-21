@@ -1,4 +1,6 @@
-add_subdirectory( tests )
+if(BUILD_TESTING)
+    add_subdirectory( tests )
+endif()
 
 include(CheckFunctionExists)
 check_function_exists(backtrace HAVE_BACKTRACE)
@@ -279,6 +281,108 @@ target_link_libraries(kritagloballatencytrackerobjects
         Boost::boost
 )
 set_target_properties(kritagloballatencytrackerobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
+# Pen-latency markers, enabled only when LIBREPAINT_LATENCY_LOG names an
+# output file (docs/architecture/DEVELOPMENT.md, pen-latency measurement).
+add_library(kritagloballatencyprobeobjects OBJECT
+    KisLatencyProbe.cpp
+)
+target_compile_definitions(kritagloballatencyprobeobjects PRIVATE kritaglobal_EXPORTS)
+target_include_directories(kritagloballatencyprobeobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritagloballatencyprobeobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+        Qt${QT_MAJOR_VERSION}::Gui
+)
+set_target_properties(kritagloballatencyprobeobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
+# Switches for the L1 experiments (Issue #108). Unset variables keep the
+# normal behaviour (KisL1Switches.h owns the removal condition).
+add_library(kritagloballatencyl1switches OBJECT
+    KisL1Switches.cpp
+)
+target_compile_definitions(kritagloballatencyl1switches PRIVATE kritaglobal_EXPORTS)
+target_include_directories(kritagloballatencyl1switches
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritagloballatencyl1switches
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+        Qt${QT_MAJOR_VERSION}::Gui
+)
+set_target_properties(kritagloballatencyl1switches PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
+# The prediction horizon follows the measured input-to-display delay.
+add_library(kritaglobalpredictionhorizonobjects OBJECT
+    KisComposedDisplayEstimate.cpp
+    KisPredictionHorizonEstimator.cpp
+)
+target_compile_definitions(kritaglobalpredictionhorizonobjects PRIVATE kritaglobal_EXPORTS)
+target_include_directories(kritaglobalpredictionhorizonobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritaglobalpredictionhorizonobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+)
+set_target_properties(kritaglobalpredictionhorizonobjects PROPERTIES
+    AUTOMOC OFF
+    POSITION_INDEPENDENT_CODE ON
+)
+
+# The canvas frame pacing asks strokes for updates (Issue #108).
+add_library(kritaglobalframepullclockobjects OBJECT
+    KisFramePullClock.cpp
+)
+target_compile_definitions(kritaglobalframepullclockobjects PRIVATE kritaglobal_EXPORTS)
+target_include_directories(kritaglobalframepullclockobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritaglobalframepullclockobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+)
+set_target_properties(kritaglobalframepullclockobjects PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+)
+
+# One recorded stroke, replayed in the prediction evaluation
+# (scripts/perf/strokes/stroke_record.py).
+add_library(kritaglobalstrokerectordobjects OBJECT
+    KisStrokeRecordFormat.cpp
+    KisStrokeRecorder.cpp
+)
+target_compile_definitions(kritaglobalstrokerectordobjects PRIVATE kritaglobal_EXPORTS)
+target_include_directories(kritaglobalstrokerectordobjects
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+)
+target_link_libraries(kritaglobalstrokerectordobjects
+    PUBLIC
+        Qt${QT_MAJOR_VERSION}::Core
+        kritaversion
+)
+set_target_properties(kritaglobalstrokerectordobjects PROPERTIES
     AUTOMOC OFF
     POSITION_INDEPENDENT_CODE ON
 )
@@ -800,10 +904,16 @@ if (UNIX AND NOT IOS)
     )
 endif()
 
+# KisBuildChannel.cpp reads the channel chosen by LIBREPAINT_CHANNEL.
+if(LIBREPAINT_CHANNEL_DEV)
+    set_source_files_properties(KisBuildChannel.cpp PROPERTIES COMPILE_DEFINITIONS LIBREPAINT_CHANNEL_DEV=1)
+endif()
+
 set(kritaglobal_LIB_SRCS
     kis_assert.cpp
     kis_algebra_2d.cpp
     KisUsageLogger.cpp
+    KisBuildChannel.cpp
     KisNodeAdditionFlags.h
     KisMessageBoxWrapper.cpp
 )
@@ -836,6 +946,11 @@ kis_add_library(kritaglobal SHARED
     $<TARGET_OBJECTS:kritaglobalsharedobjects>
     $<TARGET_OBJECTS:kritaglobalrandomsourceobjects>
     $<TARGET_OBJECTS:kritagloballatencytrackerobjects>
+    $<TARGET_OBJECTS:kritagloballatencyprobeobjects>
+    $<TARGET_OBJECTS:kritagloballatencyl1switches>
+    $<TARGET_OBJECTS:kritaglobalpredictionhorizonobjects>
+    $<TARGET_OBJECTS:kritaglobalframepullclockobjects>
+    $<TARGET_OBJECTS:kritaglobalstrokerectordobjects>
     $<TARGET_OBJECTS:kritaglobalsignalcompressorobjects>
     $<TARGET_OBJECTS:kritaglobalthreadsafesignalcompressorobjects>
     $<TARGET_OBJECTS:kritaglobalacyclicsignalconnectorobjects>

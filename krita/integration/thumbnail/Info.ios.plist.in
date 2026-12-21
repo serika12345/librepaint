@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>@LIBREPAINT_INTEGRATION_APP_NAME@ Thumbnails</string>
+	<key>CFBundleExecutable</key>
+	<string>LibrePaintThumbnail</string>
+	<key>CFBundleIdentifier</key>
+	<string>@LIBREPAINT_INTEGRATION_BUNDLE_ID@.thumbnail</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>LibrePaintThumbnail</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@LIBREPAINT_VERSION_STRING@</string>
+	<key>CFBundleVersion</key>
+	<string>@LIBREPAINT_VERSION_STRING@</string>
+	<key>MinimumOSVersion</key>
+	<string>@CMAKE_OSX_DEPLOYMENT_TARGET@</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>@LIBREPAINT_INTEGRATION_COPYRIGHT@</string>
+	<key>UIDeviceFamily</key>
+	<array>
+		<integer>1</integer>
+		<integer>2</integer>
+	</array>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<!-- .procreate stays with Procreate: when two applications list
+			     the same type, iPadOS picks either of their extensions, and
+			     Procreate's own thumbnails take precedence. -->
+			<key>QLSupportedContentTypes</key>
+			<array>
+				<string>org.krita.kra</string>
+				<string>org.krita.krz</string>
+				<string>org.krita.openraster</string>
+			</array>
+			<key>QLThumbnailMinimumDimension</key>
+			<integer>5</integer>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.quicklook.thumbnail</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>LibrePaintThumbnailProvider</string>
+	</dict>
+</dict>
+</plist>

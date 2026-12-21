@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/libkdcraw/src)
 
@@ -28,4 +30,4 @@ endif()
 
 install(TARGETS krita_raw_import  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_raw.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_raw.desktop DESTINATION ${KDE_INSTALL_APPDIR})

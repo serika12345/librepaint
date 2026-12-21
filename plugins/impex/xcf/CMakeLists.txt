@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(XCFTOOLS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/xcftools")
 
@@ -81,4 +83,4 @@ target_link_libraries(kritaxcfimport kritaapplicationui xcftools)
 
 install(TARGETS kritaxcfimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_xcf.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_xcf.desktop DESTINATION ${KDE_INSTALL_APPDIR})

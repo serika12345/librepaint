@@ -77,17 +77,12 @@ namespace KisAnimUtils
 
     bool supportsContentFrames(KisNodeSP node);
 
-    extern const QString lazyFrameCreationActionName;
-    extern const QString dropFramesActionName;
-
-    extern const QString newLayerActionName;
-    extern const QString pinExistingLayerActionName;
-    extern const QString removeLayerActionName;
-
-    extern const QString addOpacityKeyframeActionName;
-    extern const QString addTransformKeyframeActionName;
-    extern const QString removeOpacityKeyframeActionName;
-    extern const QString removeTransformKeyframeActionName;
+    // Functions, because a global string would be translated before main()
+    // registers the translation directory where the plugin is linked statically.
+    QString dropFramesActionName();
+    QString newLayerActionName();
+    QString pinExistingLayerActionName();
+    QString removeLayerActionName();
 };
 
 

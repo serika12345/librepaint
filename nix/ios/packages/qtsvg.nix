@@ -209,8 +209,8 @@ assert lib.assertMsg (
 ) "Qt SVG source archive name does not match its pinned version";
 assert lib.assertMsg (
   packageSpec.source.archive_sha256
-  == "7f3cf02f4824bf03c2c5859ea6db173bf1482a1daf24e6cdf7bc78cfa26a8a94"
-) "Qt SVG source archive hash differs from the audited Qt 6.11.1 archive";
+  == "e4ab39534ec97987b1b9b60ef7f4d3253d5912a69f8c713a01753174a4029331"
+) "Qt SVG source archive hash differs from the audited Qt 6.12.0 archive";
 assert lib.assertMsg (
   packageSpec.dependencies.target_packages == [ "zlib" ]
 ) "Qt SVG target package dependencies must be exactly [ zlib ]";

@@ -20,6 +20,13 @@
 #define LIBREPAINT_VERSION_STRING "@LIBREPAINT_VERSION_STRING@"
 
 /**
+ * @def LIBREPAINT_CHANNEL_DEV
+ * @ingroup KritaMacros
+ * @brief Defined in a development build (CMake setting LIBREPAINT_CHANNEL=dev)
+ */
+#cmakedefine LIBREPAINT_CHANNEL_DEV @LIBREPAINT_CHANNEL_DEV@
+
+/**
 * @def KRITA_VERSION_STRING
 * @ingroup KritaMacros
 * @brief Version of Krita as string, at compile time

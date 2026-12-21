@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(kritasvgimport_SOURCES
     kis_svg_import.cc
@@ -12,4 +14,4 @@ target_link_libraries(kritasvgimport kritaapplication kritaapplicationui )
 
 install(TARGETS kritasvgimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES krita_svg.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES librepaint_svg.desktop DESTINATION ${KDE_INSTALL_APPDIR})

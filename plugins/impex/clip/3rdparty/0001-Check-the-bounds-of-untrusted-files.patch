@@ -1,0 +1,154 @@
+--- a/clipparse/clipfile.cpp
++++ b/clipparse/clipfile.cpp
+@@ -121,16 +121,32 @@
+     // CHNKHead.binary_section_size が CHNKSQLi チャンクヘッダの位置そのもの。
+     // ここを信じれば SQLite へ直行できるが、外部チャンクの索引も要るので
+     // 結局チャンクは歩く (ヘッダだけ読み、ペイロードは飛ばす)。
++    if (headerLen < 0 || headerLen > n) {
++      error_ = "truncated file";
++      return false;
++    }
+     int64_t pos = headerLen;
+-    while (pos + 16 <= n) {
++    while (n - pos >= 16) {
+       const uint8_t *h = p + pos;
+       const int64_t clen = int64_t(beU64(h + 8));
+       const int64_t body = pos + 16;
++      if (clen < 0 || clen > n - body) {
++        error_ = "chunk exceeds the file";
++        return false;
++      }
+       if (memcmp(h, "CHNKHead", 8) == 0) {
+         pos = body + clen;
+       } else if (memcmp(h, "CHNKExta", 8) == 0) {
+         const uint8_t *e = p + body;
++        if (n - body < 56) {
++          error_ = "truncated CHNKExta";
++          return false;
++        }
+         const int64_t dsize = int64_t(beU64(e + 48));
++        if (dsize < 0 || dsize > n - body - 56) {
++          error_ = "CHNKExta exceeds the file";
++          return false;
++        }
+         extOffset_[std::string((const char *)e + 8, 40)] = pos;
+         pos = body + 56 + dsize;
+       } else if (memcmp(h, "CHNKSQLi", 8) == 0) {
+@@ -167,6 +183,9 @@
+       return false;
+     }
+ 
++    sqlite3_exec(db_, "PRAGMA trusted_schema=OFF; PRAGMA cell_size_check=ON;",
++                 nullptr, nullptr, nullptr);
++
+     sqlite3_stmt *st = nullptr;
+     // Canvas
+     if (sqlite3_prepare_v2(db_, "SELECT CanvasWidth, CanvasHeight, CanvasRootFolder,"
+@@ -220,7 +239,7 @@
+       " LayerOpacity, LayerComposite, LayerClip, LayerFirstChildIndex,"
+       " LayerNextIndex, LayerRenderMipmap, LayerLayerMaskMipmap,"
+       " LayerRenderThumbnail, LayerLayerMaskThumbnail FROM Layer";
+-    struct Row { LayerInfo li; int64_t firstChild = 0, next = 0; };
++    struct Row { LayerInfo li; int64_t firstChild = 0, next = 0; bool visited = false; };
+     std::map<int64_t, Row> rows;
+     if (sqlite3_prepare_v2(db_, sql, -1, &st, nullptr) != SQLITE_OK) {
+       error_ = std::string("Layer query failed: ") + sqlite3_errmsg(db_);
+@@ -256,16 +275,21 @@
+     // ツリーを **psdparse と同じ平坦順** へ均す。
+     // 中身を先に、フォルダ自身を後に積む (PSD はフォルダレイヤが中身より上)。
+     // こうすると layers() の index 順がそのまま描画順になる。
++    const int maxDepth = 256;
++    int depth = 0;
+     std::function<std::vector<int>(int64_t)> flatten = [&](int64_t parentId) {
+       std::vector<int> here;
+       auto pit = rows.find(parentId);
+-      if (pit == rows.end()) return here;
++      if (pit == rows.end() || pit->second.visited || depth >= maxDepth) return here;
++      pit->second.visited = true;
++      ++depth;
+       int64_t child = pit->second.firstChild;
+       while (child) {
+         auto cit = rows.find(child);
+-        if (cit == rows.end()) break;
++        if (cit == rows.end() || cit->second.visited) break;
+         std::vector<int> inner;
+         if (cit->second.li.isGroup) inner = flatten(child);
++        cit->second.visited = true;
+         const int idx = int(layers_.size());
+         layers_.push_back(cit->second.li);
+         layerById_[child] = idx;
+@@ -274,6 +298,7 @@
+         here.push_back(idx);
+         child = cit->second.next;
+       }
++      --depth;
+       return here;
+     };
+     rootChildren_ = flatten(rootLayer_);
+@@ -461,12 +486,13 @@
+         p += 16;
+         // 末尾は可変長。has_color だけを見て 16 バイト固定で読むと
+         // num_channels==0 の面 (マスク等) で壊れる。
++        if (numExtra > uint32_t(len - p) / 4) return false;
+         p += int(4 * numExtra);
+       } else {
+         if (p + 12 > len) return false;
+         const uint32_t nblocks = beU32(a + p + 4);
+         p += 12;
+-        if (p + int(4 * nblocks) > len) return false;
++        if (nblocks > uint32_t(len - p) / 4) return false;
+         out.blockSizes.resize(nblocks);
+         out.blockOffsets.resize(nblocks);
+         uint64_t acc = 0;
+@@ -546,11 +572,15 @@
+     const int64_t dataStart = it->second + 16 + 56;
+     const int64_t p = dataStart + int64_t(a->blockOffsets[blockIndex]);
+     const uint8_t *base = source_->data();
+-    if (p + 74 > source_->size()) return false;
++    const int64_t fileSize = source_->size();
++    // "BlockDataBeginChunk" and the fixed fields up to the payload.
++    const int64_t payloadOffset = 8 + 19 * 2 + 28;
++    if (p < 0 || p > fileSize - payloadOffset) return false;
+ 
+     const uint32_t recSize = beU32(base + p);
+     const uint32_t nameLen = beU32(base + p + 4);
+     if (recSize != a->blockSizes[blockIndex]) return false;
++    if (nameLen != 19) return false;
+     if (utf16beToAscii(base + p + 8, 19) != "BlockDataBeginChunk") return false;
+     const uint8_t *body = base + p + 8 + nameLen * 2;
+     const uint32_t idx     = beU32(body);
+@@ -564,6 +594,25 @@
+     const uint32_t section = beU32(body + 20);          // BE
+     const uint32_t clen    = leU32(body + 24);          // ★ここだけ LE
+     if (section != clen + 4) return false;
++    if (int64_t(clen) > fileSize - p - payloadOffset) return false;
++
++    // The decoder below reads these many bytes of the decoded block.
++    const uint32_t maxBlockSide = 4096;
++    if (!out.width || !out.height || out.width > maxBlockSide || out.height > maxBlockSide)
++      return false;
++    const uint64_t pixels = uint64_t(out.width) * out.height;
++    uint64_t needed = 0;
++    if (a->numChannels == 4) {
++      if (out.width != 256 || out.height != 256) return false;
++      needed = uint64_t(64) * out.width * 4 + pixels * 4;
++    } else if (a->numChannels == 0) {
++      needed = pixels;
++    } else if (a->bitDepth == 1) {
++      needed = uint64_t(a->planeBytes) + (pixels + 7) / 8;
++    } else {
++      needed = uint64_t(a->planeBytes) + pixels;
++    }
++    if (declen < needed || declen > maxBlockSide * maxBlockSide * 8) return false;
+ 
+     std::vector<uint8_t> raw(declen);
+     uLongf dstLen = declen;
+@@ -612,7 +661,7 @@
+         rgba[i * 4 + 2] = uint8_t(c >> 8);  rgba[i * 4 + 3] = uint8_t(c);
+       }
+     }
+-    if (!hasPixels(offscreenId)) return true;
++    if (!hasPixels(offscreenId) || !a->cols) return true;
+ 
+     Block blk;
+     for (uint32_t i = 0; i < a->blockSizes.size(); ++i) {

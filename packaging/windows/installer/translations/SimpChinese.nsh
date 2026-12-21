@@ -9,12 +9,12 @@ LangString RemovingShellEx ${CURRENT_LANG} "正在删除 LibrePaint 文件资源
 LangString RemoveShellExFailed ${CURRENT_LANG} "无法删除 LibrePaint 文件资源管理器插件。"
 LangString RemoveShellExDone ${CURRENT_LANG} "成功删除 LibrePaint 文件资源管理器插件。"
 LangString RemovingOldVer ${CURRENT_LANG} "正在卸载旧版软件..."
-LangString RemoveOldVerFailed ${CURRENT_LANG} "无法卸载旧版 Krita 软件。"
+LangString RemoveOldVerFailed ${CURRENT_LANG} "无法卸载旧版 LibrePaint 软件。"
 LangString RemoveOldVerDone ${CURRENT_LANG} "成功卸载旧版 Krita 软件。"
 
 # Strings for the component selection dialog:
 LangString SectionRemoveOldVer ${CURRENT_LANG} "卸载旧版软件"
-LangString SectionRemoveOldVerDesc ${CURRENT_LANG} "卸载之前安装的 Krita $KritaNsisVersion ($KritaNsisBitness-bit)."
+LangString SectionRemoveOldVerDesc ${CURRENT_LANG} "卸载之前安装的 LibrePaint $KritaNsisVersion ($KritaNsisBitness-bit)."
 LangString SectionShellEx ${CURRENT_LANG} "文件资源管理器插件"
 LangString SectionShellExDesc ${CURRENT_LANG} "安装此插件后，Windows 文件资源管理器即可显示 LibrePaint 文件的缩略图和属性信息。$\r$\n$\r$\n版本: ${KRITASHELLEX_VERSION}"
 LangString SectionMainDesc ${CURRENT_LANG} "${KRITA_PRODUCTNAME} ${KRITA_VERSION_DISPLAY}$\r$\n$\r$\n版本: ${KRITA_VERSION}"
@@ -39,8 +39,8 @@ LangString MsgKrita2msi32bitRemoveFailed ${CURRENT_LANG} "无法卸载旧版 Kri
 LangString MsgKrita2msi64bitRemoveFailed ${CURRENT_LANG} "无法卸载旧版 Krita (64 位)。"
 #
 LangString MsgKritaSameVerReinstall ${CURRENT_LANG} "检测到本机已经安装了 ${KRITA_PRODUCTNAME} ${KRITA_VERSION_DISPLAY}。$\n本安装程序将重新安装此版本的 LibrePaint。"
-LangString MsgKrita3264bitSwap ${CURRENT_LANG} "检测到本机已经安装了$KritaNsisBitness位版本的 Krita ($KritaNsisVersion)。本安装程序将用${KRITA_INSTALLER_BITNESS}位版本的 LibrePaint ${KRITA_VERSION_DISPLAY} 将其覆盖。"
-LangString MsgKritaNewerAlreadyInstalled ${CURRENT_LANG} "检测到本机已经安装了$KritaNsisBitness位版本的 Krita ($KritaNsisVersion)。如需安装 LibrePaint (${KRITA_VERSION_DISPLAY})，请先手动卸载已有版本，然后再次运行此安装程序。"
+LangString MsgKrita3264bitSwap ${CURRENT_LANG} "检测到本机已经安装了$KritaNsisBitness位版本的 LibrePaint ($KritaNsisVersion)。本安装程序将用${KRITA_INSTALLER_BITNESS}位版本的 LibrePaint ${KRITA_VERSION_DISPLAY} 将其覆盖。"
+LangString MsgKritaNewerAlreadyInstalled ${CURRENT_LANG} "检测到本机已经安装了$KritaNsisBitness位版本的 LibrePaint ($KritaNsisVersion)。如需安装 LibrePaint (${KRITA_VERSION_DISPLAY})，请先手动卸载已有版本，然后再次运行此安装程序。"
 LangString MsgKritaRunning ${CURRENT_LANG} "检测到 LibrePaint 正在运行。请在关闭 LibrePaint 后再次运行此安装程序。"
 LangString MsgUninstallKritaRunning ${CURRENT_LANG} "检测到 LibrePaint 正在运行。请在关闭 LibrePaint 后再次运行此卸载程序。"
 

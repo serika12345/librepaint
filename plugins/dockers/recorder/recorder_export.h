@@ -7,6 +7,7 @@
 #ifndef RECORDER_EXPORT_H
 #define RECORDER_EXPORT_H
 
+#include <KisMediaEncoderPlatform.h>
 #include "recorder_format.h"
 
 #include <QDialog>
@@ -42,12 +43,12 @@ private Q_SLOTS:
     void onSpinScaleHeightValueChanged(int value);
     void onButtonLockRatioToggled(bool checked);
     void onButtonLockFpsToggled(bool checked);
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     void onButtonBrowseFfmpegClicked();
 #endif
     void onComboProfileIndexChanged(int index);
     void onButtonEditProfileClicked();
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     void onEditVideoPathChanged(const QString &videoFilePath);
     void onButtonBrowseExportClicked();
 #endif
@@ -61,14 +62,14 @@ private Q_SLOTS:
     void onExporterProgressUpdated(int frameNo);
     // third page
     void onButtonWatchItClicked();
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     void onButtonShowInFolderClicked();
 #endif
     void onButtonRemoveSnapshotsClicked();
     void onButtonRestartClicked();
     void onCleanUpFinished();
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
 private:
      bool eventFilter(QObject *obj, QEvent *event) override;
 #endif

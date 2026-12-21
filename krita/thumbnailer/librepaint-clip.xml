@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Declares the .clip file type for the thumbnailer entry. CLIP STUDIO PAINT
+  files carry the eight bytes "CSFCHUNK" at the start.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="image/vnd.clip">
+    <comment>CLIP STUDIO PAINT image</comment>
+    <magic priority="60">
+      <match type="string" offset="0" value="CSFCHUNK"/>
+    </magic>
+    <glob pattern="*.clip"/>
+  </mime-type>
+</mime-info>

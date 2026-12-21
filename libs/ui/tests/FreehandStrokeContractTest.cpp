@@ -6,30 +6,42 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDomDocument>
+#include <QFile>
 #include <QImage>
+#include <QElapsedTimer>
+#include <QPainter>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
+#include <cmath>
 #include <optional>
+#include <future>
 
 #include <KoColor.h>
 #include <KoColorSpaceRegistry.h>
 #include <KoResourceLoadResult.h>
+#include <KoCanvasResourceProvider.h>
+#include <KoCanvasResourcesIds.h>
 #include <simpletest.h>
 
 #include <KisGlobalResourcesInterface.h>
+#include <KisFigurePaintingOptions.h>
 #include <brushengine/kis_paint_information.h>
 #include <brushengine/kis_paintop_factory.h>
 #include <brushengine/kis_paintop_preset.h>
 #include <brushengine/kis_paintop_registry.h>
 #include <brushengine/kis_paintop_settings.h>
+#include <kis_figure_painting_stroke.h>
 #include <kis_group_layer.h>
 #include <kis_image.h>
 #include <kis_paint_layer.h>
 #include <kis_pixel_selection.h>
 #include <kis_selection.h>
 #include <kis_undo_stores.h>
+#include <kis_quick_shape.h>
+#include "tool/KisQuickShapePreview.h"
 #include <strokes/KisFreehandStrokeInfo.h>
+#include <strokes/KisStrokePathRenderer.h>
 #include <strokes/freehand_stroke.h>
 
 #include "KisAsynchronousStrokeUpdateHelper.h"
@@ -81,7 +93,8 @@ const QRect rectangularSelectionBounds(225, 225, 100, 100);
 const QByteArray maintainedRectangularSelectionDigest("4f5b7f971268c853d893a2c6c25d805cb354eef8c1d6c26fffeaac5dafa4d219");
 
 KisPaintInformation
-fixedPaintInformation(const QPointF &position, qreal pressure = inputPressure, qreal speed = inputSpeed)
+fixedPaintInformation(const QPointF &position, qreal pressure = inputPressure,
+                      qreal speed = inputSpeed, qint64 inputEventTimeNanos = 0)
 {
     KisPaintInformation info(position,
                              pressure,
@@ -97,6 +110,7 @@ fixedPaintInformation(const QPointF &position, qreal pressure = inputPressure, q
     info.setCanvasMirroredV(false);
     info.setTiltDirectionOffset(0.0);
     info.setLevelOfDetail(0);
+    info.setInputEventTimeNanos(inputEventTimeNanos);
     return info;
 }
 
@@ -203,11 +217,11 @@ QByteArray imageDigest(const QImage &image)
 class FreehandStrokeFixture
 {
 public:
-    FreehandStrokeFixture()
+    FreehandStrokeFixture(int width = imageWidth, int height = imageHeight)
         : m_undoStore(new KisSurrogateUndoStore())
         , m_image(new KisImage(m_undoStore,
-                               imageWidth,
-                               imageHeight,
+                               width,
+                               height,
                                KoColorSpaceRegistry::instance()->rgb8(),
                                QStringLiteral("freehand stroke contract")))
         , m_layer(new KisPaintLayer(m_image, QStringLiteral("paint"), OPACITY_OPAQUE_U8))
@@ -244,6 +258,11 @@ public:
                                           QStringLiteral("<!DOCTYPE params><params id=\"%1\"/>").arg(sensorId));
     }
 
+    KisSelectionSP selection() const
+    {
+        return m_selection;
+    }
+
     void select(const QRect &bounds)
     {
         m_selection = new KisSelection();
@@ -256,13 +275,17 @@ public:
                    qreal endPressure = inputPressure,
                    qreal startSpeed = inputSpeed,
                    qreal endSpeed = inputSpeed,
-                   std::optional<int> dabRandomSeed = std::nullopt)
+                   std::optional<int> dabRandomSeed = std::nullopt,
+                   qint64 startEventTimeNanos = 0,
+                   qint64 endEventTimeNanos = 0,
+                   const QColor &color = Qt::black,
+                   qreal opacity = 1.0)
     {
         KisResourcesSnapshotSP resources = new KisResourcesSnapshot(m_image, m_layer);
         resources->setBrush(m_preset);
-        resources->setFGColorOverride(KoColor(Qt::black, m_image->colorSpace()));
+        resources->setFGColorOverride(KoColor(color, m_image->colorSpace()));
         resources->setBGColorOverride(KoColor(Qt::white, m_image->colorSpace()));
-        resources->setOpacity(1.0);
+        resources->setOpacity(opacity);
         resources->setMirroring(false, false);
         resources->setSelectionOverride(m_selection);
 
@@ -275,8 +298,10 @@ public:
             : new FreehandStrokeStrategy(resources, new KisFreehandStrokeInfo(), kundo2_noi18n("Freehand Stroke"));
 
         const KisStrokeId strokeId = m_image->startStroke(stroke);
-        const KisPaintInformation start = fixedPaintInformation(QPointF(200.0, 200.0), startPressure, startSpeed);
-        const KisPaintInformation end = fixedPaintInformation(QPointF(300.0, 300.0), endPressure, endSpeed);
+        const KisPaintInformation start = fixedPaintInformation(
+            QPointF(200.0, 200.0), startPressure, startSpeed, startEventTimeNanos);
+        const KisPaintInformation end = fixedPaintInformation(
+            QPointF(300.0, 300.0), endPressure, endSpeed, endEventTimeNanos);
 
         m_image->addJob(strokeId, new FreehandStrokeStrategy::Data(0, start, end));
         m_image->addJob(strokeId, new KisAsynchronousStrokeUpdateHelper::UpdateData(true));
@@ -316,6 +341,11 @@ public:
         return deviceImage(m_layer->paintDevice());
     }
 
+    KisNodeSP layer() const
+    {
+        return m_layer;
+    }
+
     QRect layerExactBounds() const
     {
         return m_layer->paintDevice()->exactBounds();
@@ -353,6 +383,22 @@ private Q_SLOTS:
     void rectangularSelectionClipsStrokePixels();
     void cancelledStrokeRestoresInitialImage();
     void undoRedoRestoresBothStates();
+    void strokeDrawnMarkCarriesInputEventTime();
+    void figurePreviewCommitsOnceOnRelease_data();
+    void figurePreviewCommitsOnceOnRelease();
+    void figureKeepsHeldStrokePressure_data();
+    void figureKeepsHeldStrokePressure();
+    void curvedFigureKeepsHeldStrokeWidth_data();
+    void curvedFigureKeepsHeldStrokeWidth();
+    void figureKeepsStrokeColorOpacityAndCompositing();
+    void previewSampleKeepsHeldAppearanceWithoutDocumentWork_data();
+    void previewSampleKeepsHeldAppearanceWithoutDocumentWork();
+    void renderedPathCommitsTheShownPixels_data();
+    void renderedPathCommitsTheShownPixels();
+    void renderedPathIsCompleteWithManyThreads();
+    void transformedPathKeepsTheStroke();
+    void placedDabsKeepTheBrushSize();
+    void placedDabsKeepTheirRandomValues();
 };
 
 void FreehandStrokeContractTest::initTestCase()
@@ -781,8 +827,546 @@ void FreehandStrokeContractTest::undoRedoRestoresBothStates()
     QVERIFY(fixture.image()->isIdle());
 }
 
+void FreehandStrokeContractTest::strokeDrawnMarkCarriesInputEventTime()
+{
+    FreehandStrokeFixture fixture;
+    QVERIFY2(fixture.presetLoaded(), qPrintable(QStringLiteral("failed to load preset: %1").arg(fixture.presetPath())));
+
+    const qint64 startEventTimeNanos = 1234567890;
+    const qint64 endEventTimeNanos = 2234567890;
+    fixture.runStroke(false, inputPressure, inputPressure, inputSpeed, inputSpeed,
+                      std::nullopt, startEventTimeNanos, endEventTimeNanos);
+
+    const QString probePath = QFile::decodeName(qgetenv("LIBREPAINT_LATENCY_LOG"));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        [&] {
+            QFile file(probePath);
+            if (!file.open(QIODevice::ReadOnly)) return false;
+            const QStringList lines = QString::fromUtf8(file.readAll())
+                                          .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            for (const QString &line : lines) {
+                const QStringList fields = line.split(QLatin1Char(','));
+                if (fields.size() == 6
+                    && fields.value(1) == QStringLiteral("stroke_drawn")
+                    && fields.value(4) == QString::number(endEventTimeNanos)) {
+                    return true;
+                }
+            }
+            return false;
+        }(),
+        5000);
+}
+
+void FreehandStrokeContractTest::figurePreviewCommitsOnceOnRelease_data()
+{
+    QTest::addColumn<bool>("ellipse");
+    QTest::addColumn<bool>("circle");
+    QTest::newRow("line") << false << false;
+    QTest::newRow("ellipse") << true << false;
+    QTest::newRow("circle") << true << true;
+}
+
+void FreehandStrokeContractTest::figurePreviewCommitsOnceOnRelease()
+{
+    QFETCH(bool, ellipse);
+    QFETCH(bool, circle);
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    fixture.runStroke(false);
+    const QImage initial = fixture.projectionImage();
+    fixture.runStroke(true);
+    QCOMPARE(fixture.projectionImage(), initial);
+
+    QVector<QPointF> points;
+    if (ellipse) {
+        for (int i = 0; i < 64; ++i) {
+            const qreal angle = 2.0 * M_PI * i / 64;
+            points.append(QPointF(250 + 180 * std::cos(angle), 250 + 120 * std::sin(angle)));
+        }
+    } else {
+        points = {QPointF(80, 80), QPointF(420, 80)};
+    }
+    KisQuickShape shape = KisQuickShape::recognize(points);
+    QVERIFY(shape.isValid());
+    shape.setRegular(circle);
+    KisQuickShapePreview preview;
+    QSignalSpy updates(fixture.image().data(), &KisImage::sigImageUpdated);
+    for (int i = 0; i < 400; ++i) {
+        if (ellipse) {
+            shape.setScale(i % 2 ? 1.01 : 0.99);
+            shape.setRotation(i % 2 ? M_PI / 4 : -M_PI / 4);
+        } else {
+            shape.setLineEnd(QPointF(420, i % 2 ? 84 : 76));
+        }
+        preview.update(shape);
+    }
+    QVERIFY(!preview.path().isEmpty());
+    QVERIFY(fixture.image()->isIdle());
+    QCOMPARE(updates.count(), 0);
+    QCOMPARE(fixture.projectionImage(), initial);
+
+    const QPainterPath releasedPath = preview.path();
+    preview.clear();
+    KoCanvasResourceProvider resourceManager;
+    resourceManager.setResource(KoCanvasResource::CurrentPaintOpPreset, QVariant::fromValue(fixture.preset()));
+    resourceManager.setResource(KoCanvasResource::ForegroundColor, KoColor(Qt::black, fixture.image()->colorSpace()));
+    resourceManager.setResource(KoCanvasResource::BackgroundColor, KoColor(Qt::white, fixture.image()->colorSpace()));
+    resourceManager.setResource(KoCanvasResource::Opacity, QVariant(1.0));
+    resourceManager.setResource(KoCanvasResource::CurrentEffectiveCompositeOp, QStringLiteral("normal"));
+    {
+        KisFigurePaintingStroke stroke(kundo2_noi18n("Draw Shape"), fixture.image(), fixture.layer(),
+                                       &resourceManager, KisFigurePaintingOptions::StrokeStyleForeground,
+                                       KisFigurePaintingOptions::FillStyleNone);
+        stroke.paintPainterPath(releasedPath);
+    }
+    fixture.image()->waitForDone();
+    const QImage committed = fixture.projectionImage();
+    QVERIFY(committed != initial);
+    fixture.undo();
+    QCOMPARE(fixture.projectionImage(), initial);
+    fixture.redo();
+    QCOMPARE(fixture.projectionImage(), committed);
+    QVERIFY(fixture.image()->isIdle());
+}
+
+void FreehandStrokeContractTest::figureKeepsHeldStrokePressure_data()
+{
+    QTest::addColumn<qreal>("pressure");
+    QTest::newRow("light-pressure") << qreal(0.25);
+    QTest::newRow("half-pressure") << qreal(0.5);
+}
+
+void FreehandStrokeContractTest::figureKeepsHeldStrokePressure()
+{
+    QFETCH(qreal, pressure);
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    const QImage initial = fixture.projectionImage();
+    fixture.runStroke(false, pressure, pressure);
+    const QImage expected = fixture.projectionImage();
+    fixture.undo();
+    QCOMPARE(fixture.projectionImage(), initial);
+
+    QPainterPath path;
+    path.moveTo(200, 200);
+    path.lineTo(300, 300);
+    KoCanvasResourceProvider resources;
+    resources.setResource(KoCanvasResource::CurrentPaintOpPreset, QVariant::fromValue(fixture.preset()));
+    resources.setResource(KoCanvasResource::ForegroundColor, KoColor(Qt::black, fixture.image()->colorSpace()));
+    resources.setResource(KoCanvasResource::Opacity, QVariant(1.0));
+    resources.setResource(KoCanvasResource::CurrentEffectiveCompositeOp, QStringLiteral("normal"));
+    const KisPaintInformation heldInput = fixedPaintInformation(QPointF(300, 300), pressure);
+    const KisResourcesSnapshot captured(fixture.image(), fixture.layer(), resources.canvasResourcesInterface());
+    fixture.brushSettings()->setPaintOpSize(600.0);
+    {
+        KisFigurePaintingStroke stroke(kundo2_noi18n("Draw Shape"), captured);
+        stroke.paintStrokePath(path, heldInput);
+    }
+    fixture.image()->waitForDone();
+    QVERIFY2(compareImages(expected, fixture.projectionImage(),
+                           QStringLiteral("held-figure-pressure-actual.png")),
+             "The figure must have the same width as the freehand stroke at the held pressure");
+    fixture.undo();
+    QCOMPARE(fixture.projectionImage(), initial);
+    fixture.redo();
+    QCOMPARE(fixture.projectionImage(), expected);
+}
+
+void FreehandStrokeContractTest::curvedFigureKeepsHeldStrokeWidth_data()
+{
+    QTest::addColumn<qreal>("radiusY");
+    QTest::newRow("ellipse") << qreal(60.0);
+    QTest::newRow("circle") << qreal(100.0);
+}
+
+void FreehandStrokeContractTest::curvedFigureKeepsHeldStrokeWidth()
+{
+    QFETCH(qreal, radiusY);
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    fixture.brushSettings()->setPaintOpSize(40.0);
+    fixture.useSizeSensor(QStringLiteral("pressure"));
+    const QImage initial = fixture.projectionImage();
+    QPainterPath path;
+    path.addEllipse(QPointF(250, 250), 100, radiusY);
+    KoCanvasResourceProvider resources;
+    resources.setResource(KoCanvasResource::CurrentPaintOpPreset, QVariant::fromValue(fixture.preset()));
+    resources.setResource(KoCanvasResource::ForegroundColor, KoColor(Qt::black, fixture.image()->colorSpace()));
+    resources.setResource(KoCanvasResource::Opacity, QVariant(1.0));
+    resources.setResource(KoCanvasResource::CurrentEffectiveCompositeOp, QStringLiteral("normal"));
+    {
+        KisFigurePaintingStroke stroke(kundo2_noi18n("Draw Shape"), fixture.image(), fixture.layer(),
+                                       &resources, KisFigurePaintingOptions::StrokeStyleForeground,
+                                       KisFigurePaintingOptions::FillStyleNone);
+        stroke.paintStrokePath(path, fixedPaintInformation(QPointF(350, 250), 0.5));
+    }
+    fixture.image()->waitForDone();
+    const QImage committed = fixture.layerImage();
+    // Half pressure gives a 20-pixel brush. Every side keeps that thickness;
+    // the full-pressure path would also paint the points 12 pixels outside.
+    const QVector<QPoint> onFigure {
+        QPoint(350, 250), QPoint(150, 250),
+        QPoint(250, 250 - radiusY), QPoint(250, 250 + radiusY)
+    };
+    const QVector<QPoint> outside {
+        QPoint(362, 250), QPoint(138, 250),
+        QPoint(250, 238 - radiusY), QPoint(250, 262 + radiusY)
+    };
+    for (const QPoint &point : onFigure) {
+        QVERIFY(committed.pixelColor(point).alpha() > 0);
+    }
+    for (const QPoint &point : outside) {
+        QCOMPARE(committed.pixelColor(point).alpha(), 0);
+    }
+    fixture.undo();
+    QCOMPARE(fixture.projectionImage(), initial);
+    fixture.redo();
+    QCOMPARE(fixture.layerImage(), committed);
+}
+
+void FreehandStrokeContractTest::figureKeepsStrokeColorOpacityAndCompositing()
+{
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    const QImage initial = fixture.projectionImage();
+    const QColor color(200, 40, 90);
+    fixture.runStroke(false, 0.5, 0.5, inputSpeed, inputSpeed, std::nullopt, 0, 0, color, 0.35);
+    const QImage expected = fixture.projectionImage();
+    fixture.undo();
+    QCOMPARE(fixture.projectionImage(), initial);
+
+    KoCanvasResourceProvider resources;
+    resources.setResource(KoCanvasResource::CurrentPaintOpPreset, QVariant::fromValue(fixture.preset()));
+    resources.setResource(KoCanvasResource::ForegroundColor, KoColor(color, fixture.image()->colorSpace()));
+    resources.setResource(KoCanvasResource::BackgroundColor, KoColor(Qt::white, fixture.image()->colorSpace()));
+    resources.setResource(KoCanvasResource::Opacity, QVariant(0.35));
+    resources.setResource(KoCanvasResource::CurrentEffectiveCompositeOp, QStringLiteral("normal"));
+    const KisResourcesSnapshot captured(fixture.image(), fixture.layer(), resources.canvasResourcesInterface());
+    resources.setResource(KoCanvasResource::ForegroundColor, KoColor(Qt::blue, fixture.image()->colorSpace()));
+    resources.setResource(KoCanvasResource::Opacity, QVariant(1.0));
+    resources.setResource(KoCanvasResource::CurrentEffectiveCompositeOp, QStringLiteral("erase"));
+    QPainterPath path;
+    path.moveTo(200, 200);
+    path.lineTo(300, 300);
+    {
+        KisFigurePaintingStroke stroke(kundo2_noi18n("Draw Shape"), captured);
+        stroke.paintStrokePath(path, fixedPaintInformation(QPointF(300, 300), 0.5));
+    }
+    fixture.image()->waitForDone();
+    QVERIFY2(compareImages(expected, fixture.projectionImage(),
+                           QStringLiteral("held-figure-style-actual.png")),
+             "A held figure must retain the stroke's color, opacity and compositing despite current settings changes");
+    QCOMPARE(captured.currentFgColor(), KoColor(color, fixture.image()->colorSpace()));
+    QCOMPARE(captured.opacity(), 0.35);
+    QCOMPARE(captured.compositeOpId(), QStringLiteral("normal"));
+    fixture.undo();
+    QCOMPARE(fixture.projectionImage(), initial);
+    fixture.redo();
+    QCOMPARE(fixture.projectionImage(), expected);
+}
+
+void FreehandStrokeContractTest::previewSampleKeepsHeldAppearanceWithoutDocumentWork_data()
+{
+    QTest::addColumn<qreal>("pressure");
+    QTest::addColumn<int>("canvasSize");
+    QTest::newRow("light-pressure") << qreal(0.2) << 500;
+    QTest::newRow("half-pressure") << qreal(0.5) << 500;
+    QTest::newRow("large-document") << qreal(0.5) << 3508;
+}
+
+void FreehandStrokeContractTest::previewSampleKeepsHeldAppearanceWithoutDocumentWork()
+{
+    QFETCH(qreal, pressure);
+    QFETCH(int, canvasSize);
+    FreehandStrokeFixture fixture(canvasSize, canvasSize);
+    QVERIFY(fixture.presetLoaded());
+    fixture.preset()->settings()->setPaintOpSize(40);
+    fixture.runStroke(false, pressure, pressure, inputSpeed, inputSpeed, 17, 0, 0, QColor(200, 40, 90), 0.35);
+    const QImage original = fixture.projectionImage();
+    KisResourcesSnapshot captured(fixture.image(), fixture.layer());
+    captured.setBrush(fixture.preset());
+    captured.setFGColorOverride(KoColor(QColor(200, 40, 90), fixture.image()->colorSpace()));
+    captured.setOpacity(0.35);
+    QSignalSpy updates(fixture.image().data(), &KisImage::sigImageUpdated);
+    QElapsedTimer timer;
+    timer.start();
+    const auto sample = KisFigurePaintingStroke::createPreviewSample(
+        captured, fixedPaintInformation(QPointF(300, 300), pressure), 17);
+    qInfo() << "one-time preview material ms" << timer.elapsed() << "pixels" << sample.bounds.size();
+    QVERIFY(sample.bounds.width() <= 256);
+    QVERIFY(sample.bounds.height() <= 128);
+    const QImage appearance = sample.device->convertToQImage(nullptr, sample.bounds);
+    const QColor center = appearance.pixelColor(qRound(sample.line.center().x()), qRound(sample.line.center().y()));
+    QVERIFY(center.alpha() > 0);
+    QVERIFY(center.alpha() <= qCeil(255 * 0.35));
+    QVERIFY(std::abs(center.red() - 200) <= 4);
+    KisQuickShapePreview preview;
+    preview.setStrokeSample(appearance, sample.line, sample.imageUnitsPerPixel);
+    KisQuickShape shape = KisQuickShape::recognize({QPointF(100, 100), QPointF(300, 100)});
+    for (int i = 0; i < 400; ++i) {
+        shape.setLineEnd(QPointF(200 + i % 100, 100));
+        preview.update(shape);
+    }
+    QCOMPARE(updates.count(), 0);
+    QCOMPARE(fixture.projectionImage(), original);
+    fixture.undo();
+    QImage empty(original.size(), original.format());
+    empty.fill(Qt::transparent);
+    QCOMPARE(fixture.projectionImage(), empty);
+    fixture.redo();
+    QCOMPARE(fixture.projectionImage(), original);
+}
+
+void FreehandStrokeContractTest::renderedPathCommitsTheShownPixels_data()
+{
+    QTest::addColumn<qreal>("opacity");
+    QTest::addColumn<bool>("selected");
+    QTest::newRow("opaque") << qreal(1.0) << false;
+    QTest::newRow("transparent") << qreal(0.35) << false;
+    QTest::newRow("selection") << qreal(0.6) << true;
+}
+
+void FreehandStrokeContractTest::renderedPathCommitsTheShownPixels()
+{
+    QFETCH(qreal, opacity);
+    QFETCH(bool, selected);
+
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    fixture.preset()->settings()->setPaintOpSize(24);
+    fixture.runStroke(false, 0.5, 0.5, inputSpeed, inputSpeed, 3, 0, 0, QColor(40, 90, 200));
+    const QImage initial = fixture.projectionImage();
+    if (selected) fixture.select(rectangularSelectionBounds);
+
+    KisResourcesSnapshot resources(fixture.image(), fixture.layer());
+    resources.setBrush(fixture.preset());
+    resources.setFGColorOverride(KoColor(QColor(200, 40, 90), fixture.image()->colorSpace()));
+    resources.setOpacity(opacity);
+    resources.setSelectionOverride(fixture.selection());
+    QVERIFY(KisStrokePathRenderer::canRender(resources));
+
+    QPainterPath path;
+    path.addEllipse(QRectF(120, 160, 260, 170));
+    const KisPaintInformation information = fixedPaintInformation(QPointF(300, 300), 0.7);
+    {
+        KisFigurePaintingStroke stroke(kundo2_noi18n("Draw Shape"), resources, 17);
+        stroke.paintStrokePath(path, information);
+    }
+    fixture.image()->waitForDone();
+    // The colour of fully transparent pixels is not visible.
+    const QImage drawn = fixture.projectionImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QVERIFY(fixture.projectionImage() != initial);
+    fixture.undo();
+    QCOMPARE(fixture.projectionImage(), initial);
+
+    KisStrokePathRenderer renderer(resources, information, 17);
+    QPainterPath other;
+    other.addEllipse(QRectF(100, 100, 300, 300));
+    const KisRenderedStrokePath earlier = renderer.render(other);
+    const KisRenderedStrokePath shown = renderer.render(path);
+    QVERIFY(shown.device != earlier.device);
+    QCOMPARE(renderer.render(path).device, shown.device);
+    for (int i = 0; i < shown.rects.size(); ++i) {
+        for (int j = i + 1; j < shown.rects.size(); ++j) {
+            QVERIFY(!shown.rects[i].intersects(shown.rects[j]));
+        }
+    }
+    QCOMPARE(fixture.projectionImage(), initial);
+    {
+        KisFigurePaintingStroke stroke(kundo2_noi18n("Draw Shape"), resources, 17);
+        stroke.paintRenderedPath([&] (int levelOfDetail) { return renderer.render(path, levelOfDetail); });
+    }
+    fixture.image()->waitForDone();
+    const QImage copied = fixture.projectionImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    int maxDifference = 0;
+    for (int y = 0; y < drawn.height(); ++y) {
+        for (int x = 0; x < drawn.width(); ++x) {
+            const QRgb a = reinterpret_cast<const QRgb *>(drawn.constScanLine(y))[x];
+            const QRgb b = reinterpret_cast<const QRgb *>(copied.constScanLine(y))[x];
+            maxDifference = qMax(maxDifference, qMax(qMax(qAbs(qRed(a) - qRed(b)), qAbs(qGreen(a) - qGreen(b))),
+                                                     qMax(qAbs(qBlue(a) - qBlue(b)), qAbs(qAlpha(a) - qAlpha(b)))));
+        }
+    }
+    qInfo() << "largest channel difference" << maxDifference;
+    QVERIFY(maxDifference <= 1);
+    fixture.undo();
+    QCOMPARE(fixture.projectionImage(), initial);
+}
+
+void FreehandStrokeContractTest::renderedPathIsCompleteWithManyThreads()
+{
+    FreehandStrokeFixture fixture(2048, 1536);
+    QVERIFY(fixture.presetLoaded());
+    fixture.image()->setWorkingThreadsLimit(8);
+    fixture.preset()->settings()->setPaintOpSize(40);
+    KisResourcesSnapshot resources(fixture.image(), fixture.layer());
+    resources.setBrush(fixture.preset());
+    resources.setFGColorOverride(KoColor(QColor(200, 40, 90), fixture.image()->colorSpace()));
+    const KisPaintInformation information = fixedPaintInformation(QPointF(300, 300), 0.7);
+    for (int i = 0; i < 8; ++i) {
+        QPainterPath path;
+        path.addEllipse(QRectF(400 + i, 300, 1226, 1000));
+        KisStrokePathRenderer renderer(resources, information, 17);
+        const KisRenderedStrokePath shown = renderer.render(path);
+        // A cancelled stroke precedes the shape, as in the tool.
+        fixture.runStroke(true, 0.5, 0.5, inputSpeed, inputSpeed, 3);
+        {
+            KisFigurePaintingStroke stroke(kundo2_noi18n("Draw Shape"), resources, 17);
+            stroke.paintRenderedPath([&] (int levelOfDetail) { return renderer.render(path, levelOfDetail); });
+        }
+        fixture.image()->waitForDone();
+        const QRect expected = shown.device->exactBounds();
+        const QString where = QStringLiteral("run %1").arg(i);
+        QVERIFY2(fixture.layer()->paintDevice()->exactBounds() == expected, qPrintable(where + " layer"));
+        QVERIFY2(fixture.image()->projection()->exactBounds() == expected, qPrintable(where + " projection"));
+        const QImage want = shown.device->convertToQImage(nullptr, expected).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        QVERIFY2(fixture.layer()->paintDevice()->convertToQImage(nullptr, expected).convertToFormat(QImage::Format_ARGB32_Premultiplied) == want, qPrintable(where + " layer pixels"));
+        QVERIFY2(fixture.image()->projection()->convertToQImage(nullptr, expected).convertToFormat(QImage::Format_ARGB32_Premultiplied) == want, qPrintable(where + " projection pixels"));
+        fixture.undo();
+    }
+}
+
+void FreehandStrokeContractTest::transformedPathKeepsTheStroke()
+{
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    fixture.preset()->settings()->setPaintOpSize(24);
+    KisResourcesSnapshot resources(fixture.image(), fixture.layer());
+    resources.setBrush(fixture.preset());
+    resources.setFGColorOverride(KoColor(QColor(200, 40, 90), fixture.image()->colorSpace()));
+    QPainterPath path;
+    path.addEllipse(QRectF(150, 180, 200, 120));
+    KisStrokePathRenderer renderer(resources, fixedPaintInformation(QPointF(300, 300), 0.7), 17);
+    const KisRenderedStrokePath shown = renderer.render(path);
+    const QRect area(0, 0, 600, 600);
+    const auto pixels = [&] (const KisRenderedStrokePath &stroke) {
+        return stroke.device->convertToQImage(nullptr, area).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    };
+    const auto difference = [&] (const QImage &a, const QImage &b) {
+        int result = 0;
+        for (int y = 0; y < a.height(); ++y) {
+            for (int x = 0; x < a.width(); ++x) {
+                const QRgb p = reinterpret_cast<const QRgb *>(a.constScanLine(y))[x];
+                const QRgb q = reinterpret_cast<const QRgb *>(b.constScanLine(y))[x];
+                result = qMax(result, qMax(qMax(qAbs(qRed(p) - qRed(q)), qAbs(qGreen(p) - qGreen(q))),
+                                           qMax(qAbs(qBlue(p) - qBlue(q)), qAbs(qAlpha(p) - qAlpha(q)))));
+            }
+        }
+        return result;
+    };
+
+    QCOMPARE(shown.transformed(QTransform()).device, shown.device);
+    const KisRenderedStrokePath moved = shown.transformed(QTransform::fromTranslate(70, 33));
+    QVERIFY(difference(pixels(moved), pixels(shown).copy(area.translated(-70, -33))) <= 1);
+
+    // The document gets what the preview shows.
+    for (const qreal scale : {0.8, 1.25}) {
+        QTransform edit;
+        edit.translate(250, 240);
+        edit.rotate(20);
+        edit.scale(scale, scale);
+        edit.translate(-250, -240);
+        const KisRenderedStrokePath turned = shown.transformed(edit);
+        for (int i = 0; i < turned.rects.size(); ++i) {
+            for (int j = i + 1; j < turned.rects.size(); ++j) {
+                QVERIFY(!turned.rects[i].intersects(turned.rects[j]));
+            }
+        }
+        QImage preview(area.size(), QImage::Format_ARGB32_Premultiplied);
+        preview.fill(Qt::transparent);
+        QPainter painter(&preview);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setTransform(edit);
+        painter.drawImage(0, 0, pixels(shown));
+        painter.end();
+        const int largest = difference(pixels(turned), preview);
+        qInfo() << "scale" << scale << "largest channel difference" << largest;
+        QVERIFY(largest <= 12);
+    }
+}
+
+void FreehandStrokeContractTest::placedDabsKeepTheBrushSize()
+{
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    fixture.preset()->settings()->setPaintOpSize(24);
+    KisResourcesSnapshot resources(fixture.image(), fixture.layer());
+    resources.setBrush(fixture.preset());
+    resources.setFGColorOverride(KoColor(QColor(200, 40, 90), fixture.image()->colorSpace()));
+    KisStrokePathRenderer renderer(resources, fixedPaintInformation(QPointF(300, 300), 0.7), 17);
+    QPainterPath line(QPointF(100, 100));
+    line.lineTo(200, 100);
+    const QRect drawn = renderer.render(line).device->exactBounds();
+
+    QTransform placement;
+    placement.translate(100, 100);
+    placement.rotate(90);
+    placement.scale(1.4, 1.4);
+    placement.translate(-100, -100);
+    const QRect placed = renderer.render(line, 0, placement).device->exactBounds();
+    const int width = drawn.height();
+    QVERIFY(qAbs(placed.width() - width) <= 2);
+    // The line keeps its ends up to the last, incomplete dab distance.
+    QVERIFY(qAbs(placed.height() - width - 140) <= 6);
+    QVERIFY(qAbs(placed.center().x() - 100) <= 2);
+
+    QCOMPARE(renderer.render(line).device->exactBounds(), drawn);
+}
+
+void FreehandStrokeContractTest::placedDabsKeepTheirRandomValues()
+{
+    FreehandStrokeFixture fixture;
+    QVERIFY(fixture.presetLoaded());
+    KisPaintOpSettingsSP settings = fixture.preset()->settings();
+    settings->setPaintOpSize(12);
+    settings->setProperty(QStringLiteral("PressureScatter"), true);
+    settings->setProperty(QStringLiteral("ScatterValue"), 2.0);
+    settings->setProperty(QStringLiteral("Scattering/AxisX"), true);
+    settings->setProperty(QStringLiteral("Scattering/AxisY"), true);
+    KisResourcesSnapshot resources(fixture.image(), fixture.layer());
+    resources.setBrush(fixture.preset());
+    resources.setFGColorOverride(KoColor(QColor(200, 40, 90), fixture.image()->colorSpace()));
+    KisStrokePathRenderer renderer(resources, fixedPaintInformation(QPointF(300, 300), 0.7), 17);
+    QPainterPath line(QPointF(150, 150));
+    line.lineTo(250, 190);
+    const QRect area(0, 0, 400, 400);
+    const auto pixels = [&] (const QTransform &placement, const QRect &rect) {
+        // The colour of fully transparent pixels is not visible.
+        return renderer.render(line, 0, placement).device->convertToQImage(nullptr, rect)
+            .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    };
+    const QImage drawn = pixels(QTransform(), area);
+    const QImage moved = pixels(QTransform::fromTranslate(40, 30), area.translated(40, 30));
+    int largest = 0;
+    for (int y = 0; y < drawn.height(); ++y) {
+        for (int x = 0; x < drawn.width(); ++x) {
+            largest = qMax(largest, qAbs(qAlpha(moved.pixel(x, y)) - qAlpha(drawn.pixel(x, y))));
+        }
+    }
+    // Rounding of the subpixel position.
+    QVERIFY(largest <= 1);
+    QCOMPARE(pixels(QTransform(), area), drawn);
+
+    // A half turn moves every dab to the opposite side.
+    QTransform turn;
+    turn.translate(200, 200);
+    turn.rotate(180);
+    turn.translate(-200, -200);
+    const QRect before = renderer.render(line).device->exactBounds();
+    const QRect after = renderer.render(line, 0, turn).device->exactBounds();
+    const QRect expected = turn.mapRect(QRectF(before)).toAlignedRect();
+    QVERIFY(qAbs(after.left() - expected.left()) <= 2 && qAbs(after.right() - expected.right()) <= 2);
+    QVERIFY(qAbs(after.top() - expected.top()) <= 2 && qAbs(after.bottom() - expected.bottom()) <= 2);
+}
+
 int main(int argc, char *argv[])
 {
+    QTemporaryDir probeDirectory;
+    if (!probeDirectory.isValid()) {
+        return 1;
+    }
+    const QString probePath = probeDirectory.filePath(QStringLiteral("latency.csv"));
+    qputenv("LIBREPAINT_LATENCY_LOG", QFile::encodeName(probePath));
     qputenv("LANGUAGE", "en");
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
     qputenv("QT_LOGGING_RULES", "");

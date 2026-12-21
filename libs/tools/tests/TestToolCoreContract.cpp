@@ -14,6 +14,7 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <KisStrokePrediction.h>
 #include <KisToolPaintFactoryBase.h>
 #include <KoPointerEvent.h>
 #include <kis_delegated_tool.h>

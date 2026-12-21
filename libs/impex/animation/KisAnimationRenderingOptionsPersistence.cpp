@@ -5,6 +5,7 @@
  */
 
 #include "KisAnimationRenderingOptions.h"
+#include <KisMediaEncoderPlatform.h>
 #include "kis_properties_configuration.h"
 #include "kis_types.h"
 
@@ -30,7 +31,7 @@ KisPropertiesConfigurationSP KisAnimationRenderingOptions::toProperties() const
     config->setProperty("frame_mimetype", frameMimeType);
 
     config->setProperty("encode_video", shouldEncodeVideo);
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     config->setProperty("delete_sequence", shouldDeleteSequence);
 #endif
     config->setProperty("only_unique_frames", wantsOnlyUniqueFrameSequence);
@@ -41,7 +42,7 @@ KisPropertiesConfigurationSP KisAnimationRenderingOptions::toProperties() const
     config->setProperty("include_audio", includeAudio);
     config->setProperty("filename", videoFileName);
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     config->setProperty("video_format_key", videoFormatKey);
     config->setProperty("video_format_preferences_json", videoFormatPreferencesJson);
 #else
@@ -65,13 +66,13 @@ void KisAnimationRenderingOptions::fromProperties(KisPropertiesConfigurationSP c
     sequenceStart = config->getPropertyLazy("sequence_start", 0);
     frameMimeType = config->getPropertyLazy("frame_mimetype", frameMimeType);
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     bool encodeVideoDefault = true;
 #else
     bool encodeVideoDefault = false;
 #endif
     shouldEncodeVideo = config->getPropertyLazy("encode_video", encodeVideoDefault);
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     shouldDeleteSequence = config->getPropertyLazy("delete_sequence", false);
 #endif
     wantsOnlyUniqueFrameSequence = config->getPropertyLazy("only_unique_frames", false);
@@ -82,7 +83,7 @@ void KisAnimationRenderingOptions::fromProperties(KisPropertiesConfigurationSP c
     includeAudio = config->getPropertyLazy("include_audio", true);
     videoFileName = config->getPropertyLazy("filename", "");
 
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     videoFormatKey = config->getPropertyLazy("video_format_key", QString());
     videoFormatPreferencesJson = config->getPropertyLazy("video_format_preferences_json", QString());
 #else

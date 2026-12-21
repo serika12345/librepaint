@@ -7,6 +7,7 @@
 #ifndef KISANIMATIONRENDERINGOPTIONS_H
 #define KISANIMATIONRENDERINGOPTIONS_H
 
+#include <KisMediaEncoderPlatform.h>
 #include <QString>
 #include "kis_properties_configuration.h"
 
@@ -19,7 +20,7 @@ public:
     static KisAnimationRenderingOptions loadLastUsed();
 
     QString lastDocumentPath;
-#ifdef Q_OS_ANDROID
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
     QString videoFormatKey;
     QString videoFormatPreferencesJson;
 #else
@@ -39,13 +40,13 @@ public:
     // with pointless image frames and also makes the export dialog not have to
     // be so screen-escapingly tall. Hence we only have one boolean there.
     bool shouldEncodeVideo = false;
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     bool shouldDeleteSequence = false;
 #endif
     bool includeAudio = false;
     bool wantsOnlyUniqueFrameSequence = false;
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     QString ffmpegPath;
 #endif
     int frameRate = 25;
@@ -54,12 +55,12 @@ public:
     QString scaleFilter;
     QString videoFileName;
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     QString customFFMpegOptions;
 #endif
     KisPropertiesConfigurationSP frameExportConfig;
 
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     QString resolveAbsoluteDocumentFilePath(const QString &documentPath) const;
     QString resolveAbsoluteVideoFilePath(const QString &documentPath) const;
     QString resolveAbsoluteFramesDirectory(const QString &documentPath) const;
@@ -72,7 +73,7 @@ public:
     enum RenderMode {
         RENDER_FRAMES_ONLY,
         RENDER_VIDEO_ONLY,
-#ifndef Q_OS_ANDROID
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
         RENDER_FRAMES_AND_VIDEO
 #endif
     };

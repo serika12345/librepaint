@@ -10,11 +10,7 @@ add_subdirectory( tool_dyna )
 add_subdirectory( karbonplugins )
 add_subdirectory( tool_lazybrush )
 add_subdirectory( tool_smart_patch )
-if(NOT IOS)
-    # The SVG text tool requires Qt Quick/QML, which is intentionally absent
-    # from the current iPadOS Qt profile.
-    add_subdirectory( svgtexttool )
-endif()
+add_subdirectory( svgtexttool )
 add_subdirectory( tool_enclose_and_fill )
 add_subdirectory( tool_knife )
 

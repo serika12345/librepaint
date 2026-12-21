@@ -1,6 +1,8 @@
 {
   pkgs,
   source,
+  # Overlays shared by every platform, such as the common Qt release.
+  overlays ? [ ],
   androidAbi ? "arm64-v8a",
   dependencyRecipeRevision ? "0fd95c4efca2e5b5024121bb0ccae5b353956cd9",
   dependencyRecipeHash ? "sha256-HdV3KRydtw94mtVn1ZXGmKPH5Qro33UZEj3KtPc1lj8=",
@@ -12,6 +14,7 @@ let
 
   androidHost = import pkgs.path {
     localSystem = pkgs.stdenv.hostPlatform;
+    inherit overlays;
     config = {
       allowUnfree = true;
       android_sdk.accept_license = true;
@@ -43,6 +46,8 @@ let
       ;
     pkgs = androidHost;
   };
+
+  qtPlatformPlugin = import ./qt-platform-plugin.nix { inherit androidAbi qtbase; };
 
   qtsvg = import ./qt-module.nix {
     inherit
@@ -190,6 +195,7 @@ let
       openexr
       openjpeg
       pcre2
+      sqlite
       xsimd
       zlib
       zug
@@ -279,12 +285,10 @@ let
     ignoreCollisions = true;
   };
 
-  gradleUnwrapped = androidHost.gradle-packages.mkGradle {
-    version = "8.13";
-    hash = "sha256-IPGxF2I3JUpvwgTYQ0GW+hGkz7OHVnUZxhVW6HEK7Xg=";
-    defaultJava = androidHost.jdk17_headless;
-  };
-  gradle = gradleUnwrapped.wrapped;
+  # The stock gradle_8 comes from the binary cache. Overriding its java would
+  # rebuild the distribution locally. Every Gradle step below exports JAVA_HOME
+  # for JDK 17, which replaces the default java of the wrapper.
+  gradle = androidHost.gradle_8;
   gradleLockProject = androidHost.stdenvNoCC.mkDerivation {
     pname = "librepaint-android-gradle-lock";
     version = "1";
@@ -443,6 +447,7 @@ let
     "Qt6Quick"
     "Qt6QuickControls2"
     "Qt6QuickWidgets"
+    "SQLite3"
     "TIFF"
   ];
 
@@ -480,6 +485,7 @@ let
     cmakeBuildDir = "build";
     cmakeBuildType = "Release";
     cmakeFlags = [
+      "-DLIBREPAINT_CHANNEL:STRING=release"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS:BOOL=OFF"
       "-DBUILD_TESTING:BOOL=OFF"
       "-DBUILD_WITH_QT6:BOOL=ON"
@@ -595,9 +601,11 @@ let
     "postInstallCheck"
   ];
 
+  # The incremental tree builds with tests and the default development
+  # channel; the Nix outputs are the release channel.
   incrementalCmakeFlags = map (
     flag: if flag == "-DBUILD_TESTING:BOOL=OFF" then "-DBUILD_TESTING:BOOL=ON" else flag
-  ) nativeBuild.cmakeFlags;
+  ) (lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") nativeBuild.cmakeFlags);
   androidCmakeFlagsFile = androidHost.writeText "librepaint-android-cmake-flags" (
     lib.concatStringsSep "\n" incrementalCmakeFlags + "\n"
   );
@@ -629,11 +637,31 @@ let
     // lib.genAttrs incrementalDiscardedHooks (_hook: "")
   );
 
+  # The package audit and the helper it runs live outside the compilation
+  # source, so editing them rebuilds the package and not the native libraries.
+  # The audit locates its helper relative to its own path.
+  packageAudit = lib.fileset.toSource {
+    root = ../..;
+    fileset = lib.fileset.unions [
+      ../../scripts/platform/audit-android-package
+      ../../scripts/platform/audit-android-cross-library-rtti.py
+    ];
+  };
+
   packagingCmake = androidHost.replaceVars ./package.cmake { inherit androidAbi; };
+
+  # gradlew.bat is the Windows launcher and has the attribute eol=crlf, so Nix
+  # reads different bytes for it from a checked-out work tree and from a
+  # commit. The Linux build never runs it, and leaving it out keeps the
+  # derivation the same for both.
+  apkSource = lib.fileset.toSource {
+    root = ../../packaging/android/apk;
+    fileset = lib.fileset.difference ../../packaging/android/apk ../../packaging/android/apk/gradlew.bat;
+  };
 
   androidPackageSource = androidHost.runCommand "${packageName}-package-source" { } ''
     mkdir -p "$out"
-    cp -a ${../../packaging/android/apk} "$out/apk"
+    cp -a ${apkSource} "$out/apk"
     chmod -R u+w "$out/apk"
     install -m 0644 ${packagingCmake} "$out/CMakeLists.txt"
     install -m 0755 ${gradleWrapper} "$out/apk/gradlew"
@@ -737,7 +765,7 @@ let
       # application derivation own or rebuild those dependencies.
       gradleInstallPrefix="$NIX_BUILD_TOP/gradle-install-prefix"
       mkdir -p "$gradleInstallPrefix"
-      for runtimePrefix in ${dependencyPrefix} ${nativeBuild}; do
+      for runtimePrefix in ${dependencyPrefix} ${nativeBuild} ${qtPlatformPlugin}; do
         for runtimeTree in lib share etc translations jar plugins qml; do
           if test -e "$runtimePrefix/$runtimeTree"; then
             mkdir -p "$gradleInstallPrefix/$runtimeTree"
@@ -748,6 +776,7 @@ let
         done
       done
       export KRITA_INSTALL_PREFIX="$gradleInstallPrefix"
+      export ORG_GRADLE_PROJECT_librepaintChannel=release
       export GRADLE_OPTS="''${GRADLE_OPTS-} -Dhttp.proxyHost=$MITM_CACHE_HOST -Dhttp.proxyPort=$MITM_CACHE_PORT -Dhttps.proxyHost=$MITM_CACHE_HOST -Dhttps.proxyPort=$MITM_CACHE_PORT -Djavax.net.ssl.trustStore=$MITM_CACHE_KEYSTORE -Djavax.net.ssl.trustStorePassword=$MITM_CACHE_KS_PWD"
     '';
 
@@ -778,13 +807,13 @@ let
       install -m 0644 "$releaseAab" "$out/LibrePaint-${androidAbi}.aab"
       # GNU readelf completes the short ELF header output before the auditor's
       # machine-field check closes its pipe; the NDK reader can exit with 74.
-      ${androidHost.bash}/bin/bash ${source}/scripts/platform/audit-android-package \
+      ${androidHost.bash}/bin/bash ${packageAudit}/scripts/platform/audit-android-package \
         "$out/LibrePaint-${androidAbi}.apk" \
         ${androidAbi} \
         ${androidHost.binutils}/bin/readelf \
         ${androidSdkRoot}/build-tools/35.0.0/aapt2 \
         product
-      ${androidHost.bash}/bin/bash ${source}/scripts/platform/audit-android-package \
+      ${androidHost.bash}/bin/bash ${packageAudit}/scripts/platform/audit-android-package \
         "$out/LibrePaint-${androidAbi}.aab" \
         ${androidAbi} \
         ${androidHost.binutils}/bin/readelf \
@@ -836,6 +865,7 @@ let
       export LIBREPAINT_ANDROID_DEPENDENCY_PREFIX=${dependencyPrefix}
       export LIBREPAINT_ANDROID_GRADLE_WRAPPER=${androidTestGradleWrapper}
       export LIBREPAINT_ANDROID_PROFILE=${androidAbi}
+      export LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN=${qtPlatformPlugin}
       export ANDROID_ABI=${androidAbi}
       export ANDROID_HOME=${androidSdkRoot}
       export ANDROID_NDK_HOME=${androidNdkRoot}
@@ -873,6 +903,7 @@ in
     qtdeclarative
     qtimageformats
     qtlanguageserver
+    qtPlatformPlugin
     qtshadertools
     qtsvg
     ;
@@ -909,6 +940,7 @@ in
     openjpeg
     pcre2
     quazip
+    sqlite
     xsimd
     zlib
     zug

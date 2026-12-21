@@ -8,6 +8,7 @@
 #include <QNativeGestureEvent>
 #include <QPointingDevice>
 #include <QTest>
+#include <QtGui/private/qeventpoint_p.h>
 #include <QTouchEvent>
 
 #include <KisInputAction.h>
@@ -106,6 +107,8 @@ class TestInputShortcutMatcher : public QObject
 private Q_SLOTS:
     void replaysMouseStroke();
     void cancelsIncompleteMouseStrokeOnFocusLoss();
+    void recoversPressWhenEnterWasMissed();
+    void restoresHoverAfterConfirmedLeave();
     void restoresInputActionMask();
     void dispatchesAtomicKeyAndWheelActionsWithSuppressions();
     void synchronizesAndReinitializesModifierState();
@@ -113,6 +116,10 @@ private Q_SLOTS:
     void toolActivationReevaluatesSuppressionAndMaskGatesRunning();
     void replaysTouchHoldLifecycle();
     void cancelsTouchHoldLifecycle();
+    void multiFingerHoldReplacesTheTap();
+    void aTapCountsFingersThatLandAndLiftOneByOne();
+    void anUpdateWithoutABeginHasNoCandidate();
+    void strokesFireWhenTheFingersLift();
     void replaysNativeGestureLifecycle();
 };
 
@@ -214,6 +221,115 @@ void TestInputShortcutMatcher::cancelsIncompleteMouseStrokeOnFocusLoss()
     QVERIFY(!matcher.hasRunningShortcut());
     QCOMPARE(action.events.count(QStringLiteral("end")), 1);
     QCOMPARE(action.events.count(QStringLiteral("deactivate:7")), 1);
+}
+
+void TestInputShortcutMatcher::recoversPressWhenEnterWasMissed()
+{
+    // A tablet press that reaches the canvas proves the pointer is inside it.
+    // Qt can drop the Enter event, then the matcher suppresses the Tool
+    // Invocation action and the canvas stops accepting strokes (2026-11-11:
+    // 2 of 8 official Qt Windows runs). KisInputManager now calls
+    // enterEvent() before the press when it never saw the pointer enter.
+    RecordingInputAction action;
+    KisShortcutMatcher matcher;
+    matcher.addShortcut(createStrokeShortcut(&action));
+
+    QVERIFY(!matcher.cursorEntered());
+    QVERIFY(!matcher.suppressAllActions());
+
+    QMouseEvent press(QEvent::MouseButtonPress,
+                      QPointF(10.0, 20.0),
+                      QPointF(10.0, 20.0),
+                      QPointF(10.0, 20.0),
+                      Qt::LeftButton,
+                      Qt::LeftButton,
+                      Qt::ShiftModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease,
+                        QPointF(10.0, 20.0),
+                        QPointF(10.0, 20.0),
+                        QPointF(10.0, 20.0),
+                        Qt::LeftButton,
+                        Qt::NoButton,
+                        Qt::ShiftModifier);
+
+    QVERIFY(!matcher.keyPressed(Qt::Key_Shift));
+    QVERIFY(!matcher.buttonPressed(Qt::LeftButton, &press));
+    QVERIFY(!matcher.hasRunningShortcut());
+    QCOMPARE(action.events.count(QStringLiteral("begin:7")), 0);
+    QVERIFY(!matcher.buttonReleased(Qt::LeftButton, &release));
+
+    // The recovery KisInputManager performs when containsPointer is false.
+    matcher.enterEvent();
+    QVERIFY(matcher.cursorEntered());
+
+    QMouseEvent hover(QEvent::MouseMove,
+                      QPointF(11.0, 22.0),
+                      QPointF(11.0, 22.0),
+                      QPointF(11.0, 22.0),
+                      Qt::NoButton,
+                      Qt::NoButton,
+                      Qt::ShiftModifier);
+    QVERIFY(!matcher.pointerMoved(&hover));
+    QVERIFY(matcher.cursorEntered());
+
+    QVERIFY(matcher.buttonPressed(Qt::LeftButton, &press));
+    QVERIFY(matcher.hasRunningShortcut());
+    QCOMPARE(action.events.count(QStringLiteral("begin:7")), 1);
+    QVERIFY(matcher.buttonReleased(Qt::LeftButton, &release));
+    QVERIFY(!matcher.hasRunningShortcut());
+
+    // A real leave ends the synthesized hover; the recovery does not pin the
+    // canvas entered until focus loss.
+    matcher.leaveEvent();
+    QVERIFY(!matcher.cursorEntered());
+    QVERIFY(!matcher.buttonPressed(Qt::LeftButton, &press));
+
+    matcher.suppressAllActions(true);
+    QVERIFY(matcher.suppressAllActions());
+    matcher.suppressAllActions(false);
+    QVERIFY(!matcher.suppressAllActions());
+    QVERIFY(!matcher.keyReleased(Qt::Key_Shift));
+}
+
+void TestInputShortcutMatcher::restoresHoverAfterConfirmedLeave()
+{
+    // Q4 stage 1 (2026-11-11 12:13, runs 121350 and 121939): Qt sent a Leave
+    // just after the Enter, the tool action stayed deactivated, and the hover
+    // outline was never drawn for the rest of the pass. The canvas guard
+    // ignores that Leave while the pointer is still inside; if a Leave is
+    // confirmed anyway, the next tablet move synthesizes Enter. The hover
+    // action must come back without waiting for a press.
+    RecordingInputAction action;
+    KisShortcutMatcher matcher;
+    matcher.addShortcut(createStrokeShortcut(&action));
+
+    matcher.enterEvent();
+    QVERIFY(!matcher.keyPressed(Qt::Key_Shift));
+    matcher.toolHasBeenActivated();
+    QCOMPARE(action.events, QStringList({QStringLiteral("activate:7")}));
+
+    matcher.leaveEvent();
+    QVERIFY(!matcher.cursorEntered());
+    QCOMPARE(action.events,
+             QStringList({QStringLiteral("activate:7"), QStringLiteral("deactivate:7")}));
+
+    // KisInputManager::synthesizeCanvasEnter() from the next TabletMove.
+    matcher.enterEvent();
+    QVERIFY(matcher.cursorEntered());
+    matcher.toolHasBeenActivated();
+    QCOMPARE(action.events,
+             QStringList({QStringLiteral("activate:7"), QStringLiteral("deactivate:7"),
+                          QStringLiteral("activate:7")}));
+
+    QMouseEvent hover(QEvent::MouseMove,
+                      QPointF(11.0, 22.0),
+                      QPointF(11.0, 22.0),
+                      QPointF(11.0, 22.0),
+                      Qt::NoButton,
+                      Qt::NoButton,
+                      Qt::ShiftModifier);
+    QVERIFY(!matcher.pointerMoved(&hover));
+    QVERIFY(matcher.cursorEntered());
 }
 
 void TestInputShortcutMatcher::restoresInputActionMask()
@@ -444,6 +560,177 @@ void TestInputShortcutMatcher::cancelsTouchHoldLifecycle()
     QVERIFY(!matcher.hasRunningShortcut());
     QCOMPARE(action.events.count(QStringLiteral("end")), 1);
     QCOMPARE(action.events.count(QStringLiteral("deactivate:22")), 1);
+}
+
+void TestInputShortcutMatcher::multiFingerHoldReplacesTheTap()
+{
+    RecordingInputAction tapAction;
+    RecordingInputAction holdAction;
+    KisShortcutMatcher matcher;
+    auto *tap = new KisTouchShortcut(&tapAction, 1, KisTouchGestureType::Tap);
+    tap->setMinimumTouchPoints(2);
+    tap->setMaximumTouchPoints(2);
+    matcher.addShortcut(tap);
+    auto *hold = new KisTouchShortcut(&holdAction, 2, KisTouchGestureType::Hold);
+    hold->setMinimumTouchPoints(2);
+    hold->setMaximumTouchPoints(2);
+    matcher.addShortcut(hold);
+    matcher.enterEvent();
+
+    QVERIFY(!matcher.hasTouchHoldShortcut());
+    QVERIFY(matcher.hasTouchHoldShortcut(2));
+    QVERIFY(!matcher.hasTouchHoldShortcut(3));
+
+    QTouchEvent begin = touchEvent(QEvent::TouchBegin, 2);
+    QTouchEvent end = touchEvent(QEvent::TouchEnd, 2);
+    QVERIFY(matcher.touchBeginEvent(&begin));
+    QVERIFY(matcher.touchHoldBeginEvent(&begin));
+    QVERIFY(matcher.touchEndEvent(&end));
+    QCOMPARE(holdAction.events.count(QStringLiteral("begin:2")), 1);
+    QCOMPARE(holdAction.events.count(QStringLiteral("end")), 1);
+    QCOMPARE(tapAction.events, QStringList());
+
+    QVERIFY(matcher.touchBeginEvent(&begin));
+    matcher.touchEndEvent(&end);
+    QCOMPARE(tapAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(holdAction.events.count(QStringLiteral("begin:2")), 1);
+}
+
+void TestInputShortcutMatcher::anUpdateWithoutABeginHasNoCandidate()
+{
+    RecordingInputAction action;
+    KisShortcutMatcher matcher;
+    auto *tap = new KisTouchShortcut(&action, 2, KisTouchGestureType::Tap);
+    tap->setMinimumTouchPoints(2);
+    tap->setMaximumTouchPoints(2);
+    matcher.addShortcut(tap);
+    matcher.enterEvent();
+
+    QTouchEvent begin = touchEvent(QEvent::TouchBegin, 2);
+    QTouchEvent end = touchEvent(QEvent::TouchEnd, 2);
+    QVERIFY(matcher.touchBeginEvent(&begin));
+    matcher.touchEndEvent(&end);
+
+    // The sequence went on after its end: first without touch points, then
+    // with fingers that never began.
+    QTouchEvent empty = touchEvent(QEvent::TouchUpdate, 0);
+    QVERIFY(!matcher.touchUpdateEvent(&empty));
+    QTouchEvent late = touchEvent(QEvent::TouchUpdate, 2);
+    matcher.touchUpdateEvent(&late);
+    matcher.touchEndEvent(&end);
+}
+
+void TestInputShortcutMatcher::aTapCountsFingersThatLandAndLiftOneByOne()
+{
+    RecordingInputAction action;
+    KisShortcutMatcher matcher;
+    for (int fingers = 1; fingers <= 5; ++fingers) {
+        auto *tap = new KisTouchShortcut(&action, fingers, KisTouchGestureType::Tap);
+        tap->setMinimumTouchPoints(fingers);
+        tap->setMaximumTouchPoints(fingers);
+        matcher.addShortcut(tap);
+    }
+    matcher.enterEvent();
+
+    // One finger slides by 19 units and one lifts before the last one lands,
+    // so the events hold at most three fingers.
+    const QPointF starts[] = {{100, 483}, {300, 373}, {500, 360}, {700, 367}};
+    const auto point = [&](int finger, QEventPoint::State state, const QPointF &offset = QPointF()) {
+        QEventPoint result(finger, state, starts[finger] + offset, starts[finger] + offset);
+        QMutableEventPoint::setPosition(result, starts[finger] + offset);
+        QMutableEventPoint::setGlobalPressPosition(result, starts[finger]);
+        return result;
+    };
+    const auto event = [](QEvent::Type type, const QList<QEventPoint> &points) {
+        return QTouchEvent(type, nullptr, Qt::NoModifier, points);
+    };
+    const auto Pressed = QEventPoint::Pressed;
+    const auto Updated = QEventPoint::Updated;
+    const auto Released = QEventPoint::Released;
+
+    QTouchEvent begin = event(QEvent::TouchBegin, {point(0, Pressed)});
+    QTouchEvent three = event(QEvent::TouchUpdate, {point(0, Updated), point(1, Pressed), point(2, Pressed)});
+    QTouchEvent lifted = event(QEvent::TouchUpdate, {point(0, Updated), point(1, Updated), point(2, Released)});
+    QTouchEvent rest = event(QEvent::TouchUpdate, {point(0, Updated), point(1, Updated)});
+    QTouchEvent fourth = event(QEvent::TouchUpdate, {point(0, Updated), point(1, Updated, {-19, 0}), point(3, Pressed)});
+    QTouchEvent end = event(QEvent::TouchEnd, {point(0, Released), point(1, Released), point(3, Released)});
+
+    matcher.touchBeginEvent(&begin);
+    matcher.touchUpdateEvent(&three);
+    matcher.touchUpdateEvent(&lifted);
+    for (int i = 0; i < 12; ++i) {
+        matcher.touchUpdateEvent(&rest);
+    }
+    matcher.touchUpdateEvent(&fourth);
+    QVERIFY(!action.events.contains(QStringLiteral("begin:4")));
+    matcher.touchEndEvent(&end);
+
+    QCOMPARE(action.events.filter(QStringLiteral("begin")), QStringList({QStringLiteral("begin:4")}));
+}
+
+void TestInputShortcutMatcher::strokesFireWhenTheFingersLift()
+{
+    RecordingInputAction scrubAction;
+    RecordingInputAction swipeAction;
+    RecordingInputAction tapAction;
+    KisShortcutMatcher matcher;
+    const auto add = [&matcher](RecordingInputAction *action, KisTouchGestureType type) {
+        auto *shortcut = new KisTouchShortcut(action, 1, type);
+        shortcut->setMinimumTouchPoints(3);
+        shortcut->setMaximumTouchPoints(3);
+        matcher.addShortcut(shortcut);
+    };
+    add(&scrubAction, KisTouchGestureType::Scrub);
+    add(&swipeAction, KisTouchGestureType::SwipeDown);
+    add(&tapAction, KisTouchGestureType::Tap);
+    matcher.enterEvent();
+
+    int eventsBefore = 0;
+    const auto send = [&](const QVector<QPointF> &path) {
+        for (int step = 0; step <= path.size(); ++step) {
+            const bool last = step == path.size();
+            const QPointF offset = path[qMin(step, path.size() - 1)];
+            QList<QEventPoint> points;
+            for (int i = 0; i < 3; ++i) {
+                const QPointF start(100 + 80 * i, 300);
+                QEventPoint point(i,
+                                  last ? QEventPoint::Released : step ? QEventPoint::Updated : QEventPoint::Pressed,
+                                  start + offset,
+                                  start + offset);
+                QMutableEventPoint::setPosition(point, start + offset);
+                QMutableEventPoint::setGlobalPressPosition(point, start);
+                points.append(point);
+            }
+            QTouchEvent event(last ? QEvent::TouchEnd : step ? QEvent::TouchUpdate : QEvent::TouchBegin,
+                              nullptr, Qt::NoModifier, points);
+            if (last) {
+                matcher.touchEndEvent(&event);
+            } else if (step) {
+                matcher.touchUpdateEvent(&event);
+                QCOMPARE(scrubAction.events.size() + swipeAction.events.size(), eventsBefore);
+            } else {
+                eventsBefore = scrubAction.events.size() + swipeAction.events.size();
+                matcher.touchBeginEvent(&event);
+            }
+        }
+    };
+
+    send({{0, 0}, {40, 0}, {80, 0}, {40, 0}, {0, 0}, {40, 0}, {80, 0}});
+    QCOMPARE(scrubAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(swipeAction.events, QStringList());
+
+    send({{0, 0}, {0, 40}, {0, 80}, {0, 120}});
+    QCOMPARE(scrubAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(swipeAction.events.count(QStringLiteral("begin:1")), 1);
+
+    QTouchEvent strayEnd = touchEvent(QEvent::TouchEnd, 1);
+    matcher.touchEndEvent(&strayEnd);
+    QCOMPARE(swipeAction.events.count(QStringLiteral("begin:1")), 1);
+
+    send({{0, 0}, {40, 40}, {80, 80}});
+    QCOMPARE(scrubAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(swipeAction.events.count(QStringLiteral("begin:1")), 1);
+    QCOMPARE(tapAction.events, QStringList());
 }
 
 void TestInputShortcutMatcher::replaysNativeGestureLifecycle()

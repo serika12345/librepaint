@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "generated_by": "packaging/ios/scripts/inventory-plugins.py",
-  "count": 173,
+  "count": 174,
   "plugins": [
     {
       "target": "kritaassistanttool",
@@ -733,6 +733,18 @@
       "target": "kritapngimport",
       "category": "impex",
       "cmake_file": "plugins/impex/png/CMakeLists.txt",
+      "initial_profile": "review"
+    },
+    {
+      "target": "kritaprocreateimport",
+      "category": "impex",
+      "cmake_file": "plugins/impex/procreate/CMakeLists.txt",
+      "initial_profile": "review"
+    },
+    {
+      "target": "kritaclipimport",
+      "category": "impex",
+      "cmake_file": "plugins/impex/clip/CMakeLists.txt",
       "initial_profile": "review"
     },
     {

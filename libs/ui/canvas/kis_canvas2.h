@@ -29,6 +29,7 @@
 #include "KisWraparoundAxis.h"
 
 #include <functional>
+#include <memory>
 
 class KoToolProxy;
 class KoColorProfile;
@@ -50,8 +51,10 @@ class KisShapeController;
 class KisCoordinatesConverter;
 class KoViewConverter;
 class KisAbstractCanvasWidget;
+class KisCanvasSurfaceWindow;
 class KisPopupPalette;
 class KisMainWindow;
+class KisPredictionHorizonEstimator;
 
 
 /**
@@ -219,6 +222,10 @@ public: // KisCanvas2 methods
     KisCanvasAnimationState *animationState() const;
     void refetchDataFromImage();
 
+    /// The estimator that turns this canvas's measured input-to-display delay
+    /// into the horizon of the prediction line. The canvas owns it.
+    std::shared_ptr<KisPredictionHorizonEstimator> predictionHorizonEstimator() const;
+
     /**
      * @return area of the image (in image coordinates) that is visible on the canvas
      * with a small margin selected by the user
@@ -255,6 +262,12 @@ Q_SIGNALS:
     void sigCanvasEngineChanged();
 
     void sigCanvasCacheUpdated();
+
+    /// The canvas shows the new pixels of these image rects from its next frame.
+    void sigProjectionRectsUploaded(const QVector<QRect> &imageRects);
+
+    /// Emitted in the GUI thread when the canvas reaches a new image size in
+    /// its update queue, before it takes the updates of that size.
     void sigContinueResizeImage(qint32 w, qint32 h);
 
     void sigCanvasStateChanged();
@@ -328,6 +341,7 @@ private Q_SLOTS:
     void slotSelectionChanged();
 
     void slotDoCanvasUpdate();
+    void slotCanvasCacheUpdated();
 
     void bootstrapFinished();
 
@@ -352,6 +366,14 @@ public:
     void connectViewImageSignals();
     void prepareImageForDisplay();
     bool imageUsesFloatingPointColorDepth() const;
+
+    /**
+     * True when an update must wait while the canvas widget paints the
+     * previous frame. A canvas that draws immediately never waits.
+     */
+    static bool defersCanvasUpdateForBusyWidget(bool drawsImmediately,
+                                                bool canvasBusy);
+
     QString handleColorDrop(QDropEvent *event,
                             KisViewManager *viewManager,
                             const KisNodeSP &currentViewNode,
@@ -364,6 +386,9 @@ private:
     Q_DISABLE_COPY(KisCanvas2)
 
     void requestCanvasUpdateMaybeCompressed();
+    void notifyCanvasCacheUpdated();
+    bool uploadPendingProjectionUpdates(bool dispatch);
+    bool pickupPendingProjectionUpdates();
     void connectCurrentCanvas();
     void createCanvas(bool useOpenGL);
     void createQPainterCanvas();

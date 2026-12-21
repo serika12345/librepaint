@@ -5,11 +5,21 @@
 
 let
   inherit (pkgs) lib;
-  pythonPackages = pkgs.python3Packages;
+  pyqtPython = import ../pyqt6.nix {
+    inherit lib;
+    python = pkgs.python3;
+  };
+  pythonPackages = pyqtPython.pkgs;
 
-  # Keep this list aligned with nixpkgs' krita-unwrapped recipe.  It is shared
-  # with linux-dependencies so that the source-independent closure can be
-  # fetched or built before the LibrePaint source changes.
+  # PyQt6 6.12.0 matches Qt 6.12.0 and is built by nix/pyqt6.nix with only the
+  # bindings the Python plugins import; nixpkgs still has 6.11.0. Remove
+  # nix/pyqt6.nix when nixpkgs packages 6.12.0.
+  runtimePyQt = pythonPackages.pyqt6;
+
+  # Started from nixpkgs' krita-unwrapped recipe, reduced to the libraries the
+  # LibrePaint CMake files find. It is shared with linux-dependencies so that
+  # the source-independent closure can be fetched or built before the
+  # LibrePaint source changes.
   nativeBuildInputs = [
     pkgs.cmake
     pkgs.kdePackages.extra-cmake-modules
@@ -45,24 +55,22 @@ let
     pkgs.libunibreak
     pkgs.libwebp
     pkgs.SDL2
+    pkgs.sqlite
     pkgs.zug
-    pythonPackages.pyqt6
+    runtimePyQt
     pkgs.qt6.qtmultimedia
   ]
   ++ (with pkgs.kdePackages; [
     breeze-icons
-    karchive
+    kcolorscheme
     kcompletion
     kconfig
     kcoreaddons
     kcrash
     kguiaddons
     ki18n
-    kio
-    kitemmodels
     kitemviews
     kwidgetsaddons
-    kwindowsystem
     mlt
     poppler
     quazip
@@ -73,14 +81,6 @@ let
     pythonPackages.sip
     pythonPackages.setuptools
   ];
-  runtimePyQt = pythonPackages.pyqt6.override {
-    withLocation = false;
-    withMultimedia = false;
-    withPdf = false;
-    withSerialPort = false;
-    withSpeech = false;
-    withWebSockets = false;
-  };
   runtimePythonPath = lib.makeSearchPath pythonPackages.python.sitePackages [
     runtimePyQt
     pythonPackages.pyqt6-sip
@@ -114,10 +114,11 @@ let
 
     cmakeBuildType = "RelWithDebInfo";
     cmakeFlags = [
+      "-DLIBREPAINT_CHANNEL:STRING=release"
       "-DALLOW_UNSTABLE=QT6"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
       "-DBUILD_WITH_QT6=ON"
-      "-DENABLE_UPDATERS=OFF"
+      "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
     ];
 
     postInstall = ''
@@ -163,10 +164,12 @@ in
       pkgs.wrapGAppsHook3
     ];
 
+    # Use the FFmpeg that nixpkgs' MLT is pinned to, so the closure carries one
+    # FFmpeg.
     paths = [
       librepaintUnwrapped
       librepaintGmic
-      (lib.getBin pkgs.ffmpeg)
+      (lib.getBin pkgs.ffmpeg_8)
     ];
 
     # This is intentionally the same runtime wrapper as nixpkgs' Krita
@@ -177,11 +180,11 @@ in
 
       # symlinkJoin links these files to the immutable unwrapped output.  Replace
       # them with local copies before adjusting the LibrePaint launch metadata.
-      desktopFile="$out/share/applications/org.kde.krita.desktop"
-      appStreamFile="$out/share/metainfo/org.kde.krita.appdata.xml"
+      desktopFile="$out/share/applications/io.github.serika12345.librepaint.desktop"
+      appStreamFile="$out/share/metainfo/io.github.serika12345.librepaint.appdata.xml"
       rm "$desktopFile" "$appStreamFile"
-      cp "${librepaintUnwrapped}/share/applications/org.kde.krita.desktop" "$desktopFile"
-      cp "${librepaintUnwrapped}/share/metainfo/org.kde.krita.appdata.xml" "$appStreamFile"
+      cp "${librepaintUnwrapped}/share/applications/io.github.serika12345.librepaint.desktop" "$desktopFile"
+      cp "${librepaintUnwrapped}/share/metainfo/io.github.serika12345.librepaint.appdata.xml" "$appStreamFile"
 
       substituteInPlace "$desktopFile" \
         --replace-fail "Exec=krita %F" "Exec=LibrePaint %F"
@@ -191,7 +194,7 @@ in
           gappsWrapperArgsHook
           wrapQtApp "$out/bin/LibrePaint" \
             "''${gappsWrapperArgs[@]}" \
-            --prefix PATH : "${lib.makeBinPath [ pkgs.ffmpeg ]}" \
+            --prefix PATH : "${lib.makeBinPath [ pkgs.ffmpeg_8 ]}" \
             --prefix PYTHONPATH : "${runtimePythonPath}" \
             --set FONTCONFIG_FILE "${pkgs.fontconfig.out}/etc/fonts/fonts.conf" \
             --set KRITA_PLUGIN_PATH "$out/lib/kritaplugins"

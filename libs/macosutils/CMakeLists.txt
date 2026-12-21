@@ -25,18 +25,15 @@ target_link_libraries(kritamacosutils
 set_target_properties(kritamacosutils PROPERTIES
     COMPILE_FLAGS "-fobjc-arc")
 
+if(LIBREPAINT_CHANNEL_DEV)
+    target_compile_definitions(kritamacosutils PRIVATE LIBREPAINT_CHANNEL_DEV=1)
+endif()
+
 set_target_properties(kritamacosutils PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 install(TARGETS kritamacosutils ${INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
-    kis_add_test(
-        KisMacosValuesContractTest.cpp
-        TEST_NAME KisMacosValuesContractTest
-        LINK_LIBRARIES
-            Qt${QT_MAJOR_VERSION}::Core
-            Qt${QT_MAJOR_VERSION}::Test
-    )
-    target_include_directories(KisMacosValuesContractTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_subdirectory(tests)
 endif()

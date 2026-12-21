@@ -1,4 +1,6 @@
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(KRITA_STORYBOARDDOCKER_SOURCES
     CommentModel.cpp
@@ -28,8 +30,6 @@ target_link_libraries(kritastoryboarddocker_static
     PUBLIC
         kritaapplication
         kritaapplicationui
-    PRIVATE
-        Qt${QT_MAJOR_VERSION}::PrintSupport
 )
 
 kis_add_library(kritastoryboarddocker MODULE StoryboardDocker.cpp)

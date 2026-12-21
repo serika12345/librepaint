@@ -5,6 +5,7 @@
  */
 
 #include "dlg_buginfo.h"
+#include <KisBuildChannel.h>
 #include "KisQStringListFwd.h"
 #include "KoDialog.h"
 
@@ -70,8 +71,8 @@ void DlgBugInfo::initialize()
 
 void DlgBugInfo::initializeText()
 {
-    const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    QSettings kritarc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+    const QString configPath = KisBuildChannel::configLocation();
+    QSettings kritarc(configPath + QStringLiteral("/librepaintdisplayrc"), QSettings::IniFormat);
 
     QString info = infoText(kritarc);
 

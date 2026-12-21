@@ -1,5 +1,7 @@
 project(SvgTextTool)
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 set(CMAKE_AUTORCC ON)
 
@@ -53,6 +55,7 @@ set(SvgTextTool_SOURCES
 )
 
 
+krita_ios_add_static_resource(svgtexttool)
 kis_add_library(krita_tool_svgtext_static STATIC ${SvgTextTool_SRCS})
 kis_add_library(krita_tool_svgtext MODULE ${SvgTextTool_SOURCES})
 generate_export_header(krita_tool_svgtext_static BASE_NAME kritatoolsvgtext)
