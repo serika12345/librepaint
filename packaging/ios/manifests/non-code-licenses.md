@@ -12,8 +12,8 @@ terms.
 
 ## Static and user-interface images
 
-The iOS resource audit covers 1,289 unique image inputs compiled through Qt
-resources. Their exclusive final classification is:
+The iOS resource audit covers all 1,289 unique image inputs compiled through Qt
+resources, leaving zero unclassified images:
 
 - 703 direct metadata-linked CC-BY-SA-4.0 images;
 - 93 additional CC-BY-SA-4.0 functional images with detached, historically
@@ -24,9 +24,6 @@ resources. Their exclusive final classification is:
 - 148 functional images covered by Krita's project-wide GPL-3.0-only
   distribution fallback;
 - 23 LibrePaint-owned brand images under CC0-1.0.
-
-The iOS image audit assigns all 1,289 QRC inputs to a license classification;
-the unclassified-image count is 0.
 
 A further 32 functional images installed by the selected static plugins and
 data targets are retained under the project-wide GPL fallback. Their exact set

@@ -63,16 +63,15 @@ declaration, as the functional images below do.
 `Krita_Artists_SeExpr_examples.bundle` declares CC-BY-SA without a version. It is
 distributed under version 4.0, the version that the KDE licensing policy accepted
 when upstream published the bundle. The English animation template embeds the
-Hewlett-Packard sRGB profile unchanged, with its license text.
+Hewlett-Packard sRGB profile unchanged, with its license text, and
+`libs/flake/styles/markers.svg` supplies the vector line markers.
 
-`libs/flake/styles/markers.svg` supplies the line markers.
+The iOS build excludes `Krita_3_Default_Resources.bundle` and `windowlayouts`,
+matching the Android build, and omits `predictor` because iPadOS uses system
+touch prediction instead of the bundled model.
 
-Two groups stay outside, as on Android: `Krita_3_Default_Resources.bundle` and
-`windowlayouts`. `predictor` stays outside because iPadOS predicts the touches
-itself.
-
-Splash, application icons, document icons, and bundle previews use the CC0
-LibrePaint artwork described in
+Splash screens, application icons, document icons, the macOS DMG background, and
+bundle previews use the CC0 LibrePaint artwork described in
 `packaging/ios/notices/librepaint-brand-assets.md`.
 
 `packaging/ios/manifests/ios-image-licenses.json` is the closed license
@@ -92,17 +91,13 @@ contains 1,289 unique images:
 - 23 LibrePaint branding images under CC0-1.0.
 
 The selected static plugins and data targets install another 32 functional
-images under the same project-wide GPL fallback. Their CMake install definitions
-own the installed scope. The
-QRC and installed sets have zero unclassified images. The manifest records the
-explicit license groups, the QRC and CMake scope, the accepted metadata license
-URL, and the applicable notice paths. It is installed with the app alongside
-the complete CC, GPL, and LGPL texts and
+images under the same project-wide GPL fallback, with their scope defined by
+their CMake install rules. Every QRC and installed image input has an explicit
+license classification, leaving zero unclassified images. The manifest records
+the license groups, the QRC and CMake scope, the accepted metadata license URL,
+and the applicable notice paths. It is installed with the app alongside the
+complete CC, GPL, and LGPL texts and
 `packaging/ios/notices/retained-functional-assets.md`.
-
-All QRC and installed-only image inputs have a license classification. Required
-branding surfaces use LibrePaint's CC0 artwork, and the macOS DMG background
-uses the same LibrePaint splash.
 
 Static Qt and KDE Frameworks dependencies add a separate, closed resource
 boundary. Twenty-five retained groups contain 403 files: 295 functional Qt

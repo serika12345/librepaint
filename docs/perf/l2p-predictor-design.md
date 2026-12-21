@@ -1,65 +1,49 @@
-# L2Pの予測器の構成：OSへの委譲と自前の予測器
+# ストローク予測器の構成：OSへの委譲と内蔵モデル予測器
 
-## 目的と範囲
+## 目的と対象範囲
 
-この文書は、予測の線で使う予測器を、アプリ内部の共通インターフェースと、プラットフォームごとの実装に分ける設計を定める。予測の線は、ペンの動きから少し先の位置を予測して描く仮の線で、本物の線が届くと置き換わる。描画の経路は[`l2p-prediction-rendering.md`](l2p-prediction-rendering.md)が定める。
+この文書では、自由描画の予測線に用いる予測器を共通インターフェースとプラットフォーム別の実装へ分離する設計を定める。予測線はペンの移動履歴から少し先の座標を推定して表示層だけに描く仮の線であり、実際の入力が届くと確定した線へ置き換わる。予測点から画面上の画素を生成する描画経路は[`l2p-prediction-rendering.md`](l2p-prediction-rendering.md)で定める。
 
-予測の線は表示だけの層に描き、画素の正本、履歴、保存結果に影響させない。設定で切り替えられる。この文書が変えるのは、予測点の作り方と、その部品の分け方である。
+予測線はキャンバスの表示にのみ反映し、文書の画素データ、取り消し履歴、保存ファイルには影響を与えない。設定から有効・無効を切り替えられる。関係する指標はペン先と表示された線の端との距離および停止時のはみ出しを測る`l2p.residual_px`、`l2p.stop_overshoot_px`、`l2p.stop_retract_px`であり、要件は[`CHARTER.md`](CHARTER.md)の予測の線の条項に従う。
 
-改善する指標は、Issue #108の主指標を補う距離と外れの指標で、`l2p.residual_px`、`l2p.stop_overshoot_px`、`l2p.stop_retract_px`が該当する。作業はCHARTERの「予測の線」の条文の範囲で行う。
+## プラットフォーム別の方針と根拠
 
-## 決定事項
+iPadOSとAndroidではOSが提供する予測APIへ委譲し、Windows、macOS、LinuxではAOSPのモーション予測モデルを実行する内蔵予測器を使用する。アプリケーション内部では全プラットフォーム共通の`KisStrokePredictor`インターフェースを通じて予測点を扱う。
 
-2026-11-19に利用者が次の5点を決めた。
+各プラットフォームの標準APIおよびQt 6.12.0のイベント配送経路における予測機能の有無は次のとおりである。
 
-1. iPadOSとAndroidでは、OSが提供する予測を使う。
-2. Windows、macOS、Linuxでは、自前の予測器を高度化して使う。
-3. アプリ内部の予測器のインターフェースは全プラットフォームで統一し、iPadOSとAndroidではその実装の内部でOSへ委譲する。
-4. iPadOS、Windows、macOS、Linuxは、実装と実機での検証まで行う。
-5. Androidはインターフェースの実装、実装の選択の分岐、Java側とJNIの受け口だけを先に作り、OSへ委譲する内部の処理は後に回す。Android機はCHARTERの計測対象機に入っていないため、性能は計測せず、実機の自動の結合試験で動作を確かめる。Android機での確認は最終のTODOとして残す。
-
-この決定は、OSの予測入力を使わないとした2026-11-19より前の判断を置き換える。
-
-## 決定の根拠
-
-2026-11-19に各プラットフォームの公式文書と、Qt 6.12.0のソースを調べた。
-
-| プラットフォーム | OSまたは標準APIの予測 | Qt 6.12.0の経路 |
+| プラットフォーム | OSまたは標準APIの予測機能 | Qt 6.12.0の入力経路 |
 | --- | --- | --- |
-| iPadOS | `UIEvent.predictedTouches(for:)`でシステムの予測タッチを取得できる。Appleの文書は新しいイベントごとに捨てる一時データとして扱うよう求めている | `quiview.mm`がApple Pencilについて読むのは、`coalescedTouchesForTouch:`の実際の点だけである |
-| Android | Android 14以降は`android.view.MotionPredictor`で、対象はスタイラスである | `QtInputDelegate.java`のタブレット経路は、`MotionEvent`の最新の座標と`getEventTime`を送る |
-| Windows | `IDCompositionDelegatedInkTrail`の`AddTrailPointsWithPrediction`は、アプリが渡した予測点をOSが描く。予測点を作るのはアプリである | `qwindowspointerhandler.cpp`は`GetPointerPenInfoHistory`で履歴の実際の点を読む |
-| macOS | AppKitの`NSEvent`の文書で予測の記述がある箇所は0件だった | タブレットのコードは実際の点だけを扱う |
-| Linux X11 | XInput2のプロトコル仕様で予測の記述がある箇所は0件だった | `qxcbconnection_xi2.cpp`で予測を扱う箇所は0件だった |
-| Linux Wayland | `tablet-v2`の仕様で予測の記述がある箇所は0件だった | `qwaylandinputdevice.cpp`で予測を扱う箇所は0件だった |
+| iPadOS | `UIEvent.predictedTouches(for:)`でシステムの予測タッチを取得できる。Appleの仕様ではイベントごとに破棄する一時データとして扱うことが求められている | `quiview.mm`でApple Pencilから読み取る対象は`coalescedTouchesForTouch:`の実測点のみである |
+| Android | Android 14以降のAPI 34にスタイラス向けの`android.view.MotionPredictor`が用意されている | `QtInputDelegate.java`のタブレット経路では`MotionEvent`の最新座標と`getEventTime`のみが送られる |
+| Windows | `IDCompositionDelegatedInkTrail`の`AddTrailPointsWithPrediction`はアプリが渡した予測点を描画するAPIであり、予測点の算出自体はアプリ側で行う | `qwindowspointerhandler.cpp`では`GetPointerPenInfoHistory`から実測点の履歴のみを読み取る |
+| macOS | AppKitの`NSEvent`にはタッチやペン位置の予測APIが用意されていない | タブレット入力処理では実測点のみを扱う |
+| Linux X11 | XInput2プロトコル仕様に予測点の規定はない | `qxcbconnection_xi2.cpp`では実測点のみを扱う |
+| Linux Wayland | `tablet-v2`プロトコル仕様に予測点の規定はない | `qwaylandinputdevice.cpp`では実測点のみを扱う |
 
-Qtの`qevent.h`と`qeventpoint.h`でも予測を扱う箇所は0件だった。Qtの経路から得られる情報は、どのプラットフォームでも実際の点と履歴だけである。このため、OSの予測を使うにはQtの外側にプラットフォーム別のコードを置く必要がある。
+Qtの`qevent.h`と`qeventpoint.h`にも予測点を保持する構造はない。Qtの標準イベント経路から得られる情報はどのOSでも実測点とその履歴に限られるため、iPadOSとAndroidでOSの予測機能を利用するにはQtイベント処理の手前にプラットフォーム固有の取得コードを置く必要がある。
 
-## 先行例
+単一のインターフェースの背後にOSの予測APIへの委譲実装とアプリ内蔵の予測実装を並べる構造は、AndroidXの`MotionEventPredictor`でも採用されている。AndroidXはApache-2.0ライセンスであるためコードの流用は行わず、構造のみを参考に独自実装としている。GPL-2.0-or-laterのソースファイルと組み合わせた際のライセンス互換性の問題を避けるためである。
 
-AndroidXの`MotionEventPredictor`では、1つのインターフェースの裏に、OSの`MotionPredictor`へ委譲する実装と、Kalmanフィルタの実装が置かれている。Android 14以降では委譲する実装が選ばれ、機器と入力の組がOSの対象外なら、その実装の内部でKalmanフィルタへ切り替わる。この設計は同じ構造をLibrePaintの予測器に当てはめる。
+## 部品構成
 
-AndroidXのコードは移さず、方式だけを参考に実装する。AndroidXのライセンスはApache-2.0で、LibrePaintのGPL-2.0-or-laterのコードと組み合わせたときのライセンスの判断を避けるためである。
-
-## 構成
-
-| 部品 | 置き場所 | 責任 |
+| 部品 | 配置先 | 役割 |
 | --- | --- | --- |
-| `KisStrokePredictor` | `libs/tools` | 共通インターフェースである。実点の追加、予測の長さを与えた予測、リセット、予測点の出どころの報告を定める |
-| `KisStrokeSampleHistory` | `libs/tools` | 起点から最新の実点までの履歴である。規則は「履歴の規則」の節に定める |
-| `KisAospModelStrokePredictor` | `libs/tools` | AOSPのモデルを使う予測器である。Windows、macOS、Linuxで使う自前の予測器であり、モデルを読めない場合は予測を行わない |
-| `KisTfliteMiniModel` | `libs/tools` | AOSPのモーション予測モデルの実行部である。`.tflite`のファイルを自前で読み込み、モデルが使う3演算を実行する |
-| `KisPlatformStrokePredictor` | `libs/tools` | OSへ委譲する予測器である。OSの予測点をバッファから受け取り、共通の結果に詰める。OSのコードは供給元に分け、この予測器は偽のバッファで試験できる形にする |
-| `KisPlatformPredictionBuffer` | `libs/tools` | OSの予測点を、実点の時刻をキーにして保持する環状バッファである。排他制御を持ち、複数のスレッドから使える |
-| `KisStrokePredictionCap` | `libs/tools` | 予測の移動量の上限を、すべての実装の結果に同じ規則でかける共通の後処理である |
-| iOSの供給元 | `krita/`の`KisIOSPencilInteraction.mm`と同じ場所 | Qtのビューに受け身のジェスチャ認識器を付け、予測タッチをバッファへ入れる |
-| Androidの供給元 | `packaging/android/apk/src/org/krita/android/MainActivity.java`と、`libs/ui`のJNIの実装 | `dispatchTouchEvent`でOSの予測器を呼び、予測点をJNIでバッファへ入れる。初めは受け口だけを作る |
-| `KisStrokePredictorFactory` | `libs/ui` | ストロークの開始時に実装を1つ選ぶ。選んだ実装はストロークの間は固定する。モデルを読めない場合は空の予測器を返す |
-| 表示の方針 | 既存の`KisToolFreehand` | 予測の置き換え、停止後の期限、ペンを離したときの消去を受け持つ。期限の値は、予測器と別にツールが持つ。すべての実装で共通にする |
+| `KisStrokePredictor` | `libs/tools` | 実測点の追加、予測時間幅を指定した予測計算、状態リセット、予測元の種別取得を定める共通インターフェースである |
+| `KisStrokeSampleHistory` | `libs/tools` | 起点から最新の実測点までの標本履歴を管理する |
+| `KisAospModelStrokePredictor` | `libs/tools` | Windows、macOS、Linuxで使用するAOSPモーション予測モデルベースの予測器である |
+| `KisTfliteMiniModel` | `libs/tools` | `.tflite`形式のモーション予測モデルを外部ライブラリーなしで読み込み、モデルに含まれる3種類の演算を実行する推論器である |
+| `KisPlatformStrokePredictor` | `libs/tools` | OSから受け取った予測点を環状バッファから取り出し、共通の予測結果形式へ変換する予測器である |
+| `KisPlatformPredictionBuffer` | `libs/tools` | OSの予測点を実測点のイベント時刻をキーとして保持する排他制御付きの環状バッファである |
+| `KisStrokePredictionCap` | `libs/tools` | すべての予測実装の出力に対して予測移動量の上限を同一規則で適用する後処理クラスである |
+| iOSの予測供給元 | `krita/KisIOSPredictedTouches.mm` | UIKitのウィンドウに受動的なジェスチャ認識器を登録し、Apple Pencilの予測タッチを環状バッファへ格納する |
+| Androidの予測供給元 | `packaging/android/apk/src/org/krita/android/MainActivity.java`および`libs/ui`のJNI橋渡し | スタイラス入力時に`android.view.MotionPredictor`を呼び出し、得られた予測点をJNI経由で環状バッファへ格納する |
+| `KisStrokePredictorFactory` | `libs/ui/tool` | ストローク開始時に使用する予測器を1つ選択して生成し、ストローク終了まで固定する |
+| 表示寿命の管理 | `libs/ui/tool/kis_tool_freehand.cc` | 確定線による置き換え、停止後の有効期限切れ消去、ペン離脱時の消去を全実装共通で担う |
 
-共通インターフェースは、OSへ委譲する予測器とAOSPのモデルの予測器の2つの実装に使う。再生器が予測器を差し替えて比べる試験の継ぎ目にも使う。
+`KisStrokePredictor`は本番の2系統の実装を切り替える境界であると同時に、記録済みストロークの再生テストで予測器を差し替えて比較するためのテスト境界としても機能する。
 
-## インターフェース
+## インターフェース定義
 
 ```cpp
 struct KisStrokePredictionSample {
@@ -86,154 +70,89 @@ public:
 };
 ```
 
-予測の長さは、最後の実点からの相対の時間で渡す。`KoPointerEvent::time()`の基準はプラットフォームごとに違い、X11ではサーバーの時刻、Windowsでは32ビットで一巡する値である。このため、表示の時刻との差は予測器の中では求めない。フレームの時計から予測の長さを求める段階では、イベントの時刻と単調時計の対応づけを別の項目として設計する。
+予測時間幅`horizonMs`には最新の実測点からの相対時間を渡す。`KoPointerEvent::time()`の時刻基準はプラットフォームごとに異なり、X11ではXサーバー時刻、Windowsでは32ビットで一巡するミリ秒値となるため、予測器の内部では表示時刻との絶対差を計算しない。呼び出し側では`KisPredictionHorizonEstimator`により入力から表示までの遅延の0.4分位点を8.0〜60.0msの範囲で推定して`horizonMs`を決める。推定値がまだ得られていない場合はモデルの出力長と4.1667msの積を用いる。
 
-結果は既存の`KisStrokePredictionResult`に`source`を足して使う。折れ線は起点、最新の実点、予測点の順に並ぶ。描画部品の`KisPredictionLinePainter`は、折れ線と最新の実点の位置を受け取る形なので、予測点が複数になっても`KisPredictionDecoration`はそのまま使える見込みである。
+予測結果の`KisStrokePredictionResult`には予測元の`source`を含め、折れ線座標を起点、最新の実測点、予測点列の順に格納する。各フィールドの意味は次のとおり統一する。
 
-結果の項目の意味は次のとおりにそろえる。
-
-| 項目 | AOSPのモデルの予測器 | OSへ委譲する予測器 |
+| 項目 | AOSPモデル予測器 | OS委譲予測器 |
 | --- | --- | --- |
-| `velocity`、`speed` | 最新の実点から最後の予測点への変位を、その時間で割った値 | 同じ |
-| `confidence` | 1.0 | -1。記録では値なしとして扱う |
-| `moveLength` | 最新の実点から最後の予測点までの折れ線の長さ | 同じ |
+| `velocity`、`speed` | 最新の実測点から末尾の予測点までの変位を予測時間で割った値である | AOSPモデル予測器と同じ定義である |
+| `confidence` | 固定値1.0とする | 値が存在しないことを表す-1とする |
+| `moveLength` | 最新の実測点から末尾の予測点までの折れ線の総長である | AOSPモデル予測器と同じ定義である |
 
-## 履歴の規則
+## 標本履歴と移動量上限
 
-`KisStrokeSampleHistory`は次の規則を持つ。AOSPのモデルの予測器とOSへ委譲する予測器は、起点の折れ線をこの部品から作る。
+`KisStrokeSampleHistory`では次の規則で入力標本を管理し、両方の予測器で起点の算出に共用する。
 
-- 同じ時刻の実点は、直前の実点を置き換える。
-- 時刻が戻ったとき、または直前の実点から`gapResetMs`以上空いたときは、履歴を捨ててその点から始め直す。
-- 最新の実点から`anchorMs`、速度の窓、`gapResetMs`、減速の長い窓の最大値より古い点を捨てる。直前の1点は残す。点の数の上限は64である。
-- 起点は、最新の実点から`anchorMs`以内で最も古い点である。その範囲に最新の実点しかなければ、直前の点を起点にする。
+- 直前の標本と同一時刻の実測点が届いた場合は直前の標本を置き換える。
+- 時刻が逆行した場合、または直前の実測点から`gapResetMs`以上の空白が生じた場合は履歴を破棄して新しい点から再開する。
+- 最新の実測点から`anchorMs`、速度算出窓、`gapResetMs`、減速判定窓の最大値より古い標本を破棄する。ただし直前の1点は保持し、保持件数の上限は64点とする。
+- 起点は最新の実測点から`anchorMs`以内で最も古い標本とし、該当範囲に最新の実測点しか存在しない場合は直前の標本を起点とする。
 
-## 移動量の上限
+停止時の行き過ぎをOS委譲実装でも抑えるため、すべての予測結果に対して`KisStrokePredictionCap`で移動量の上限を適用する。最新の実測点から予測点列に沿った長さが上限を超えた場合は、長さが上限に一致する位置で折れ線を切り詰める。上限距離は設定値`strokePredictionMaxMoveDiameters`と現在のブラシ直径の積で算出する。
 
-予測の移動量の上限は、すべての実装に同じ規則でかける。停止後の行き過ぎを抑える対策を、OSへ委譲する実装にも効かせるためである。`KisStrokePredictionCap`は、最新の実点から予測点までの折れ線の長さが上限を超えたとき、その長さが上限に等しくなる位置で折れ線を切る。上限の値は、直径の倍数`strokePredictionMaxMoveDiameters`にブラシの大きさを掛けて求める。
+## 各予測実装の詳細
 
-## 各実装
+### AOSPモデル予測器
 
-### 削除した予測器
+Windows、macOS、Linuxで用いる`KisAospModelStrokePredictor`では、AOSPの`frameworks/native`で公開されている`motion_predictor_model.tflite`を実行する。モデルの著作権はThe Android Open Source Projectにあり、Apache License 2.0の下で`krita/data/predictor/`に`AOSP-NOTICE.txt`とともに同梱している。モデルファイルのSHA-256は`66dd372bbbc7717cf64067c1257117d35d6a2c727506ea39cb1cb51b83d03bd7`であり、CMakeのインストール規則によって各OSの`share/krita/predictor`へ配置される。
 
-1次線形、Kalman、躍度つきのKalmanの予測器と、確度の係数および固定の50msの予測の長さの規則は、2026-12-15に削除した。実装と決定の経緯はgitの履歴に残る。
+推論器の`KisTfliteMiniModel`では`.tflite`ファイルを直接解析し、モデルに含まれる`CONCATENATION`、`FULLY_CONNECTED`、`GELU`の3演算を外部依存なしで実行する。読み込み時にはファイル識別子、演算種別、テンソル型、`GELU`の近似指定、`FULLY_CONNECTED`の活性化関数と重み形式、入出力シグネチャ名、バッファ境界を検査し、非対応のモデルは理由を記録して拒否する。作業メモリーは`load()`時に一括確保し、描画中の`run()`では確保済みの領域を再利用する。
 
-### AOSPのモデルを使う予測器
+`KisAospModelStrokePredictor`では直近5サンプルの極座標変位`r`・`phi`、筆圧、`tilt`、`orientation`から入力テンソルを組み立て、出力の`r`・`phi`列から予測点列を復元する。予測可能な最大時間幅はモデルの出力点数5と4.1667msの積である約20.8msとなり、呼び出し側から渡された`horizonMs`とこの上限のうち小さいほうまでを出力する。共通インターフェースの標本履歴は各点の傾きと方位角の実測値を保持しないため、入力の`tilt`は0とし、`orientation`にはAOSPの`pushSample`と同じ計算式で移動方向から算出した角度を渡す。
 
-Windows、macOS、Linuxの自前の予測器は、AOSPが公開するモーションモデルを実行する`KisAospModelStrokePredictor`である。iOSとAndroidでは、OSの予測を使う条件に当たる場合に`KisPlatformStrokePredictor`が先に選ばれる。
+座標変換では、実測点の文書座標に`widgetToDocument`の逆変換を適用してウィジェット座標へ戻し、画面の`devicePixelRatio`に基づく画素比を掛けてモデル入力座標とする。出力された予測点は画素比で割ってから`widgetToDocument`の線形変換で文書座標へ写す。
 
-予測器の構成は、実行部の`KisTfliteMiniModel`、予測器の`KisAospModelStrokePredictor`、ファクトリーの`KisStrokePredictorFactory`の3つである。実行部の`KisTfliteMiniModel`は`libs/tools`にある。実行部では`.tflite`のファイルを自前で読み込み、モデルが使う`CONCATENATION`、`FULLY_CONNECTED`、`GELU`の3種類の演算を外部の依存なしで実行する。読み込みではファイル識別子、演算の種類、テンソルの型、`GELU`の近似、`FULLY_CONNECTED`の融合する活性化と重みの形式、署名の入力と出力の名前、バッファの範囲を検査する。対応しないモデルは理由付きで拒否する。実行部では`load()`で作業領域を確保し、`run()`では確保済みの作業領域を使う。
+既定値はアンカー24ms、移動量上限8直径、停止後の有効期限20ms、再サンプリング周波数240Hz、躍度による間引き有効である。240Hzの再サンプリングでは実測点間を補間した格子点をモデルへ入力する。減速時は距離の下限と躍度の間引きによって細かな振動や行き過ぎを切り落とす。調整用の環境変数には、モデルファイルパスを上書きする`LIBREPAINT_AOSP_MODEL_FILE`、再サンプリング周波数を変える`LIBREPAINT_AOSP_RESAMPLE_HZ`、躍度間引きを切り替える`LIBREPAINT_AOSP_JERK_PRUNING`、画素比を上書きする`LIBREPAINT_AOSP_PIXEL_SCALE`を用意している。`LIBREPAINT_AOSP_RESAMPLE_HZ=0`を指定すると再サンプリングを行わず実測点をそのまま入力する。設定キー`strokePredictionPredictor`は互換性維持のために残しており、未設定や別値を含めてすべて`aosp-model`として扱う。
 
-予測器の`KisAospModelStrokePredictor`は`libs/tools`にあり、`KisStrokePredictor`のインターフェースを実装する。予測器ではモデルの入力を5サンプルの履歴、`r`、`phi`、筆圧、`tilt`、`orientation`から組み立て、モデルの出力の`r`と`phi`の列から予測点の列を作る。予測器が返す予測の長さの上限は、モデルの出力の長さと4.1667msの積である。モデルの出力の長さは5であるため、上限は約20.8msになる。ファクトリーの`KisStrokePredictorFactory`は`libs/ui`にあり、ストロークの開始時にOSの予測を使う条件かどうかを判定し、それ以外はモデルの可用性を確認して予測器を作る。モデルが使えない場合は空の予測器を返す。
+モデルファイルが見つからない場合や検査で拒否された場合は予測を無効化し、ファクトリーから空ポインターを返してログに`Stroke prediction: model_unavailable`を出力する。モデルの読み込み結果はパスごとに1回`AOSP model: loaded ...`または`AOSP model: unavailable reason=<理由>`の形式で記録する。ストローク終了時の`reset()`では、受け取った実標本数、補間点数、時間間隔中央値、平均予測点数、間引き点数、推論時間の中央値・P95・最大値を`AOSP model stroke: ...`として1行出力する。
 
-設定のキー`strokePredictionPredictor`は互換のため残し、`aosp-model`だけを受け付ける。キーが無い場合と、ほかの値の場合は`aosp-model`として扱う。アンカーの既定値は24ms、移動量の上限の既定値は8直径、停止後の期限の既定値は20msである。既定の設定では再サンプリングを240Hzで有効にし、躍度の間引きを有効にし、画素の比に画面の`devicePixelRatio`を使う。利用者の官能試験で使った条件を既定とするためである。減速の扱いは、距離の下限と躍度の間引きで予測点を切ることにより行う。
+### OS委譲予測器と環状バッファ
 
-調整の入口は環境変数にある。モデルのファイルは`LIBREPAINT_AOSP_MODEL_FILE`、再サンプリングは`LIBREPAINT_AOSP_RESAMPLE_HZ`、躍度の間引きは`LIBREPAINT_AOSP_JERK_PRUNING`、画素の比は`LIBREPAINT_AOSP_PIXEL_SCALE`で指定できる。
+- 各OSの供給元では、同一イベント内の最後の実測点からの座標差分と相対時刻`dtMs`の組をQtの論理画素単位へ変換して`KisPlatformPredictionBuffer`へ書き込む。
+- バッファの各要素はイベント時刻のキー、合体された実測点数`coalescedCount`、予測点列を保持する。容量は250ms分とし、古い要素から順に上書きする。Androidでは`dispatchTouchEvent`がAndroid UIスレッド、描画ツールがQtスレッドで動くため、排他制御付きの環状バッファに値のコピーだけを格納してスレッド間の競合と読み取り前の消失を防ぐ。
+- `KisPlatformStrokePredictor`では`addSample`に渡された実測点の時刻でバッファを検索し、同一時刻の実測点が`coalescedCount`個に達してそのイベントの末尾の実測点を受け取った時点で予測結果を生成する。途中の合体点を処理している間は直前の予測結果を維持する。
+- 文書座標上の予測点は、`KisCoordinatesConverter`から取得したウィジェット座標から文書座標への線形変換行列で差分ベクトルを写像し、最新の実測点の`documentPos`へ加算して求める。回転、鏡像表示、ズームはこの線形変換に含まれる。整数座標に丸められる`KoPointerEvent::pos()`は差分計算に使わない。
+- OSから返された予測点のうち`dtMs`が負の点だけを除外し、予測時間幅はOS側の出力に委ねる。
+- 該当時刻の予測点がバッファに存在しない場合は直前の結果を保ったまま計測印`prediction_miss`を記録し、停止後の有効期限が切れた時点で予測線を消去する。ストローク途中で予測線の形状が急変するのを防ぐため、ストローク進行中に内蔵モデル予測器へ切り替える処理は行わない。
 
-座標の単位の換算では、実点の文書座標を`widgetToDocument`の逆変換でウィジェットの座標へ写し、画素の比を掛けてモデルの座標にする。モデルの座標から作った予測点は、画素の比で割ってウィジェットの座標へ戻し、`widgetToDocument`で文書座標へ写す。`widgetToDocument`は文書からウィジェットへの変換の線形部分の逆行列である。
+### iOSの予測供給元
 
-再サンプリングが有効な既定の240Hzでは、実点の間を補間して240Hzの格子点を作り、各格子点をモデルの入力にする。`LIBREPAINT_AOSP_RESAMPLE_HZ=0`を指定すると実点をそのままモデルの入力にする。
+- `krita/KisIOSPredictedTouches.mm`では、Apple Pencilのタッチだけを受け取る受動的な`UIGestureRecognizer`サブクラスをUIKitの`UIWindow`へ登録し、ウィンドウの可視化や前景復帰のたびに登録先を更新する。`cancelsTouchesInView`、`delaysTouchesBegan`、`delaysTouchesEnded`はすべて`NO`に設定し、既存のイベント配送を妨げない。UIKitではビューへの配送より先にジェスチャ認識器へタッチが渡るため、Qtが実測タッチを処理する前に予測点がバッファへ格納される。
+- タッチ移動ごとに`predictedTouchesForTouch:`を読み取り、同一`UIEvent`の末尾の合体タッチからの差分座標と相対時刻を格納する。座標はQtと同じ対象ビュー上の`locationInView:`で取得する。
+- 照合キーの時刻はQt 6.12.0の`quiview.mm`における`ulong(event.timestamp * 1000)`と同じ切り捨て式で算出する。Qt本体にはパッチを当てず、標準のQt 6.12.0をそのまま使用する。
 
-傾きと向きの制約として入力機器の傾きと向きの値は使わず、サンプルの傾きは0のままにする。モデル入力の`orientation`には、AOSPの`pushSample`の計算に従って移動の軸の向きから求めた値を渡す。共通の予測器のインターフェースが5点の履歴ごとに傾きと向きの実測値を受け取らないためである。
+### Androidの予測供給元
 
-モデルはAOSPの`frameworks/native`の`data/etc/input/motion_predictor_model.tflite`をそのまま置いたものである。著作権はThe Android Open Source Projectにあり、Apache License 2.0で提供される。ファイルのSHA-256は`66dd372bbbc7717cf64067c1257117d35d6a2c727506ea39cb1cb51b83d03bd7`である。モデルと`AOSP-NOTICE.txt`は`krita/data/predictor/`にあり、CMakeの導入規則で各OSの`share/krita/predictor`へ導入される。macOSの配布バンドルでは`Contents/Resources/share/krita/predictor`へコピーされる。モデルとNOTICEの出典とライセンスは`AOSP-NOTICE.txt`に記す。
+- `MainActivity.java`で`dispatchTouchEvent`をフックし、API 34以降の環境でスタイラス入力を受けた際にQtへイベントを渡す前で`android.view.MotionPredictor`を呼び出す。アプリケーションの`minSdkVersion`は28であるため、`MotionPredictor`を保持する内部クラスを`@RequiresApi(api = 34)`で分離し、API 34未満の端末でもクラス読み込みが失敗しない構造にしている。
+- `ACTION_DOWN`の時点で`isPredictionAvailable`を評価して利用可否を記録し、`ACTION_MOVE`では`record`と`predict`を実行する。予測目標時刻はイベントのナノ秒時刻に16.7msを加えた値とし、`ACTION_UP`と`ACTION_CANCEL`ではジェスチャ終了の`record`のみを行って余分な予測点の送出を止める。
+- 予測点の座標差分は物理画素からQtの論理画素へ変換し、`getEventTime`のミリ秒値をキーとしてJNI経由で環状バッファへ渡す。
 
-モデルが見つからない場合、モデルを開けない場合、検査でモデルが拒否された場合は、予測を行わない。ファクトリーは空の予測器を返し、ストロークの開始時に理由`model_unavailable`を記録する。モデルの読み込みに失敗した場合は、失敗の理由を記録する。モデルを読み込めた場合は、`AOSP model: loaded sha256=<SHA-256の先頭16文字> ops=88 inputLength=5 outputLength=5 file=<パス>`をモデルのパスごとに1回記録する。読み込めなかった場合は、`AOSP model: unavailable reason=<理由>`をモデルのパスごとに1回記録する。理由には`model file not found`、`cannot open <パス>`、`rejected: <検査の理由>`が入る。
+### 予測器の選択順序
 
-ストロークの開始時に予測の有効または無効の理由と、実際に使う予測器の名前を`Stroke prediction: <理由> predictor=<名前>`の形式で記録する。名前は`aosp-model`、`ios-system`、`android-system`のいずれかである。モデルを読み込めない場合は、`Stroke prediction: model_unavailable`を記録する。ストロークの終わりには、`AOSP model stroke: samples=<数> resampled=<数> interval_ms_median=<値> predictions_mean=<値> pruned=<数> noise_cut=<数> infer_us_median=<値> infer_us_p95=<値> infer_us_max=<値> pixel_scale=<値> resample_hz=<値>`を`reset`で1回記録する。サンプルが1つ以上ある場合に記録する。`samples`は受け取った実サンプルの数で、同じ時刻の置き換えは数えない。`resampled`は補間で作った格子点の数で、再サンプリングを無効にしたときは0である。`interval_ms_median`は連続する実サンプルの時間間隔の中央値である。`predictions_mean`は全`predict`呼び出しで得た予測点の合計を`predict`呼び出しの数で割った平均である。`pruned`は躍度による間引きで省略した予測点の数で、`noise_cut`は距離の下限で省略した予測点の数である。`infer_us_median`、`infer_us_p95`、`infer_us_max`は`predict`ごとのモデル実行時間の中央値、最近傍順位のP95、最大値である。`pixel_scale`はモデルの座標へ掛けた比で、`resample_hz`は再サンプリングの周波数である。
+`KisStrokePredictorFactory::create`ではストローク開始時の押下イベントと設定を受け取り、次の優先順で予測器を決定する。
 
-### OSへ委譲する予測器と受け渡しのバッファ
+1. iOS環境で予測供給元が登録済みであり、押下イベントが`isTabletEvent()`を満たすApple Pencil入力である場合は`KisPlatformStrokePredictor`を選択する。指によるタッチ入力は対象から除く。
+2. Android環境で`MotionPredictor.isPredictionAvailable`が真を返したスタイラス入力である場合は`KisPlatformStrokePredictor`を選択する。
+3. 上記以外の環境および入力機器では`KisAospModelStrokePredictor`を選択する。モデルを読み込めない場合は空ポインターを返し、当該ストロークでは予測線を描画しない。
 
-- 供給元はOSの予測点を、同じイベントの最後の実点からの差分と、その実点からの相対時刻`dtMs`の組の列としてバッファへ入れる。差分の単位は、供給元の中でQtの論理画素に直す。
-- バッファの1件には、キーの時刻、そのイベントに含まれる実点の数`coalescedCount`、予測点の列を持たせる。容量は250ms分とし、古い件から上書きする。
-- `KisPlatformStrokePredictor`は、`addSample`で受け取った実点の時刻でバッファを引く。同じ時刻の実点が`coalescedCount`個そろった時点で、つまりそのイベントの最後の実点を受け取った時点で、予測を作る。途中の合体点では、直前の結果を保つ。
-- 文書座標の予測点は、実点の`documentPos`に、差分をウィジェットから文書への変換の線形部分で写した値を足して求める。線形部分は`KisCoordinatesConverter`から取り、回転、鏡像、拡大を含む。`KoPointerEvent::pos()`は整数の座標なので、差分の計算には使わない。
-- OSへ委譲する予測器は、OSの予測点をアプリ側の長さの上限なしで使い、`dtMs`が負の予測点だけを切り捨てる。予測の長さはOSが決め、`predict`の`horizonMs`は使わない。
-- 対応する予測点がバッファにない場合は、直前の結果を保ち、`prediction_miss`の印を記録する。表示は停止後の期限で消える。ストロークの途中で自前の予測器へは切り替えない。予測の形が途中で変わるのを避けるためである。
+## 計測印と検証契約
 
-### iOSの供給元
+描画遅延および予測精度の解析スクリプト`capture_analyze.py`と`analyze.py`では、次の計測印を用いて`prediction_source`別に指標を集計する。
 
-- 既存の`installKisIOSPencilInteraction`は、UIKitの部品をウィンドウに付けている。予測の供給元は、Qtのタッチを受けるビュー、つまり`quiview.mm`の`QUIView`に受け身のジェスチャ認識器を付ける。認識器は状態を「可能」のまま保ち、`cancelsTouchesInView`、`delaysTouchesBegan`、`delaysTouchesEnded`をすべてNOにする。
-- UIKitは、ビューより先にジェスチャ認識器へタッチを渡すと考えている。この順序の前提は、段階Eの試作で確かめる。
-- タッチが動くたびに`predictedTouchesForTouch:`を読み、同じUIEventの最後の実際の点からの差分と相対時刻を、バッファへ入れる。座標は、Qtと同じく`QUIView`を引数にした`locationInView:`で取る。UIKitのポイントはQtの論理画素に一致する。
-- キーの時刻は、Qtと同じ式で求める。Qt 6.12.0の`quiview.mm`では、`getTimeStamp`が`ulong(event.timestamp * 1000)`を返し、この変換は小数を切り捨てる。`handleTouches:withEvent:withState:`は、この値を1回だけ求め、同じUIEventの合体点すべての`handleTabletEvent`に渡す。供給元も同じUIEventの`timestamp`から同じ式でキーを作る。
-- Qtは改変しない。Qtのフォークを撤去したQ4の方針に合わせるためである。
-
-### Androidの供給元
-
-- `MainActivity`は`QtActivity`を継承している。ここで`dispatchTouchEvent`を上書きし、Qtへ渡す前に`android.view.MotionPredictor`の`record`と`predict`を呼ぶ。
-- `predict`の引数の目標時刻は、`getEventTime`をナノ秒にした値に16.7msを足した値で固定する。アプリ側から上書きしない。
-- `ACTION_DOWN`の時点で`isPredictionAvailable`を呼び、その結果を受け口に保存する。`KisStrokePredictorFactory`はこの値を読む。
-- 予測点は、同じ`MotionEvent`の`getX`と`getY`からの差分を、物理画素からQtの論理画素へ直してJNIで渡す。キーは`getEventTime`である。Qtのタブレット経路が送るのも同じ`getEventTime`である。
-- `minSdkVersion`は28で、`MotionPredictor`はAPI 34から使える。呼び出しは`Build.VERSION.SDK_INT >= 34`の判定と`@RequiresApi(34)`で囲む。`compileSdkVersion`の`androidCompileSdkVersion`が34以上かは未確認で、段階Fの最初に確かめる。
-- 段階Fでは`dispatchTouchEvent`の上書き、JNIの関数、C++側の受け口を空の処理として作り、`isPredictionAvailable`の保存値を常に偽にする。空の処理は、Android機を使った内部の実装で置き換える。
-
-### 実装の選択
-
-`KisStrokePredictorFactory::create`は、ストロークの開始時に、押下の`KoPointerEvent`と予測の設定を受け取り、次の順で実装を選ぶ。
-
-1. iOSで供給元が取り付けられ、押下が`isTabletEvent()`で、つまりApple Pencilの場合は、`KisPlatformStrokePredictor`を選ぶ。画面への指のタッチは対象にしない。
-2. Androidで受け口の`isPredictionAvailable`の保存値が真の場合は、`KisPlatformStrokePredictor`を選ぶ。
-3. それ以外では、`aosp-model`の予測器を選ぶ。モデルを読み込めない場合は、空の予測器を返して予測を行わない。
-
-## 時刻と予測の長さ
-
-- 呼び出し側のツールは、予測の長さを最後の実点からの相対の時間として渡す。予測の長さは、`KisPredictionHorizonEstimator`が入力から表示までの遅れの分位点0.4で8.0〜60.0msの範囲に決める。推定器が値を持たない場合は、モデルの出力の長さと4.1667msの積を予測の長さに使う。
-- AOSPのモデルの予測器は、渡された予測の長さとモデルの出力の長さと4.1667msの積のうち、小さいほうまでを予測する。
-- OSへ委譲する予測器では、予測点とその時刻はOSが決め、`dtMs`が負でない予測点をそのまま使う。渡された予測の長さは使わない。
-
-## スレッド
-
-- Androidでは`dispatchTouchEvent`がAndroidのUIスレッドで呼ばれ、ツールはQtのスレッドで動く。バッファは排他制御付きの環状バッファとし、JNIでは値の写しだけを渡す。250ms分の容量は、Qtのスレッドの遅れで、引く前の値が上書きされるのを避けるためである。
-- iOSではUIKitとQtのイベント処理が同じ主スレッドで動くと推測している。同じバッファを使えば、この推測が外れても安全である。
-
-## 表示の方針
-
-予測の置き換え、停止後の期限、ペンを離したときの消去は、すべての実装で`KisToolFreehand`が受け持つ。停止後の扱いをOSへ委譲できないためである。Androidでは停止時の消去がアプリ側の実装に任されていることを、AndroidXとAOSPのソースで確認した。Appleの文書が求めているのは新しいイベントのたびに予測を捨てることで、停止中の扱いは文書では不明である。期限の値は、軌跡の再生器で決める。
-
-## 記録の印
-
-| 印 | 時点 | 値 |
+| 計測印 | 記録時点 | 記録する値 |
 | --- | --- | --- |
-| `prediction_source` | 実装を選んだとき | `extra`に`KisStrokePredictionSource`の整数の値を入れる |
-| `prediction_point` | 予測を描いたとき | 今と同じく位置と、信頼度の1000倍を`extra`に入れる。OSへ委譲する実装では-1を入れる |
-| `prediction_miss` | 対応する予測点がバッファになかったとき | 位置に実点の文書座標を入れる |
+| `prediction_source` | ストローク開始時に予測器を選択した時点 | `extra`に`KisStrokePredictionSource`の整数値を記録する |
+| `prediction_point` | 予測点を描画へ送出した時点 | 予測座標と、信頼度を1000倍した整数値またはOS委譲時の-1を`extra`に記録する |
+| `prediction_miss` | 環状バッファに対応する予測点が見つからなかった時点 | 実測点の文書座標を記録する |
 
-`capture_analyze.py`と`analyze.py`は、`prediction_source`ごとに指標を分けて報告する。
-
-## 入力機器
-
-予測を有効にする条件の`KisStrokePredictionPolicy`は、どの入力機器でも同じ条件で判定する。予測はブラシツールの`continuePrimaryAction`の中で動き、この処理は板タブレット、液晶タブレット、マウスで共通である。OSへ委譲する実装は、iPadOSのApple PencilとAndroidのスタイラスに限られ、ほかの入力では自前の予測器が使われる。
-
-見え方は入力機器で違うと推測している。液晶タブレットではペン先と線の端の距離として、入力から表示までの遅れの全体が見える。板タブレットでは画面上のカーソルが基準になる。基準がLibrePaintの描くブラシの輪郭の場合は、輪郭も表示の経路を通って遅れるため、遅れの全体を予測で埋めると、動いている間も線の端が輪郭より先へ出るおそれがある。予測の長さを呼び出し側が決める形にしたので、機器の種類ごとに長さを変える余地は残っている。描画中の輪郭の表示の既定と、輪郭とインクの遅れの差は未確認である。
-
-## 検証
-
-| プラットフォーム | 検証の手段 | 状態 |
-| --- | --- | --- |
-| Linux | 開発機での取り込みの計測と、再生器 | 手段がある |
-| Windows | Surfaceでの取り込みの計測と、自動の結合試験 | 手段がある |
-| macOS | Macでの取り込みの計測 | 手段がある |
-| iPadOS | 実機での動作の確認。Apple Pencilの入力を合成できない項目は、最後に利用者へ実機での確認を頼む | 性能の計測手段はL3で作る |
-| Android | 実機の自動の結合試験で、予測点の取得、表示の層への描画、ペンを離したときの消去、対象外の入力での自前の予測器への切り替えを確かめる | Android機の入手後に行う。最終のTODOとして残す |
-
-共通の契約テストでは、偽のバッファを使い、対応づけ、合体点の数、差分の変換、負の時刻の予測点の切り捨て、失敗時の扱いを確かめる。差分の変換には、回転、鏡像、拡大、画素密度2の場合を入れる。モデルを読めない場合は、ファクトリーが空の予測器を返し、予測器を作る呼び出し元が予測を行わずに動くことを確かめる。
-
-## 段階
-
-| 段階 | 作業 | 改善する指標または条文 | 完了条件 |
-| --- | --- | --- | --- |
-| A：測定の修正 | 減速して止まる試験軌跡、停止後の指標、予測の消去の理由の集計 | `l2p.stop_overshoot_px`と`l2p.stop_retract_px`の測定の信頼性 | Pythonの試験が通り、既存の指標の値が保たれる |
-| B：再生器 | 記録から、予測、期限、フレームの時計を再生する。記録にイベントの時刻を足す | すべての`l2p.*`の評価 | 既存の取り込みの記録から、取り込みの指標と同じ向きの結果が出る |
-| C：共通インターフェース | `KisStrokePredictor`、`KisStrokeSampleHistory`、`KisStrokePredictionCap`、`KisStrokePredictorFactory`、ツールの切り替え、記録の印を作り、再生器で比べ、Linuxで計測する | `l2p.residual_px`、`l2p.stop_overshoot_px`、`l2p.stop_retract_px` | 同じ入力の列で、予測の折れ線と`latestIndex`が一致する契約テストが通る |
-| D：WindowsとmacOS | 同じ計測を行う | 同上 | 同上 |
-| E：iPadOS | `KisPlatformPredictionBuffer`、`KisPlatformStrokePredictor`、iOSの供給元 | 同上 | 実機で予測点の取得、描画、消去を確かめ、キーの一致率が99%以上になる。性能はL3で測る |
-| F：Android | 受け口と実装の選択の分岐 | 利用者の決定の5点目による。指標は、Android機での内部の実装の段階で測る | 構築が通り、Androidで自前の予測器が選ばれる |
+共通の契約テストでは擬似バッファを用い、時刻キーの照合、合体点数の待機、回転・鏡像・拡大・高DPIを含む差分ベクトルの座標変換、負の相対時刻の切り捨て、バッファ欠損時の保持動作、モデル不在時のフォールバック動作を検証する。
 
 ## 既知の制約
 
-- iOSではQtが同じUIEventの合体点に同じ時刻を付ける。iOSで自前の予測器を代替に使うと、同じ時刻の点の置き換えにより、合体点の多くが履歴から落ちる。iOSで自前の予測器を代替に使うには、供給元から点ごとの時刻を受け取る必要がある。
-- AndroidではQtのタブレット経路が`MotionEvent`の最新の座標だけを送り、まとめられた履歴の点を送らない。Androidで自前の予測器を使うと、標本が粗くなる。
-- iOSのジェスチャ認識器が、Qtの認識器や既存の`UIPencilInteraction`と共存できるかは未検証で、段階Eの試作で確かめる。
+- iOSのQt実装では同一`UIEvent`内の合体タッチすべてに同じミリ秒時刻が付与される。仮にiOSで内蔵モデル予測器へフォールバックすると同一時刻の置き換え規則によって合体途中の点が履歴から落ちるため、将来iOSで内蔵モデル予測器を併用する場合は供給元から点ごとの高精度時刻を渡す拡張が要る。
+- AndroidのQtタブレット入力経路では`MotionEvent`の最新座標のみが配送され、バッチ内の履歴標本は省略される。そのためAndroidでOS予測の対象外となる機器が内蔵モデル予測器へフォールバックした場合は入力標本がフレーム周期程度に粗くなる。
+- 板タブレットやマウスでカーソルとしてブラシ輪郭を表示している場合、輪郭自体も表示経路の遅延を受けるため、遅延全体を予測線で補うと移動中に予測線の先端がブラシ輪郭より前へ出ることがある。
 
 ## 出典
 
@@ -244,7 +163,7 @@ Windows、macOS、Linuxの自前の予測器は、AOSPが公開するモーシ�
 - AOSP, `motion_predictor_model.tflite`: https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/data/etc/input/motion_predictor_model.tflite
 - Microsoft, `IDCompositionDelegatedInkTrail`: https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nn-dcomp-idcompositiondelegatedinktrail
 - Wayland, `tablet-v2`: https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/stable/tablet/tablet-v2.xml
-- X.Org, XInput2プロトコル: https://www.x.org/releases/current/doc/inputproto/XI2proto.txt
+- X.Org, XInput2 Protocol: https://www.x.org/releases/current/doc/inputproto/XI2proto.txt
 - Qt 6.12.0, `quiview.mm`: https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/ios/quiview.mm
 - Qt 6.12.0, `qwindowspointerhandler.cpp`: https://github.com/qt/qtbase/blob/v6.12.0/src/plugins/platforms/windows/qwindowspointerhandler.cpp
 - Qt 6.12.0, `QtInputDelegate.java`: https://github.com/qt/qtbase/blob/v6.12.0/src/android/jar/src/org/qtproject/qt/android/QtInputDelegate.java

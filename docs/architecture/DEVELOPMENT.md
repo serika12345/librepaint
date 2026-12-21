@@ -1,39 +1,36 @@
 # LibrePaint開発マニュアル
 
-環境構築、日常の編集と試験、各OSの成果物作成、実機配備、保守の手順を本書にまとめる。
-コマンドはリポジトリルートで実行する。`<...>`と`[...]`は置き換える値と任意引数を表す。
+この文書では、開発環境の準備、日常のコード編集とテスト、各OS向けパッケージの作成、実機への配備、保守の手順を定める。特に断りがない限りコマンドはリポジトリルートで実行する。コマンド例における`<...>`は実際の値へ置き換える引数を表し、`[...]`は省略可能な引数を表す。
 
-| やりたいこと | 本書の参照先 |
+| 目的 | 参照する節 |
 | --- | --- |
-| 最初の準備、普段のビルドと試験 | [開発環境](#開発環境)、[編集と検証](#編集と検証) |
-| macOS／Linux／Windowsのアプリを作る | [デスクトップ](#デスクトップ) |
-| AndroidのAPK／AABを作る、端末で試験する | [Android](#android) |
-| iPhone／iPadのIPAを作る、実機へ配備する | [iOS／iPadOS](#iosipados) |
-| 依存物、キャッシュ、文書を更新する | [保守](#保守) |
-| 作業を再開する、Issueへ結果を残す | [Issueによる作業管理](#issueによる作業管理) |
-| 複数担当で実装する | [責務単位の並列実装](#責務単位の並列実装) |
+| 初回の環境準備と日常のビルド・テストを行う | [開発環境](#開発環境)、[編集と検証](#編集と検証) |
+| macOS、Linux、Windows向けのアプリを作る | [デスクトップ](#デスクトップ) |
+| Android向けのAPKやAABを作り端末で検証する | [Android](#android) |
+| iPhoneやiPad向けのIPAを作り実機へ配備する | [iOS／iPadOS](#iosipados) |
+| 依存定義、キャッシュ、設計文書と図を更新する | [保守](#保守) |
+| Issueに基づく作業管理を行う | [Issueによる作業管理](#issueによる作業管理) |
+| 複数の担当者で分担して実装する | [責務単位の並列実装](#責務単位の並列実装) |
 
 ## 開発環境
 
-Nix（Flakes有効）とdirenvを用意し、シェルのdirenv連携を有効にする。
-コンパイラー、CMake、Ninja、CTest、検査ツールはNixから供給する。
+Flakesを有効化したNixとdirenvを導入し、使用中のシェルでdirenvフックを有効にする。コンパイラー、CMake、Ninja、CTest、各種検査スクリプトの依存環境はすべてNixから供給される。
 
-| 対象 | 構築ホスト | 増分構築の指定 |
+| ビルド対象 | 構築ホスト | `build-incremental`のプラットフォーム指定 |
 | --- | --- | --- |
 | macOS | macOS | `native` |
 | Linux | Linux | `native` |
 | Windows | x86_64 Linux | `windows` |
 | Android ARM64／x86_64 | x86_64 Linux | `android`／`android-x86_64` |
-| iOS／iPadOS arm64 | Apple Silicon Macと固定Xcode | `ios` |
+| iOS／iPadOS arm64 | 固定版Xcodeを導入したApple Silicon Mac | `ios` |
 
-初回に次を実行する。
+初回に作業ツリーで次のコマンドを実行する。
 
 ```sh
 direnv allow
 ```
 
-以後は`.envrc`が`test`シェルを読み込み、`scripts/`を`PATH`へ追加する。
-日常の作業は同じ環境と永続Ninja木を再利用する。
+これ以降は`.envrc`によって`test`開発シェルが読み込まれ、`scripts/`が`PATH`へ追加される。日常の開発では同じ評価済み環境と永続的なNinja構築ディレクトリーを再利用する。
 
 ```sh
 build-incremental native build krita
@@ -41,8 +38,7 @@ run-test kis_strokes_queue_test
 verify-quick
 ```
 
-自動処理など、direnvの環境を継承しないプロセスでは次の入口を使う。
-主作業ツリーの評価済み`.direnv/flake-profile`を`nix print-dev-env`で読み込む。
+自動実行スクリプトなどdirenvの環境変数を引き継がないプロセスからは、`./scripts/run-shared-test-env`を経由して呼び出す。このラッパーでは主作業ツリーの評価済み`.direnv/flake-profile`を`nix print-dev-env`で読み込む。
 
 ```sh
 ./scripts/run-shared-test-env ./scripts/build-incremental native build krita
@@ -50,66 +46,43 @@ verify-quick
 ./scripts/run-shared-test-env ./scripts/verify-quick
 ```
 
-初回プロファイル作成と、開発シェル・Flake入力・`flake.lock`・ソース絞り込みの変更後は、
-`nix develop .#test`で環境を評価する。文書と図だけの場合は`nix develop .#docs`を使える。
-ローカルFlakeの評価は作業ツリーをNix storeへコピーするため、通常の編集・試験には
-評価済み環境を使う。追加ツールは必要な最小のNixシェルへ定義し、一時利用は`nix shell`で用意する。
+初回のプロファイル作成時や、開発シェル定義、Flake入力、`flake.lock`、ソース絞り込み規則を変更した後には`nix develop .#test`を実行して環境を再評価する。文書とアーキテクチャ図だけを編集する場合は軽量な`nix develop .#docs`を利用できる。ローカルFlakeの評価ではその時点のソースツリーがNixストアへ複製されるため、通常の編集やテストのたびに`nix develop`を実行してはならない。追加ツールが必要な場合は最小限のNixシェルへ定義するか、一時利用として`nix shell`で呼び出す。
 
-## Nix ストアの肥大化の防止
+## Nixストアの肥大化の防止
 
-`path:`形式のFlake評価は`.gitignore`を無視し、リポジトリー全体をNix storeへ複製する。
-この複製は`build/`、`.cache/`、`.git/`を含み、1件で数十GiBになる。`nix eval --impure --expr`
-の中の`builtins.getFlake`も同じ複製を作る。追跡されない150MBのファイルを持つ一時の
-小さなGitリポジトリーでの実測は次のとおり。
+`path:`形式のFlake参照は`.gitignore`を考慮せず、ディレクトリー全体をNixストアへ丸ごと複製する。`build/`、`.cache/`、`.git/`が実体として作業ツリー内に置かれている場合は、1回の評価で数十GiBの複製が発生する。`nix eval --impure --expr`内でローカルパスを`builtins.getFlake`に渡した場合も同様である。追跡対象外の150MBファイルを含む検証用Gitリポジトリでの実測結果は次のとおりである。
 
-- `builtins.getFlake (toString ./.)`は143MBを複製し、`build/`と`.git/`を含む。
-- `builtins.getFlake "path:<パス>"`も同じ複製を作る。
-- `builtins.getFlake "git+file://<パス>"`の複製は0MBで、追跡されたファイルだけを読む。
-- `nix flake metadata .`などのCLIも、追跡されたファイルだけを読む。
+- `builtins.getFlake (toString ./.)`では`build/`と`.git/`を含む143MBがストアへ複製される。
+- `builtins.getFlake "path:<パス>"`でも同じく全体が複製される。
+- `builtins.getFlake "git+file://<パス>"`ではGitの追跡対象ファイルだけが参照され、余分な複製は0MBとなる。
+- `nix flake metadata .`などの標準CLIでもGitの追跡対象ファイルだけが参照される。
 
-LibrePaintは次の4つで発生を防ぎ、起きた複製を記録して片付ける。
+LibrePaintでは次の4層の仕組みで巨大複製の発生を防ぎ、万一漏れた複製も検知して回収する。
 
-1. `build/`、`.cache/`、`logs/`、`build-ios/`はリポジトリーの外の状態ディレクトリーへの
-   シンボリックリンクにする。`.envrc`が`scripts/ensure-state-links.py`を呼び、
-   置き場は環境変数`LIBREPAINT_STATE_ROOT`（既定`~/.local/state/librepaint`）の下の
-   `<作業ツリー名>-<realpathのハッシュ>/`になる。
-2. `scripts/nix-guard/nix`が`PATH`の先頭で`nix`の呼び出しを記録し、このリポジトリーを
-   指す`path:`参照と、Gitが作業ツリーを認識できない場所でのFlake参照を終了コード2で
-   拒否する。direnvのシェル、`scripts/run-shared-test-env`、`scripts/build-incremental`、
-   `scripts/platform/enter-incremental-environment`がこのディレクトリーを`PATH`へ足す。
-3. `scripts/check-store-hygiene.py`が、実体の状態ディレクトリー、8GiBを超える
-   リポジトリーの見かけの大きさ、`/nix`の空きがボリュームの大きさに応じた下限
-   （全体の15%を30〜100GiBに収めた値。1.3TiBで100GiB、228GiBで34GiB）未満を
-   検査する。`--min-free-gib`で下限を指定できる。`verify`、
-   `verify-quick`、`scripts/build-incremental`、`scripts/run-shared-test-env`が
-   `nix`を呼ぶ前に実行する。
-4. `scripts/store-guard.py`が`/nix/store`の`-source`を調べ、初めて見た1GiB超の複製を
-   ログへ記録し、リポジトリーの複製と確認できたものを削除する。
+1. 作業ツリー直下の`build/`、`.cache/`、`logs/`、`build-ios/`はリポジトリ外の状態ディレクトリーを指すシンボリックリンクとする。`.envrc`から`scripts/ensure-state-links.py`が呼ばれ、環境変数`LIBREPAINT_STATE_ROOT`の下に`<作業ツリー名>-<実パスのハッシュ>/`が作られる。`LIBREPAINT_STATE_ROOT`の既定値は`~/.local/state/librepaint`である。
+2. `PATH`の先頭に置かれるラッパー`scripts/nix-guard/nix`ですべての`nix`呼び出しを記録し、このリポジトリを指す`path:`参照、リモート参照以外を渡した`builtins.getFlake`、およびGit作業ツリーとして認識されない場所での`.#`参照を終了コード2で拒否する。direnv環境、`scripts/run-shared-test-env`、`scripts/build-incremental`、`scripts/platform/enter-incremental-environment`のすべてがこのラッパーを`PATH`先頭へ追加する。
+3. `scripts/check-store-hygiene.py`で実体ディレクトリーの混入、8GiBを超える作業ツリーの見かけ上のサイズ、`/nix`ボリュームの空き容量不足を検査する。空き容量の下限はボリューム全体の15%を30〜100GiBの範囲に丸めた値であり、`--min-free-gib`で明示指定もできる。この検査は`verify`、`verify-quick`、`scripts/build-incremental`、`scripts/run-shared-test-env`が`nix`を呼び出す前に自動実行される。
+4. `scripts/store-guard.py`で`/nix/store`内の`-source`で終わるパスを走査し、1GiBを超える新規パスをログへ記録し、このリポジトリの不要な複製と判定でき参照元も存在しないパスを削除する。
 
-### store-guardの有効化
+### Linuxでのstore-guard常駐化
+
+systemdのユーザータイマーとして登録すると定期的に自動走査される。
 
 ```sh
 mkdir -p ~/.config/systemd/user
 cp scripts/systemd/* ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now librepaint-store-guard.timer
-loginctl enable-linger $USER
+loginctl enable-linger "$USER"
 ```
 
-ログは`$LIBREPAINT_STATE_ROOT/nix-calls.log`（`nix`の呼び出し）と
-`$LIBREPAINT_STATE_ROOT/store-guard.log`（初めて見た複製、削除、空きの警告）に置く。
-`.envrc`も、`direnv`の読み込みから1時間ごとに`scripts/store-guard.py --if-due 3600`を
-バックグラウンドで実行する。
+`nix`呼び出しの履歴は`$LIBREPAINT_STATE_ROOT/nix-calls.log`に記録され、巨大複製の検知・削除・空き容量警告は`$LIBREPAINT_STATE_ROOT/store-guard.log`に記録される。加えて`.envrc`の読み込み時にも、前回実行から1時間以上経過していれば`scripts/store-guard.py --if-due 3600`がバックグラウンドで起動する。
 
-### macOSでの有効化
+### macOSでのstore-guard常駐化
 
-macOSは、バックグラウンドのジョブが`~/Documents`を読めない（TCC）。導入するには、
-`python3`にフルディスクアクセスを許可する必要がある（利用者が行うシステムの設定）。
-許可しない場合は、direnvの読み込みから1時間ごとに動く。
+macOSではプライバシー保護機構のTCCによってバックグラウンドジョブからの`~/Documents`読み取りが制限される。launchdエージェントとして動かす場合は、システムのプライバシー設定から`python3`へフルディスクアクセスを付与する必要がある。付与しない環境ではdirenv読み込み時の1時間ごとのバックグラウンド実行で代替される。
 
-macOSにはsystemdがないため、`scripts/launchd/dev.librepaint.store-guard.plist`を
-`sed`で書き換えて`~/Library/LaunchAgents/`へ置き、`launchctl`で登録する。
-plistの`@REPO@`はリポジトリーの絶対パス、`@HOME@`はホームディレクトリーに置き換える。
+launchdへ登録する際は、`scripts/launchd/dev.librepaint.store-guard.plist`内の`@REPO@`をリポジトリの絶対パスに、`@HOME@`をホームディレクトリーに置換して`~/Library/LaunchAgents/`へ配置する。
 
 ```sh
 mkdir -p ~/Library/LaunchAgents "$HOME/.local/state/librepaint"
@@ -119,70 +92,47 @@ sed -e "s|@REPO@|$PWD|g" -e "s|@HOME@|$HOME|g" \
 launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/dev.librepaint.store-guard.plist"
 ```
 
-`StartInterval`は600秒なので、10分ごとに`scripts/store-guard.py`を実行する。
-標準出力と標準エラーは`$LIBREPAINT_STATE_ROOT/store-guard.out`へ書く。
-解除するときは次のとおり。
+テンプレートの`StartInterval`は600秒であり、10分間隔で`scripts/store-guard.py`が実行される。標準出力と標準エラー出力は`$LIBREPAINT_STATE_ROOT/store-guard.out`へ書き出される。登録を解除するときは次のコマンドを実行する。
 
 ```sh
 launchctl bootout gui/$(id -u)/dev.librepaint.store-guard
 ```
 
-### 安全な書き方
+### Flake参照の安全な書き方
 
-`builtins.getFlake`へはリモートの参照だけを渡す。作業ツリーの評価には
-`builtins.getFlake "git+file://$PWD"`を使う。属性だけを読むときは`nix eval .#<属性>`を使う。
+式の中で`builtins.getFlake`を使う場合はリモートFlake参照または`builtins.getFlake "git+file://$PWD"`を渡す。作業ツリーの属性値を取り出すだけであれば`nix eval .#<属性>`を使用する。
 
-### 違反したときの直し方
+### 衛生検査で違反が出た場合の対処
 
-- 実体の状態ディレクトリーがある: 構築が動いていないときに
-  `scripts/ensure-state-links.py --migrate`を実行する。
-- `path:`参照を拒否された: 作業ツリーで`.#<output>`を使う。Gitの所有者や
-  `safe.directory`の設定を直し、`git rev-parse --show-toplevel`が通るようにする。
-- `/nix`の空きが少ない: `store-guard.log`で漏れた複製を確認し、不要な世代を削除する。
+- 実体の状態ディレクトリーが検出された場合：ビルドプロセスが停止している状態で`scripts/ensure-state-links.py --migrate`を実行し、既存データを外部の状態ディレクトリーへ移行する。
+- `path:`参照が拒否された場合：作業ツリー内で`.#<output>`形式を使用する。Gitリポジトリとして認識されていない場合はディレクトリー所有者や`safe.directory`設定を修正し、`git rev-parse --show-toplevel`が成功する状態にする。
+- `/nix`の空き容量が下限を下回った場合：`$LIBREPAINT_STATE_ROOT/store-guard.log`で漏れたソース複製を確認し、不要な古い世代をガベージコレクションで回収する。
 
-### NixOSの設定
+### Nixデーモンの自動ガベージコレクション設定
 
-管理者権限で、ストアの自動削除を有効にする。
+NixOSまたは`nix.conf`の管理者設定において空き容量に応じたストアの自動回収を有効にしておくと枯渇を防げる。
 
 ```nix
 nix.settings.min-free = "100GiB";
 nix.settings.max-free = "300GiB";
 ```
 
-### 既存の作業ツリーへの適用
+## 外部バイナリキャッシュへ登録する前の確認
 
-既存の作業ツリーでは、構築が動いていないときに一度だけ次を実行する。
+`flake.nix`および`nix/`配下の定義には、実験用のビルドフラグや一時的な検査緩和を残さない。失敗原因の切り分けには`nix build --impure --expr`上での`overrideAttrs`や`--keep-failed`を用い、追跡ファイルへは書き込まない。上流修正待ちなどの理由で暫定処理を入れる場合は除去条件をコメントに明記する。
 
-```sh
-scripts/ensure-state-links.py --migrate
-```
+外部バイナリキャッシュへ派生物をアップロードする前には、次の4点を満たしたFlakeでビルドし直す。
 
-## 外部のバイナリキャッシュに載せる前の確認
-
-`flake.nix`と`nix/`は、実験用の構築オプション、一時的な緩和、実験用の切り替えを残さない。
-診断は評価時の上書き（`nix build --impure --expr`の`overrideAttrs`）と`--keep-failed`で行い、
-リポジトリーには入れない。移行のための一時的な処理は、削除条件をコメントに書く。
-外部のバイナリキャッシュには、次の確認を終えたFlakeで構築し直した派生物だけを載せる。
-
-- `python3 scripts/check-flake-hygiene.py`が通る。この検査は、診断用の構築オプション
-  （`ninjaFlags`、`makeFlags`と`buildFlags`の`-k`、`NIX_DEBUG`、`enableDebugging`、
-  `separateDebugInfo`）と、目印のコメント（`EXPERIMENT`、`XXX`、`TEMP`、`DEBUG ONLY`）を
-  `flake.nix`と`nix/**/*.nix`から列挙する。理由のコメント（`nixpkgs`、`Issue #`、
-  `remove when`、`drop when`、`removal`）が同じ行か直前の行にある既存の行は対象にしない。
-- `nix/dependency-policy.json`に、理由を調べていない`provisional`の項目がない。
-  Androidは、キャッシュにある標準の`gradle_8`（8.14.6）を使い、JDK 17は各構築段階が`JAVA_HOME`で選ぶ。
-- `nix/pyqt6-overrides.nix`と、darwinのPyQt6の修正を、nixpkgsがPyQt6 6.12.0と
-  その修正を取り込んだ後に除く。
-- 載せる派生物は、上の確認の後のFlakeで構築し直したものだけにする。
+- `python3 scripts/check-flake-hygiene.py`が成功していることを確認する。このスクリプトでは`flake.nix`と`nix/**/*.nix`を走査し、`ninjaFlags`、`makeFlags`や`buildFlags`の`-k`、`NIX_DEBUG`、`enableDebugging`、`separateDebugInfo`といった診断用指定と、`EXPERIMENT`、`XXX`、`TEMP`、`DEBUG ONLY`の目印コメントを検出する。同一行または直前行に`nixpkgs`、`Issue #`、`remove when`、`drop when`、`removal`のいずれかを含む理由付きコメントがある箇所だけは許可される。
+- `nix/dependency-policy.json`に原因未調査の`provisional`項目が残っていないことを確認する。Androidビルドではバイナリキャッシュ上の標準`gradle_8`である8.14.6を使用し、JDK 17は各ビルド段階の`JAVA_HOME`で指定する。
+- `nixpkgs`側へPyQt6 6.12.0とmacOS向け修正が取り込まれた後は、`nix/pyqt6-overrides.nix`と関連オーバーライドを除去する。
+- アップロード対象のストアパスが、上記の衛生確認を通過した後のFlake評価から生成された出力であることを確認する。
 
 ## 作業ツリーの作成と片付け
 
-作業ツリーごとに`.direnv`と`build/nix-profiles`がNixのGCルートを作り、閉包を固定する。
-作成だけして片付けないと、状態ディレクトリーと閉包が残り、ストアが肥大化する。
-リポジトリーの中に作った作業ツリーは、`path:`の複製にも巻き込まれる。
+作業ツリーを増やすたびに`.direnv`と`build/nix-profiles`がNixのGCルートを生成して依存閉包を保持するため、使い終わった作業ツリーを放置すると状態ディレクトリーとストア閉包が蓄積する。またリポジトリ内部に作業ツリーを作ると万一のソース複製時に二重に取り込まれる。
 
-作成には`scripts/new-worktree.py`を使う。置き場は`LIBREPAINT_WORKTREE_ROOT`
-（既定`~/Documents/librepaint-wt`）の下で、リポジトリーの外になる。
+新しい作業ツリーは必ず`scripts/new-worktree.py`で作成する。作成先は環境変数`LIBREPAINT_WORKTREE_ROOT`配下のリポジトリ外ディレクトリーであり、既定値は`~/Documents/librepaint-wt`である。
 
 ```sh
 scripts/new-worktree.py NAME --purpose "作業の目的" --new-branch NAME
@@ -190,23 +140,15 @@ scripts/new-worktree.py NAME --purpose "作業の目的" --branch BRANCH
 scripts/new-worktree.py NAME --purpose "作業の目的" --detach REF
 ```
 
-`--owner claude|opencode|user`で作成者を記録する。作成した作業ツリーでは
-`build`、`.cache`、`logs`、`build-ios`が状態ディレクトリーへのシンボリックリンクになり、
-台帳`$LIBREPAINT_STATE_ROOT/worktrees.json`
-（既定`~/.local/state/librepaint/worktrees.json`）に名前、目的、作成者、
-枝または参照、作成時刻が入る。
+`--owner`オプションに`claude`、`opencode`、`user`のいずれかを渡して作成主体を記録できる。作成された作業ツリーには`build`、`.cache`、`logs`、`build-ios`のシンボリックリンクが張られ、`$LIBREPAINT_STATE_ROOT/worktrees.json`の台帳へ名前、目的、作成主体、ブランチまたは参照、作成日時が登録される。
 
-すでにある作業ツリーは移動せずに登録する。
+既存の未登録作業ツリーを移動せず台帳へ登録する場合は`--adopt`を使用する。
 
 ```sh
 scripts/new-worktree.py --adopt PATH --purpose "作業の目的"
 ```
 
-片付けの一覧は`scripts/worktree-gc.py`で出す。既定は一覧だけで、最後の使用から
-3日以内の作業ツリーと、`git worktree lock`をかけた作業ツリーは対象にしない。
-最後の使用は、最終コミットの時刻と、状態の置き場の上から3階層の更新時刻のうち
-新しいほうである。nixosでは毎日04:30に`--apply`が動く。Macではlaunchdが`~/Documents`を
-読めないため、その日の最初の作業者の起動の前に`--apply`が動く。
+不要になった作業ツリーの整理には`scripts/worktree-gc.py`を使用する。引数なしで実行すると分類一覧だけを表示する。最終使用時刻から3日以内の作業ツリーおよび`git worktree lock`でロック中の作業ツリーは削除候補から保護される。最終使用時刻は最新コミット日時と状態ディレクトリー上位3階層の更新日時のうち新しい方で判定される。
 
 ```sh
 scripts/worktree-gc.py
@@ -214,63 +156,60 @@ scripts/worktree-gc.py --days 14
 scripts/worktree-gc.py --apply
 ```
 
-一覧は`prunable`（ディレクトリーがない）、`unregistered`（台帳にない）、
-`inside-repo`（リポジトリーの中）、`eligible`（片付けてよい）、
-`needs-review`（変更、未push、最近の使用、ロック、利用中のプロセスなどがある）に分かれる。
-`--apply`は`prunable`と`eligible`だけを処理し、作業ツリー、台帳の項目、
-状態ディレクトリーを削除する。`unregistered`と`inside-repo`は削除しない。
+各作業ツリーは次の5区分に分類される。
 
-`scripts/check-store-hygiene.py`は`prunable`、`inside-repo`、`unregistered`を違反にし、
-`eligible`と台帳の4件超を警告にする。`scripts/store-guard.py`は1日1回一覧を取り、
-片付けられる作業ツリーがあれば`oc.sh event`で知らせる。自動では削除しない。
+| 区分 | 意味 |
+| --- | --- |
+| `prunable` | 作業ツリーの実体ディレクトリーが既に存在しない状態である |
+| `unregistered` | Gitには登録されているが`worktrees.json`の台帳に記録がない状態である |
+| `inside-repo` | リポジトリのルートディレクトリー内部に配置されている違反状態である |
+| `eligible` | 未コミット変更や未プッシュコミットがなく経過日数を満たした削除可能な状態である |
+| `needs-review` | 未コミット変更、未プッシュコミット、直近の使用、ロック、実行中プロセスのいずれかがあり自動削除しない状態である |
+
+`--apply`を指定すると`prunable`と`eligible`だけが処理され、作業ツリー本体、台帳エントリ、対応する状態ディレクトリーが一括で削除される。`unregistered`と`inside-repo`は自動削除されず、`scripts/check-store-hygiene.py`において`prunable`、`inside-repo`、`unregistered`がエラーとして検出され、`eligible`の残存と台帳登録4件超が警告として表示される。`scripts/store-guard.py`でも1日1回この分類を確認し、削除可能な作業ツリーがある場合はログへ記録する。自動運用用の`build/agent-loop/oc.sh`が配置されている環境では同スクリプトへのイベント通知も送られる。
 
 ## 編集と検証
 
 ### 増分構築
 
+日常のコード変更と検証には`build-incremental`を使用する。
+
 ```sh
 build-incremental <platform> <operation> [target]
 ```
 
-| 操作 | 用途 |
+| 操作 | 動作 |
 | --- | --- |
-| `path` | 選択中のNinja木を表示 |
-| `configure` | CMake構成を同期し、依存方向と製品ターゲットの循環を検査 |
-| `plan [target]` | 同期済みの構築計画をコンパイル・リンクせず表示 |
-| `build [target]` | 対象と必要な依存物の変更分を構築 |
-| `bootstrap [target]` | 初回または大きい構成変更後の構築基準を作成 |
-| `cache-stats` | ネイティブ・Android・Windowsのコンパイラーキャッシュ統計を表示 |
+| `path` | 現在選択されているNinja構築ディレクトリーのパスを表示する |
+| `configure` | CMake構成を同期し、パッケージ依存方向と全製品ターゲットの非循環性を検査する |
+| `plan [target]` | コンパイルやリンクを実行せず、同期済みのNinjaビルド計画を表示する |
+| `build [target]` | 指定ターゲットと必要な依存ターゲットの変更分だけを増分ビルドする |
+| `bootstrap [target]` | 初回または大規模な構成変更後に増分ビルドの基準木を作成する |
+| `cache-stats` | ネイティブ、Android、Windows向けのコンパイラーキャッシュ統計を表示する |
 
-プラットフォーム固有の追加操作は各OSの節と`build-incremental`の使用方法に従う。
-ネイティブの`configure`、`plan`、`build`、`bootstrap`は、ルートの
-`compile_commands.json`を選択中の構築木へ接続する。clangdはこの実際の構築条件を読む。
+ネイティブ環境の`configure`、`plan`、`build`、`bootstrap`を実行した場合は、リポジトリルートの`compile_commands.json`が選択中の構築ディレクトリーへ接続され、`clangd`から実際のビルドフラグを参照できるようになる。
 
-| 対象 | 永続構築木 | コンパイラーキャッシュ |
+| 対象プラットフォーム | 永続構築ディレクトリー | コンパイラーキャッシュ |
 | --- | --- | --- |
 | macOS／Linux | `build/tdd-macos`／`build/tdd-linux` | `.cache/librepaint/ccache/native` |
 | iOS | `build-ios/krita/device-incremental/<構成指紋>` | `.cache/librepaint/ccache/ios` |
 | Android ARM64／x86_64 | `build/android/<ABI>/<構成指紋>` | `.cache/librepaint/ccache/android`／`android-x86_64` |
 | Windows | `build/windows/x86_64/<構成指紋>/ninja` | `.cache/librepaint/ccache/windows` |
 
-iOS、Android、Windowsは依存定義ごとの環境を`build-ios/nix-profiles/`または
-`build/nix-profiles/`へ固定する。製品ソースの編集では同じ環境・Ninja木・キャッシュを再利用し、
-依存定義の変更では新しい構成指紋の木を使う。
+iOS、Android、Windowsでは依存定義のハッシュごとに開発プロファイルを`build-ios/nix-profiles/`または`build/nix-profiles/`へ固定する。製品ソースの編集では同じプロファイル、Ninja構築木、ccacheが再利用され、依存定義を変更したときだけ新しい構成指紋の構築木へ切り替わる。
 
-#### 増分構築の木の起動
+#### 増分構築したアプリの起動
 
-`build/tdd-linux/bin/krita`は、構築場所からの起動を拒否する（`krita/main.cc`が、実行ファイルの場所に`KRITA_BUILD_DIR`を含むときに`qFatal`を出す）。増分構築の後に木をインストール先へ展開し、そこから起動する。展開は数秒で終わる。
+`krita/main.cc`では実行ファイルパスに`KRITA_BUILD_DIR`が含まれていると`qFatal`で起動を拒否するため、`build/tdd-linux/bin/krita`を直接実行することはできない。増分ビルド後に任意の展開先ディレクトリーへ`cmake --install`で配置してから起動する。この展開は数秒で完了する。
 
 ```sh
 direnv exec . cmake --install build/tdd-linux --prefix <展開先>
 direnv exec . env LD_LIBRARY_PATH=<展開先>/lib <展開先>/bin/krita
 ```
 
-展開した実行ファイルはRPATHを持たないため、`LD_LIBRARY_PATH`で展開先の`lib`を指す。Qtなどの依存は開発シェルの環境から得る。性能計測（`scripts/perf/run.py`）の対象にするときは、開発シェルの環境変数を読み込み、`HOME`、`XDG_*`、`DISPLAY`を計測の値へ戻してから起動する小さな起動スクリプトを、対象の起動コマンドにする。製品のnix構築（`packages.<system>.librepaint-linux`）はKrita本体を全部コンパイルし直す（約1.5時間）ため、依存や配布物を変えるときだけ使う。
+展開されたバイナリーにはRPATHが付与されないため、`LD_LIBRARY_PATH`で`<展開先>/lib`を指定し、Qtなどの外部ライブラリーは開発シェルの環境変数から解決する。後述の性能計測や画面確認スクリプトから増分ビルド版を起動する場合は、開発シェルの環境変数を読み込んだ後に`HOME`、`XDG_*`、`DISPLAY`を実行時の値へ戻して`<展開先>/bin/krita`を呼び出す小さな起動ラッパースクリプトを用意して渡す。フルビルドを行う`nix build .#librepaint-linux`は本体全体を再コンパイルして1時間以上を要するため、依存定義や配布パッケージ構成を検証するときにだけ使用する。
 
-macOSでは、`scripts/platform/install-macos-incremental`で増分構築の木から起動できる`LibrePaint.app`を組み立てる。
-G'MIC、Python、MLT、FFmpeg、Qtのプラグインの場所を示す起動用のプログラムは、`nix/macos/bundle-tools.nix`の2つのプログラムが加える。
-配布用の`nix build .#librepaint-macos`も同じプログラムで組み立てるため、実行時の部品や起動時の環境変数を加えるときは、このファイルだけを変更する。
-開発シェルの環境変数`LIBREPAINT_MACOS_BUNDLE_TOOLS`がプログラムの場所を示す。
+macOSでは`scripts/platform/install-macos-incremental`を実行した場合は、増分構築木からそのまま起動可能な`LibrePaint.app`バンドルが組み立てられる。G'MIC、Python、MLT、FFmpeg、Qtプラグインのパスを解決するランチャーは`nix/macos/bundle-tools.nix`で生成され、配布用の`nix build .#librepaint-macos`とも同じツールを共有している。ランチャーのパスは開発シェルの環境変数`LIBREPAINT_MACOS_BUNDLE_TOOLS`から渡される。
 
 ```sh
 build-incremental native build
@@ -278,53 +217,27 @@ scripts/platform/install-macos-incremental
 open build/macos-app/LibrePaint/bin/LibrePaint.app
 ```
 
-G'MICは初回に約2分で構築され、2回目以降の組み立ては約10秒で終わる。出力先は実行のたびに作り直される。
-別の出力先は`--prefix`で指定する。アドホック署名は開発機での起動に使い、配布用の署名は`macos-deploy.py`が行う。
-
-`krita`ターゲットはQMLのコンポーネント`kritaqmlcomponents`を依存に含むため、
-`build-incremental native build krita`で構築した木を展開するとそのQMLモジュールも入る。
+初回のみG'MICのビルドに約2分かかるが、2回目以降のバンドル組み立ては約10秒で完了する。出力先は実行のたびに再作成され、`--prefix`で任意の場所へ変更できる。開発機での起動にはアドホック署名が使われ、配布用の署名は`macos-deploy.py`で行う。なお`krita`ターゲットはQMLモジュールの`kritaqmlcomponents`を依存に含むため、`build-incremental native build krita`を展開するとQML部品もあわせて配置される。
 
 ### 開発版とリリース版の同居
 
-構築時の設定`LIBREPAINT_CHANNEL`で開発版とリリース版を分ける。値は`dev`と`release`で、
-既定は`dev`である。増分構築とCMakeのプリセットでは開発版が作られ、Nixの配布物の出力では
-`-DLIBREPAINT_CHANNEL:STRING=release`を指定してリリース版が作られる。
-開発版とリリース版は同じ端末に導入でき、設定とリソースを分けて同時に起動できる。
+CMakeオプション`LIBREPAINT_CHANNEL`によって開発版`dev`とリリース版`release`を切り替える。既定値は`dev`であり、増分構築やCMakeプリセットでは開発版が生成され、Nixの配布パッケージ出力では`-DLIBREPAINT_CHANNEL:STRING=release`によりリリース版が生成される。開発版とリリース版は同一端末へ同時に導入でき、設定ファイル、リソース保存先、多重起動防止キーが分離されているため並行して起動できる。
 
 | OS | リリース版 | 開発版 |
 | --- | --- | --- |
-| Linux | 設定は`~/.config/librepaintrc`、リソースは`~/.local/share/librepaint`、デスクトップファイル名は`io.github.serika12345.librepaint` | 設定は`~/.config/librepaint-dev`、リソースとログは`~/.local/share/librepaint-dev`、デスクトップファイル名は`io.github.serika12345.librepaint.dev` |
-| macOS | 識別子は`local.librepaint.macos`、表示名は`LibrePaint` | 識別子は`local.librepaint.macos.dev`、表示名は`LibrePaint Dev`、設定とリソースの置き場にはLinuxと同じ接尾辞が付く |
-| Windows | 設定は`%LOCALAPPDATA%\librepaintrc`、リソースは`%APPDATA%\librepaint` | 設定は`%LOCALAPPDATA%\librepaint-dev`、リソースは`%APPDATA%\librepaint-dev` |
-| Android | アプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint` | アプリ識別子は`io.github.serika12345.librepaint.dev`、表示名は`LibrePaint Dev` |
-| iPadOS | 識別子は`local.librepaint.ipad`、表示名は`LibrePaint` | 識別子は`local.librepaint.ipad.dev`、表示名は`LibrePaint Dev` |
+| Linux | 設定は`~/.config/librepaintrc`、リソースは`~/.local/share/librepaint`、デスクトップエントリ名は`io.github.serika12345.librepaint`である | 設定は`~/.config/librepaint-dev`、リソースとログは`~/.local/share/librepaint-dev`、デスクトップエントリ名は`io.github.serika12345.librepaint.dev`である |
+| macOS | バンドル識別子は`local.librepaint.macos`、表示名は`LibrePaint`である | バンドル識別子は`local.librepaint.macos.dev`、表示名は`LibrePaint Dev`であり、設定とリソースのパスにはLinuxと同じ`-dev`接尾辞が付く |
+| Windows | 設定は`%LOCALAPPDATA%\librepaintrc`、リソースは`%APPDATA%\librepaint`である | 設定は`%LOCALAPPDATA%\librepaint-dev`、リソースは`%APPDATA%\librepaint-dev`である |
+| Android | アプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint`である | アプリ識別子は`io.github.serika12345.librepaint.dev`、表示名は`LibrePaint Dev`である |
+| iPadOS | バンドル識別子は`local.librepaint.ipad`、表示名は`LibrePaint`である | バンドル識別子は`local.librepaint.ipad.dev`、表示名は`LibrePaint Dev`である |
 
-利用者ごとのファイルの置き場は`KisBuildChannel`で求める。書き込みには`appDataLocation()`などを、
-読み込みの検索には`locate()`と`locateAll()`を使う。`QStandardPaths`で直接検索すると、開発版でリリース版のファイルが読み込まれる。
+コード内でユーザー別の設定やデータパスを取得する際は必ず`KisBuildChannel`を経由し、書き込み先には`appDataLocation()`などを、既存ファイルの探索には`locate()`および`locateAll()`を使用する。`QStandardPaths`を直接呼ぶと開発版からリリース版のファイルを参照してしまうため避ける。AndroidとiPadOSではOSのサンドボックスがアプリ識別子ごとに保存領域を分離する。
 
-デスクトップでは、多重起動の判定の鍵にも開発版の接尾辞が付く。AndroidとiPadOSでは、
-OSがアプリ識別子ごとに設定とリソースの置き場を分ける。
+Android開発版のAPKは`scripts/platform/android-dev-keystore`が状態ディレクトリー内に生成・保持する開発用鍵で署名されるため、端末データを維持したまま上書きインストールできる。`scripts/perf/android-predict/check.sh`や`latency.sh`は開発版のアプリ識別子を対象とし、端末上のリリース版には影響しない。iPadOSの開発版を`scripts/perf/ipad-pen/install-dev.sh`で導入した場合は、開発用プロビジョニングプロファイルの識別子へ書き換わる。
 
-Androidの開発版のAPKは、`scripts/platform/android-dev-keystore`が返す開発用の鍵で署名する。
-この鍵は初回の実行で状態ディレクトリーに作られ、以後の構築で使い回されるので、
-開発版は端末のデータを保ったまま上書きで導入できる。
-`scripts/perf/android-predict/check.sh`と`latency.sh`は開発版のアプリ識別子を対象にし、
-リリース版のパッケージを端末に残す。
+設定ファイル名とリソースディレクトリー名は、LibrePaint 1.0.3までの`kritarc`、`kritadisplayrc`、`kritashortcutsrc`、`kritapykritarc`および`krita`から、`librepaintrc`、`librepaintdisplayrc`、`librepaintshortcutsrc`、`librepaintpykritarc`および`librepaint`へ変更されている。起動直後に`KisBuildChannel::migrateLegacyLocations()`が実行され、新しい保存先が未作成の場合に限り1.0.3の設定とリソースを引き継ぐ。デスクトップ環境では同じマシンに導入されたKrita本体の設定を消さないよう複写で引き継ぎ、AndroidとiPadOSではアプリ専用領域内のため移動で引き継ぐ。リソース保存先の設定値が1.0.3の既定パスを指していた場合は新しいパスへ更新され、自動保存の復旧探索では旧接頭辞`krita-`と新接頭辞`librepaint-`の双方を対象とする。
 
-iPadOSの開発版を`scripts/perf/ipad-pen/install-dev.sh`で導入すると、識別子は
-開発用のプロビジョニングプロファイルの識別子に置き換わる。
-
-設定ファイルとリソースの置き場の名前は、LibrePaint 1.0.3の`kritarc`、`kritadisplayrc`、`kritashortcutsrc`、
-`kritapykritarc`と`krita`から、`librepaintrc`、`librepaintdisplayrc`、`librepaintshortcutsrc`、
-`librepaintpykritarc`と`librepaint`に変わった。起動の最初に`KisBuildChannel::migrateLegacyLocations()`が
-呼ばれ、新しい名前のファイルやディレクトリーがない場合に1.0.3の名前のものが引き継がれる。
-デスクトップでは、1.0.3がKritaと同じ置き場を使っていたため、元のファイルを残して複写する。
-AndroidとiPadOSでは、アプリの中の置き場なので移動する。設定でリソースの置き場に1.0.3の既定の
-ディレクトリーを指定していた場合は、その指定も複写先に書き換わる。自動保存の控えは、1.0.3の
-`krita-`で始まる名前と現在の`librepaint-`で始まる名前の両方が復元の対象になる。
-
-リリース版の設定を開発版へ引き継ぐ場合は、開発版を起動する前に設定ファイルを複写する。
-Linuxでは次のコマンドを使う。
+リリース版の設定を手動で開発版へ複製して検証する場合は、開発版の初回起動前にファイルをコピーする。Linuxでの手順は次のとおりである。
 
 ```sh
 mkdir -p ~/.config/librepaint-dev
@@ -334,21 +247,16 @@ cp -a ~/.local/share/librepaint ~/.local/share/librepaint-dev
 
 ### 実装前の構築範囲監査
 
-対象の実装、利用側、試験、CMake定義、対応Issueを読み、変更で守る結果を決める。
-コードと試験を編集する前に、変更のない状態の増分計画と直接依存を確認する。
-新設・拡張対象は、空の構築木で必要になるコマンド数を最も近い既存契約と比較する。
+変更に着手する前に対象モジュール、呼び出し元、既存テスト、`CMakeLists.txt`、関連Issueを読み、守るべき振る舞いを明確にする。コード編集前のクリーンな増分ビルド計画と直接依存を確認し、テストターゲットを新設または拡張する際はクリーンビルド時の必要コマンド数を近傍の契約テストと比較する。
 
 ```sh
 build-incremental native plan <target>
 ninja -C "$(build-incremental native path)" -t commands <target> | wc -l
 ```
 
-CMake定義とFile API応答で、試験が利用する具体的な所有者へ依存していることを確認する。
-アプリ全体、全プラグイン集合、`all`、無関係なUIへの依存は、挙動変更の前に責務を分けて縮小する。
-大きい構築範囲が必要な場合は、直接依存、工程数、縮小に必要な製品分割を会話で報告する。
-Issueへの反映には、後述の「Issueによる作業管理」の依頼・文面承認手順を適用する。
+CMake定義とFile APIの応答から、テストが検証対象の具体的なモジュールだけにリンクしていることを確認する。アプリ全体、全プラグイン、`all`、無関係なUIライブラリーを巻き込む依存がある場合は、機能変更の前にオブジェクトターゲットの分離を行ってビルド範囲を縮小する。広範囲のリンクが不可欠な場合は、直接依存、コマンド数、縮小に必要なモジュール分割案を作業記録に整理する。
 
-公開ヘッダーの変更波及は、同期済みの構築木で変更前後を測定する。
+公開ヘッダーを変更する際は、同期済みの構築木を使って変更の波及範囲を測定できる。
 
 ```sh
 ./scripts/architecture/measure_change_impact.py \
@@ -356,31 +264,21 @@ Issueへの反映には、後述の「Issueによる作業管理」の依頼・�
   --platform macos --owner-target kritaglobal --contract-target KoIDContractTest
 ```
 
-直接取込み、推移的なコンパイル工程、翻訳単位、直接リンク、再リンク、空構築の工程数を
-同じ条件で比較する。機械可読出力は`--json`、時間とキャッシュは`time`と`cache-stats`を使う。
+このスクリプトでは直接インクルード数、推移的コンパイル工程数、翻訳単位数、直接リンク先、再リンク数、クリーンビルド工程数を同一条件で比較できる。JSON出力には`--json`を使い、ビルド時間とキャッシュヒット率の確認には`time`と`build-incremental native cache-stats`を併用する。
 
-### テスト駆動開発と既存試験
+### テスト駆動開発と契約テスト
 
-1. 利用者、操作、観測結果、失敗時の具体的な不具合を定める。
-2. 最小の振る舞い試験を追加し、期待する最初の診断を確認する。
-3. 契約を満たす製品変更を実装する。
-4. 試験が成功したまま責務、依存方向、所有寿命、公開APIを整理する。
-5. 影響範囲のCTestと必要なプラットフォーム検査を実行する。
+1. 操作主体、入力操作、観測する出力、失敗時に利用者から見える不具合を定義する。
+2. 最小の振る舞い契約テストを追加し、変更前に期待どおり失敗することを確認する。
+3. 契約を満たす最小の製品コード変更を実装する。
+4. テストを通したまま責務境界、依存方向、オブジェクトの生存期間、公開APIを整える。
+5. 影響範囲のCTestと該当プラットフォームの境界検査を実行する。
 
-既存試験は呼出元の必要な保証を維持する。宣言形状だけを固定する検査は、その互換性要件を
-確認して保守する。互換性検査には利用者と維持対象を記載する。
-振る舞いの試験は公開操作の結果を検証し、呼出元の必要な保証と合わせてレビューする。
+既存のテストについては呼び出し元が必要とする保証を維持する。型や関数シグネチャの形状だけを検査するテストは、ソース互換性やABI互換性の根拠を確認した上で対象と利用者を明記して保守する。画像出力を比較するテストではキャンバス寸法、色空間、ブラシプリセット、入力点列、乱数種、スレッド数、比較許容誤差、基準画像の出典を固定し、結果を維持契約、既知の端数誤差、未確定事項に分類して管理する。
 
-画像試験はキャンバス、色空間、ブラシ、入力列、乱数種、並列実行条件、比較方法と出典を固定する。
-基準画像は維持する契約、既知不具合、未確定事項へ分類して受け入れる。
+### `.procreate`読み込みの検証
 
-### `.procreate`の読み込みの確認
-
-`KisProcreateImportContractTest`では、テスト内で組み立てた`.procreate`の読み込みを検査している。
-実物のファイルで確認するときは、環境変数`LIBREPAINT_PROCREATE_SAMPLE`にファイルのパスを渡して
-`testImportSampleFile`を実行する。レイヤーの木が出力され、統合した画像が`<ファイル>.png`に書き出される。
-書き出された画像を、同じファイルの`QuickLook/Thumbnail.png`と比べる。
-色プロファイルの適用を確認するため、先に`kritalcmsengine`を構築する。
+`KisProcreateImportContractTest`ではテスト内で合成した`.procreate`アーカイブの読み込みを自動検証している。実ファイルで検証する場合は環境変数`LIBREPAINT_PROCREATE_SAMPLE`へ対象ファイルのパスを渡して`testImportSampleFile`を実行する。レイヤーツリーが標準出力へ表示され、統合画像が`<ファイル>.png`へ書き出されるため、アーカイブ内の`QuickLook/Thumbnail.png`と見比べて色や合成結果を確認する。埋め込みICCプロファイルの変換を有効にするため、事前に`kritalcmsengine`もビルドしておく。
 
 ```sh
 build-incremental native build kritalcmsengine
@@ -389,17 +287,11 @@ LIBREPAINT_PROCREATE_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
   "$(build-incremental native path)/bin/KisProcreateImportContractTest" testImportSampleFile
 ```
 
-### `.clip`の読み込みの確認
+### `.clip`読み込みの検証
 
-`KisClipImportContractTest`では、CLIP STUDIO PAINTの`.clip`の読み込みを検査している。
-検査に使うファイルは、`plugins/impex/clip/tests/data/emptyimage.clip`に画素とレイヤーを加えて
-テスト内で作る。実物のファイルで確認するときは、環境変数`LIBREPAINT_CLIP_SAMPLE`にファイルのパスを
-渡して`testImportSampleFile`を実行する。キャンバスの大きさ、種類ごとのレイヤーの数、統合した画像と
-ファイルに保存済みのプレビューとの画素の差が出力される。レイヤー名の出力と画像の書き出しは行わない。
-構築にはSQLiteが要る。Linux、macOS、Windowsではnixpkgsの`sqlite`を、Androidでは
-`nix/sqlite-amalgamation.nix`のソースから作る静的ライブラリーを、iPadOSではシステムの
-`libsqlite3`を使う。配布用の構築では、SQLiteが見つからない場合に構成の段階で失敗する。
-それ以外の構築では、プラグインが対象から外れて警告が出る。
+`KisClipImportContractTest`では`plugins/impex/clip/tests/data/emptyimage.clip`をベースに画素とレイヤー構成を書き込んだテストデータでCLIP STUDIO PAINT形式の読み込みを自動検証している。実ファイルで検証する場合は環境変数`LIBREPAINT_CLIP_SAMPLE`へパスを渡して`testImportSampleFile`を実行する。実行時にはキャンバス寸法、種別ごとのレイヤー数、統合画像とファイル内プレビュー画像の画素差が出力される。実ファイルの内容保護のためレイヤー名の出力やPNG書き出しは行わない。
+
+`.clip`プラグインのビルドにはSQLiteが必要である。Linux、macOS、Windowsでは`nixpkgs`の`sqlite`を使い、Androidでは`nix/sqlite-amalgamation.nix`から構築する静的ライブラリーを使い、iPadOSではOS標準の`libsqlite3`を使う。配布用ビルドでSQLiteが検出されない場合はCMake構成段階でエラーとし、それ以外の開発ビルドでは警告を出してプラグインを除外する。
 
 ```sh
 build-incremental native build KisClipImportContractTest
@@ -409,25 +301,23 @@ LIBREPAINT_CLIP_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
 
 ### 検証階層
 
-| 変更範囲 | 実行する検証 |
+変更の種類に応じて次の範囲の検証を実行する。
+
+| 変更対象 | 実行する検証 |
 | --- | --- |
-| 文書 | 参照先と設計の整合をレビュー。図の変更はSVGを再生成 |
-| 設計境界の方針・検査スクリプト | `verify-quick` |
-| 構築・配布スクリプト | 変更した操作と成果物の境界検査 |
-| 一つの振る舞いの変更 | `run-test <target> [ctest-regex]`、影響範囲CTest、`verify-quick` |
-| 広い共有境界・統合 | `verify` |
-| CMake構成 | 対応する`build-incremental <platform> configure`と対象構築・試験 |
-| Nix出力・環境・依存・ソース絞り込み | `nix flake check --no-build --all-systems`、`scripts/check-rebuild-scope.py`、変更出力の構築 |
-| 入力・描画・OS境界 | 対象機器の入力、保存、復帰、必要な画像・性能・同期検査 |
-| 配布定義 | 名前付き`nix build`出力、成果物検査、対象OSでの起動と主要操作 |
+| 設計文書・マニュアル | 参照リンクと実装との整合を確認し、`.d2`図を変更した場合はSVGを再生成する |
+| パッケージ境界方針や検査スクリプト | `verify-quick`を実行する |
+| ビルド・配布スクリプト | 変更した操作の実行と生成物の監査スクリプトを実行する |
+| 単一責務の振る舞い変更 | `run-test <target> [ctest-regex]`、影響範囲のCTest、`verify-quick`を実行する |
+| 複数パッケージにまたがる共有境界の変更 | `verify`を実行する |
+| CMake構成の変更 | 対応プラットフォームの`build-incremental <platform> configure`と対象ビルド・テストを実行する |
+| Nix式、開発環境、依存、ソース絞り込みの変更 | `nix flake check --no-build --all-systems`、`scripts/check-rebuild-scope.py`、変更派生物のビルドを実行する |
+| 入力、描画、OS統合境界の変更 | 実機または対象環境での入力・保存・復帰確認、画像契約テスト、性能計測を実行する |
+| リリース配布定義の変更 | 名前付き`nix build`出力の生成、成果物監査スクリプト、対象OSでの起動と主要操作の確認を行う |
 
-`verify-quick`はパッケージ依存方針、公開ヘッダー、プラグイン登録と、設計境界を扱う
-検査器・依存解析の試験を実行する。各OSの構成時に実CMakeグラフを検査し、
-配布物の生成・導入時にバイナリーと実行時データの構成境界を確認する。
+`verify-quick`ではストア衛生検査、Flake衛生検査、`scripts/tests/`のPython単体テスト群、パッケージ境界検査、公開ヘッダーおよびプラグイン登録契約検査、テスト分離検査、ビルド入力と構成の整合検査を一括実行する。
 
-`run-test`の第1引数はCMakeターゲット、第2引数はCTest名の正規表現。
-宣言済み依存だけを構築し、同じ構築木の`bin`から必要な製品プラグインを読み込む。
-動的探索するプラグインは、その具体的なモジュールを試験のCMake依存へ追加する。
+`run-test`の第1引数にはCMakeターゲット名を渡し、省略可能な第2引数にはCTest名の正規表現を渡す。宣言済みの依存ターゲットだけがビルドされ、同じ構築木の`bin/`から製品プラグインが読み込まれる。実行時に動的ロードされるプラグインを必要とするテストでは、該当プラグインモジュールをテストのCMake依存へ明記する。
 
 ```sh
 run-test kis_strokes_queue_test '^libs-image-kis_strokes_queue_test$'
@@ -435,753 +325,244 @@ ctest --test-dir "$(build-incremental native path)" \
   --output-on-failure -R '<影響範囲の正規表現>'
 ```
 
-`verify`は高速検査、ネイティブ全ターゲットの構築、通常CTestを実行する。
-macOSは`tdd-macos`、Linuxは`tdd-linux`のCMakeプリセットを使う。
-両方とも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、
-`LIMIT_LONG_TESTS=ON`、`CRASH_ON_SAFE_ASSERTS=ON`。隔離した試験は原因・決定性・比較規則を
-確認し、一件ずつ通常検査へ戻す。
+`verify`では`verify-quick`に加えてネイティブ全ターゲットのビルドと通常のCTestスイート全体を実行する。macOSでは`tdd-macos`、Linuxでは`tdd-linux`のCMakeプリセットが使用され、いずれも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、`LIMIT_LONG_TESTS=ON`、`CRASH_ON_SAFE_ASSERTS=ON`が有効になる。不安定なテストを隔離する場合は再現条件と復帰条件をIssue #108に記録し、原因修正後に1件ずつ通常スイートへ戻す。
 
-構築とテストの並列数は機械に任せる。プリセットは並列数を指定せず、`cmake --build`はninjaの既定
-（論理プロセッサー数＋2）、`verify`と`run-test`のCTestは論理プロセッサー数で動く。メモリーが
-足りない機械では、構築を`CMAKE_BUILD_PARALLEL_LEVEL`、CTestを`CTEST_PARALLEL_LEVEL`で下げる
-（例：`CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 ./scripts/verify`）。
+ビルドとテストの並列数はホストの論理プロセッサー数から自動決定される。メモリー容量の制約で並列数を抑える場合は`CMAKE_BUILD_PARALLEL_LEVEL`と`CTEST_PARALLEL_LEVEL`を指定して実行する。
 
-通常の共有UI変更はmacOSのネイティブ検査とiPadOSの構築・静的監査を優先する。
-他OSを所有する作業、リリース前、そのOSでの問題発覚時は該当OSを追加検証する。
-Androidは構築費用が大きいため、この条件に沿って検証する。
+```sh
+CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 ./scripts/verify
+```
 
-### 性能計測（ペン入力から表示まで）
+### 性能計測
 
-描画性能の主指標は、実機でペン入力から画面表示までの時間（中央値とP95）であり、
-ホバー中のブラシ輪郭と描画中のインクを分けて測る（[`docs/perf/CHARTER.md`](../perf/CHARTER.md)）。
-性能の判断は、次の手順で得た数値で示す。ハイスピードカメラは最後の体感の確認だけに使う。
+描画性能の主指標は実機におけるペン入力から画面表示までの遅延時間の中央値およびP95であり、[`docs/perf/CHARTER.md`](../perf/CHARTER.md)の定めに従ってホバー中のブラシ輪郭と接触描画中のインクを分けて計測する。性能改善の合否はすべて以下の自動計測から得た数値で判定し、ハイスピードカメラ撮影は最終的な体感確認にのみ用いる。
 
-計測は、決まった軌跡の合成入力を再生しながら画面を取り込み、各フレームに映った輪郭の中心と
-インクの先端が、何ms前の入力位置に当たるかを数える。軌跡の両端の静止区間で、ポインターと
-描画の位置のずれを較正する。道具は`scripts/perf/pen-latency/`にある。
+計測では既定軌跡の合成ペン入力を再生しながら画面フレームを取り込み、各フレームに写った輪郭中心およびインク先端が何ミリ秒前の入力座標に対応するかを逆算する。軌跡両端の静止区間を用いてポインター座標と描画位置の定常オフセットを較正する。計測ツール群は`scripts/perf/pen-latency/`に配置している。
 
-| 部品 | 役割 |
+#### 計測ツール群の構成
+
+| ファイル | 役割 |
 | --- | --- |
-| `trajectory.py` | 全OS共通の軌跡（ホバーの往復、左から右への線）と、キャンバスに対する相対の再生計画。`speed_profiles`で1本の線の中の速さを変えられる |
-| `windows_capture.cpp` | Windows。合成ペン入力（PT_PEN）とDXGI Desktop Duplication。時刻はQueryPerformanceCounter |
-| `mutter_capture.py` | Linux（GNOME）。mutterのRemoteDesktopとScreenCast（PipeWire）。時刻はCLOCK_MONOTONIC。既定では、最初のモニターのフレームでキャンバスを探した後、別のScreenCastのセッションで帯を含む領域だけをリニアのDMA-BUFとして受ける。capsには`max-framerate=0/1`を付け、mutterの最小間隔の判定を外す。エリアのストリームは描画の後のアイドル時に記録されるので、mutterの合成の締め切りの見積もりに加わらない。フレームの時刻は、記録の時刻の直後の垂直同期の時刻とし、`DRM_IOCTL_WAIT_VBLANK`で読む。記録の時刻は、PipeWireのバッファーのヘッダーの時刻を`pipewiresrc`のLOGの出力から読んで求める。GStreamerの`basesrc`ではライブのソースの時刻が回ごとに置き直されるためである。`--stream monitor`ではモニター全体をフレームの中でblitするので、mutterの締め切りが2〜4ms早まり、計測される側の遅れが延びる。`--memory memfd`では、mutterのメインスレッドで画面の読み戻しのためにGPUの完了を待つ時間が生じ、その間は入力の事象がアプリへ送られない。どちらも診断用である。hostsのtargetでは`capture_memory`で受け方を指定する。`capture-meta.json`の`frame_time`が`presentation`の回に0以外の`capture_offset_ms`を使った場合は、`run.py`が止まる |
-| `macos_capture.mm` | macOS。Quartzのマウスイベントと ScreenCaptureKit。時刻はmach_absolute_time |
-| `capture_analyze.py` | 取り込み結果から、入力から表示までの時間を集計し、回ごとの中央値のばらつきを出す。速さごとの値と、速さが変わった直後の値も出す |
-| `analyze.py` | WindowsのPresentMonの記録と時刻記録（`LIBREPAINT_LATENCY_LOG`）から、区間ごとの内訳を出す。ストロークの待ち行列から実際に dab を描くまでの時間も出す |
-| `presentmon_command.py` | WindowsのPresentMonの引数とセッション名を組み立てる。WindowsのPowerShellなしで契約を確かめる |
-| `surface_state.ps1` | Windows。対象が`surface_state`を`off`にしない限り（既定`light`）、端末の状態を記録する。`on`は計測の前・1秒ごとの計測中・計測の後に、熱ゾーンの温度、`% Processor Performance`、全体のCPU使用率、CPUを多く使う上位5プロセスを取る。`light`は5秒ごとの`Get-Counter`1回でCPUの2つだけを取り、温度と上位プロセスは計測の前後だけにする。`-WaitForProcessorPerformance`では、各回の起動前に`% Processor Performance`が75以上を2回続けるまで5秒ごとに読み、最大120秒で打ち切る |
-| `thread_cpu.ps1` / `thread_cpu.py` | Windows。対象が`thread_cpu`を`on`にした回だけ、アプリのプロセスと各スレッドのCPU時間を500msごとに`threads.csv`へ書く。`thread_cpu.py`が合成入力の区間の前後で補間し、スレッドごとのCPU秒、GUIスレッドと描画スレッド、待ちの理由を出す |
-| `power.ps1` / `power.py` | Windows。対象が`power`を`on`にした回だけ、`Win32_Battery`（残量%、`BatteryStatus`、`EstimatedRunTime`）と、使えるなら`root\wmi`の`BatteryStatus`（`RemainingCapacity` mWh、`DischargeRate` mW、`PowerOnline`）を1秒ごとに`power.csv`へ書く。`power.py`が合成入力の区間の平均の放電の速さ（mW）と放電量（mWh）を出し、ACにつながっていた回を`power_ac=1`として集計から外す |
-| `run-surface.ps1`の待ち | `surface_state_wait`が`on`（既定）の回は、アプリの起動前に`surface_state.ps1 -WaitForProcessorPerformance`を別の`powershell.exe`で動かす。待ちの中は言語に依存しない`Win32_PerfFormattedData_Counters_ProcessorInformation`から`% Processor Performance`を読む。`-Out`は待ちでは不要（省略できる）。親は120秒に15秒を足した実時間で打ち切り、止まらない読み取りを`Stop-Process`で終わらせる。結果は`surface-state-wait.out`と`meta.txt`の`surface_state_wait_*`に残す |
-| `presentation_check.py` | 表示時刻を通知する参照アプリの記録と取り込みを突き合わせ、取り込みの時刻を検証する |
-| `presentation_inject.py` | 画面キャプチャを使わずに、Waylandの`wp_presentation`の表示時刻から遅れを求める。KWinでは録画が表示と別に描き直されるので、この道具で測る。`/dev/uinput`の仮想のペンタブレットで注入し、2点のホバーでキャンバスの位置を求めてから、ホバーと押した線を行ごとに描く。`REFERENCE_LOG`を書くアプリが対象で、回ごとに`inject.csv`と`result.json`が残る。`result.json`には、注入から表示までと、その内訳のアプリの受信までと受信から表示までが、ホバーとインクに分けて入る。`--librepaint`を付けると、実行ごとに空のホームと白い画像でLibrePaintを起動し、計測用ログ`probe.csv`の`present_*`の行から表示時刻を読む |
-| 参照アプリ | 入力を受けたらすぐ描く最小のアプリ。`PenProbe.cs`（Windows）、`reference_app.py`と`wayland_reference_app.c`（Linux）、`macos_reference_app.m`と`macos_metal_reference_app.m`（macOS） |
-| 記録用ライブラリ | ソースを変えずに画面への受け渡しを記録する`gl_swap_trace.c`（Linux、LD_PRELOAD）、`macos_gl_trace.m`（macOS、DYLD_INSERT_LIBRARIES）、GUIスレッドの呼び出し履歴を採る`stack_sampler.c`（Linux） |
+| `trajectory.py` | 全OS共通の試験軌跡であるホバー往復と左から右への描線、およびキャンバス相対の再生計画を生成する。`speed_profiles`により1本の線の中で移動速度を段階的に変化させられる |
+| `windows_capture.cpp` | Windows向けツールであり、`PT_PEN`の合成ペン入力注入とDXGI Desktop Duplicationによる画面取り込みを`QueryPerformanceCounter`基準で実行する |
+| `mutter_capture.py` | Linux GNOME向けツールであり、MutterのRemoteDesktopとPipeWire経由のScreenCastを`CLOCK_MONOTONIC`基準で扱う。初回フレームでキャンバス領域を検出し、別セッションで描線帯を含む部分領域だけをリニアDMA-BUFかつ`max-framerate=0/1`で購読し、描画後アイドル時の転送とすることでMutterの合成締め切りへの干渉を避ける。フレーム表示時刻は`pipewiresrc`ログから得たPipeWireバッファ時刻直後の`DRM_IOCTL_WAIT_VBLANK`垂直同期時刻とする。診断用の`--stream monitor`は全画面転送によりMutterの締め切りを2〜4ms早め、`--memory memfd`はメインスレッドでのGPU読み戻し待機を生じさせるため通常計測では使わない |
+| `macos_capture.mm` | macOS向けツールであり、Quartzイベント注入とScreenCaptureKitによる対象ウィンドウ取り込みを`mach_absolute_time`基準で実行する |
+| `capture_analyze.py` | 取り込み結果から入力〜表示遅延、回ごとの中央値とばらつき、速度帯別の遅延、速度急変直後の遅延、ペン先と線の端の距離`l2p.*`を算出する |
+| `analyze.py` | WindowsのPresentMon記録とアプリ内の時刻ログ`LIBREPAINT_LATENCY_LOG`を突き合わせ、パイプライン区間別の内訳、ストロークキュー待機時間、GPUオブジェクト統計を集計する |
+| `presentmon_command.py` | WindowsのPresentMon起動引数とETWセッション名を組み立てるモジュールであり、非Windows環境でも単体テストで契約を検証できる |
+| `surface_state.ps1` | Windows計測機の熱ゾーン温度、`% Processor Performance`、全体CPU使用率、CPU上位5プロセス、バッテリー・AC電源状態を採取する。既定の`light`モードでは計測中は5秒間隔の`Get-Counter`でCPU指標2種のみを採り、温度と上位プロセスは計測前後だけ採取して計測負荷を抑える。`on`では毎秒WMIから全項目を採取し、`off`では採取を止める |
+| `thread_cpu.ps1`／`thread_cpu.py` | `hosts.json`で`thread_cpu`を`on`にした回では、500ms間隔でプロセスと各スレッドのCPU時間を`threads.csv`へ記録し、入力区間内のGUIスレッド・描画スレッド別のCPU消費秒数と待機理由を集計する |
+| `power.ps1`／`power.py` | `hosts.json`で`power`を`on`にした回では、1秒間隔で`Win32_Battery`と`root\wmi`の`BatteryStatus`を`power.csv`へ記録し、入力区間の平均放電電力mWと消費電力量mWhを算出する。AC電源接続が検出された回は`power_ac=1`として電力集計から除外する |
+| `presentation_check.py` | 表示完了時刻を記録する参照アプリのログと画面取り込み時刻を突き合わせ、取り込み時刻のオフセットを検証する |
+| `presentation_inject.py` | 画面取り込みを使わずWaylandの`wp_presentation`通知から表示遅延を測るツールであり、録画と表示が別経路になるKWin環境などで用いる。`/dev/uinput`の仮想ペンタブレットで入力を注入し、`--librepaint`指定時は空のホームと白キャンバスでLibrePaintを起動して`probe.csv`の`present_*`行から表示時刻を集計する |
+| 参照アプリ群 | 入力受信直後に最小経路で描画する基準アプリであり、Windows用の`PenProbe.cs`、Linux用の`reference_app.py`および`wayland_reference_app.c`、macOS用の`macos_reference_app.m`および`macos_metal_reference_app.m`を備える |
+| トレース用共有ライブラリー | 本体コードを変更せずにバッファー交換やスタックを採取するLinux用の`gl_swap_trace.c`および`stack_sampler.c`、macOS用の`macos_gl_trace.m`を備える |
 
-取り込みの時刻と実際の表示時刻の関係は、OSごとに次のとおり確かめてある。
+画面取り込み時刻と実際のディスプレイ表示時刻の一致性は各OSで次のとおり検証済みであり、オフセット補正なしでそのまま表示時刻として扱う。
 
-| OS | 確認方法 | 結果 | 扱い |
+| OS | 検証方法 | 実測差 | `capture_offset_ms`の設定 |
 | --- | --- | --- | --- |
-| Windows | 同じ回のPresentMonの表示時刻 | 中央値の差2ms以内。表示方式は取り込み中も変わらない | 補正なし |
-| Linux（GNOME） | `presentation_check.py`で、試験アプリ`scripts/perf/wgpu-embed`のwp_presentationの通知と比べる | エリアのストリームで求めたフレームの時刻は表示時刻と一致する | 補正なし。hostsの`capture_offset_ms`は0にする |
-| macOS | `macos_metal_reference_app.m`のpresentedTime | 差+0.5ms | 補正なし |
+| Windows | 同一実行回のPresentMon表示時刻との比較 | 中央値差2ms以内、取り込み中も表示モード変化なし | 補正なしの0とする |
+| Linux GNOME | `scripts/perf/wgpu-embed`の`wp_presentation`通知と`presentation_check.py`による比較 | 部分領域ストリームのVBlank時刻が表示時刻と一致 | 補正なしの0とする。0以外を指定すると`run.py`の実行がエラーで停止する |
+| macOS | `macos_metal_reference_app.m`の`presentedTime`との比較 | +0.5ms | 補正なしの0とする |
 
-Windowsでは、計測対象を利用者の画面のセッションで動かすため、スケジュールされたタスクを
-一度登録する。PresentMon（2.x）は計測機の`~/pen-latency/PresentMon.exe`に置く。
-PresentMonは、短い固定のセッション名`LibrePaintPenLatency`で、起動中のアプリのプロセスIDを
-対象に記録する。runnerは記録の前後に`logman`でそのセッションを止め、開始の有無、終了コード、
-CSVと標準エラー・標準出力の大きさを`meta.txt`に残す（セッションは同時に約64までで、回ごとに
-名前を変えると強制終了した回のセッションが残るため）。PresentMonが回の途中で止まることがある
-ので、`meta.txt`には終了コードに加えて、runnerが止める前にプロセスが終了していたか
-（`presentmon_exited_before_stop`）と開始・停止の時刻も残す。回ごとの`status.txt`はその回の
-ディレクトリーにも書く。`meta.txt`には、起動時と取り込み前のタイマーの分解能、最前面の窓、
-アプリの優先度と親和性も残す（L1（Windowsの約50msの遅れの原因の特定）で状態を決める要因を
-比べるため）。
+#### Windows計測機の準備と実行制御
 
-L1の仮説は、同じ版のまま環境変数で切り替える。変数がないときは通常の動作のままである。
-`scripts/perf/hosts.json`のWindowsの対象に`env`を書くと、`run.py`が`request.json`に載せ、
-`run-surface.ps1`がアプリの起動前に設定して`meta.txt`に`env.<名前>`として残す。
+Windows計測機では対話デスクトップセッション上でアプリを起動するため、`setup-surface.ps1`でスケジュールタスクを初回に1度登録し、`run-remote.sh`が参照する`~/pen-latency/PresentMon.exe`へPresentMon 2.xを配置する。ETWセッション数の上限約64に達して残留セッションで計測が失敗するのを防ぐため、PresentMonのセッション名は固定の`LibrePaintPenLatency`とし、各回の前後に`logman`で明示的に停止する。`meta.txt`には終了コード、停止前の途中終了フラグ`presentmon_exited_before_stop`、開始・停止時刻、タイマー分解能、最前面ウィンドウ、プロセス優先度とCPUアフィニティーを記録する。PresentMonの記録区間が合成入力期間の95%未満だった回は`PresentMon=partial`として区間内訳の比較から除外する。
 
-| 変数 | 仮説 | 値 | 効果 |
-| --- | --- | --- | --- |
-| `LIBREPAINT_L1_SWAP_INTERVAL` | H3（垂直同期） | 0または1 | サーフェスの交換間隔を上書きする |
-| `LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION` | H5（ホバーの間引き） | 1 | 10msの移動イベントの圧縮を通さない（`tabletEventsDelay=0`はkritarcで設定する） |
-| `LIBREPAINT_L1_OPENGL_RENDERER` | H7（フォークなし・ANGLEを使わないOpenGL） | `desktop`/`angle`/`auto` | kritarcの`OpenGLRenderer`を上書きする。正式版Qtの版は別の構築で測る |
-| `LIBREPAINT_FRAME_PACING` | 表示の周期に合わせた描画 | `0`/`off`または`1`/`on` | `0`にすると、キャンバスの更新を要求ごとに出す元の動作に戻る。既定と`1`では、Windowsで`DwmGetCompositionTimingInfo`から表示の周期と次の垂直同期の時刻を読み、1周期に1回だけ、測った描画時間の分だけ前に更新を出す。描いている最中は、その前にストロークの更新を引き出す。周期を読めないOSとLinuxのWaylandでは、切り替えに関係なくペーサーを作らない。時刻記録に`pacer_arm`、`pacer_pull`、`pacer_pull_lead`、`pacer_pull_late`、`pacer_issue`、`dwm_timing`を出す。`pacer_pull_late`のxには、タイマーの期限より0.5msを超えて遅れた引き込みの遅れをマイクロ秒で出し、extraにはGUIスレッドが期限の時点でイベントループで待っていたとき0、GUIスレッドが作業中だったとき1を出す。`pacer_pull_lead`のxには、その引き込みを計画するときに期限より早めた量をマイクロ秒で出し、yにはその量の元にしたタイマーだけの起き遅れの標本の数を出す。リードはGUIスレッドが期限の時点でイベントループで待っていた引き込みの起き遅れだけのP90から求め、GUIスレッドが作業中だった引き込みの遅れは除く。`pacer_arm`のextraには、最後の垂直同期から目標までの周期の数を出し、発行の予定を組み直したときは-1を出す |
-| `LIBREPAINT_FRAME_PACING_MARGIN_US` | 表示の周期に合わせた描画 | 0〜16000 | 描画の終わりの見込みと垂直同期の間に空ける時間をマイクロ秒で上書きする。既定は1000である |
-| `LIBREPAINT_FRAME_PACING_TEST_PERIOD_US` | 表示の周期に合わせた描画の検査 | 正の整数 | 指定した周期をマイクロ秒で持つ擬似の垂直同期を単調時計の上に作り、周期を読めないOSでもペーサーを動かす。開発機でメモリの検査ツールを使ってペーサーを検査するために使う。LinuxとmacOSで表示の周期を読むようになったら削除する |
-| `LIBREPAINT_CANVAS_CHILD_WINDOW` | キャンバスの子ウィンドウ | `0`/`1` | OpenGLのキャンバスをQOpenGLWidgetの代わりにネイティブの子ウィンドウへ描く。子ウィンドウは`KisOpenGLChildWindowCanvas`が持ち、`KisCanvasSurfaceWindow`がそのサーフェスになる。LinuxのWaylandとAndroidでは、この子ウィンドウのキャンバスを更新が届くとすぐに描く。1回のイベントループのターンで届いた複数の更新は1回の描画にまとめ、フレームコールバックとペーサーを待たない。交換間隔は0にする。AndroidとLinuxのWaylandとWindowsではこの経路が既定であり、`0`でQOpenGLWidgetの経路にする。ほかのOSでは変数のないときにQOpenGLWidgetの経路を使い、`1`でこの経路にする。Androidではこの切り替えが有効なときに`QT_ANDROID_SURFACE_CONTAINER_TYPE=0`を設定し、子ウィンドウを独自の`SurfaceView`にする。Qt 6.12は2つ目以降のウィンドウに`TextureView`を選び、そのサーフェスは直接のEGLのフレームを提示しない。表示時刻の記録は子ウィンドウ自身のEGLサーフェスに付ける。iOSではこの切り替えを用意しない。macOSとLinuxのWaylandでも子ウィンドウのキャンバスを計測して既定にした時点でこの切り替えとQOpenGLWidgetの経路を削除する |
-| `LIBREPAINT_ANDROID_FRONT_BUFFER` | 接触中の前面バッファー | `0`/`1`/未設定 | Androidの子ウィンドウのキャンバスは、ペンかマウスを押したブラシの描線の間だけEGLサーフェスを単一バッファーに切り替え、描線を離すと裏のバッファーへ戻る。未設定と`1`で有効になり、`0`で交換の経路に戻る。この切り替えはAndroidでだけ働く。切り替えでは面の属性を変えた後にキャンバス全体を描き、その後に1回交換する。描線の終わりには、更新がなくても裏のバッファーへ戻す描画を1回要求する。面の作り直し、大きさの変更、非表示では単一バッファーの状態と交換を飛ばす指定を初期化する。切り替えに失敗した起動は交換の経路を使い続け、印を残す。裏のバッファーへ戻せない場合は面を作り直す。描線の判定は同期の更新を使うストロークを数えず、ブラシの描線の開始と終了だけを数える。前面バッファーに描く間も、窓へ書くのは中間のフレームバッファーからの1回の転送だけであり、輪郭と装飾は中間のフレームバッファーに描く |
-| `LIBREPAINT_ANDROID_FRONT_BUFFER_PROBE` | 接触中の前面バッファーの墨の欠けの検査 | 1 | 有効なときだけアプリが自分のキャンバスの面を`PixelCopy`で読み、描いた軌跡の点にインクがあるかを記録する。接触中と描線を離した後の両方を読み、接触中の各回では前の回にあった点が残っていることを確かめる。切り替えた直後の読み出しでは、描いた点のほかが切り替え前のキャンバスと一致することも確かめる。`LIBREPAINT_ANDROID_FRONT_BUFFER_PROBE`が有効な起動では、接触の終わりに、通常の方式へ戻る前の窓と中間のフレームバッファーを`glReadPixels`で読み、違う画素の数を`android_front_buffer_diff_pixels`に記録する |
+また各回の起動前には、熱スロットリングによる計測値の崩れを防ぐため`surface_state_wait`が既定で有効になっており、別プロセスの`powershell.exe`から`Win32_PerfFormattedData_Counters_ProcessorInformation`の`% Processor Performance`が2回連続で75%以上になるまで5秒間隔・最大120秒待機する。WMI呼び出しの応答停止に備えて親プロセス側でも135秒の実時間上限で強制終了させる。計測中に`% Processor Performance`が70%を下回った回や、AC電源が外れていた回は`run.py`で自動除外され、除外件数が集計表へ出力される。AC電源の切断が2回連続した場合は終了コード6で計測全体を停止する。
 
+バッテリー駆動時の消費電力を比較する場合は次の手順で実施する。
 
-`LIBREPAINT_LATENCY_LOG`がある起動では、コンテキストとGPUオブジェクトの回数を`probe.csv`の印で数える。`gl_make_current`と`gl_done_current`はアプリが呼んだ回である。`gl_make_current`のextraは、bit 1が既にcurrent、bit 2がキャンバスのロック、bit 4が元のコンテキストへの復帰を表す。`gl_done_current`のextraは、bit 1が元のコンテキストがない場合の`doneCurrent`を表す。Qtの中の`makeCurrent`は印を置けないため、`paintgl_begin`を描画の1回、`canvas_about_to_compose`を合成の1回として数える。`gpu_texture_create`/`destroy`/`image`、`gpu_buffer_create`/`destroy`/`allocate`、`gpu_fbo_recreate`、`gpu_sync_create`/`destroy`は、GPUメモリーとオブジェクトの作成・破棄である。カラーセレクタは`color_selector_update`と`color_selector_paint`で数える。`analyze.py`は`gpu_objects`の1行に、フレーム数、フレームあたりの`make_current`と`done_current`の回数、内訳、GPUオブジェクトの回数を出す。
+1. Windows計測機からAC電源を外し、バッテリー残量100%前後から開始する。残量が80%を下回った時点で計測を打ち切って記録する。
+2. 画面輝度、解像度とリフレッシュレート、常駐アプリ、`kritarc`を固定し、`surface_state_wait`による75%以上の回復待機を有効にする。
+3. 比較する2対象の`hosts.json`エントリに`"power": "on"`と`"before"`を設定し、同一セッション内で交互に各5回計測する。
+4. 回ごとの平均放電電力`rate_mw`の対差について95%信頼区間を算出し、区間が0をまたぐ場合は各10回まで追加する。Windows標準のSRUM統計`powercfg /srumutil`は集計粒度が分〜時間単位で33秒の入力区間を切り出せないため使用しない。
 
-`selectSurfaceConfig()`が選んだrendererと、最初のフレームの検査の結果と、印で飛ばしたrendererは、標準エラーに1行ずつ出し、`LIBREPAINT_LATENCY_LOG`の`probe.csv`にも`l1_renderer_selection`（x=選んだrenderer、y=候補の数、extraのbit 1が明示の選択）、`l1_renderer_skipped`（x=飛ばしたrenderer）、`l1_first_frame_check`（x=検査したrenderer、y=1が合格）として残す。`selectSurfaceConfig()`は`KisUsageLogger`の初期化より前に走るため、計測の起動ではsysinfoのログに残らない。WindowsのGUIのアプリはコンソールがないとQtのログをデバッガーに送るため、`LIBREPAINT_LATENCY_LOG`がある起動では`QT_FORCE_STDERR_LOGGING=1`を設定し、標準エラーを`app.err`に残す。`analyze.py`は`renderer_selection`の1行にまとめる。
+#### 表示経路と描画制御の切り替え用環境変数
 
-切り替えのコードは`libs/global/KisL1Switches.h`がまとめる。L1の切り替えの削除の条件は
-L2（Windowsの遅れを直す）で既定にするか、L1の比較が終わった時点で削除する。Windowsの
-`meta.txt`の`env.*`は、集計で回ごとの切り替えを確かめるために使う。計測の開始時に
-アプリが最前面でなく（`app_foreground_capture=False`）、合成入力の区間の`frame_swapped`
-が表示の間隔から見た回数の80%未満の回は、覆われた窓が間引かれて入力に追従していない。
-`capture_analyze.py`はこれを`presentation.ratio`と`excluded`に残し、`run.py`がすべての
-指標の集計から外して表に「left out」の数を出す。
+同一バイナリー上で表示経路やイベント処理の仮説を比較するため、`libs/global/KisL1Switches.h`およびフレームペーサーに次の環境変数スイッチを用意している。未設定時はすべて各プラットフォームの標準動作となる。`hosts.json`の`env`フィールドに指定すると`run.py`経由でアプリ起動時に渡され、`meta.txt`へ記録される。
 
-`hosts.json`のWindowsの対象には、`env`とは別に`kritarc`を書ける。値はkritarcの
-空のグループ（最初の`[Group]`より前）のキーで、L2（Windowsの遅れを直す）の
-`useMaximumFrameLatencyOne=false`のように隠し設定を回ごとに変えるために使う。
-`run.py`が`TARGET_KRITARC`に載せ、`run-surface.ps1`がアプリの起動前にキーを書き、
-`kritarc-before.txt`に元のファイルを控えて、アプリの終了後に必ず戻す。`meta.txt`には
-`kritarc_original.<キー>`（元の値、なければ`absent`）、`kritarc_override.<キー>`、
-`kritarc_restored`を残す。LinuxとmacOSの対象にも`kritarc`を書ける。そのキーは、
-シナリオのkritarcの同じ名前のキーを置き換えて、その対象の回だけに書かれる。予測の線の
-`useStrokePrediction`のように、同じ機器の2つの対象で1つの設定だけを変えて比べるときに使う。
-対象が`useStrokePrediction`を書かない場合は、`run.py`が`false`を書く。Windowsでは機器のkritarcを書き換えるので、2026-12-02の計測では、前の実験で残った`useStrokePrediction=true`が既定の状態の計測に効いていた。予測の線は全環境で既定が有効で、計測の道具は主指標を確定の線だけで測るために予測を無効にして測る。
-Windowsの`meta.txt`には、復元の後に
-アプリがkritarcへ残した値（`kritarc_after.canvasState`、`kritarc_after.OpenGLRenderer`、
-`kritarc_after.useOpenGL`、`kritarc_after.useMaximumFrameLatencyOne`）と、アプリの標準出力・
-標準エラーの大きさ（`app_log_bytes`、`app_err_bytes`）も残す。アプリの標準出力と標準エラーは
-回のディレクトリーの`app.out`と`app.err`に取る。キャンバスが描き直されない回は、
-`canvasState`とアプリのログが、OpenGLの起動に失敗したのか更新の経路が止まったのかを分ける。
-回の前に実際に効いていた`[General]`の`newOutlineStyle`と`fpsLimit`は
-`kritarc_effective.<キー>`に残す（シナリオのkritarcはWindowsのrunnerが書かないため、
-想定ではなく実際の値を残す）。
+| 環境変数 | 受け付ける値 | 動作と除去条件 |
+| --- | --- | --- |
+| `LIBREPAINT_L1_SWAP_INTERVAL` | `0`または`1` | OpenGLサーフェスの垂直同期間隔を上書きする |
+| `LIBREPAINT_L1_DISABLE_MOVE_COMPRESSION` | `1` | 10ms単位の移動イベント間引きをバイパスして即時配送する |
+| `LIBREPAINT_L1_OPENGL_RENDERER` | `desktop`、`angle`、`auto` | `kritarc`の`OpenGLRenderer`設定を一時的に上書きする |
+| `LIBREPAINT_FRAME_PACING` | `0`／`off`または`1`／`on` | Windowsで`DwmGetCompositionTimingInfo`から表示周期と次回の垂直同期時刻を読み、予測描画時間と余裕時間だけ手前のタイミングで1周期1回キャンバスの描画とストローク更新引き出しを行う。`0`で要求ごとの即時更新へ戻す |
+| `LIBREPAINT_FRAME_PACING_MARGIN_US` | `0`〜`16000` | フレームペーサーが描画完了見込み時刻と垂直同期の間に空ける余裕時間をマイクロ秒で上書きする。既定値は`1000`である |
+| `LIBREPAINT_FRAME_PACING_TEST_PERIOD_US` | 正の整数 | 表示周期APIを持たないOS上で単調時計ベースの擬似垂直同期周期をマイクロ秒単位で生成し、メモリー検査ツール下でペーサーを検証する。LinuxとmacOSで実表示周期の取得に対応した時点で除去する |
+| `LIBREPAINT_CANVAS_CHILD_WINDOW` | `0`または`1` | OpenGLキャンバスを`QOpenGLWidget`から`KisOpenGLChildWindowCanvas`と`KisCanvasSurfaceWindow`によるネイティブ子ウィンドウへの直接描画に切り替える。Android、Linux Wayland、Windowsでは`1`が既定であり、`0`で`QOpenGLWidget`経路へ戻す。Androidでは同時に`QT_ANDROID_SURFACE_CONTAINER_TYPE=0`を設定し、`TextureView`に代えて`SurfaceView`を使用する。全対象OSで子ウィンドウ経路への移行が完了した時点で除去する |
+| `LIBREPAINT_ANDROID_FRONT_BUFFER` | `0`、`1`、未設定 | Androidの子ウィンドウキャンバスにおいて、ブラシ描線の接触中だけEGLサーフェスを単一バッファーへ切り替えてフレームペーサーを待たず即時転送し、ペン離脱時に背面バッファー方式へ戻す。未設定または`1`で有効となり、切り替えに失敗した端末では通常の交換経路を維持する |
+| `LIBREPAINT_ANDROID_FRONT_BUFFER_PROBE` | `1` | Androidの前面バッファー描画時に`PixelCopy`と`glReadPixels`で描線画素の欠損や背面復帰前後の差分画素数を検証し、`android_front_buffer_diff_pixels`へ記録する診断スイッチである |
 
-キャンバスの更新の経路は、時刻記録の次の印で追う。`outline_request`は輪郭の更新の要求、
-`outline_state`はその要求の終わりの状態（extraのbit 1が輪郭を持つ道具、bit 2がPaintOp
-プリセットがある、bit 4が輪郭の矩形が空でない、bit 8が前の輪郭の矩形が残っている、bit 16が
-色のプレビューの矩形がある）、`canvas_outline_doc`はキャンバスのウィジェットに切り取った後の
-矩形（x/yが幅と高さ、extraのbit 1が文書の矩形が空）、`canvas_outline_wdg`はキャンバスの
-ウィジェットの大きさ（x/y）と切り取りの結果（extraのbit 1が空、bit 2が可視）、
-`canvas_update_dispatch`と`canvas_update_issued`は`KisCanvas2`が更新を出した回
-（`canvas_update_issued`のx/yはウィジェットの大きさ、extraのbit 1は更新の矩形が空）、
-`canvas_widget_update_request`は`KisOpenGLCanvas2`が`QWidget::update`を呼んだ回
-（x/yが矩形、extraの1が画像、2が装飾）、`canvas_paint_event`はQtが届けた描画イベント
-（x/yが矩形、extraのbit 1が可視、bit 2が最小化、bit 4が前の`updateRect`が残っている）、
-`canvas_initialize_gl`と`canvas_resize_gl`はOpenGLのキャンバスの初期化と大きさの変更、
-`canvas_about_to_compose`はQtがバッキングストアの合成を始める前の時刻を表す。
-`analyze.py`はこれらを`canvas_path`の1行（回数とextraの内訳）にまとめる。
-`canvas_swap`は`paintgl_end`から`canvas_about_to_compose`まで（Qtの合成の準備）と、
-そこから`frame_swapped`まで（WindowsのdesktopのOpenGLではWGLの`SwapBuffers`、ANGLEでは
-EGLの交換）に分ける。desktopとANGLEのCPUの差が交換の前後どちらにあるかを読む。ストロークが始まらなかった回は、`stroke_begin`のextra
-（bit 1が編集できるノード、bit 2が描けるノード、bit 4がPaintOpプリセットがある）で、
-押下が届いていないのか、層が描けないのかを分ける。
+`hosts.json`の各対象には`env`とは別に`kritarc`オブジェクトを指定でき、`KisConfig`が参照するファイル先頭の空グループへキーを一時書き込みして比較できる。Windowsでは計測前のファイルを`kritarc-before.txt`へ退避して終了後に必ず復元する。予測線は通常起動では全環境で既定有効だが、主指標は確定線自体の遅延を測るため、`kritarc`に`useStrokePrediction`が明示されていない対象には`run.py`によって自動的に`useStrokePrediction=false`が書き込まれる。
 
-焦点とツールの状態は、次の印で追う。`qt_event`はFocusIn（x=1）、FocusOut（2）、
-TabletPress（3）、TabletRelease（4）、MouseButtonPress（5）、MouseButtonRelease（6）、
-Enter（7）、Leave（8）を記録し、yが有効なツールのモード（`KisTool::ToolMode`、ツールが
-なければ-1）、extraのbit 1がポインターがキャンバスの中にある、bit 2がマウスのイベントを
-抑止している、bit 4が`KisShortcutMatcher`がポインターの進入を見た（`cursorEntered()`）、
-bit 8がすべてのactionを外から抑止している、bit 16がポップアップが登録されていることを
-表す。TabletPressは、イベントを見た時点の行と、ポップアップの判定を越えて
-`buttonPressed()`を呼ぶ直前の行の2回を記録し、後の行のextraのbit 32が1になる。bit 32の
-行がない押下は、ショートカットの照合に届いていない。
-`outline_gate`は輪郭の要求ごとに、xが表示のズーム、yが実効の物理ズーム、extraのbit 1が
-輪郭を持つ道具、bit 2が`isOutlineEnabled()`、bit 4が`isOutlineVisible()`、bit 8が設定の
-輪郭の様式が見える、bit 16がホバーのモード、bit 32が描画のモード、bit 64が描画中に輪郭を
-出す設定、bit 128がジェスチャーのモードを表す。`tool_action`はツールのactionが有効（extra=1）
-または無効（0）になったことを、xに`KisTool::ToolAction`の値、yに有効なツールがあったかで
-残す。`analyze.py`はこれらを`focus_gate`の1行（`qt_event`の種類・モード・extraの内訳、
-bit 32の行の数、`outline_gate`のextraの内訳とズーム、`tool_action`のactionと有効・無効の数）
-にまとめる。
+#### 時刻ログ`probe.csv`の主な計測印
 
-`KisInputManager`は、キャンバスに届いたTabletPressをポインターが内側にある証明として扱い、
-`containsPointer`がfalseのときは`KisShortcutMatcher::enterEvent()`を呼んでから
-`buttonPressed()`を呼ぶ。Enterが正常に届いた回は`containsPointer`が既にtrueなので動作は
-変わらない。Enterを落とした回でも、押下から1回でツールのactionが戻る。この復帰はQ4（フォークを
-やめ、全プラットフォームで正式版の同じQtにする）の前段の実験で、正式版Qtで止まらないことを
-1セッション（10回）で確かめた後に削除する。
-`run-surface.ps1`は`PenInject.cs`が最初のサンプルの直前に取った最前面の窓
-（アプリでなければ`SetForegroundWindow`を1回やり直す）を`foreground_inject_start`として
-`meta.txt`に残し、`capture_analyze.py`が`foreground_inject`と`inject-foreground`に出す。
-これで、取り込みの開始時に最前面だったこと（`app_foreground_capture`）と、入力の直前にも
-最前面だったことを分けられる。取り込みを使う計測では`windows_capture.exe`が計画を独自に
-再生し`PenInject.cs`を通らないため、`run-surface.ps1`が`Invoke-Capture`の直前に最前面の窓を
-同じ形式で書き、取り込みを使わない計測では`PenInject.cs`の値を使う。
+`LIBREPAINT_LATENCY_LOG`にファイルパスを指定して起動すると、パイプライン各段階の通過時刻と状態ビットが`probe.csv`へ書き出される。WindowsのGUIサブシステムでは標準エラーがコンソールへ出ないため、この変数がある起動では自動的に`QT_FORCE_STDERR_LOGGING=1`を有効化して`app.err`へログを保存する。
 
-回ごとの端末の状態は`surface_state.ps1`が記録する。記録は対象ごとに切り、既定は`light`とする
-（2026-11-11 05:04 の計測で、`on`の1秒ごとの WMI の採取が `% Processor Performance` を 42〜50% に下げ、
-採取側の WmiPrvSE が上位プロセスに毎秒現れたため）。`hosts.json`のWindowsの対象の
-`surface_state`で切り替え、`off`にすると記録しない。`on`は熱ゾーンの温度（`root/wmi`の
-`MSAcpi_ThermalZoneTemperature`の最大値）、`% Processor Performance`、全体のCPU使用率、
-CPUを多く使う上位5プロセスを、計測の前・1秒ごとの計測中・計測の後に取る。`light`は
-`Get-Counter`を5秒ごとに1回呼び、CPU使用率と`% Processor Performance`だけを取る
-（温度と上位プロセスは計測の前後だけ）。カウンターのパスは、Perflib の英語（`009`）と
-現在の言語（`CurrentLanguage`）の同じ番号の名前から組み立てる。解決したパスは
-`surface-state.paths.txt`に残す。
-値は回のディレクトリーの`surface-state.csv`と`meta.txt`の`surface_state_*`に残す
-（`surface_state_mode`、`surface_state_during_max_temp_c`、
-`surface_state_during_min_processor_performance_pct`、
-`surface_state_during_max_total_cpu_pct`、`surface_state_during_mean_total_cpu_pct`、
-`surface_state_top_process`、計測の前後の値）。`on`のカウンターは言語に依存しない
-`Win32_PerfFormattedData_*`のクラスから取る。1秒ごとの採取は別の`powershell.exe`で動かす。
-`run.py`は同じ対象の並びで、中央値が前の回から10%以上変わった回、または
-`during_max_temp_c`が5℃以上、`during_min_processor_performance_pct`が10ポイント以上、
-`during_max_total_cpu_pct`が10ポイント以上変わった回に`marked:`の印を付け、
-`== environment changes`に並べる（判定は変えない）。
+- GPUコンテキストとリソース：`gl_make_current`、`gl_done_current`、`paintgl_begin`、`canvas_about_to_compose`、`gpu_texture_*`、`gpu_buffer_*`、`gpu_fbo_recreate`、`gpu_sync_*`、`color_selector_*`を記録し、`analyze.py`の`gpu_objects`行にフレームあたりの呼び出し回数と生成・破棄数を出力する。
+- レンダラー選択と初回フレーム検査：`selectSurfaceConfig()`の結果を`l1_renderer_selection`、スキップされた候補を`l1_renderer_skipped`、8×8オフスクリーン描画による起動検査結果を`l1_first_frame_check`に記録し、`analyze.py`の`renderer_selection`行に集約する。
+- フレームペーサー：`pacer_arm`、`pacer_pull`、`pacer_pull_lead`、`pacer_pull_late`、`pacer_issue`、`dwm_timing`を記録し、タイマー起床遅延がイベントループ待機由来かGUIスレッドビジー由来かを`extra`ビットで切り分ける。
+- キャンバス更新とフォーカス経路：ブラシ輪郭要求から描画イベント到着までを`outline_request`、`outline_state`、`canvas_outline_doc`、`canvas_outline_wdg`、`canvas_update_dispatch`、`canvas_update_issued`、`canvas_widget_update_request`、`canvas_paint_event`、`canvas_initialize_gl`、`canvas_resize_gl`で追跡し、フォーカスとツール受理状態を`qt_event`、`outline_gate`、`tool_action`、`stroke_begin`で追跡する。またブラシスタンプのキュー投入時刻`stroke_paint`と書き込み完了時刻`stroke_dab`の対からワーカースレッド待機時間を算出する。
 
-`surface-state.csv`の各行には、`Win32_Battery`の`BatteryStatus`と
-`EstimatedChargeRemaining`、有効な電源プランの名前、バッテリー節約機能の状態も残す。
-`BatteryStatus`が2の行では、システムがAC電源に接続している。`run.py`は、計測中の行に
-2以外の`BatteryStatus`を含む回を集計から外し、
-`ANOMALY run measured without AC power: ...`を標準エラーに書く。そのような回が2回
-続いたときは、終了コード6で計測を止める。電源の列を追加する前の形式の
-`surface-state.csv`の回は、電源の状態の判定を省いて集計へ残す。
+#### キャンバス表示画素の正確性検査
 
-CPUの比較では、`hosts.json`のWindowsの対象に`thread_cpu`を`on`と書くと、
-`thread_cpu.ps1`がアプリのプロセスとスレッドのCPU時間（`Process.TotalProcessorTime`と
-`ProcessThread.TotalProcessorTime`。WindowsのProcessとThreadの性能カウンターと同じ値）を
-500msごとに`threads.csv`へ書く。時刻はQueryPerformanceCounterで、`inject.csv`と同じ時計である。
-`thread_cpu.py`が合成入力の区間の前後で補間し、スレッドごとのCPU時間、プロセスの合計、
-GUIスレッド（`main_thread`）と描画スレッド（`paintgl_thread`）の時間、待ちの理由の回数を出す。
-`analyze.py`は`thread_cpu`の1行を出し、`run.py`は`== thread CPU (input interval)`に
-対象ごとの中央値を出す。既定は`off`で、CPUの比較の両方の対象だけ`on`にする。
-
-電力の比較では、`hosts.json`のWindowsの対象に`power`を`on`と書くと、`power.ps1`が
-アプリの起動前から終了後まで、`Win32_Battery`の`EstimatedChargeRemaining`、
-`BatteryStatus`、`EstimatedRunTime`と、`root\wmi`の`BatteryStatus`が使える場合は
-`RemainingCapacity`（mWh）、`DischargeRate`（mW）、`PowerOnline`、`Charging`、
-`Discharging`を1秒ごとに`power.csv`へ書く。時刻はQueryPerformanceCounterで、
-`inject.csv`と同じ時計である。`power.py`が合成入力の区間の
-平均の放電の速さ（`rate_mw`）と放電量（`energy_mwh` = `rate_mw` × 区間の秒 ÷ 3600）を出し、
-残量の差（`remaining_mwh_delta`）と残量%の差（`charge_pct_delta`）も併記する。
-`root\wmi`が使えない回は残量%と`BatteryStatus`だけで、`rate_mw`と`energy_mwh`は出さない。
-`meta.txt`の`power_ac`は、`PowerOnline`が真、`Charging`が真、または`BatteryStatus`が
-2（AC）か6〜9（充電中）のサンプルが1つでもあったとき1になる。`run.py`は`power_ac=1`の回を
-電力の中央値から外し、`== battery power (input interval)`に外した回数を出す。既定は`off`で、
-電力の比較の両方の対象だけ`on`にする。
-
-電池だけで測るときの手順は次のとおり。
-
-1. SurfaceのACを外し、電池だけで動かす。`power_ac=1`の回は集計から外れるため、ACの回と
-   混ぜない。開始は充電100%前後とし、80%を切ったら止めて、その旨を記録する。
-2. 画面の明るさ、表示（2736×1824@59）、起動するアプリ、`kritarc`を回の間で変えない。
-   ほかのアプリを閉じ、`surface_state_wait`（既定`on`）で`% Processor Performance`が
-   75%以上を2回続けるまで待ってから始める。
-3. 比べる2つの対象の`hosts.json`に`power: "on"`を書き、変更後の対象の`before`に変更前の
-   対象を書いて、同じセッションの中で交互に各5回測る。
-4. 回ごとの放電の速さ`rate_mw`を測った順に組にし、差の平均の95%信頼区間で比べる。区間が0を
-   またぐ場合は各10回まで増やす。`run.py`の組の比較はシナリオの指標だけを扱うので、放電の
-   速さの区間は、集計のJSONにある回ごとの`power`の値から求める。`analyze.py`の`power`の1行と、
-   `run.py`の`== battery power (input interval)`の中央値は目安として読む。ACの回、`power.csv`の
-   ない回、`rate_mw`のない回は比べない。
-
-SRUM（`powercfg /srumutil`）は、アプリごとのエネルギー推定を一定の長い区間（分〜時の粒度）で
-記録するため、1回の入力区間（約33秒）の前後差として切り出せず、実行中の変化も追えない。
-この計測では使わず、`power.csv`の1秒ごとの放電の速さを主にする。`EstimatedRunTime`は
-分単位で粗く、`EstimatedChargeRemaining`は1%刻みなので、どちらも補助にだけ使う。
-
-各回の起動前には、`surface_state.ps1`の待ち（`-WaitForProcessorPerformance`）で
-`% Processor Performance`が75以上を2回続けて示すまで待つ（5秒ごとに1回、最大120秒。
-既定で有効）。読み取りは言語に依存しない`Win32_PerfFormattedData_Counters_ProcessorInformation`
-から行う。待ちは`run-surface.ps1`が別の`powershell.exe`で動かし、120秒に15秒を足した
-実時間で止まらなければそのプロセスを終了する。2026-11-11の最初の待ちでは、呼び出しが
-必須だった`-Out`を渡していなかったため、隠れたコンソールがパラメーターの入力待ちで止まり、
-120秒の打ち切りまで届かなかった（runnerは36分進まなかった）。`-Out`は待ちでは不要にし、
-呼び出しでも渡す。1回の読み取りが返らない場合にも備え、待ちをrunnerと同じプロセスで
-動かさない。2026-11-11の`q4-cpu`では、
-回によって`% Processor Performance`が42〜50%に落ち、同じ設定の回でも遅れが比較できなかった。
-待ちの有無は`hosts.json`のWindowsの対象の`surface_state_wait`で切り、`off`のときは待たない
-（待ちの効果を測る比較用）。待った結果は`meta.txt`の`surface_state_wait`（`ready`/`timeout`/`unavailable`/`off`）、
-`surface_state_wait_seconds`、`surface_state_wait_min_pct`、`surface_state_wait_source`
-（`wmi`）、`surface_state_wait_timed_out`（親が打ち切ったとき`process`）に残し、`run.py`は
-`== device recovery waits`に回数を出す。計測中の最小が70%未満だった回は、`run.py`が
-`== device state below 70% (left out)`に回の名前と値で並べ、集計から外して表に
-`N run(s) left out: processor performance below 70% during the run`と出す
-（`surface_state`が`off`の回は値がないため、この判定をしない）。`surface-state.csv`の
-`processor_performance_pct`が0以下の値は読み取りの失敗として扱い、最小値から除く
-（2026-11-11 08:54:44の回は55回中1回が0で、181と180の間、全体のCPU使用率は14%だった）。
-失敗した読み取りがあった回は集計に残し、`run.py`は`== device state readings missing (kept)`に
-回の名前と失敗した回数、表に`N run(s) with a failed processor performance reading (kept)`と出す。
-
-描画の周期は`paint_cycle`の1行で追う。`paint_interval`は`paintgl_begin`の間隔（4ms未満、
-8ms未満、12ms未満、16ms未満、16ms以上の内訳付き）、`present_interval`はPresentMonの
-`TimeInQPC`の間隔、`display_period_ms`は表示の変化の間隔の中央値である。`paint/display`と
-`present/display`は、表示の変化1回あたりに描画と受け渡しが何回あったかを表す。
-`phase`は、直前の表示の変化から`paintgl_begin`までの時間を表示の周期で割った値で、
-`concentration`（0が一様、1が同じ位相）と10個の区間のヒストグラムを添える。
-`present_modes`はPresentMonの表示方式の回数、`until_displayed`は`MsUntilDisplayed`の分布である。
-`gpu_time`はPresentMonの`MsGPUTime`、`gpu_busy`は`MsGPUBusy`の分布で、どちらも入力の種類
-（hover/contact）ごとに出す。L2の「CPUと電力を悪化させない」条件では、CPUは`counters.csv`の
-プロセスの`% Processor Time`、GPUは`gpu_time`と`gpu_busy`、受け渡しの間隔は`present_interval`を
-回ごとの中央値で比べる。
-
-表示の正しさ（L2（Windowsの遅れを直す）の前段）は、試験画像
-`build/perf/l2-display-check.png`をLibrePaintで開き、100%と400%の画面を
-`windows_capture.exe --snapshot-frame`で取り込んで、元の画像と比べる。
+Windowsにおける表示経路変更時に色や拡大補間が崩れていないことを確認するため、テストパターン画像`build/perf/l2-display-check.png`を100%および400%表示でキャプチャして元画像と照合する`display_check.py`を用意している。
 
 ```sh
-# Surfaceへ送るのは run-remote.sh が行う。DISPLAY_CHECK_IMAGEはSurface上のパス
-CAPTURE_TOOL=/path/windows_capture.exe \
-TARGET_DISPLAY_CHECK='{"image":"C:\\Users\\masato\\pen-latency\\l2-display-check.png"}' \
-  scripts/perf/pen-latency/run-remote.sh <host> LibrePaint 1 '<LibrePaint.exeのパス>' <出力先>
-# 取り込んだ display-100.bmp / display-400.bmp を比べる（開発機）
-scripts/perf/pen-latency/display_check.py <出力先>/<回> --image build/perf/l2-display-check.png
+CAPTURE_TOOL=/path/to/windows_capture.exe \
+TARGET_DISPLAY_CHECK='{"image":"C:\\path\\to\\l2-display-check.png"}' \
+  scripts/perf/pen-latency/run-remote.sh <Windowsホスト> LibrePaint 1 '<LibrePaint.exeのパス>' <出力先>
+scripts/perf/pen-latency/display_check.py <出力先>/<実行回ディレクトリー> --image build/perf/l2-display-check.png
 ```
 
-`run-surface.ps1`は窓を最大化し、Ctrl+0で100%にし、Ctrl+=を4回送って400%にする
-（`krita_default.shortcuts`の`zoom_to_100pct`と`view_zoom_in`）。ズームは画像の中央を
-保つので、100%と400%のどちらも画像の中央が画面の中央に来る。`meta.txt`に
-`display_check_foreground_100/400`、`display_check_window=maximized`、
-`display_check_anchor=image-center`を残す。
+`run-surface.ps1`でウィンドウを最大化し、`Ctrl+0`で100%、`Ctrl+=`の4回入力で400%に拡大してそれぞれ画面を取り込む。`display_check.py`ではカラーバー、グレースケール階段、1px格子の領域を検出して切り出し、色とグレーの誤差が8ビット値で8階調以下であること、1px線のコントラストが128以上で線幅が0.5〜2.5倍に保たれていること、色境界の遷移幅が`max(2, 倍率×1.5)`px以下であることを検査する。100%と400%の双方が基準を満たしたときだけ終了コード0を返す。
 
-`display_check.py`は、画面全体の取り込みから、元の画像の色（色の帯、グレーの段、
-線の格子）が続く矩形をキャンバスとして見つけ、その中だけを比べる。見つからない場合は
-画面全体を比べる。倍率は線の幅から求め、線が見えない場合はグレーの段か色の帯の幅から
-求める。色の帯とグレーの段の差が8bitで8階調以下、1pxの線が残る（線の幅が元の画素の
-0.5〜2.5倍、コントラストが128以上、遷移が8回以上）、隣り合う色の遷移の幅が
-`max(2, 倍率×1.5)`px以下であることを合格とする。100%と400%の両方が合格したときだけ
-終了コードは0になる。
+#### 単体ホストでの計測コマンドと較正検査
+
+各OS単体で計測スクリプトを直接呼び出す場合は次のコマンドを使用する。
 
 ```sh
-# 計測機で一度だけ（管理者のPowerShell）
+# Windows計測機の初回セットアップ（管理者PowerShellで1回実行）
 powershell -NoProfile -ExecutionPolicy Bypass -File setup-surface.ps1
-# 開発機から。windows_capture.exeはMinGWで構築する（ファイル先頭の構築手順）
-CAPTURE_TOOL=/path/windows_capture.exe \
-  scripts/perf/pen-latency/run-remote.sh <host> LibrePaint 5 '<LibrePaint.exeのパス>' <出力先>
-scripts/perf/pen-latency/capture_analyze.py <出力先>/LibrePaint-*
-scripts/perf/pen-latency/analyze.py <出力先>/LibrePaint-*
+
+# Linux開発機からWindows計測機を測る場合
+CAPTURE_TOOL=/path/to/windows_capture.exe \
+  scripts/perf/pen-latency/run-remote.sh <Windowsホスト> LibrePaint 5 '<LibrePaint.exeのパス>' <出力先>
+
+# Linuxデスクトップセッション上で測る場合
+scripts/perf/pen-latency/run-linux.sh <ラベル> 5 <作業ディレクトリー> <出力先> -- <アプリの起動コマンド>
+
+# macOS上で測る場合（画面収録とアクセシビリティ権限を端末アプリへ付与して実行）
+MACOS_CAPTURE=/path/to/macos_capture \
+  scripts/perf/pen-latency/run-macos.sh <ラベル> 5 <作業ディレクトリー> <出力先> -- <アプリの起動コマンド>
+
+# 取り込み結果の集計
+scripts/perf/pen-latency/capture_analyze.py <出力先>/<ラベル>-*
+scripts/perf/pen-latency/analyze.py <出力先>/<ラベル>-*
 ```
 
-LinuxとmacOSでは、計測対象を毎回新しいホームと設定で起動し、終了させる。
-macOSでは`CFFIXED_USER_HOME`で利用者の設定を変えずに起動し、開発シェルの変数は渡さない。
-macOSの取り込みと入力には、実行する端末アプリへ画面収録とアクセシビリティの許可が必要。
-取り込みは計測対象アプリのウィンドウだけを対象にし（`macos_capture --window-pid`）、画面全体は取り込まない。
+取り込み画像からインク先端を検出する際、黒いブラシ輪郭線が描線の先頭より前に写り込むと遅延が実際より短く算出される。これを除外するため、1列あたりの濃色画素数の閾値`capture_dense`としてブラシ直径が画面上で占める高さの約4分の3を指定する。標準計測ブラシでの値はmacOSが`18`、Linuxが`12`、Windowsの環境変数`LIBREPAINT_CAPTURE_DENSE`が`16`である。参照アプリ以外の対象でこの指定が欠けている場合は、計測を開始せずにエラーで終了する。意図的に輪郭込みで比較する場合に限り`capture_dense_off`へ理由文字列を記載する。
 
-インクの端は、1列に`--dense`個以上の濃い画素がある列の右端として検出する。ブラシの輪郭の輪は黒で、1列に濃い画素が12個あるため、既定の`--dense 6`では輪もインクの列に数えられる。動いている区間では輪がインクの先に出るので、インクの遅れが短く出る。輪を外す値はブラシが取り込みの画素で占める高さの4分の3に当たり、2026-11-23の計測用のブラシではmacOSが18、Linuxが12、Windowsが16である。macOSとLinuxのtargetは`capture_dense`で、Windowsのtargetは`env`の`LIBREPAINT_CAPTURE_DENSE`で指定する。`run.py`では、参照アプリでないtargetにこの指定がないと、計測を起動せずに止まる。輪を含めて比べる計測では、指定の代わりに`capture_dense_off`へ理由の文字列を書く。同じ軌跡で輪を外すと、主指標はmacOSで12.1msから26.6ms、Linuxで10.6ms、Windowsで13.7ms増えた。輪を含む値は、予測なしのインクの遅れを短く見せる。
+次の異常が検出された回は`ANOMALY`を標準エラーへ出力して集計から除外または停止する。
 
-インクの較正では、各静止区間の終わりの線の端とペンの位置の差を求め、その中央値を補正量にする。静止中に予測線が線の端に残ると、その区間の差だけがペンより先に出て、中央値も動く。2026-12-02のWindowsでは、残った予測線によって補正量が回ごとに3.6〜50.6pxに変わり、インクの中央値が5〜40msの間で揺れた。残りのない回では、静止区間どうしの差の幅は7px以内である。`capture_analyze.py`では、幅が10pxを超える回を`ink dwell offsets disagree`として集計から外す。`run.py`では、その回の後に`ANOMALY`行を標準エラーへ書いて、終了コード3で止まる。ホバーの輪郭の中心は予測線で動かないので、ホバーの較正はこの検査の対象外である。
+- 静止区間の前後に予測線の消去漏れなどが残り、両端静止区間の較正オフセット差が10pxを超えた回は`ink dwell offsets disagree`として終了コード3で停止する。
+- キャンバス背景が透明市松模様になってインク検出数が0件になった回、または比較相手の半分未満の検出数に落ちた回は終了コード3で停止する。
+- Windowsで対象ウィンドウが背面に隠れ、`app_foreground_capture=False`かつ`frame_swapped`数が表示周期期待値の80%未満に落ちた回は背面スロットリングと判定して集計から除外する。
+- macOSでアクセシビリティまたは画面収録の権限がない場合、キャンバス白領域が300px未満の場合、または計測中100サンプルごとの前面確認で対象ウィンドウが最前面から外れた場合は、誤入力防止のため即座に入力を止めて終了コード1で停止する。
+- Linux GNOMEでスクリーンセーバー復帰後もロック画面が解除されていない場合は終了コード1で停止する。
 
-キャンバスが透明の市松模様を出していると、取り込みのインクの検出は0件になる。`run.py`では、インクの検出が0件の回と、変更前の対象の同じ組の回の半分未満の回を`ANOMALY`行として標準エラーへ書き、終了コード3で止まる。組は、集計と比較が使う回の並びの同じ位置で選ぶ。除外された回があっても、残った回どうしを同じ組として比べる。`--analyze-only`でも集計の後に同じ検査をして、同じ終了コードを返す。取り込みの`capture.csv`がない回は従来どおり失敗と再試行の扱いとし、この検査の対象から外す。
+#### 複数ホストの一括交互計測と統計判定規則
 
-```sh
-# Linux（デスクトップにログインしたセッションで）
-scripts/perf/pen-latency/run-linux.sh <名前> 5 <作業ディレクトリー> <出力先> -- <アプリのコマンド>
-# macOS（macos_capture.mmをclang++で構築しておく）
-MACOS_CAPTURE=/path/macos_capture \
-  scripts/perf/pen-latency/run-macos.sh <名前> 5 <作業ディレクトリー> <出力先> -- <アプリのコマンド>
-```
-
-`run-linux.sh`は各回の前に`org.gnome.ScreenSaver.SetActive false`で消えた画面を起こす。
-GNOMEは、アイドル時間（既定300秒）の後に画面が消えている間と、画面がロックされている間、
-画面収録の作成を`Session creation inhibited`で拒否する。起こしても画面が有効なまま（ロック）の
-ときは、`the screen is locked or blanked and cannot be woken; unlock it at the machine`を
-出して止まる。
-
-`run-linux.sh`と`run-macos.sh`は、既定のkritarcを空のグループ（最初の`[Group]`より前）に
-書く。LibrePaintの`KisConfig`と`KisImageConfig`は`KConfigGroup::group(QString())`を読むため、
-`[General]`に書いた`newOutlineStyle`、`fpsLimit`、`newCursorStyle`は効かない（2026-11-09以前の
-Linuxの計測はこの状態で、設定は既定のままだった）。`run.py`はシナリオの`General`のキーを
-空のグループのキーとして書き出す。
-
-複数の機器と対象をまとめて計測するときは、`scripts/perf/run.py`を使う。シナリオ
-（`scripts/perf/scenarios/*.json`）が軌跡、設定、回数、悪化と判定する差を定め、
-手元の機器の設定（`scripts/perf/hosts.example.json`を写した`build/perf/hosts.json`。Git の管理外）が
-各機器への入り方、対象の起動方法、取り込みの補正値を定める。各回で対象を交互に1回ずつ測り、
-集計をJSONに保存し、基準の集計と比べた判定の表を出す。判定が`check`の行があると終了コードは1になる。
-すべての機器に入れる1台（WindowsとLinuxにはssh、macOSはその機器自身）で実行する。
-シナリオの`rest_seconds`（既定0）は、Windowsの対象の回と回の間の休みの秒数である。各回の後
-（失敗した回も含む）にその秒数だけ待ち、最後の回の後は待たない。`run.py`は、シナリオの
-`warmup_runs`回（既定0）を集計せずに測り、使える回が`runs`に達するまで対象ごとに回を足す。
-変更前と変更後の組の対象では、比較の結果が出ないあいだ、`max_runs`に達するまで
-両方の対象に回を足す。`max_runs`の既定値は`runs`である。開始の上限は
-`warmup_runs + 2 × max_runs`回で、値のない回は使える回と数える。計測機の出力ディレクトリーは
-丸ごと取り込むため、中断した前回の計測が取り込まれずに残した回が混ざる。`run.py`は、この計測で
-測っていない回のディレクトリーを、終了時に`<計測結果>/_unmeasured/<機器>/`へ移す（消さない）。
+複数の機器や変更前後のビルドをまとめて比較する際は`scripts/perf/run.py`を使用する。`scripts/perf/hosts.example.json`をGit管理外の`build/perf/hosts.json`へコピーし、各ホストへの接続方法と起動コマンドを記述して実行する。なお起動コマンドでNixストア内のバイナリーを指す場合は、ガベージコレクションで消えないよう必ず`nix build --out-link`等で作成したGCルート経由のパスを指定する。
 
 ```sh
 scripts/perf/run.py --scenario scripts/perf/scenarios/pen-light.json --hosts build/perf/hosts.json \
-  --label <名前> [--only windows,linux] [--baseline <前回の集計.json>] [--summary docs/perf/results/<名前>.json] \
+  --label <名前> [--only windows,linux] [--baseline <基準JSON>] [--summary <集計出力.json>] \
   [--baseline-out docs/perf/baselines/<名前>.json]
-scripts/perf/run.py --scenario ... --hosts ... --analyze-only <計測結果のディレクトリー>
+scripts/perf/run.py --scenario scripts/perf/scenarios/pen-light.json --hosts build/perf/hosts.json \
+  --analyze-only <既存結果ディレクトリー>
 ```
 
-計測と自動の確認は、実行のたびに`build/perf/events.log`へ出来事を1行ずつ追記する
-（`run.py`と`check.py`の`--events`で変える）。行は「時刻（ISO 8601、秒まで）<TAB>種類<TAB>ラベル<TAB>対象<TAB>回<TAB>詳細」で、
-1行を書くたびにファイルを閉じる（`tail -F`で追える）。種類は`run-start`（計測の組の開始）、
-`target-start`、`target-done`（成功。詳細に状態とホバー・インクの中央値）、`target-failed`
-（詳細に`status.txt`の最後の行）、`target-abandoned`（下の打ち切り）、`rest`（回と回の間の
-休みの開始。詳細に秒数）、`settle`（回ごとの窓の判定。詳細に窓の範囲、集計対象の回数、
-判定単位ごとのばらつき、変更前との差と95%信頼区間、比較の結果が出たかどうか、上限で止めた理由）、`step`（自動の確認の
-手順の開始と終了。詳細に手順の名前）、`step-timeout`、`run-done`（終了コード）である。
-同じ対象で、同じ理由（`status.txt`の最後の行の`failed: `から後ろ）の失敗が2回続いたら、
-`run.py`はその対象の残りの回を回さずに`target-abandoned`を書き、ほかの対象は続ける。
-`run-surface.ps1`は`%LOCALAPPDATA%\kritacrash.log`の「Error occurred on」の件数を回の前後で比べ、
-増えた回を`crash log grew during the run`として失敗にし、この失敗が2回続いたときは`run.py`が
-終了コード7で計測を止める。
-すべての対象を打ち切ったら計測の組を終える。自動の確認の各手順は、`run-surface.ps1`が
-600秒の見張りとは別に上限を持つ（クリップボード60秒、タブ60秒、日本語配列60秒、ちらつき180秒、
-ペンの各項目120秒）。上限を超えた手順は`status.txt`に`step <名前> end timeout`と記録し、
-アプリを止めずに次の手順へ進む（設定の画面が開いたままなら閉じる）。`run-remote.sh`は実行中に
-`status.txt`の新しい行を`status: <行>`として返し、`check.py`が`step`の行を`events.log`に写す。
+進行状況は`build/perf/events.log`へ1イベント1行のTSV形式でリアルタイムに追記され、`tail -F`で追跡できる。同一対象で同じ原因の失敗が2回連続した場合は`target-abandoned`を記録してその対象を打ち切り、Windowsで`%LOCALAPPDATA%\kritacrash.log`のクラッシュ件数増加が2回連続した場合は終了コード7で停止する。
 
-判定の規則：
+統計比較と合否判定は次の規則で行う。
 
-- 比較する対象は、同じ機器、同じ窓とキャンバスの大きさ、同じ設定で交互に計測する。
-- 各対象の最初の`warmup_runs`回（`pen-light.json`は1回）は、起動と描画の準備のために測るが
-  集計しない。失敗した開始はwarm-upを消費しない。
-- 集計には、warm-upを除いた使える回（終了状態が0で、計測中の`% Processor Performance`が70%を
-  下回らず、ほかの窓を測っていない回）の直近`runs`回（窓）を使う。窓に入らなかった回は集計の
-  JSONに残し、`in_window`で区別する。窓は直近の連続した回であり、ばらつきの小さい窓を選び直さない。
-- 変更の効果は、変更前と変更後を交互に測って判定する。機器の設定で変更後の対象の`before`に
-  同じ機器の変更前の対象の名前を書く。`run.py`では両方の対象の集計対象の回を測った順に組にし、
-  判定単位ごとに、回ごとの中央値の差の平均について95%信頼区間をtの分布で求める。判定単位は
-  シナリオの各指標で、Windowsのホバーも状態で分けずに全回で組にする。旧版と新版では
-  ホバーの状態が分かれることがあり、状態ごとに組にすると組がそろわず、`max_runs`まで回が
-  足されるためである。差は変更後から変更前を引いた値で、
-  どの指標も小さいほど良い。区間の全体が0より小さければ改善、0より大きければ悪化とし、悪化の行は
-  判定を`check`にする。区間が0をまたぐあいだは、集計対象の回が`max_runs`に達するまで
-  両方の対象に回を足す。`pen-light.json`の`max_runs`は10回である。達しても0をまたぐ判定単位は
-  改善を確かめられなかったものとし、注記に`not shown`と書き、集計のJSONと基準の
-  `settle.unsettled`に残す。変更前と変更後の組に入らない対象は、`runs`回で止める。
-- 回ごとの中央値のばらつきは、最大と最小の差を中央値で割った値である。ばらつきは表に出し、
-  回を足す条件と判定には使わない。
-- 1つの対象の開始の上限は、warm-upと失敗の回を含めて`warmup_runs + 2 × max_runs`回である。
-- 集計対象の回が`runs`以上になった後の回ごとに、`settle`のイベントに窓の範囲、集計対象の
-  回数、判定単位ごとのばらつき、変更後の対象では変更前との差と95%信頼区間、比較の結果が
-  出たかどうか、上限で止めた理由を書く。
-- 各回の取り込みは、キャンバスの大きさ、フレームの大きさ、倍率、リフレッシュレートを
-  `canvas.json`（Linuxは`capture-meta.json`）に残す。`run.py`はこれを回ごとの`conditions`
-  として集計し、窓の回で2%を超えてキャンバスが違うか、倍率が違い、リフレッシュレートが1 Hzを
-  超えて違う回が混ざるときは`conditions vary inside the window`と注記する。基準と比べるとき、
-  キャンバスの幅か高さが基準の値から2%を超えて違うか、倍率が違い、リフレッシュレートが1 Hzを
-  超えて違えば、その行を`check`にして差（`vs baseline`）を出さない。LinuxとmacOSの計測の
-  手順は窓の大きさを指定する手段を持たないため、条件を記録して比べる。
-- `--baseline-out`は、集計のあとに許可リストのキーだけの基準のJSONを書く（`docs/perf/baselines/`）。
-  キーは`format`、`label`、`date`、`commit`、`scenario`、`settings`（`runs`、`warmup_runs`、
-  `max_runs`）と、`hosts`の各機器の`kind`、`system`、`capture_offset_ms`、
-  各対象の`reference`、`metrics`（中央値、P95、ばらつき、回数）、`states`、窓の回の中央値
-  （`run_medians`）、`conditions`、`settle`である。回の名前、経路、sshの名前、環境変数、
-  kritarc、取り込みの道具の場所は書かない。`--baseline`はこのファイルと、これまでの集計の
-  JSON（`--summary`）のどちらも読む。基準の`settle.unsettled`に判定単位が並ぶと、比較の注記に
-  `baseline unsettled`と出る。2026-11-16の基準では、`settle.unsettled`に5%未満に収束しなかった
-  判定単位が入っている。それ以降の基準では、変更前との区間が0をまたいだ判定単位が入る。
+- 比較する対象どうしは同一機器、同一ウィンドウ・キャンバス寸法、同一設定で1回ずつ交互に計測する。
+- 各対象の最初の`warmup_runs`回は起動キャッシュ等のウォームアップとして集計から外し、有効な実行回が`runs`回に達するまで計測する。集計窓は直近の連続した`runs`回とし、ばらつきの小さい回を恣意的に選び直すことはしない。
+- `hosts.json`で変更後の対象に`"before": "<変更前の対象名>"`を指定すると、両者の有効回を計測順に対にし、指標ごとに回別中央値の差の平均に対する95%信頼区間をt分布で算出する。差は変更後から変更前を引いた値であり、信頼区間全体が0未満なら改善、0超なら悪化として判定列を`check`にし終了コード1を返す。信頼区間が0をまたぐ間は上限`max_runs`回まで両対象に計測回を追加し、`max_runs`に達しても0をまたぐ場合は改善未確認の`not shown`として`settle.unsettled`に記録する。開始総数の上限はウォームアップと失敗回を含めて`warmup_runs + 2 × max_runs`回である。
+- 各回のキャンバス寸法、フレーム寸法、表示倍率、リフレッシュレートを`conditions`として記録し、集計窓内で寸法が2%超、リフレッシュレートが1Hz超、または倍率が変化した場合は警告を注記する。基準JSONとの比較で同閾値を超えて条件がずれている場合は`check`として差分算出を行わない。
+- `"reference": true`を付けた対象はそのホストの参照アプリとなり、表の`minus reference`列に各対象の中央値と参照アプリの中央値の差が表示される。X11とWaylandのように1ホストに複数の参照アプリがある場合は`"against": "<参照対象名>"`で対応先を指定する。
+- 移動速度別の遅延比較には`pen-light-speed-0p5.json`、`1p5.json`、`3p0.json`および速度急変を含む`pen-light-speed-varied.json`を使用する。
+
+#### Wintabマッピング範囲の実機確認
+
+WindowsでWintab入力を選んだ際、標準のQtがタブレット座標を常に仮想デスクトップ全体へマッピングする制約を補うため、`KisWintabPacketPeeker`で`WTPacketsPeek`から生座標を読み取り、`lcSysOrg`および`lcSysExt`の設定範囲に合わせて`QTabletEvent`の座標を差し替えている。近接開始時の最初の押下で`QCursor::pos()`との乖離が2pxを超える場合は`KisWintabTrust`によりその近接中の差し替えを抑止する。Qtを更新した際は実ペンで次の6段階を確認する。
+
+1. `LIBREPAINT_LATENCY_LOG`を設定し、`librepaintdisplayrc`で`useWin8PointerInput=false`すなわちWintabを選択して起動する。
+2. `probe.csv`に`wintab_peek`が出力されることを確認する。
+3. ペンをホバー移動させ、`wintab_fix`でパケット照合と座標差し替えが記録されることを確認する。
+4. 押下のたびに`wintab_trust`が出力されることを確認する。
+5. タブレット対応範囲に画面左半分の任意矩形を指定し、タブレット全面で描いた線が画面左半分に収まることを確認する。
+6. 確認後に環境変数と`librepaintdisplayrc`の設定を元へ戻す。
+
+#### 実ストロークの記録と再生
+
+予測線のオフライン評価には実機で描いたストローク記録を使用する。環境変数`LIBREPAINT_STROKE_RECORD`に出力ファイルパスを指定して起動すると、ペン入力の時刻、座標、筆圧、傾き、回転、接線筆圧、ボタン、デバイス種別が`librepaint-stroke-record`形式のJSONとして保存される。ペン離脱の2秒後およびアプリ終了時にアトミックに書き出される。
+
+記録ファイルの要約統計は`scripts/perf/strokes/stroke_record.py summary <ファイル>`で確認でき、回帰評価用の参照ストロークは`scripts/perf/strokes/`に保管する。
+
+#### WindowsのUI・ペン統合E2E自動確認
+
+Windows実機におけるクリップボード、タブ切り替え、日本語キーボード配列、リサイズ時のちらつき、ペン境界動作の回帰確認は`scripts/perf/check.py`で一括実行する。Windows側では`Q4Check.cs`と`windows_capture.exe --monitor`で証跡ファイルだけを収集し、Linux側で合否判定を行って`checks.json`へ出力する。
 
 ```sh
-scripts/perf/run.py --scenario scripts/perf/scenarios/pen-light.json \
-  --hosts build/perf/hosts.json --label <名前> \
-  --baseline-out docs/perf/baselines/<名前>.json
-```
-
-- `hosts.json`の対象に`"reference": true`を書くと、その機器の参照アプリになる。表の
-  `minus reference`の列は、各対象の中央値から同じ機器の参照アプリの中央値を引いた値
-  （ms、符号つき）である。基準に両方の値があれば、基準での差を`(base +2.8)`の形で添える。
-  判定はこれまでどおり対象の値と基準の差で行う。参照アプリが機器に1つなら、参照アプリでない
-  全対象がそれと比べられる。参照アプリが2つ以上ある機器（Linuxの X11 と Wayland など）では、
-  参照アプリでない対象に`"against": "<参照アプリの対象名>"`を書き、書かない対象の列は空にする。
-  参照アプリの行には列の値がない。
-- 対象の起動コマンドが指すNixのストアパスは、GCの根（`nix-build -o`や`nix build --out-link`
-  の出力リンク）の下のパスを使う。根のないストアパスは次のGCで消え、対象は
-  `application exited before the measurement`で止まる。X11の参照アプリのPythonは
-  `scripts/perf/pen-latency/reference-env.nix`で作る
-  （`nix-build scripts/perf/pen-latency/reference-env.nix -o <出力リンク>`、起動コマンドは
-  `<出力リンク>/bin/python3`）。
-- macOSの計測では、`run-macos.sh`を実行する端末アプリに画面収録とアクセシビリティの許可を
-  与える。`macos_capture`は入力を送る前にアクセシビリティの許可を調べ、ないときは
-  `Accessibility is not granted to the process that runs this tool; posted mouse events would be dropped`
-  を出して終了コード1で止まる。画面収録の許可がないときは
-  `no shareable content (Screen Recording permission?)`で止まる。取り込むのは対象プロセスの、
-  画面上にある100画素以上の窓のうち最も面積の大きい1つだけで、画面全体を取り込む経路はない。
-  キャンバスが300画素未満のときは`no white canvas of at least 300 px visible`で止まる。入力の
-  前に、キャンバスの中心が対象の窓のものであることを確かめ、前面になければ
-  `the window of process ... is not in front at the canvas; no input was posted (...)`を出して
-  終了コード1で止まる。計測中も100サンプルごとに前面を確かめ、対象が前面から外れたら入力を
-  止めて`the window of process ... lost the front; input stopped (...)`で終了コード1で終わる。
-  `run-macos.sh`は取り込みの終了コードが0でない回を`run N: capture failed: ...`として記録し、
-  その場で終了コード1で止まる。計測の前にアプリを前面に出し、ポインターは対象の窓のタイトル
-  バーに置く。
-- OSをまたぐ比較は、絶対値よりも同じ回の参照アプリとの差で行う。
-- 合成入力はOSの入力の入口から始まるため、ペンのハードウェアからOSまでの遅れは含まない。
-  この区間は、`PenProbe.cs`で報告レートを数値として記録する。
-- Windowsのホバーは、起動ごとに約56msと約63msの2つの状態に分かれる（L1（Windowsの約50msの
-  遅れの原因の特定））。`capture_analyze.py`が各回を`hover.frame_to_arrival`の中央値と
-  `rate.qt_tablet_move_interval`のp05で`low`/`high`/`unknown`に分け、`run.py`では基準の
-  集計とのホバーの比較を状態ごとに行う。インクは全回でまとめる。状態の境目は2026-11-09の20回の値
-  （低い状態 11.2msと3.0〜3.3ms、高い状態 9.6〜9.8msと0.5〜2.0ms）で決めた。状態の分類と
-  状態ごとの比較はWindowsの対象だけで行う。LinuxとmacOSの対象は状態で分けず、ホバーも
-  全回でまとめる。
-- Windowsの対象は`presentmon`を`"off"`にするとPresentMonなしで測れる（既定は`on`）。
-  PresentMonの記録がない回は集計に`PresentMon=none`と出し、内訳の比較から外す。CSVはあるが
-  `TimeInQPC`の範囲が合成入力の期間の95%未満しか覆っていない回は`PresentMon=partial`と出し、
-  同じく内訳の比較から外す（`run.py`の表には`present`/`partial`/`none`の回数を出す）。
-- 速さの比較には`pen-light-speed-0p5.json`、`pen-light-speed-1p5.json`、
-  `pen-light-speed-3p0.json`を使う。軌跡と設定は`pen-light.json`と同じで、`speed`だけが違う。
-  `pen-light-speed-varied.json`は1本の線の中で速さを変える（前半を遅くして後半を一気に速くする線と、
-  速いまま急に止める線を交互に置く）。`trajectory.py`の`speed_profiles`が、線の距離の割合
-  （`until`）ごとに速さと`label`を指定する。`capture_analyze.py`は`label`を`move`で始まる
-  フェーズとして1本の線にまとめ、位置から入力の時刻を求める。
-- `capture_analyze.py`はインクのフレームを、その位置を通ったときのポインターの速さ
-  （px/ms）で`ink.speed_groups`に分ける。各群に入力から表示までの時間と、ペン先と線の端の
-  距離（`ink.pen_tip_to_edge_px`。取り込みの画素で、速さ×遅れ）を出す。速さが2倍以上または
-  半分以下に変わり、それが続く箇所を`ink.speed_change`とし、変わった直後の80msの最大の遅れ、
-  その後の安定した遅れ、安定した値に戻るまでの時間（`settle_ms`、3サンプル連続で
-  安定値+max(3ms, 10%)以下）を出す。`run.py`は回をまたいで速さごとの中央値とばらつきを
-  「ink speed groups」に出す。80msと250msの窓は、半本を3.0で描く時間（約167ms）に収まる
-  解析上の値である。
-- `capture_analyze.py`と`analyze.py`は、ペン先と表示された線の端の距離を`l2p`の指標として出す。
-  フレームの時刻のペン先の位置は`inject.csv`の注入の位置と時刻から補間し、線の端は
-  `capture.csv`の`dense_xmax`から校正のオフセットを引いて求める。`l2p.signed_gap_px`は
-  正が線の端がペン先より後ろ（遅れが残る）、負が前（予測の行き過ぎ）を表す。
-  `l2p.signed_gap_ms`はフレームの時刻を挟む注入の2点から求めた速さで割り、0.2px/ms未満の
-  フレームはpxだけを出す。`l2p.residual_px`と`l2p.overshoot_px`は符号を分けた距離である。
-  `l2p.speed_groups`はフレームの時刻の速さごとの中央値とP95、`l2p.speed_change`は速さが
-  変わった直後の80msの窓の距離を出す。
-- 注入の2点の間隔が、その線の通常の間隔の半分未満に縮むことがある（送信が遅れた後に
-  取り戻すとき）。位置は1サンプル分進むため、その対だけの速さは軌跡の何倍にもなる
-  （0.9px/msの回で18.14px/ms、2026-11-11 08:47）。`capture_analyze.py`は、間隔が縮んだ対の
-  速さを、通常の間隔に最も近い近くの対から取る。通過の時刻は実際の対から求める。
-- ストロークの待ち行列の遅れは、`stroke_paint`（点を待ち行列に入れた時刻）と`stroke_dab`
-  （ストロークの処理がペイントデバイスに dab を描いた時刻）の組で測る。`analyze.py`は
-  先入れ先出しで組にし、`contact.stroke_paint_to_dab`と、待ち行列に入れた時点の
-  ポインターの速さごとの`contact.stroke_paint_to_dab_speed`を出す。`stroke_queue`に
-  記録と組の数を出す。`stroke_dab`は`libs/painting/strokes/freehand_stroke.cpp`が
-  `maskedPainter`の描画の後に記録する。
-
-Wintabの対応範囲の差し替えは、正式版Qtがパケットを常に仮想デスクトップ全体に当てはめる
-ため、`KisWintabPacketPeeker`が`WTPacketsPeek`で読んだ位置を`lcSysOrg`/`lcSysExt`（設定が
-仮想画面全体なら仮想デスクトップ、任意の矩形ならその矩形）で計算し直し、
-`KisInputManager`が同じ時刻の`QTabletEvent`の位置だけを差し替える。Wintabの時刻は
-1msの分解能なので、同じ時刻のパケットは届いた順に1つずつ使う。近接の最初の押下では、
-計算した位置と`QCursor::pos()`の差を`KisWintabTrust`が求め、2pxを超えるときはその近接の
-間は差し替えない。Qtを更新したときは、実物のペンで
-次を確かめる。
-
-1. `LIBREPAINT_LATENCY_LOG`を出力先に設定し、タブレットの設定でWintabを選んで起動する
-   （`librepaintdisplayrc`の`useWin8PointerInput=false`）。Windows Inkのままでは`WT_PACKET`が
-   届かず、差し替えの経路を通らない。
-2. `probe.csv`に`wintab_peek`（x=補正の有無、y=読んだパケット数）が出ることを確かめる。
-3. ペンを近づけて動かし、`probe.csv`に`wintab_fix`（x=差し替えた、y=一致するパケットが
-   なかった）が出ることを確かめる。出ないときはQtのパケットの並び（`lcPktData`）か
-   イベントの時刻が変わっている。
-4. 押下のたびに`wintab_trust`（x=1が信頼する、0が信頼しない、y=差の画素×10）が出ることを
-   確かめる。0の近接では位置がQtのままになる。
-5. 対応範囲を「任意の矩形」にして画面の左半分を指定し、タブレットの全面を使って線を引いた
-   ときに、線が画面の左半分に収まることを確かめる。線が画面の全面に広がるときは、差し替えが
-   効いていない。
-6. 確かめた後に、起動の設定と`librepaintdisplayrc`を元に戻す。
-
-### ストロークの記録
-
-予測の線の評価は、利用者が実際に描いた1本のストロークを使う。アプリは環境変数
-`LIBREPAINT_STROKE_RECORD`が指すファイルへ、入力イベントの時刻、位置、筆圧、傾き、
-回転、接線圧力、ボタン、ポインタの種別、デバイスの種別を書く。変数を設定しない起動では
-記録しない。
-
-出力はJSONで、`format`が`librepaint-stroke-record`、`version`が1である。`source`は
-記録したOS、ビルドのgitハッシュ、画面の幅と高さ、表示の倍率、キャンバスの倍率、ブラシの
-大きさを持つ。`columns`は列の名前を並べ、`rows`は1サンプルを1行に書く。小数は有効数字
-8桁で書く。アプリは離した2秒後と終了時に同じディレクトリーの一時ファイルへ書いてから
-置き換える。サンプルが0件でもヘッダーだけのファイルを書く。
-
-`scripts/perf/strokes/stroke_record.py summary FILE`は、`kind`ごとのサンプルの数、
-押している区間の長さ、`event_ms`と`mono_ns`の間隔の中央値とP95と最大、移動の長さ、
-外接の矩形、最大の速さ、筆圧の範囲、60度を超える向きの変化の数、50ms以上の停止の数を
-表に出す。速さは論理ピクセルを秒で割った値である。形式が違うファイルは理由を出して
-終了コード1で終わる。
-
-参照の記録は`scripts/perf/strokes/`へ置き、以後の評価で再生に使う。
-
-### 自動の確認（Q4の段ごとのE2E）
-
-Q4（フォークをやめ、全プラットフォームで正式版の同じQtにする）の段ごとの確認は、Surfaceで
-1つの入口から回す自動の確認で行う。`scripts/perf/check.py`が`run.py`と同じ`hosts.json`の
-Windowsの対象を使い、`run-remote.sh`と`run-surface.ps1`で次の項目を順に実行する。判定は
-Linux開発機で証拠のファイルから行い、`checks.json`に項目ごとの`pass`／`fail`と根拠の
-パスを残す。
-
-```sh
-# Mac（計測機）。Windowsの対象はq4-e2e-stage3、q4-e2e-stage10、q4-e2e-fork。
 ./scripts/run-shared-test-env python3 scripts/perf/check.py \
   --scenario scripts/perf/scenarios/q4-e2e.json \
   --hosts build/perf/hosts.json --label q4-e2e --only windows
-# 集め終わった結果を読み直す
 python3 scripts/perf/check.py --scenario scripts/perf/scenarios/q4-e2e.json \
   --hosts build/perf/hosts.json --analyze-only build/perf/q4-e2e-<日時>
 ```
 
-`windows_capture.exe`は`--monitor`を持つ版を使う（枠の変更中のフレームを`flicker.csv`へ
-書く）。ビルドはファイル先頭の手順のとおりで、`--snapshot`と`--plan`の動作は変えない。
-Surfaceへは`run-remote.sh`が`run-surface.ps1`、`Q4Check.cs`、`PenInject.cs`、
-`windows_capture.exe`を写す。
-
-| 項目 | すること | 合格の条件 | 根拠 |
+| 検査項目 | 実行内容 | 合格条件 | 証跡ファイル |
 | --- | --- | --- | --- |
-| クリップボード | 透明を含む96×64の画像を開き、Ctrl+A、Ctrl+Cの後に`EnumClipboardFormats`で形式を数える | `PNG`（`image/png`を含む）があり、`CF_DIB`、`CF_DIBV5`、`CF_BITMAP`がない。クリップボードのPNGを復号した画素が元と8bitで1階調以内（透明の画素はアルファも1階調以内） | `clipboard-formats.txt`、`clipboard-png.png`、`clipboard-source.png` |
-| タブの題名 | 名前の違う画像を2つ開き、Ctrl+Tabで往復する | 最初と戻した後の`GetWindowText`に文書Aの名前、切り替えた後に文書Bの名前があり、前後で題名が変わる | `tabs.txt` |
-| 日本語配列 | `LoadKeyboardLayout("00000411")`を読み、窓へ`WM_INPUTLANGCHANGEREQUEST`を送り、`SendInput`でCtrl+Tabを送る | 配列を読み込め、題名が切り替わり、キーを離した後の`GetKeyState`でCtrl、Alt、Shift、Winが押下のまま残らない | `keyboard.txt` |
-| ちらつき | `windows_capture --monitor`の間に対象の窓を数回`SetWindowPos`で変え、設定のダイアログを開いて閉じる | 真っ白なフレームと、大きさが変わったのに画面が更新されていないフレームの数が、同じ実行のフォーク版より`allowance`（真っ白2、更新なし2）を超えて多くない | `flicker.csv`、`flicker-log.txt`、`dialog.txt` |
-| ペン（段2・段3） | 合成ペンで、キャンバスの出入り、縁をまたぐ線、1本の線、長押し、点、タイトルバーと枠からの戻り、起動直後の線を行う | 出入りで輪郭が出て消える。縁をまたぐ線が1回のストロークで右端まで写る。1本の線が1本に写る。長押しで`#32768`などのメニューの窓が出ず、押下が線になる。点が1つ。戻りでカーソルと輪郭が戻る。起動直後の線が描かれる | `pen/`の`probe.csv`、`pen-events.txt`、`actions.txt`、`*.bmp`、`popups.txt`、`cursors.txt`、`first/` |
+| クリップボード | 透過画素を含む96×64画像を開き、`Ctrl+A`と`Ctrl+C`の後に`EnumClipboardFormats`を検査する | `PNG`形式が存在して`CF_DIB`系が存在せず、復号したRGBA画素が元画像と8ビット値で1階調以内に収まる | `clipboard-formats.txt`、`clipboard-png.png`、`clipboard-source.png` |
+| タブの題名 | 異なる2文書を開いて`Ctrl+Tab`で往復する | `GetWindowText`のウィンドウタイトルが文書A→文書B→文書Aの順に切り替わる | `tabs.txt` |
+| 日本語配列 | 日本語レイアウト`00000411`を有効化して`SendInput`で`Ctrl+Tab`を送る | レイアウト変更後にタブが切り替わり、キー解放後にCtrl、Alt、Shift、Winの押下状態が残留しない | `keyboard.txt` |
+| ちらつき | `windows_capture --monitor`実行中にウィンドウサイズ変更と設定ダイアログ開閉を行う | 全面白フレームおよびサイズ変更後の未更新フレーム数が許容上限以内に収まる | `flicker.csv`、`flicker-log.txt`、`dialog.txt` |
+| ペン境界動作 | 合成ペンでキャンバス出入り、境界横断線、単線、長押し、単点タップ、枠外からの復帰、起動直後の描線を実行する | 輪郭の表示・消去、境界横断時の連続描線、長押しコンテキストメニュー`#32768`の不発、復帰後の輪郭再表示がすべて成立する | `pen/`配下のログとキャプチャ画像 |
 
-`flicker.csv`の列は、フレームの時刻、窓のクライアント矩形、矩形が前のフレームから変わったか、
-最初のキャンバス矩形の中の白い画素の割合、暗い画素の数、クライアント矩形の中で前のフレームから
-変わった画素の割合、古い矩形のうち新しい矩形の外側で変わらなかった画素の割合である。真っ白は
-`canvas_white_ratio`が0.98以上で暗い画素が20以下、更新なしは矩形が変わったフレームで
-`changed_ratio`が0.002以下とする。数値はフォーク版との相対で決め、絶対の上限は置かない。
+物理ペンの近接ホバーや2本指パン・ズームなど合成入力で再現できない項目は`checks.json`に`not_reproducible`として記録されるため、リリース前に実機で確認する。
 
-合成入力で再現できない項目（実物のペンの近接、指のタッチ、2本指のズームとパン）は
-`checks.json`の`not_reproducible`に残し、Q4の最後に実機で確かめる。`run-surface.ps1`の
-確認の分岐は`request.json`の`check`があるときだけ通り、通常の計測の動作を変えない。
-`Q4Check.cs`は証拠を集めるだけで判定をせず、`check.py`がWindowsなしで判定を試験できる。
+#### Linuxの表示バックエンド別UI自動確認
 
-### 表示の経路ごとの画面の確認
-
-Linuxでは、Waylandのセッションで既定の描画の経路がWaylandへの直接の接続になり、
-それ以外のセッションではxcbになる。`krita/main.cc`では、`QT_QPA_PLATFORM`が未設定のときに
-`libs/global/KisQpaPlatformChoice.h`の規則で値が決まる。利用者が`QT_QPA_PLATFORM`を
-指定した場合は、その値が優先される。
-
-経路ごとに、ペンの筆圧と傾きが届くか、ポップアップ、切り離したパネル、2つ目の窓が
-表示されるかを、ログイン中のGNOMEのセッションがあるLinuxの開発機で確かめる。ペンの検査では、
-アプリの起動の前に`virtual_tablet.py`で`/dev/uinput`に仮想のペンタブレットが作られ、
-プラグインがペンの状態に進むと、筆圧を0.1から1.0へ、
-横の傾きを−30度から+30度へ変えながら1本の線が描かれる。開発機では、NixOSの設定の
-`hardware.uinput.enable`と`uinput`のグループで、利用者に`/dev/uinput`への書き込みを許している。`run-ui-check.sh`では、検査用の
-プラグイン`scripts/perf/ui-check/waylandcheck`を入れたアプリが起動される。プラグインが
-状態を1つずつ作り、各状態でmutterの画面共有を通して画面が撮られる。最初の状態の後に、
-状態表示の欄を1回クリックする。Waylandでは、直前に実際の入力がないとポップアップが
-開かないためである。
+Linuxでは`QT_QPA_PLATFORM`未設定時、`libs/global/KisQpaPlatformChoice.h`の規則によってWaylandセッションでは`wayland`、それ以外では`xcb`が既定で選ばれる。各バックエンドでペンの筆圧・傾き配送、ポップアップ表示、切り離しパネル、複数ウィンドウ、ポップアップパレット、選択操作バーが正常に描画されることを`scripts/perf/ui-check/`で検証する。ホスト側では`/dev/uinput`への書き込み権限を持つ`uinput`グループ設定と、Xorg・KWinコンテナ実行用の`docker`グループ権限が必要である。以下の`<起動スクリプト>`には、増分構築の節で示した環境設定付きの起動ラッパースクリプトを指定する。
 
 ```sh
-# Linuxの開発機
-scripts/perf/ui-check/run-ui-check.sh ~/pen-latency/ui-check-wayland -- \
-  env QT_QPA_PLATFORM=wayland LIBREPAINT_L1_MAXIMIZE_WINDOW=1 ~/pen-latency/dev-run.sh --nosplash
-python3 scripts/perf/ui-check/check_ui.py ~/pen-latency/ui-check-wayland/states.jsonl --platform wayland
-```
+# GNOME Wayland実セッション上での検証
+scripts/perf/ui-check/run-ui-check.sh <出力先>/ui-check-wayland -- \
+  env QT_QPA_PLATFORM=wayland LIBREPAINT_L1_MAXIMIZE_WINDOW=1 <起動スクリプト> --nosplash
+python3 scripts/perf/ui-check/check_ui.py <出力先>/ui-check-wayland/states.jsonl --platform wayland
 
-`check_ui.py`では、アプリが受け取ったペンの事象の筆圧と傾きの範囲、Qtの座標でポップアップがボタンの直下に出たか、パネルが切り離されて
-表示されたか、2つの窓が表示されたかが判定される。Waylandではコンポジタが窓の位置を
-決めるため、出力先の`<状態>.png`で画面上の配置を確かめる。
-
-ペンの事象は、届いたウィジェットのクラス名ごとに数える。`check_ui.py`は`KisOpenGLCanvas2`、`KisOpenGLChildWindowCanvas`、`KisQPainterCanvas`のいずれかが
-受け取った事象が1つ以上あることを確かめ、ストロークがキャンバスの入力の経路を
-通ったことを判定する。子ウィンドウのキャンバスに切り替えても、同じ判定で入力の
-経路を検査できる。
-
-ポップアップパレットと選択の操作パネルでは、キャンバスの上に重ねて描かれたことを
-画面の画素で確かめる。パレットの状態では、既定の入力の割り当てで右ボタンに
-割り当てられたポップアップウィジェットの表示を開くために、キャンバスへ右ボタンの
-押下と解放を送る。選択の操作パネルの状態では、パレットを閉じ、選択の操作パネルを
-有効にする設定を切り替え、文書の中央の半分を矩形で選択する。パレットでは状態が可視で、
-記録した矩形の中心の画素が、その隣で取ったキャンバスの背景の画素と違うことを
-`check_ui.py`が確かめる。選択の操作パネルでは、状態が可視で、`select-all`のボタンの画素が
-キャンバスの背景と違うことを確かめる。重ねた物の位置は、記録した矩形の近くを縦に探し、
-背景と違う画素が続く最も長い区間の中央として取る。
-
-GNOME 50ではXorgのセッションが廃止されたため、xcbの経路を実際のXサーバーで確かめる検査は、
-`UI_CHECK_SESSION=xorg`を指定してDockerのコンテナの中のXorgで行う。`xorg-server.sh`を実行すると
-空のイメージとホストのNixのストアを読み取り専用で使うコンテナで仮想の画面のドライバーを使う
-1920×1080のXorgが起動される。コンテナには仮想のペンタブレットの装置だけが渡され、Xorgの
-libinputのドライバーでペンとして読まれる。ホストのキーボードとマウスはホストのセッションに残る。
-アプリのOpenGLを使う窓はGLXがないと一部が黒く表示されるため、コンテナにはnixpkgsのMesaが
-`/run/opengl-driver`として渡され、XサーバーでソフトウェアのGLXが使えるようになっている。
-窓の管理にはopenboxを使い、画面は`xwd`で撮る。道具は`xorg-env.nix`で用意し、開発機の利用者は
-`docker`のグループに入っている必要がある。ホストに残るのは`build/perf/xorg-env`が指すNixのストアのパスと、
-空のイメージ`librepaint-empty:1`である。
-
-```sh
-# Linuxの開発機
+# Dockerコンテナ内Xorg＋Openbox＋ソフトウェアGLX上でのxcb経路の検証
 nix-build scripts/perf/ui-check/xorg-env.nix -o build/perf/xorg-env
-UI_CHECK_SESSION=xorg scripts/perf/ui-check/run-ui-check.sh ~/pen-latency/ui-check-xorg -- \
-  ~/pen-latency/dev-run.sh --nosplash
-python3 scripts/perf/ui-check/check_ui.py ~/pen-latency/ui-check-xorg/states.jsonl --platform xcb
-```
+UI_CHECK_SESSION=xorg scripts/perf/ui-check/run-ui-check.sh <出力先>/ui-check-xorg -- \
+  <起動スクリプト> --nosplash
+python3 scripts/perf/ui-check/check_ui.py <出力先>/ui-check-xorg/states.jsonl --platform xcb
 
-KDE Plasmaでの検査は、`UI_CHECK_SESSION=kwin`を指定してDockerのコンテナの中のKWinで行う。
-`kwin-server.sh`を実行するとKWinが1920×1080の仮想の出力で起動され、アプリはその
-Waylandの接続口に表示される。KWinはホストのGPUの描画専用の装置だけを使って描き、画面の出力は
-GNOMEが使ったまま残る。画面はKWinの`org.kde.KWin.ScreenShot2`で撮る。仮想の出力のKWinでは入力の装置が
-読まれず、入力はKWinの擬似入力のプロトコル`org_kde_kwin_fake_input`だけで受け付けられる。
-そのため、ポップアップに必要な実際の入力は`kwin_click.py`のクリックで与え、ペンの検査は
-`--no-pen`で外す。ペンの筆圧と傾きは、GNOMEとXorgの検査で確かめる。クリックが状態表示の欄に
-当たるようにアプリの窓を最大化して起動する。道具は`kwin-env.nix`で用意する。
-
-```sh
-# Linuxの開発機
+# Dockerコンテナ内KWin仮想出力上でのWaylandコンポジタ互換検証
 nix-build scripts/perf/ui-check/kwin-env.nix -o build/perf/kwin-env
-UI_CHECK_SESSION=kwin scripts/perf/ui-check/run-ui-check.sh ~/pen-latency/ui-check-kwin -- \
-  env LIBREPAINT_L1_MAXIMIZE_WINDOW=1 ~/pen-latency/dev-run.sh --nosplash
-python3 scripts/perf/ui-check/check_ui.py ~/pen-latency/ui-check-kwin/states.jsonl --platform wayland --no-pen
+UI_CHECK_SESSION=kwin scripts/perf/ui-check/run-ui-check.sh <出力先>/ui-check-kwin -- \
+  env LIBREPAINT_L1_MAXIMIZE_WINDOW=1 <起動スクリプト> --nosplash
+python3 scripts/perf/ui-check/check_ui.py <出力先>/ui-check-kwin/states.jsonl --platform wayland --no-pen
 ```
 
-### wgpuの組み込みの試験アプリ
+KWinの仮想出力モードでは`/dev/uinput`デバイスが読まれないため`kwin_click.py`の擬似クリックでポップアップを開き、ペン入力検査は`--no-pen`で省略してGNOMEおよびXorg側の検査で担保する。
 
-段階Gでキャンバスの表示をwgpuへ移す前に`scripts/perf/wgpu-embed`の試験アプリで3つの項目を確かめる。
-1つ目はネイティブの子ウィンドウにペンタブレットの入力が届くか、2つ目はツールの装飾と
-キャンバスに重ねたウィジェットが見えるか、3つ目は同じ点を描いたときの遅れがQOpenGLWidgetより
-短いかである。
+#### wgpu組み込み検証アプリ
 
-試験アプリには2つのキャンバスがあり、`--canvas gl`ではQOpenGLWidget、`--canvas wgpu`では
-ネイティブの子ウィンドウへwgpuが直接描く。どちらのキャンバスでも、製品と同じくCPUの画像に
-インクを描き、ホバーの印と装飾を別の画像にQPainterで描き、変わった矩形だけをGPUの
-テクスチャへ送って1回の描画で重ねる。印は参照アプリと同じで、取り込みの計測でそのまま測れる。
-装飾は橙色の円で、取り込みではインクとして数えられない明るさにしている。製品と条件をそろえるため、
-OpenGLのキャンバスでは交換で垂直同期を待たず、wgpuは画面をつないでいるGPUを選ぶ。
-wgpuの表示方式は`--present`で`fifo`、`mailbox`、`immediate`から選ぶ。製品と同じく交換で待たない
-方式は`mailbox`である。
-
-道具は`env.nix`で固定版のnixpkgsのQt 6.12.0とwgpu-native 29.0.1.1をバイナリキャッシュから得る。
-`build.sh`では`build/perf/wgpu-embed`に構築し、Qtのプラグインの場所とVulkanの読み込み部の場所を
-設定する起動スクリプト`wgpu-embed-check`が書き出される。
+ネイティブ子ウィンドウへのwgpuレンダラー統合を単体で検証・計測するための最小試験アプリを`scripts/perf/wgpu-embed/`に置いている。`--canvas gl`で`QOpenGLWidget`、`--canvas wgpu`でネイティブ子ウィンドウ上のwgpuを選択でき、表示モードは`--present`で`fifo`、`mailbox`、`immediate`から切り替える。子ウィンドウへのペンイベント到達、ツール装飾とオーバーレイウィジェットの重畳表示、および`QOpenGLWidget`との表示遅延比較の3点を検証できる。
 
 ```sh
-# Linuxの開発機
+# Linuxでのビルドと確認
 scripts/perf/wgpu-embed/build.sh
-scripts/perf/wgpu-embed/check.sh wgpu wayland ~/pen-latency/wgpu-embed/check-wgpu-wayland mailbox
-```
+scripts/perf/wgpu-embed/check.sh wgpu wayland <出力先>/wgpu-wayland mailbox
 
-macOSでも同じ`build.sh`で構築できる。wgpuはMetalで描き、キャンバスのNSViewにCAMetalLayerを付けて描画面にする。
-Metalではmailboxを使えないため、交換で待たない方式は`immediate`である。macOSには仮想のペンタブレットの
-仕組みがないため、写しは`--demo`で起動時に線とホバーの印を描かせ、`macos_capture`の`--snapshot`で撮る。
-
-```sh
-# Mac
+# macOSでのビルドとスナップショット確認（Metalバックエンドのため即時表示はimmediateを指定）
 scripts/perf/wgpu-embed/build.sh
 build/perf/wgpu-embed/wgpu-embed-check --canvas wgpu --present immediate --demo --overlay-widgets &
-<macos_capture> --window-pid $! --out <出力先> --snapshot
-```
+<macos_captureのパス> --window-pid $! --out <出力先> --snapshot
 
-Windows向けにはLinuxの開発機で`build-windows.sh`を実行して交差構築する。製品のWindows向けの構築環境の
-MinGWとQtを使い、wgpu-nativeは`wgpu-native-windows.nix`で固定版のnixpkgsから交差構築する。
-バイナリキャッシュにこの構築はないため、初回は約15分かかる。`build/perf/wgpu-embed-windows/deploy`に
-実行ファイル、Qtのプラットフォームのプラグイン、読み込まれるDLLが集められる。このフォルダーを
-Windowsの機器へ写し、`run.py`のWindowsの対象では`runner_target`を`LibrePaint`、`app`を実行ファイルにする。
-Windowsの計測の道具からは引数を渡せないため、キャンバスと表示方式は`env`の`WGPU_EMBED_CANVAS`と
-`WGPU_EMBED_PRESENT`で選ぶ。
-
-```sh
-# Linuxの開発機
+# LinuxからWindows向けのMinGWクロスビルド（出力先: build/perf/wgpu-embed-windows/deploy）
 scripts/perf/wgpu-embed/build-windows.sh
 ```
 
-`check.sh`では、アプリの起動の前に`virtual_tablet.py`で仮想のペンタブレットが作られ、
-1本の線が描かれる。続いてキャンバスがクリックされ、ポインターをキャンバスに置いたまま画面が撮られる。
-`summary.txt`には、キャンバスが受け取ったペンの事象の件数と筆圧の範囲が書かれる。
-`hover/first-frame.png`では、インク、ホバーの印、装飾の円、`--overlay-widgets`の2つの
-ウィジェットの見え方を確かめる。遅れは`scripts/perf/run.py`の対象に起動スクリプトを書いて測る。
-`before`にOpenGLのキャンバスの対象を書くと交互に測った差の95%信頼区間で判定される。
-Waylandでは、キャンバスの面にWaylandの表示時刻の通知を付け、各フレームを渡した時刻と表示された時刻を
-`reference.log`に書く。`scripts/perf/pen-latency/presentation_check.py`に計測の回のフォルダーを渡すと
-入力から画像を渡すまで、画像を渡してから表示されるまで、表示から取り込みまでに分けて集計される。
+GNOME Wayland環境でQt自身のクライアント側ウィンドウ装飾が描かれる構成では、ネイティブ子ウィンドウの上に非ネイティブQtウィジェットを重ねると背面へ隠れ、ネイティブ化したウィジェットではQt 6.12.0の`QWaylandShmBackingStore::flush`がウィンドウ枠の余白を加算しないためにタイトルバー分だけ描画位置が下へずれる既知の制約がある。`xcb`経路またはウィンドウ枠を消したWayland表示ではずれなく重畳される。
 
-```json
-{"name": "embed-gl-wayland", "capture_dense": 12,
- "command": ["env", "QT_QPA_PLATFORM=wayland", "<repo>/build/perf/wgpu-embed/wgpu-embed-check", "--canvas", "gl"]},
-{"name": "embed-wgpu-wayland-mailbox", "capture_dense": 12, "before": "embed-gl-wayland",
- "command": ["env", "QT_QPA_PLATFORM=wayland", "<repo>/build/perf/wgpu-embed/wgpu-embed-check",
-             "--canvas", "wgpu", "--present", "mailbox"]}
-```
+### クイックシェイプの検証
 
-GNOMEのWaylandでQtが窓の枠を自分で描く場合は、ネイティブの子ウィンドウに次の制約がある。
-キャンバスに重ねたネイティブでないウィジェットは、キャンバスの面の下に隠れる。ネイティブの
-ウィジェットは、中身がタイトルバーの高さだけ下にずれて表示される。Qt 6.12.0の
-`QWaylandShmBackingStore::flush`では、ネイティブの子ウィンドウへ写すときに窓の枠の余白が
-足されないためである。Qtの既定では、ネイティブにしたウィジェットの兄弟と先祖の兄弟もネイティブに
-なるため、試験アプリでは`Qt::AA_DontCreateNativeWidgetSiblings`を設定している。
-`--native-siblings`を付けるとQtの既定の振る舞いを再現できる。xcbと、窓の枠を消した
-Waylandでは、すべてのウィジェットが正しい位置に表示される。
-### ホールド図形の検証
-
-形状認識、編集中の表示、文書への確定をそれぞれの所有者で検査する。
+クイックシェイプの形状当てはめ、指接触判定、プレビュー描画、ストローク確定はまず次の契約テストで検証する。
 
 ```sh
 run-test KisQuickShapeContractTest
@@ -1191,48 +572,18 @@ run-test FreehandStrokeContractTest
 run-test kis_display_color_transform_test
 ```
 
-実機では自由描画の直線、楕円、円を500ms保持して図形編集へ移り、ペンを接触させたまま
-直線の短縮・延長と始点を越える終点移動、楕円と円の拡大縮小を繰り返す。
-楕円は中心からの距離を保った移動で回転し、距離と角度を同時に変えて拡大縮小と回転を確認する。
-ホールド開始位置へ戻すと認識時の大きさと向きに戻ることを確認する。
-弱い筆圧と強い筆圧でそれぞれ図形編集へ移り、ホールド直前の太さが表示と確定後の描画へ
-反映されることを確認する。編集中の筆圧変更と解放時の筆圧低下でも太さを維持する。
-筆圧で薄くなるブラシ、質感やランダムな変化を持つブラシで図形編集へ移り、線の透明感・色・
-質感がブラシ見本に反映され、変形中に維持されることを確認する。
-解放後は元のブラシが文書の解像度で描画することを確認する。
-変形中はブラシ見本で形状を表示し、消しゴム、合成方法、選択範囲、ミラー描画は
-解放後の文書へ設定どおりに適用されることを確認する。
-編集中の設定変更後も保存した設定を維持する。
-直線の始点が固定され、終点がペン位置に一致することを確認する。
-編集中の図形が連続して表示され、旧位置が消えることを確認する。
-縮小表示とキャンバス回転で線の輪郭が滑らかに表示されることを確認する。
-3508×2480の文書を全体表示し、大きな楕円の拡大縮小・回転でも入力が連続して届き、
-編集中の表示が追従することを確認する。拡大表示でも可視範囲内の線と背景を比較する。
-短い間隔で取消し・新規描画・ツール切替えを繰り返し、以前の描画結果が再表示されないことを確認する。
-追加の指を触れている間だけ円になり、指を離すと楕円に戻ることを確認する。デスクトップではShiftキーで同じ確認をする。
-円のままペンを離して確定し、
-解放後のブラシ描画をUndo一回で取り消し、Redoで復元する。
-Androidでは、ペンを離した直後に次の線を描き始め、線の始点が欠けずに描かれることを確認する。
-図形の編集中に画面へ置いた手のひらで、整った形への切替えが起きないことを確認する。
-ツール切替えで図形編集を取り消した場合は、元の文書画像が残ることを確認する。
-拡大縮小とキャンバス回転、前景色、不透明度、消しゴム、選択範囲と合成方法を変えて反復する。
+実機確認では次の操作を一通り検証する。
+
+- フリーハンドで描いた直線、楕円、多角形、円弧の終端を500ms保持して編集モードへ移行し、ペンを置いたまま直線の伸縮・始点越え移動、図形の拡大縮小と回転、ホールド開始位置への復帰を確認する。
+- 弱い筆圧と強い筆圧、および質感やランダム性を持つブラシで編集へ移行し、太さ・不透明度・質感が変形中もちらつかず保たれ、ペン離脱後に文書解像度で描画されることを確認する。
+- 消しゴム、合成モード、選択範囲、ミラー描画がペン離脱後の確定描画へ設定どおり適用され、Undo1回で取り消せてRedoで復元できることを確認する。
+- モバイルでは指を触れている間だけ、デスクトップではShiftキーを押している間だけ正円や正多角形、15度刻みの角度へ整い、離すと元の形に戻り、触れたままペンを離すと正則形状で確定することを確認する。あわせて描画中に置いた手のひらで誤って切り替わらないことと、Androidでペン離脱直後の次のストローク始点が欠けないことを確認する。
 
 ## デスクトップ
 
-### 更新の確認
+### 更新通知機能
 
-デスクトップ版のようこそ画面には「Check for new releases」の切り替えがある。
-既定は無効で、有効にするまで通信は発生しない。設定は`kritarc`の
-`CheckForUpdates`に保存される。有効にすると、起動のたびにGitHub Releasesの
-最新のリリースが照会され、タグの版番号が`LIBREPAINT_VERSION_STRING`より新しい
-場合に、ようこそ画面へリリースのページへのリンクが表示される。照会の失敗と
-最新である場合は、画面に何も表示されない。結果は利用記録のログに1行で残る。
-
-実装は`libs/application/ui/update/`にあり、CMakeの設定`ENABLE_UPDATERS`で
-構築に含める。既定はデスクトップで有効、AndroidとiPadOSで無効である。
-`KisManualUpdater`では照会と通知だけを行う。AppImageから起動した場合は、
-同梱の更新ツールがあれば`KisAppimageUpdater`が使われ、ようこそ画面から
-AppImageを更新できる。
+デスクトップ版のようこそ画面には新着リリース確認のトグルスイッチがあり、設定は`librepaintrc`の`CheckForUpdates`に保存される。既定値は無効であり、利用者が明示的に有効化するまで外部通信は一切行われない。有効時は起動時にGitHub Releasesの最新タグを照会し、`LIBREPAINT_VERSION_STRING`より新しい版が存在する場合にのみリリースページへのリンクを表示する。実装は`libs/application/ui/update/`にあり、CMakeオプション`ENABLE_UPDATERS`はデスクトップで有効、AndroidとiPadOSで無効となっている。
 
 ```sh
 run-test KisManualUpdaterContractTest
@@ -1240,79 +591,44 @@ run-test KisManualUpdaterContractTest
 
 ### macOS
 
-Apple Silicon上で次を実行する。ツールチェーンと機能の定義は
-[nix/macos/krita.nix](../../nix/macos/krita.nix)と`flake.lock`が所有する。
+Apple Silicon Mac上でビルドとパッケージ化を行う。レシピは[nix/macos/krita.nix](../../nix/macos/krita.nix)と`flake.lock`で定義している。
 
 ```sh
 nix build .#librepaint-macos
 open result/bin/LibrePaint.app
 ```
 
-出力は実行時ライブラリーをNixの依存集合に保持する開発用バンドル。
-配布用バンドルは、Nix出力から実行時部品をスタンドアロン配置し、選択した方式で
-署名した後にDMGへ収録する。`--output-dir`は処理開始時に再作成されるため、専用の
-作業ディレクトリーを指定する。
+`nix build .#librepaint-macos`の出力はNixストア上の依存ライブラリーを参照する開発用バンドルである。配布用のスタンドアロン`.app`およびDMGを作成する場合は、`macos-deploy.py`で依存Mach-OとPython／PyQt6内蔵Framework、プラグイン、データ資産をバンドル内部へ収集して相対パス参照へ書き換え、`audit-macos-bundle.py`と`check-macos-release-dmg`でarm64アーキテクチャ、依存閉包、iconv ABI、署名状態を監査する。`--output-dir`は実行開始時に初期化されるため専用の作業ディレクトリーを渡す。
 
 ```sh
 install_dir="$(nix build .#librepaint-macos --no-link --print-out-paths)"
 python3 packaging/macos/macos-deploy.py \
   --install-dir "$install_dir" \
-  --output-dir <専用作業ディレクトリー>/standalone \
+  --output-dir <作業ディレクトリー>/standalone \
   --source "$PWD"
 python3 scripts/platform/audit-macos-bundle.py \
-  <専用作業ディレクトリー>/standalone/LibrePaint.app
+  <作業ディレクトリー>/standalone/LibrePaint.app
 ```
 
-`macos-deploy.py`は既定でアドホック署名を使う。Developer IDなど別の署名方式を
-使用する場合は`--signing-identity <識別名>`または`MACOS_CODESIGN_IDENTITY`で指定する。
-実行時閉包の監査は署名前と署名後に自動実行され、署名の検証は署名後の成果物監査が
-担当する。全Mach-Oのarm64種別、アプリ内の
-依存解決、RPATH、インストール名の衝突、iconvのApple／GNU ABI、シンボリックリンク、
-開発・試験用部品の不在、Krita画像プラグイン、Python／PyQt、FFmpeg／MLT、frei0r、G'MIC、
-sdl2-compatが動的に読み込むSDL3、フォント、アイコン、翻訳、および最終署名を検査する。
-依存収集は元のMach-Oが参照する絶対パスからライブラリーをコピーし、同じ走査で
-参照先をバンドル内の相対パスへ変更する。別名リンクを実体へ解決し、追加した部品も
-同じ解析待ち集合へ登録する。解析済み数と残件数を表示する。
-同名で内容が異なる依存ライブラリーは別の内部ディレクトリーへ保持し、各利用側を
-元の部品へ結び付ける。Python利用側は同じ版の内蔵Frameworkを共有する。
-Apple iconvの参照はmacOS標準ライブラリーへ戻し、GNU iconvは同梱する。
-解決不能な依存や配置済み部品との不一致は対象パスを示して終了する。
-
-空のDMG作業ディレクトリーから次を実行する。生成物は同ディレクトリーの
-`_packaging`に保存される。
+既定ではアドホック署名が行われる。Developer ID署名を行う場合は`--signing-identity <識別名>`または環境変数`MACOS_CODESIGN_IDENTITY`を指定する。続いて空の作業ディレクトリー上でDMGを生成して監査する。
 
 ```sh
-python3 <リポジトリー>/packaging/macos/macos-apptodmg.py \
-  <専用作業ディレクトリー>/standalone/LibrePaint.app \
-  --media-path <リポジトリー>/packaging/macos \
+python3 <リポジトリパス>/packaging/macos/macos-apptodmg.py \
+  <作業ディレクトリー>/standalone/LibrePaint.app \
+  --media-path <リポジトリパス>/packaging/macos \
   --dmg_name LibrePaint-<版番号>-aarch64-macos
-<リポジトリー>/scripts/platform/check-macos-release-dmg \
+<リポジトリパス>/scripts/platform/check-macos-release-dmg \
   _packaging/LibrePaint-<版番号>-aarch64-macos.dmg
 ```
 
-`check-macos-release-dmg`はUDIFを検証して読取り専用でマウントし、DMG内の単一Appへ
-同じ成果物監査を適用してからデバイスを取り外す。
-個別の依存環境を初回に開く入口は`nix develop .#librepaint-macos`。
-自動検査後、マウントしたアプリで起動・終了、主要画像形式の読込・保存、Python
-プラグインと映像機能を確認する。
+Finderのサムネイル表示、Quick Lookプレビュー、Spotlight検索インデックス登録は`krita/integration/`の3つの拡張モジュールで提供している。
 
-`.kra`、`.krz`、`.ora`、`.procreate`、`.clip`のFinderのサムネイルとQuick Lookのプレビュー、
-`.kra`、`.krz`、`.ora`のSpotlightの取り込みは、`krita/integration/`の3つの部品で
-提供する。サムネイルとプレビューは
-アプリ拡張`Contents/PlugIns/LibrePaintThumbnail.appex`と
-`Contents/PlugIns/LibrePaintPreview.appex`で、文書の中の保存済みのプレビュー画像を
-返す。選び方は`krita/thumbnailer/`と同じで、256画素までは`preview.png`と
-`Thumbnails/thumbnail.png`を、それより大きい要求とプレビューでは`mergedimage.png`を
-先に読む。`.procreate`ではProcreateが保存した`QuickLook/Thumbnail.png`を読み、この画像を
-持たない文書にはサムネイルを返さない。`.procreate`の型には、Procreateが自分の型として
-宣言している識別子`si.savage.procreate.document`を`UTImportedTypeDeclarations`で借りる。
-`CFBundleDocumentTypes`には載せないため、既定のアプリの関連付けは変わらない。Spotlightの取り込みは
-`Contents/Library/Spotlight/LibrePaintSpotlight.mdimporter`で、`maindoc.xml`、`documentinfo.xml`、`stack.xml`から大きさ、色空間、解像度、
-レイヤー名、作者を返す。システムはサンドボックスの権限で署名されたアプリ拡張だけを
-読み込むため、`install-macos-incremental`と`macos-deploy.py`では
-`krita/integration/common/appex_sandbox.entitlements`を付けてアドホック署名する。
-保存済みのプレビューの選び方、Spotlightの作成者の欄、型の宣言の契約テストと、展開した
-アプリでの確認は次のとおりである。
+- `Contents/PlugIns/LibrePaintThumbnail.appex`および`LibrePaintPreview.appex`：`.kra`、`.krz`、`.ora`、`.procreate`、`.clip`の保存済みプレビュー画像を返す。256px以下の要求では`preview.png`や`Thumbnails/thumbnail.png`を優先し、それ以上のサイズとプレビュー表示では`mergedimage.png`を優先する。`.procreate`では`QuickLook/Thumbnail.png`を読み、`.clip`ではシステムの`libsqlite3`を用いてSQLiteテーブル`CanvasPreview`のPNGを読む。
+- 型宣言と既存アプリとの共存：`.procreate`は`si.savage.procreate.document`を`UTImportedTypeDeclarations`で参照し、`CFBundleDocumentTypes`には含めないことで既定の関連付けを変更しない。`.clip`はCLIP STUDIO PAINT本体が存在する環境で本体側の拡張`jp.co.celsys.CLIPSTUDIOPAINT.clip`が常に優先されるよう、補助識別子`io.github.serika12345.librepaint.clip-document`を`UTImportedTypeDeclarations`のみで宣言している。
+- `Contents/Library/Spotlight/LibrePaintSpotlight.mdimporter`：`.kra`、`.krz`、`.ora`の`maindoc.xml`、`documentinfo.xml`、`stack.xml`から画像寸法、色空間、解像度、レイヤー名、作成者名を抽出する。
+- アプリ拡張はApp Sandbox権限付きで署名されている必要があるため、`install-macos-incremental`と`macos-deploy.py`では`krita/integration/common/appex_sandbox.entitlements`を付与して署名する。
+
+拡張機能の契約テストと実機での登録確認コマンドは次のとおりである。`lsregister`は`/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/`配下にある。確認後は`pluginkit -r`と`lsregister -u`で開発用登録を解除する。
 
 ```sh
 ctest --test-dir build/tdd-macos -R 'LibrePaintStoredPreviewContractTest|LibrePaintSpotlightCreatorContractTest'
@@ -1321,30 +637,13 @@ lsregister -f <展開先>/bin/LibrePaint.app
 pluginkit -a <展開先>/bin/LibrePaint.app/Contents/PlugIns/LibrePaintThumbnail.appex
 pluginkit -a <展開先>/bin/LibrePaint.app/Contents/PlugIns/LibrePaintPreview.appex
 pluginkit -m -A -vv -i local.librepaint.macos.dev.thumbnail
-qlmanage -p <文書>
-mdimport -t -d1 -o <出力のplist> <文書>
+qlmanage -p <文書ファイル>
+mdimport -t -d1 -o <出力plist> <文書ファイル>
 ```
-
-`lsregister`は`/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/`
-にある。サムネイルは`QLThumbnailGenerator`で要求すると拡張機能が使われる。
-macOSのサムネイルのエージェントでは、型ごとに最初に選ばれた拡張が使い続けられる。
-アプリの登録より前に`.kra`などのサムネイルが要求された環境では、その後に登録しても
-システムの画像用の拡張が使われる。確認では、登録を済ませてから最初の要求を出す。
-`qlmanage -t`は拡張機能を探さずに止まり、`qlmanage -p -o`と`mdimport -t -d2`は
-システムの道具の側で例外を出して終了するため、確認には使わない。
-Spotlightの試験では`.mdimporter`を`~/Library/Spotlight`へ複写し、`mdimport -r`で知らせる。
-確認の後は`pluginkit -r`、`lsregister -u`、複写の削除で登録を戻す。
-
-`.clip`の型の持ち主はCLIP STUDIO PAINTで、`jp.co.celsys.CLIPSTUDIOPAINT.clip`を書き出し、
-サムネイルとプレビューの拡張も持つ。同じ型の拡張が2つになると、どちらが使われるかが定まらない。
-このためLibrePaintは、別の識別子`io.github.serika12345.librepaint.clip-document`を
-`UTImportedTypeDeclarations`だけで宣言し、拡張の対象にする。CLIP STUDIO PAINTがあるMacでは、
-書き出された型が優先され、CLIP STUDIO PAINTの拡張が使われる。LibrePaintの拡張は、
-表`CanvasPreview`のPNGをシステムの`libsqlite3`で読む。`common/libsqlite3.tbd`で、使う関数だけを宣言している。
 
 ### Linux
 
-x86_64 Linux上で、依存物の準備、アプリ構築、起動を行う。
+x86_64 Linux上で依存派生物、アプリケーション本体、配布用AppImageを構築する。
 
 ```sh
 nix build .#linux-dependencies --no-link
@@ -1352,36 +651,14 @@ nix build .#librepaint-linux
 nix run .#librepaint-linux
 ```
 
-アプリは`result/bin/LibrePaint`。個別の初回環境は`nix develop .#librepaint-linux`。
-`.kra`、`.krz`、`.ora`、`.procreate`、`.clip`のサムネイルは、`krita/thumbnailer/`の実行
-ファイル`librepaint-thumbnailer`で作る。文書の中に保存済みのプレビュー画像を取り出して
-縮小するため、文書の描画は行わない。`.procreate`では、Procreateが保存した
-`QuickLook/Thumbnail.png`を使う。`.clip`では、ファイルの中のSQLiteの表`CanvasPreview`にある
-PNGを使う。`share/thumbnailers/librepaint.thumbnailer`
-がサムネイルの登録で、この形式を読むファイルマネージャーで使われる。共有のMIMEの
-定義では`.krz`は`application/x-krita`に含まれ、`.procreate`と`.clip`の型はない。
-`share/mime/packages/librepaint-procreate.xml`で`application/x-procreate`と
-拡張子の対応を宣言し、`librepaint-clip.xml`で、IANAに登録されている型`image/vnd.clip`と
-拡張子、先頭の8バイト`CSFCHUNK`の対応を宣言する。デスクトップのエントリーには載せないため、既定のアプリは
-変わらない。登録は導入先の`share`がデスクトップの検索の対象に入る導入方法で
-有効になる。KDEのDolphinでは、KDEが提供するサムネイルの部品で`.kra`が表示される。
+通常パッケージ導入時のファイルサムネイルは`krita/thumbnailer/`から構築される`librepaint-thumbnailer`と`share/thumbnailers/librepaint.thumbnailer`で提供する。文書の再描画を省き、`.kra`・`.krz`・`.ora`の埋め込みプレビュー、`.procreate`の`QuickLook/Thumbnail.png`、`.clip`の`CanvasPreview`テーブル内PNGを取り出して縮小する。共有MIMEデータベースに未定義の`.procreate`には`share/mime/packages/librepaint-procreate.xml`で`application/x-procreate`を宣言し、`.clip`には`librepaint-clip.xml`でIANA登録済みの`image/vnd.clip`と先頭8バイトマジック`CSFCHUNK`を宣言する。デスクトップエントリの対応形式には載せないため、ファイルをダブルクリックした際の既定アプリは変更されない。
 
 ```sh
 run-test LibrePaintThumbnailContractTest
-librepaint-thumbnailer <入力の.kra、.krz、.ora、.procreate、.clip> <出力のPNG> <大きさ>
+librepaint-thumbnailer <入力ファイル> <出力PNG> <ピクセル寸法>
 ```
 
-AppImageでは、`libs/ui/utils/KisAppimageThumbnails.cpp`が利用者の同意を得て、
-`~/.local/share/thumbnailers/librepaint-appimage.thumbnailer`を書く。GNOMEのサムネイルの
-作成は`/usr`だけが見える隔離環境で動き、ホームにあるAppImageを呼び出せない。そのため、
-`krita/thumbnailer/appimage-thumbnailer.py`の内容を`Exec`の行に埋め込み、システムの
-`/usr/bin/python3`で保存済みのプレビュー画像を取り出す。画像は縮小せずに渡す。
-`Exec`の行はGNOMEとKDEで分割の規則が異なるため、スクリプトには二重引用符、逆斜線、
-`$`、逆引用符、`%`を書かない。スクリプトか登録の形を変えたときは`entryRevision`を
-増やす。番号が違う登録は、次の起動時に書き直される。
-
-同意の確認は、文書を指定しない最初の起動で1回だけ表示する。後からの変更は、一般設定の
-「その他」の項目か、次の引数で行う。
+AppImageから起動した場合は、GNOMEのサムネイル生成サンドボックスが`/usr`以外を隔離してホーム上のAppImage本体を実行できない制約に対応するため、初回起動時に利用者の同意を得て`~/.local/share/thumbnailers/librepaint-appimage.thumbnailer`を書き出す。この登録ファイルでは`krita/thumbnailer/appimage-thumbnailer.py`の処理を`Exec`行へ直接埋め込み、システムの`/usr/bin/python3`で埋め込みプレビュー画像を抽出する。既存のサムネイル登録がある形式、既定アプリが関連付け済みの`.procreate`と`.clip`、Python標準ライブラリーにSQLiteモジュールがない環境の`.clip`、および`update-mime-database`もMIME宣言もない環境の`.procreate`と`.clip`は登録対象から除外される。後から設定の「その他」または以下のコマンドライン引数で登録・解除を切り替えられ、解除時はLibrePaintが作成したファイルだけを削除する。
 
 ```sh
 LibrePaint-<版番号>-x86_64.AppImage --add-thumbnails
@@ -1389,92 +666,29 @@ LibrePaint-<版番号>-x86_64.AppImage --remove-thumbnails
 run-test KisAppimageThumbnailsContractTest
 ```
 
-次の形式は登録の対象から外す。
-
-- ほかのサムネイルの登録がすでにある形式
-- 関連付けられたアプリがある`.procreate`と`.clip`
-- PythonにSQLiteの部品がない環境での`.clip`
-- `update-mime-database`がなく、型の宣言もない環境での`.procreate`と`.clip`
-
-登録はAppImageを削除した後も動き続ける。解除では、LibrePaintが書いた登録と型の宣言だけを
-削除する。
-
-配布用AppImageは完成済みアプリと依存物から作成する。
+配布用AppImageおよび差分更新用の`.zsync`ファイルは次のコマンドで構築する。AppImage内部には`appimageupdatetool`とGitHub Releasesの最新`.zsync`を指す更新情報が埋め込まれており、ようこそ画面で更新確認を有効にすると差分更新を利用できる。
 
 ```sh
 nix build .#librepaint-linux-appimage --out-link LibrePaint-x86_64.AppImage
-```
-
-AppImageには更新ツールの`appimageupdatetool`と、更新元を示す更新情報
-`gh-releases-zsync|serika12345|librepaint|latest|LibrePaint-*-x86_64.AppImage.zsync`
-が入る。AppImageから起動してようこそ画面の更新の確認を有効にすると、GitHub
-Releasesの最新のリリースの`.zsync`と照合され、差分のダウンロードで新しい
-AppImageが元のファイルの隣に作られる。リリースには`.zsync`を一緒に載せる。
-
-```sh
 nix build .#librepaint-linux-appimage-zsync --out-link LibrePaint-x86_64.AppImage.zsync
 ```
 
-署名する場合は、GPGの鍵を指定して`scripts/platform/sign-appimage`を実行する。
-署名と公開鍵がAppImageの中の`.sha256_sig`と`.sig_key`の区画へ書き込まれ、
-署名後の内容に合わせて`.zsync`が作り直される。署名したAppImageからの更新では、
-ダウンロードしたAppImageの署名が同じ鍵で検証される。必要なコマンドは`gpg`、
-`objdump`、`zsyncmake`である。
+リリース時にGPG鍵でAppImageへ署名する場合は`scripts/platform/sign-appimage`を使用する。AppImage内の`.sha256_sig`および`.sig_key`セクションへ署名と公開鍵が埋め込まれ、署名後のバイナリーに合わせて`.zsync`も再生成される。実行には`gpg`、`objdump`、`zsyncmake`が必要である。
 
 ```sh
-scripts/platform/sign-appimage LibrePaint-<版番号>-x86_64.AppImage <GPGの鍵のID>
+scripts/platform/sign-appimage LibrePaint-<版番号>-x86_64.AppImage <GPG鍵ID>
 scripts/platform/sign-appimage --verify LibrePaint-<版番号>-x86_64.AppImage
 ```
 
-AppImageの作成段階は`scripts/platform/audit-linux-appimage.py`を実行し、同梱した
-x86_64 ELFのインタープリター、共有ライブラリーと実行時探索パス、Nixストア参照、
-シンボリックリンクを検査する。Kritaのプラグイン、Python／PyQt、G'MIC、XCF、
-FFmpeg／MLT、Qt XCB／Wayland、Breezeアイコンとフォント構成を実行時契約として確認し、
-ヘッダー、静的ライブラリー、CMake／pkg-config／qmake／GObject／Valaの構築資料と
-構築用実行ファイルを拒否する。
-動的リンカーは絶対パスで指定した同梱ファイルとして解決し、各実行時探索パスの
-有効性を確認する。同梱実行ファイルが選択するglibc動的リンカーの既定探索先を
-共有ライブラリーの解決に使用する。
-値全体が空のRPATH／RUNPATHタグは探索先を持たないものとして扱う。
-コロンで区切った探索パス内の空要素は現在のディレクトリーを参照するため拒否する。
-`/run/opengl-driver/lib`と`/run/opengl-driver-32/lib`だけを描画ドライバーの
-明示したホスト境界として許可する。
-`scripts/platform/check-release-assets`は公開前後に同じ検査を完成AppImageへ再実行する。
+AppImage生成時には`scripts/platform/audit-linux-appimage.py`が自動実行され、全ELFバイナリーのインタープリター、共有ライブラリー解決、RPATH／RUNPATHへの空要素やNixストア残存の不在、必須プラグイン・Python／PyQt6・G'MIC・FFmpeg／MLT・Qt XCB／Wayland・アイコン・フォント構成の収録、およびヘッダーや静的アーカイブ等の不要な開発用ファイルの除外が検査される。ホスト側パスとして許可されるのはGPUドライバー用の`/run/opengl-driver/lib`と`/run/opengl-driver-32/lib`のみである。
 
-LinuxのOpenColorIOは`flake.nix`の依存定義でインストール先のRPATHを指定する。
-`nix/linux/appimage.nix`はlibidn2とlibunistringの配布用コピーから、Nixの基礎依存構築で
-消去した参照を除去する。圧縮と成果物監査は別の派生物とし、監査の変更時は圧縮済み出力を再利用する。
-配布物のプラグイン集合は必要機能の収録で検査し、個数は監査結果として集計する。
-
-Linuxの色管理構成はQt DBusの検出結果から決まる。Qt DBusを検出した構成は
-`kritacolord`を組み込み、検出しない構成はダミー実装を組み込む。検出経路を変更した場合は、
-標準構成と`-DHAVE_DBUS=ON`を指定した構成の双方で`KisColorManagerPublicApiTest`と
-`KisColordPublicApiTest`を実行し、同じcolord実装を選択することを確認する。
-
-実行にはLinuxユーザー名前空間が必要。配布前に対象システムとGPUでOpenGL表示を確認する。
-NixOS以外ではnixGL形式のラッパーが必要になる場合がある。
-
-既存の依存配置からローカルAppImageを作る場合は、Debian互換環境で次を実行する。
-依存配置にはQt／KF、Python／PyQt、画像・媒体ライブラリー、翻訳、MIMEデータ、
-`linuxdeployqt`、AppImage実行時ファイルを用意する。必要なコマンドは`bash`、`cmake`、
-`dpkg`、`git`、`nproc`、`patchelf`、`realpath`、`rsync`とC／C++ツールチェーン。
-
-```sh
-LIBREPAINT_DEPS_PATH=/absolute/path/to/dependencies \
-  packaging/linux/appimage/build-krita.sh /absolute/path/to/appimage-work "$PWD"
-LIBREPAINT_DEPS_PATH=/absolute/path/to/dependencies \
-  packaging/linux/appimage/build-image.sh /absolute/path/to/appimage-work "$PWD"
-```
-
-作業ディレクトリーに`LibrePaint-<version>-<revision>-<architecture>.AppImage`を生成する。
-依存配置の旧変数`KRITA_DEPS_PATH`は`LIBREPAINT_DEPS_PATH`が未設定の場合だけ使う。
+なおLinuxの色管理モジュール`libs/color`ではQt DBusの検出有無によって`kritacolord`とダミー実装が切り替わるため、検出条件を変更した際は標準構成と`-DHAVE_DBUS=ON`構成の双方で`KisColorManagerPublicApiTest`および`KisColordPublicApiTest`を実行する。またNixを使わずDebian互換の依存ツリーからAppImageを構築する場合は`LIBREPAINT_DEPS_PATH`を指定して`packaging/linux/appimage/build-krita.sh`と`build-image.sh`を実行できる。
 
 ### Windows
 
-x86_64 Linuxから`x86_64-w64-mingw32`向けに構築する。
-日常の編集は`build-incremental windows build`で、専用ソース配置へ変更分を同期し、
-実行時に読み込むプラグインまで作り直す。`krita`の対象だけを構築した場合は、
-実行時に読み込むプラグインが構築されない。配布用の構築は次を使う。
+x86_64 Linuxホスト上の`x86_64-w64-mingw32`クロス環境からビルドする。日常の増分ビルドでは引数なしの`build-incremental windows build`を使い、`krita.dll`、`libkrita*.dll`、全プラグインDLLをまとめて更新する。ターゲット名に`krita`だけを指定するとプラグインDLLが更新されないため、実機へ転送するビルドではターゲット指定を省略する。
+
+クリーンな配布用パッケージ、ポータブルZIP、NSISインストーラーは次のコマンドで構築する。
 
 ```sh
 nix build .#windows-dependencies --no-link
@@ -1483,129 +697,44 @@ nix build .#librepaint-windows-archive
 nix build .#librepaint-windows-installer
 ```
 
-アプリ出力は`result/bin/LibrePaint.exe`を含む可搬ディレクトリー。
-アーカイブ出力は`result/LibrePaint-<version>-x86_64-windows.zip`。
-ZIPの最上位には、展開したフォルダーから起動するショートカットが入る。
-`LibrePaint.lnk`で通常の起動、`LibrePaint-animation.lnk`でアニメーション用の
-作業領域、`LibrePaint-minimal.lnk`で最小構成の作業領域が開く。展開先に依存
-しないよう、`scripts/platform/make-windows-shortcut.py`で`%COMSPEC%`を対象に
-したショートカットを作り、ショートカットを開いたフォルダーの
-`bin\LibrePaint.exe`を起動する。インストーラーでは、同じ2つの作業領域の
-ショートカットがスタートメニューに作られる。
-インストーラー出力は`result/LibrePaint-<version>-x86_64-windows-setup.exe`。
-DLL、Qtプラグイン、QML、Python／PyQt、G'MIC、媒体処理、翻訳、フォント、`qt.conf`を同梱する。
+- `librepaint-windows`：`result/bin/LibrePaint.exe`およびQt 6、Python／PyQt6、G'MIC、FFmpeg／MLT、翻訳、フォント一式を含むポータブルディレクトリーを出力する。
+- `librepaint-windows-archive`：`result/LibrePaint-<版番号>-x86_64-windows.zip`を出力する。展開先に依存せず起動できるよう、最上位階層に`%COMSPEC%`経由で相対パスの`bin\LibrePaint.exe`を起動する3種のショートカット`LibrePaint.lnk`、`LibrePaint-animation.lnk`、`LibrePaint-minimal.lnk`を`scripts/platform/make-windows-shortcut.py`で生成して同梱する。
+- `librepaint-windows-installer`：[installer_krita.nsi](../../packaging/windows/installer/installer_krita.nsi)をLinux上の`makensis`でコンパイルし、`result/LibrePaint-<版番号>-x86_64-windows-setup.exe`を出力する。既定の導入先は`C:\Program Files\LibrePaint (x64)`であり、管理者権限で導入する。
 
-インストーラーは、可搬ディレクトリーの内容を[NSISの定義](../../packaging/windows/installer/installer_krita.nsi)で
-まとめたものである。構築ホストの`makensis`で作るので、Windowsの機器は要らない。
-導入先の既定は`C:\Program Files\LibrePaint (x64)`で、スタートメニューとデスクトップの
-ショートカット、アンインストーラー、`HKLM\Software\LibrePaint`の登録が作られる。
-導入には管理者権限が要る。
+エクスプローラーのサムネイル統合は次のとおり他の導入済み製品と競合しない設計としている。
 
-エクスプローラーでの`.kra`、`.krz`、`.ora`のサムネイルとプロパティの表示は、
-Kritaプロジェクトが配布している構築済みのシェル拡張のDLLが担う。Nixの定義がこのDLLを
-SHA256で固定して取得し、インストーラーに同梱する。
-
-`.procreate`と`.clip`のサムネイルは、`packaging/windows/thumbnails/`から作る64ビットの
-DLLが形式ごとに1つずつ担う。Procreateが文書の中に保存した`QuickLook/Thumbnail.png`と、
-CLIP STUDIO PAINTがファイルの中のSQLiteの表`CanvasPreview`に保存したPNGを、WICで縮小して
-エクスプローラーへ渡す。zlib、SQLite、C++の実行時ライブラリーは静的にリンクし、DLLが
-読み込むのはWindowsのシステムのDLLだけである。インストーラーは拡張子の
-`shellex`のサムネイルの項目だけを書き込み、既定のプログラムは登録しない。
-拡張子に既定のプログラムか、ほかのサムネイルの処理がすでにある機器では、その形式の
-DLLも登録も書き込まない。アンインストーラーは、その項目が自分のDLLを指している場合に
-限って削除する。
-Nixの構築では、保存済みの画像の読み取り処理の試験を構築機で実行してからDLLを作る。
+- `.kra`、`.krz`、`.ora`：SHA-256固定で同梱するKritaシェル拡張DLLを使用する。ただし端末にKrita本体または同シェル拡張が既に登録されている場合はDLLの導入を省略し、既定のプログラムが登録済みの場合はそれを維持したまま「プログラムから開く」の候補にだけLibrePaintを追加する。
+- `.procreate`および`.clip`：`packaging/windows/thumbnails/`から形式別にビルドする単体64ビットCOM DLLでそれぞれ`QuickLook/Thumbnail.png`と`CanvasPreview`のPNGをWIC経由で縮小して返す。zlib、SQLite、C++ランタイムを静的リンクしているため外部DLLへの依存を持たない。拡張子に既定のプログラムも他社サムネイルハンドラーも存在しない端末に限り`shellex`のサムネイル項目だけを登録し、アンインストール時は自身のDLLを指している登録だけを削除する。
 
 ```sh
 nix build .#librepaint-windows-procreate-thumbnail
 nix build .#librepaint-windows-clip-thumbnail
 ```
 
-インストーラーは、導入先の機器にあるほかの製品の登録を残す。
-
-- `.kra`、`.krz`、`.ora`に既定のプログラムが登録されている場合は、その登録を残し、
-  「プログラムから開く」の一覧にLibrePaintを加える。
-- KritaまたはKritaのシェル拡張がサムネイルを提供している場合は、シェル拡張の部品を
-  導入の対象から外す。`.procreate`と`.clip`のサムネイルは、この場合も形式ごとに判定して
-  登録する。
-- アンインストーラーは、このインストーラーが書き込んだ登録だけを削除する。
-
-`makensis`に`-DLIBREPAINT_DEV`、`-DLIBREPAINT_APPNAME="LibrePaint Dev"`、
-`-DLIBREPAINT_PROGID=LibrePaintDev`を渡すと、開発版のインストーラーになる。
-開発版は別の導入先と登録名を使い、ファイルの種類とシェル拡張を登録しない。
-
-増分構築では、依存は`windows-dependencies`の構築結果を再利用し、`krita.dll`と
-`libkrita*.dll`、実行時に読み込むプラグインをまとめて作り直す。
+ホストの負荷を抑えてWindows増分ビルドを走らせる場合は、並列実行中の他ジョブがないことを確認した上でsystemdのユーザーユニットとして直列に実行する。
 
 ```sh
-nix build .#windows-dependencies --no-link
+systemctl --user list-units "q*" "librepaint-*" "l1-*" "l2-*" "win-*" --no-legend
 systemd-run --user --unit=librepaint-win-configure --collect --wait \
   --working-directory "$PWD" \
   bash -lc './scripts/build-incremental windows configure'
 systemd-run --user --unit=librepaint-win-build --collect --wait \
   --working-directory "$PWD" \
   bash -lc 'CMAKE_BUILD_PARALLEL_LEVEL=5 ./scripts/build-incremental windows build'
-./scripts/build-incremental windows path
+python3 scripts/platform/check-windows-dll-imports.py
 ```
 
-構築の前に、ほかの構築や`verify`が動いていないことを確かめる。
+実機へ転送する前に`check-windows-dll-imports.py`を実行し、`bin/`内の全DLLと`LibrePaint.exe`のインポートシンボルに欠落が0件であることを確認する。配布用ZIP作成時には`scripts/platform/audit-windows-package.py`が自動実行され、全PEバイナリーのx86_64種別、DLLベース名の一意性、インポート解決、必須ランタイム部品の収録、不要な開発・テスト成果物の除外が検査される。
 
-```sh
-systemctl --user list-units "q*" "librepaint-*" "l1-*" "l2-*" "win-*" --no-legend
-```
-
-構築は1本のsystemdのuser unitで動かし、終了を待ってから次を始める。
-
-構成指紋はQtの定義、CMakeフラグ、ソース準備から作られ、ソース配置とNinja木は
-`build/windows/x86_64/<構成指紋>/`に置く。コンパイラーキャッシュは
-`.cache/librepaint/ccache/windows`を共有する。初回だけ`configure`が
-ソース配置とCMake構成を作り、以後は`build`が変更された翻訳単位とDLLだけを更新する。
-`nix/windows`を変えたときは新しい木が作られる。
-
-端末へ構築物をコピーするときは、`./scripts/build-incremental windows build`を対象なしで実行する。
-`krita`ターゲットは`krita.dll`と`libkrita*.dll`だけを更新するため、
-`kritadefaultpaintops.dll`などのプラグインは古いまま残る。
-続いて`python3 scripts/platform/check-windows-dll-imports.py`を実行し、
-`bin`の`krita*.dll`、`libkrita*.dll`、`LibrePaint.exe`が同じディレクトリーのDLLから
-取り込む名前をすべて輸出していることを確認する。検査が0件の欠落を報告してから端末へコピーする。
-スクリプトは引数を省くと`build-incremental windows path`が示す木の`bin`を検査する。
-
-Windowsは正式版Qtだけを使う。Qtの定義は`nix/windows/krita.nix`の`qt`
-（nixpkgsの`qt6Packages`のMinGW交差構築）を使う。依存だけの出力
-`windows-dependencies`は、Qt・KDE Frameworks・コーデックをアプリの束ねから分けて
-構築する。中断しても、完了した依存はストアに残り、`librepaint-windows-archive`の
-再実行はその続きから進む。正式版QtにはANGLEがないため、desktopのOpenGLだけを使う。
-HDR（`setTextureColorSpace`）は正式版にないAPIなので、`HAVE_HDR`を強制せず、
-CMakeの検出結果に任せる。
-
-パッケージ構築は`scripts/platform/audit-windows-package.py`を実行し、全PEファイルが
-x86_64であること、DLLのベース名が一意であること、各インポートが同梱DLLまたは
-WindowsのシステムDLLとして解決することを確認する。同梱DLLは製品の探索先である
-`bin`から解決する。Visual C++の実行時DLLも同梱依存として検査する。
-主要画像形式、Python／PyQt／SIP、G'MIC、FFmpeg／MLTの実行時部品の収録と、
-製品実行時に不要な開発・試験用成果物の除外も同じ検査の契約とする。
-`scripts/platform/check-release-assets`はWindows ZIPを展開し、公開前と公開後にこの検査を再実行する。
-
-WindowsのJPEG XL依存は`flake.nix`のMinGW向けlibjxl定義が所有する。
-構築、開発用依存集合、配布物は同じ定義を使用する。
-MinGW版は[Issue #68](https://github.com/serika12345/librepaint/issues/68)に対応する
-暫定設定でAVX2・AVX-512経路を無効化し、SSE経路を使用する。当該経路の復号と
-可逆往復がWindows実機で成功した時点で、この設定を除去する。
-
-Windows実機でのコマンドライン検証はコンソール入口`bin/LibrePaint.com`を使う。
-JPEG XL依存の変更は、固定JXLのPNG書出しと、可逆設定のPNG→JXL→PNGの往復を
-実行し、基準画像との全画素一致を確認する。
-`--resource-location`は検証用のリソースとデータベースの保存先を指定する。
-アプリケーション設定はWindowsユーザーの設定先を使用する。
+Windowsビルドでは標準のQt 6パッケージをMinGWクロスビルドして使用し、デスクトップOpenGL経路を用いる。なおMinGW向け`libjxl`では[Issue #68](https://github.com/serika12345/librepaint/issues/68)の暫定回避としてAVX2・AVX-512経路を無効化しSSE経路を使用している。実機でJPEG XLの往復変換をコマンドライン検証する際はコンソール入口の`bin\LibrePaint.com`を使用する。
 
 ```powershell
 .\bin\LibrePaint.com --version
-.\bin\LibrePaint.com --nosplash --resource-location <検証用リソース先> `
-  --export --export-filename <出力PNG> <固定JXL>
+.\bin\LibrePaint.com --nosplash --resource-location <検証用リソース保存先> `
+  --export --export-filename <出力PNG> <入力JXL>
 ```
 
-`winquirks/unistd.h`を変更した場合は、対象WindowsのVisual Studio開発者環境でMSVC契約を
-構築して実行する。
+また`winquirks/unistd.h`を変更した場合は、Windows実機のVisual Studio開発者コマンドプロンプト上でMSVC契約テストをビルドして実行する。
 
 ```powershell
 cmake -S winquirks/tests -B build/winquirks-msvc -A x64
@@ -1613,19 +742,11 @@ cmake --build build/winquirks-msvc --config RelWithDebInfo
 ctest --test-dir build/winquirks-msvc -C RelWithDebInfo --output-on-failure
 ```
 
-この契約はWindowsのプロセス・利用者・標準ストリーム識別子、`readlink()`の失敗条件、
-`sleep()`の待機時間を検査する。
-
-すべてのデスクトップ成果物で、起動、描画、保存・再読込、プラグイン読込を対象OS上で確認する。
-署名と包装を変更した場合は、その完成物で同じ操作を確認する。
-
 ## Android
 
-x86_64 Linuxで`arm64-v8a`または`x86_64`向けに構築する。後者はWaydroidでも試験できる。
-SDK／NDK、Qt／KF、JDK／Gradleの固定値は[nix/android](../../nix/android)、
-ソースを共有するiOS依存マニフェスト、`flake.lock`、`nix/android/gradle-deps.json`を参照する。
+x86_64 Linuxホスト上で`arm64-v8a`および`x86_64`向けにクロスビルドする。`x86_64`出力はLinux上のWaydroidでも検証できる。SDK／NDK、Qt／KF6、JDK／Gradleのバージョン定義は[nix/android](../../nix/android)、`flake.lock`、`nix/android/gradle-deps.json`を参照する。
 
-### APKとAAB
+### APKとAABの構築
 
 ```sh
 build-incremental android configure
@@ -1635,295 +756,106 @@ build-incremental android package-product
 build-incremental android-x86_64 build krita
 ```
 
-Qt 6の`androiddeployqt`が`packaging/android/apk`を使い、
-`create-apk-krita`と`create-aab-krita`で包装する。ABIごとの個別環境を初回に開く場合は
-`nix develop .#librepaint-android`または`nix develop .#librepaint-android-x86_64`を使う。
-端末試験後のクリーンな成果物は次で作成する。
+クリーンな配布用成果物は次のコマンドで作成する。各`result/`配下に`.apk`と`.aab`が出力され、ビルド中にABI、ELF構造、16KiBページ境界整列、単一の共有C++ランタイム、プラグイン・資産構成、ManifestのSDK条件、および共有ライブラリー間で`dynamic_cast`・`typeid`・例外捕捉に使われるC++ RTTI型情報の一意性が自動監査される。共有ライブラリーをまたぐ新しい多態型や例外型を追加した場合は`audit-android-cross-library-rtti.py`の監査対象へ登録する。
 
 ```sh
 nix build .#librepaint-android
 nix build .#librepaint-android-x86_64
 ```
 
-各出力の`result/LibrePaint-<ABI>.apk`と`.aab`を使用する。構築時にABI、ELF、16 KiB整列、
-単一の共有C++実行時ライブラリー、Qt 6／KF6、プラグイン、資源、Manifest、SDK条件を監査する。
-製品成果物の監査は、ライブラリ間で型判定または例外捕捉に使うC++型情報が
-所有ライブラリに一意に定義されていることも確認する。
-共有ライブラリ間の`dynamic_cast`、`typeid`、例外捕捉を追加するときは、
-型情報の所有ライブラリを定め、`audit-android-cross-library-rtti.py`の監査対象に加える。
-仮想関数呼出しだけに使う型や、型判定が一つのライブラリ内で完結する型は監査対象外とする。
+QtのAndroidプラットフォームプラグイン`qtforandroid`は、`nix/android/qt-platform-plugin.nix`により単体派生物としてパッチを適用してビルドし、APK・AABのパッケージ段階で`qtbase`標準のプラグインと差し替えている。これによりプラットフォームプラグインの修正時にQt全体や本体ライブラリーの再コンパイルが発生しない。
 
-依存物だけの診断・キャッシュ準備には、`android-source-dependencies`、`qtbase-android`、
-`android-kf6`、`android-application-dependencies`、`android-dependencies`のNix出力を使う。
-x86_64版は順に`android-x86_64-source-dependencies`、`qtbase-android-x86_64`、
-`android-x86_64-kf6`、`android-x86_64-application-dependencies`、`android-x86_64-dependencies`。
+### 文書フォルダー公開とサムネイル
 
-Qtのプラットフォームプラグイン`qtforandroid`は、`nix/android/qt-platform-plugin.nix`で
-パッチを当てて単独で構築し、APKとAABの組み立てでqtbaseのプラグインと置き換える。
-プラグインの修正は`nix/android/patches`に置き、この派生物の`patches`に加える。
-この分け方により、プラグインの修正でQtのモジュール、依存物、アプリのライブラリは
-再構築されない。`package-test`の試験用APKには、qtbaseのプラグインがそのまま入る。
-
-### 文書フォルダーとサムネイル
-
-`LibrePaintDocumentsProvider`で、アプリの文書フォルダーがシステムのファイル選択と
-「Files」アプリにアプリ名の保存先として表示される。対象は`getExternalFilesDir`の
-フォルダーで、`.kra`、`.krz`、`.ora`には文書の中の保存済みのプレビュー画像が、
-`.procreate`にはProcreateが保存した`QuickLook/Thumbnail.png`が、`.clip`には
-CLIP STUDIO PAINTが表`CanvasPreview`に保存したPNGがサムネイル
-として表示される。「Files」アプリのリスト表示では画像と動画の種類だけに
-サムネイルが表示されるため、これらの文書のサムネイルはグリッド表示で確認する。Androidではファイルを持つプロバイダーにサムネイルが問い合わせ
-られるため、共有ストレージに置いた文書のサムネイルは、その保存先を持つシステム
-側の提供になる。実機では次のコマンドで保存先と一覧を確認する。
+`LibrePaintDocumentsProvider`によってアプリ専用外部領域`getExternalFilesDir`がAndroidのシステムファイルピッカーおよび「Files」アプリへ公開され、`.kra`、`.krz`、`.ora`、`.procreate`、`.clip`の埋め込みプレビュー画像がサムネイルとして返される。「Files」アプリのリスト表示では一般画像・動画のみにサムネイルが出る仕様のため、グリッド表示へ切り替えて確認する。Androidでは各ストレージプロバイダー自身がサムネイルを返す仕組みであるため、共有ストレージ側に置かれたファイルのサムネイルはシステム側のプロバイダーの管轄となる。実機でのクエリー確認コマンドは次のとおりである。
 
 ```sh
 adb shell content query --uri content://io.github.serika12345.librepaint.dev.documents/root
 adb shell content query --uri content://io.github.serika12345.librepaint.dev.documents/document/root/children
 ```
 
-### 端末試験と導入
+### 実機・Waydroidでの自動テスト実行
+
+単体テストターゲットを専用APKへパッケージ化し、ADB接続先端末への導入、実行、xUnit XMLおよびlogcatの`test-results/<target>/`への回収、アンインストールまでを1コマンドで実行できる。ARM64実機では`android-x86_64`を`android`へ置き換える。
 
 ```sh
 build-incremental android-x86_64 package-test KisCurveOptionModelTest
-adb connect <Waydroidまたは実機の接続先>
-build-incremental android-x86_64 run-test KisCurveOptionModelTest [adb-serial]
+adb connect <接続先>
+build-incremental android-x86_64 run-test KisCurveOptionModelTest [adbシリアル]
 ```
 
-ARM64では`build-incremental android run-test KisCurveOptionModelTest [adb-serial]`を使う。
-試験は対象と実行時依存物を専用APKに包装し、`data/`をアプリ専用外部領域へ展開して実行する。
-処理は端末ABI確認、試験用複製への署名、導入、Activity起動、結果回収、停止、試験パッケージ削除まで行う。
-xUnit XMLとlogcatは構築木の`test-results/<target>/`へ保存する。
+変更領域に応じて次の境界契約テストを実機上で実行する。
 
-共有ライブラリ間のジョブ受け渡しは、対象ABIで次の契約を実行して確認する。
+- 共有ライブラリー間のストロークジョブ受け渡し変更時：`FreehandStrokeContractTest`および`FilterStrokeLibraryBoundaryContractTest`を実行する。
+- AndroidファイルピッカーのコンテンツURI読み書き変更時：空白を含むファイル名の往復を検証する`KisAndroidContentUriContractTest`を実行する。
+- クラッシュハンドラー変更時：ARM64実機上で子プロセスにSIGTERMを送って`unwindstack`のバックトレース出力を確認する`KisAndroidCrashHandlerContractTest`および`KisCrashSignalHandlerSetupContractTest`を実行する。
 
-```sh
-build-incremental android-x86_64 run-test FreehandStrokeContractTest [adb-serial]
-build-incremental android-x86_64 run-test FilterStrokeLibraryBoundaryContractTest [adb-serial]
-```
+### GitHub Releases向けの署名と公開手順
 
-ARM64では`android-x86_64`を`android`に置き換える。
+公開版のアプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint`であり、`versionName`と`versionCode`および最小SDKバージョンは[build.gradle](../../packaging/android/apk/build.gradle)で管理する。公開対象ABIは`arm64-v8a`と`x86_64`の2種類である。
 
-Androidの文書選択画面を通る保存・読込経路を変更した場合は、次の契約で
-空白を含む文書名のURIと保存データの往復を確認する。
+初回準備として、プロジェクト所有者がリポジトリ外の安全な領域で有効期間25年以上のPKCS12配布鍵`librepaint-release`を生成し、原本と暗号化バックアップを分離保管する。
 
 ```sh
-build-incremental android-x86_64 run-test KisAndroidContentUriContractTest [adb-serial]
-```
-
-クラッシュ処理を変更した場合は、ARM64実機で実コールバックとバックトレース生成を検査する。
-
-```sh
-build-incremental android run-test KisAndroidCrashHandlerContractTest [adb-serial]
-build-incremental android run-test KisCrashSignalHandlerSetupContractTest [adb-serial]
-```
-
-前者は子プロセスで`handler_init()`を実行してSIGTERMを送信し、unwindstackが生成した
-先頭フレームを含むクラッシュ記録とシグナル終了を確認する。後者は代替シグナルスタック、
-コールバック設定、以前の動作の保存と復元を確認する。
-
-### GitHub Releases向けAPK
-
-公開版のアプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint`。
-Javaの名前空間`org.krita`とネイティブ対象`krita`はコード内の名前として維持する。
-版番号と最小Android版は[Gradle定義](../../packaging/android/apk/build.gradle)が所有する。
-公開するABIは`arm64-v8a`と`x86_64`で、
-利用者は対応する一方のAPKをGitHub Releasesから取得する。
-公開案内には操作を確認した端末・Android版を別に記載する。
-次の公開版ではこのアプリ識別子と配布証明書を維持し、Gradleの`versionName`を
-Releaseの版に合わせ、`versionCode`を前回より増やす。
-
-所有者は`librepaint-release`という別名のPKCS12配布鍵をリポジトリ外で生成し、
-原本と暗号化した復旧用コピーを別々に保管する。鍵の有効期間は25年以上にする。
-Linuxの署名用シェル、またはJDK 17を含むNix一時シェルで次を実行し、
-鍵のパスワードは対話入力で設定する。
-
-```sh
-keytool -genkeypair -keystore <リポジトリ外の場所>/librepaint-release.p12 \
+keytool -genkeypair -keystore <リポジトリ外の保管先>/librepaint-release.p12 \
   -storetype PKCS12 -alias librepaint-release -keyalg RSA -keysize 4096 \
   -validity 10000 -dname "CN=LibrePaint Android Release, O=LibrePaint, C=JP"
-keytool -list -v -keystore <リポジトリ外の場所>/librepaint-release.p12 \
+keytool -list -v -keystore <リポジトリ外の保管先>/librepaint-release.p12 \
   -alias librepaint-release
 ```
 
-公開証明書のSHA-256指紋を記録し、GitHubの`android-release`環境に
-`ANDROID_RELEASE_CERT_SHA256`という変数として登録する。同環境を`develop`からの
-手動実行に限定し、所有者の承認を必要とする。鍵本体はbase64で
-`ANDROID_RELEASE_KEYSTORE_BASE64`、パスワードは
-`ANDROID_RELEASE_STORE_PASSWORD`と`ANDROID_RELEASE_KEY_PASSWORD`という
-環境の秘密情報に登録する。秘密情報の値、原本、復旧用コピーはIssue、ログ、
-リポジトリ、Nix storeに配置しない。
-実際の保管先、復旧方法、登録状況も機微情報として会話内で扱い、
-Issue、Projects、追跡文書には一般化した手順だけを記載する。
+公開証明書のSHA-256指紋をGitHubの`android-release`環境変数`ANDROID_RELEASE_CERT_SHA256`に登録し、base64化した鍵本体を`ANDROID_RELEASE_KEYSTORE_BASE64`、パスワードを`ANDROID_RELEASE_STORE_PASSWORD`および`ANDROID_RELEASE_KEY_PASSWORD`の環境シークレットへ登録する。`android-release`環境には所有者承認と`develop`ブランチ制限を設定する。秘密鍵、パスワード、実際の保管場所や運用状態は公開文書、Issue、ログ、リポジトリ、Nixストアのどこにも書き込まない。
 
-固定したソースのタグ・コミットを確認し、NixOSで両ABIの未署名APKを構築する。
-同じソースから`librepaintUpdateBaseline`のGradleプロパティを指定し、
-Gradle定義にある内部更新試験用の版も包装する。
-この先行版は公開しない。両方のNix出力が同じABIのネイティブ成果物を再利用する。
-Release準備中はネイティブ中間出力を後続の包装でも再利用できるよう、
-現行作業ツリーの`build/nix-profiles`に一時的な参照を置く。
-下書きReleaseへの受け渡しと検査が済んだら、`result-*`とこの中間出力の参照を
-削除し、日常の増分構築木、開発環境、共有コンパイラキャッシュを保持する。
+リリース作成時は対象タグのコミットを固定し、x86_64 Linux構築ホストで両ABIの公開用未署名APKと、上書き更新テスト用の先行版未署名APKをビルドする。ネイティブコンパイル出力を両者で共有できるよう一時的に`build/nix-profiles/`へリンクを置き、受け渡し完了後に一時リンクを削除する。
 
 ```sh
 mkdir -p build/nix-profiles
-nix build .#librepaint-android-native \
-  --out-link build/nix-profiles/android-native-arm64
-nix build .#librepaint-android-x86_64-native \
-  --out-link build/nix-profiles/android-native-x86_64
+nix build .#librepaint-android-native --out-link build/nix-profiles/android-native-arm64
+nix build .#librepaint-android-x86_64-native --out-link build/nix-profiles/android-native-x86_64
 nix build .#librepaint-android --out-link result-android-arm64
 nix build .#librepaint-android-x86_64 --out-link result-android-x86_64
 nix build .#librepaint-android-update-baseline --out-link result-android-arm64-update-baseline
 nix build .#librepaint-android-x86_64-update-baseline --out-link result-android-x86_64-update-baseline
 ```
 
-下書きReleaseへ次の4個の未署名APKと、そのSHA-256を列挙した
-`SHA256SUMS.android-unsigned`を添付する。基準版も同じ固定ソースから作る。
-
-```text
-LibrePaint-<タグ>-arm64-v8a-unsigned.apk
-LibrePaint-<タグ>-x86_64-unsigned.apk
-LibrePaint-<タグ>-update-baseline-arm64-v8a-unsigned.apk
-LibrePaint-<タグ>-update-baseline-x86_64-unsigned.apk
-```
-
-作業用ディレクトリーへ4個のAPKを上記の名前でコピーし、そのディレクトリーで
-`sha256sum *-unsigned.apk > SHA256SUMS.android-unsigned`を実行する。
-固定コミットを指すタグを用意して、変更点を記した説明文とともに下書きを作る。
-以下の`<タグ>`は`v`付きのリリースタグ、`<版番号>`は`v`を除いた版番号、
-`<version-code>`はGradle定義の公開版`versionCode`を指定する。
+4個の未署名APKを`LibrePaint-<タグ>-<ABI>-unsigned.apk`および`LibrePaint-<タグ>-update-baseline-<ABI>-unsigned.apk`の名前で作業ディレクトリーへ揃え、`sha256sum *-unsigned.apk > SHA256SUMS.android-unsigned`を作成して下書きReleaseへアップロードし、`develop`ブランチから署名ワークフロー`sign-android-release.yml`を手動起動する。なおGitHub Actionsの`workflow_dispatch`仕様を満たすため、ワークフロー定義ファイル自体は既定ブランチ`master`にも配置し、ジョブ条件で実行元を`develop`に制限している。
 
 ```sh
 gh release create <タグ> --draft --verify-tag \
-  --title "LibrePaint <タグ>" --notes-file <説明文ファイル>
-gh release upload <タグ> <作業用ディレクトリー>/*-unsigned.apk \
-  <作業用ディレクトリー>/SHA256SUMS.android-unsigned
+  --title "LibrePaint <タグ>" --notes-file <リリースノート>
+gh release upload <タグ> <作業ディレクトリー>/*-unsigned.apk \
+  <作業ディレクトリー>/SHA256SUMS.android-unsigned
 gh workflow run sign-android-release.yml --ref develop \
-  -f tag=<タグ> -f source_commit=<タグのコミットSHA> -f version_code=<version-code>
+  -f tag=<タグ> -f source_commit=<40桁のコミットSHA> -f version_code=<version-code>
 ```
 
-GitHub Actionsの`workflow_dispatch`は[ワークフローが既定ブランチにも存在すること](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)を要求する。
-リポジトリの既定ブランチ`master`にも同じ署名ワークフローを置き、
-ジョブの`develop`条件で署名の実行元を限定する。
-`sign-android-release.yml`を`develop`から手動起動し、タグ、対応する40桁の
-コミットSHA、`<version-code>`を入力する。所有者が`android-release`環境の実行を承認すると、
-CIは入力コミットをチェックアウトし、下書きとタグ、入力ハッシュ、APKの識別子・版番号、ABI、資源、ELF、
-16 KiB整列を確認し、配布鍵で署名する。署名後にも同じ監査と証明書指紋を検査する。
-完成した両ABIのAPK、内部更新試験用APK、`SHA256SUMS.android`を下書きへ置き、
-未署名入力を下書きから除く。署名用ツールは`nix develop .#android-release`が供給する。
+署名完了後、下書きReleaseに置かれた署名済みAPKをARM64実機とx86_64 Waydroidへ新規導入し、起動、新規作成、描画、保存と再読み込み、書き出し、画面回転、スリープ復帰、Krita本体との同居を確認する。さらに先行版APKで作品を保存した状態から公開版APKを`adb install -r`で上書き導入し、データの引き継ぎを確認する。
 
-下書きの完成APKをARM64実機とx86_64 Waydroidへそれぞれ新規導入し、起動、
-新規文書、描画、保存・再読込、書き出し、画面回転、休止・復帰、終了を確認する。
-別に内部更新試験用APKで作品を作成・保存してから完成APKで上書き更新し、
-作品データの保持と再読込を確認する。既存Kritaとの同時導入も確認する。
-導入前に対象端末の機種とAndroid版を取得し、各操作の結果とともに会話で報告する。
-公開する検証情報は必要な範囲に絞り、Issueへの反映は依頼と文面承認を経て行う。
-
-```sh
-adb -s <端末番号> shell getprop ro.product.model
-adb -s <端末番号> shell getprop ro.build.version.release
-adb -s <端末番号> install <完成APK>
-adb -s <端末番号> logcat
-```
-
-更新試験は初期状態に戻した検証環境で行う。先行版で作品を保存した後に完成版を
-上書き導入し、版番号と作品の再読込を確認する。
-
-```sh
-adb -s <端末番号> install <内部更新試験用APK>
-adb -s <端末番号> install -r <完成APK>
-adb -s <端末番号> shell dumpsys package io.github.serika12345.librepaint
-```
-
-WindowsのZIP、LinuxのAppImage、iOSのIPA、macOSのDMGも同じ版番号で揃え、
-各成果物の対象プラットフォームの検査結果を確認する。WindowsとLinuxは
-x86_64 Linux、iOSとmacOSはApple SiliconのmacOSで構築する。
-各出力をアップロードする端末の同じ作業用ディレクトリーに集め、
-IPAとDMGは版番号を付けた名前で添付する。
-
-```sh
-nix build .#librepaint-windows-archive --out-link result-windows-release
-nix build .#librepaint-linux-appimage --out-link result-linux-release
-nix build .#librepaint-ios-ipa --out-link result-ios-release
-gh release upload <タグ> \
-  <作業用ディレクトリー>/LibrePaint-<版番号>-x86_64-windows.zip \
-  <作業用ディレクトリー>/LibrePaint-<版番号>-x86_64.AppImage \
-  <作業用ディレクトリー>/LibrePaint-iOS-<タグ>-unsigned.ipa \
-  <作業用ディレクトリー>/LibrePaint-<版番号>-aarch64-macos.dmg
-```
-
-内部更新試験用APKを下書きから削除し、
-公開対象が両ABIの完成APK、`SHA256SUMS.android`、他4平台の成果物だけであることを
-確認してから手動公開する。ReleaseにはABI、Manifestが定める最小Android版、
-実操作を確認したAndroid版、ADB導入方法、変更点、タグ・コミット、完成APKのSHA-256を記す。
-公開前と公開後には署名用シェルで次を実行し、両APKの再取得、
-`SHA256SUMS.android`、署名証明書、APK構成と他4平台の添付を照合する。
+続いてWindows ZIP、Linux AppImage、iOS未署名IPA、macOS DMGを同じ版番号で揃えて下書きReleaseへアップロードし、内部更新テスト用APKを下書きから削除する。公開前と公開後の双方で`scripts/platform/check-release-assets`を実行し、全配布物7点の構成、ハッシュ、署名証明書指紋を検査する。macOS上でLinux AppImageを展開検査する場合は、大文字・小文字を区別するHFS+スパースバンドルを一時マウントして`TMPDIR`に指定し、`WINDOWS_OBJDUMP`にPE対応の`objdump`を渡す。検査通過後に`gh release edit <タグ> --draft=false`で公開し、公開後にもう一度同じ監査スクリプトを通す。
 
 ```sh
 nix develop .#android-release --command bash \
   scripts/platform/check-release-assets <タグ> <version-code> <公開証明書のSHA-256>
 ```
 
-添付前の公開候補は、同じ検査の第4引数へ候補ディレクトリーを渡して検証する。
-同ディレクトリーに7個の公開成果物と`RELEASE_NOTES.md`を配置する。説明文には
-タグ、対応コミット、APKとDMGのSHA-256を記載し、配布処理を更新した場合は、その
-ソースの対応コミットも記載する。検査は候補を入力として一時領域へ展開し、
-公開済み成果物と同じ依存、構成、署名、版番号、ハッシュの条件を適用する。
+### AndroidのGradle依存更新とQt互換設定
+
+Gradleの固定依存マニフェストを更新する際は次のスクリプトをビルドして実行し、更新後にオフラインビルドと両ABIの監査を確認する。
 
 ```sh
-scripts/platform/check-release-assets <タグ> <version-code> \
-  <公開証明書のSHA-256> <候補ディレクトリー>
-```
-
-macOSでLinux AppImageを検査するときは、大小文字を区別するファイルシステムの
-作業領域の絶対パスを`TMPDIR`へ指定する。Windowsの検査にはPEを解析できる`objdump`を
-`WINDOWS_OBJDUMP`へ指定する。次の例では検査後に一時ボリュームを取り外す。
-
-```sh
-hdiutil create -size 8g -fs 'Case-sensitive HFS+' -type SPARSEBUNDLE \
-  -volname LibrePaintReleaseInspection <作業領域>/inspection.sparsebundle
-mkdir -p <作業領域>/inspection-mount
-hdiutil attach -nobrowse -mountpoint <作業領域>/inspection-mount \
-  <作業領域>/inspection.sparsebundle
-mkdir -p <作業領域>/inspection-mount/tmp
-TMPDIR=<作業領域>/inspection-mount/tmp WINDOWS_OBJDUMP=<PE解析器> \
-  scripts/platform/check-release-assets <タグ> <version-code> \
-  <公開証明書のSHA-256> <候補ディレクトリー>
-hdiutil detach <作業領域>/inspection-mount
-```
-
-公開操作は`gh release edit <タグ> --draft=false`。公開後に同じ検査を再実行する。
-
-検証結果は会話で報告する。Issue #70への反映は依頼と文面承認を経て行う。
-
-### Android依存物の更新
-
-Gradle依存物は同じAGP、AndroidX、SDKの最小プロジェクトで応答とハッシュを更新する。
-包装時に解決される依存物も記録した後、ネットワークなし構築と両ABIを検証する。
-
-```sh
-gradle_update_script="$(nix build --no-link --print-out-paths \
-  .#librepaint-android.gradleDepsUpdate)"
+gradle_update_script="$(nix build --no-link --print-out-paths .#librepaint-android.gradleDepsUpdate)"
 "$gradle_update_script"
 ```
 
-ActivityはQt初期化前に`QT_ANDROID_DISABLE_ACCESSIBILITY=1`を設定する。
-Qt 6.11.1のアクセシビリティ照会とOpenGL画面作成の競合を避ける互換性設定である。
-[QTBUG-140490](https://qt-project.atlassian.net/browse/QTBUG-140490)、
-[QTBUG-140674](https://qt-project.atlassian.net/browse/QTBUG-140674)、
-[修正案735089](https://codereview.qt-project.org/c/qt/qtbase/+/735089)を参照する。
-依存Qtの更新時は修正の取り込みを確認し、設定解除後のダイアログとアクセシビリティ操作を
-実機で反復検証する。競合が解消されていることを確認して互換性設定を解除する。
+なおAndroidの`MainActivity`では、Qtのアクセシビリティ照会とOpenGLサーフェス初期化の競合である[QTBUG-140490](https://qt-project.atlassian.net/browse/QTBUG-140490)および[QTBUG-140674](https://qt-project.atlassian.net/browse/QTBUG-140674)を回避するため、Qt起動前に`QT_ANDROID_DISABLE_ACCESSIBILITY=1`を設定している。将来のQt更新で[修正パッチ735089](https://codereview.qt-project.org/c/qt/qtbase/+/735089)相当の解消を実機で反復確認できた時点でこの設定を解除する。
 
 ## iOS／iPadOS
 
 ### MacとXcodeの準備
 
-Apple Silicon Mac、Nix 2.31以降、`/Applications/Xcode.app`に固定版Xcodeを用意する。
-正確な版は[packaging/ios/versions.env](../../packaging/ios/versions.env)が所有する。
-IPAはarm64、iOS／iPadOS 17以降のiPhoneとiPadを対象とし、iPhoneでも既存のiPad画面を使う。
+Apple Silicon Mac上にNix 2.31以降と、[packaging/ios/versions.env](../../packaging/ios/versions.env)で固定されたバージョンの`/Applications/Xcode.app`を用意する。出力されるIPAはarm64、iOS／iPadOS 17以降のiPhoneおよびiPadに対応し、iPhone上でもiPad向けのタッチ画面構成を使用する。
 
-Nixデーモンの設定は次とし、Xcodeは`__impureHostDeps`を宣言する派生物だけへ公開する。
-`sandbox-paths`へのXcode追加は全派生物へ公開されるため使用しない。
+Nixデーモンには次の設定を行い、`__impureHostDeps`を明示宣言した派生物だけにXcodeへのアクセスを許可する。全派生物へ無制限に公開される`sandbox-paths`へXcodeを追加してはならない。
 
 ```nix
 nix.settings.sandbox = true;
@@ -1933,16 +865,16 @@ nix.settings.extra-allowed-impure-host-deps = [
 ];
 ```
 
-依存物やホストの診断を行うセッションでは、初回にiOSシェルを開き、検査する。
-以後の診断は同じシェルを使う。利用者キャッシュに書けない環境は、起動時に
-`XDG_CACHE_HOME="$PWD/.cache/nix"`を指定する。
+ホスト環境とXcodeバージョンの整合は、iOS開発シェル内で`check-host.sh`を実行して確認する。
 
 ```sh
 nix develop .#librepaint-ios
 packaging/ios/scripts/check-host.sh
 ```
 
-### 増分構築とIPA
+### 増分構築とクリーンIPA構築
+
+日常の編集には`build-incremental ios`を使用する。意図しないフルリビルドを防ぐため、通常の`build`と`deploy`は200ステップを超えるビルド計画を拒否する。大規模な変更後には計画を確認した上で`bootstrap`を実行するか、`KRITA_IOS_INCREMENTAL_MAX_STEPS`で上限を明示変更する。
 
 ```sh
 build-incremental ios path
@@ -1951,250 +883,92 @@ build-incremental ios plan
 build-incremental ios build
 ```
 
-`bootstrap`は新しい構成の最初に一度実行する。通常の`build`と`deploy`は200工程を超える
-計画を拒否する。大きい構成変更では計画を確認して`bootstrap`で基準を更新する。
-閾値の明示変更には`KRITA_IOS_INCREMENTAL_MAX_STEPS`を使う。
-共通入口は`packaging/ios/scripts/build-librepaint-incremental.sh`へ委譲する。
-
-クリーンなアプリと未署名IPAは次で作成する。IPA出力は必要なアプリ・依存物も構築する。
+クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。ビルド完了時の検査では、GSL、FFTW3、MLT 7、FFmpeg、SDL2の有効化マクロと静的リンクシンボル、MLTの4モジュール登録関数、`share/mlt-7`のプロファイル、および`installed-asset-licenses.json`と完全一致する同梱資産が自動検証される。
 
 ```sh
 nix build .#librepaint-ios-app --out-link build-ios/nix-results/librepaint-ios-app
 nix build .#librepaint-ios-ipa --out-link build-ios/nix-results/librepaint-ios-ipa
 ```
 
-出力はそれぞれ`LibrePaint.app`と`LibrePaint-iOS-unsigned.ipa`。
-アプリの構築では、`config-gsl.h`の`HAVE_GSL`と`config_convolution.h`の`HAVE_FFTW3`の定義、
-`gsl-ios`と`fftw-ios`の静的ライブラリーの参照、実行ファイルに含まれるGSLとFFTWのシンボルが検査される。
-MLTについても`config-mlt.h`の`HAVE_MLT`、`mlt-ios`と`sdl2-ios`の参照、MLTの4つのモジュールの登録関数、
-FFmpegとSDL2のシンボル、アプリの`share/mlt-7`のプロファイルが検査される。
-Apple ID、署名鍵、プロビジョニング、端末認証情報はローカルの署名環境で管理する。
+### AltStore経由の実機配備
 
-### AltStoreへの配備
-
-端末をUSB接続し、ロック解除、Macへの信頼、開発者モードを設定する。
-端末のAltStoreを設定し、MacでAltServerを起動する。両者がローカルネットワークで通信できる状態で実行する。
+実機をUSB接続してロック解除、このMacへの信頼、開発者モードを有効化し、端末側のAltStoreとMac側のAltServerが同一ローカルネットワーク上で通信できる状態にして次のコマンドを実行する。
 
 ```sh
 xcrun devicectl list devices
 build-incremental ios deploy [device-id]
 ```
 
-省略時は最初の利用可能なCoreDeviceを選ぶ。増分構築、バイナリー・静的資源・インストールデータの
-検査、IPA生成、AltStore署名・導入、起動、ログ回収を順に行う。
-タイムスタンプ付きIPAと`librepaint.log`は`build-ios/deploy/`へ保存する。
-`deploy-altstore.sh --skip-build`は正確な構築木を渡す内部呼出しで使用する。
+`device-id`を省略すると最初に見つかった利用可能なCoreDeviceが選ばれ、増分ビルド、バイナリー・静的リソース・資産監査、IPA作成、AltStore署名と転送、アプリ起動、ログ回収までが順に実行される。生成されたIPAと`librepaint.log`は`build-ios/deploy/`へ保存される。環境変数`KRITA_IOS_DEVICE`、`KRITA_IOS_BUNDLE_VERSION`、`KRITA_IOS_DEPLOY_PORT`、`KRITA_IOS_LAUNCH_SETTLE_SECONDS`で配備条件を調整でき、`KRITA_IOS_IPA_ONLY=1`を付けるとIPA書き出し時点で停止できる。
 
-配備先は`KRITA_IOS_DEVICE`、版は`KRITA_IOS_BUNDLE_VERSION`、通信ポートは
-`KRITA_IOS_DEPLOY_PORT`、起動待機は`KRITA_IOS_LAUNCH_SETTLE_SECONDS`でも指定できる。
-配備の最後に使用中のNix入力を保護し、空き容量が閾値未満ならキャッシュ保守を行う。
+LiveContainerへ導入する場合は`build-ios/nix-results/librepaint-ios-ipa/LibrePaint-iOS-unsigned.ipa`を読み込ませ、JITなしモードで起動できる。
 
-### サムネイルの拡張
+### Quick Lookサムネイル拡張
 
-`.kra`、`.krz`、`.ora`の「ファイル」アプリのサムネイルは、Quick Lookのサムネイルの
-アプリ拡張`PlugIns/LibrePaintThumbnail.appex`で提供する。ソースは`krita/integration/`で
-macOSと共有し、`thumbnail/Info.ios.plist.in`だけを分けている。拡張は`krita`の
-ターゲットと一緒に構築され、アプリの中に直接リンクされる。IPAの検査では、拡張の実行
-ファイルの有無と実行の権限が確かめられる。
+iPadOSの「ファイル」アプリにおける`.kra`、`.krz`、`.ora`のサムネイル表示は、macOSと実装を共有する`PlugIns/LibrePaintThumbnail.appex`で提供する。iPadOSでは同一のUTIを宣言する拡張が複数あると選択結果が不定になり、また`UTImportedTypeDeclarations`の宣言だけでも既存アプリの型解決を上書きする挙動が確認されているため、ProcreateおよびCLIP STUDIO PAINTが所有する`.procreate`と`.clip`はiPadOSのサムネイル拡張および型宣言の対象から完全に外し、アプリ本体からのファイル読み込みだけに対応している。
 
-iPadOSでは、拡張に書かれた型の識別子とファイルの型が完全に一致した場合に限って拡張が
-使われる。同じ型を書いた拡張が2つあると、どちらが使われるかは一定しない。`.procreate`の
-型はProcreateの拡張に任せるため、LibrePaintの拡張と型の宣言には入れない。`.clip`の
-型もCLIP STUDIO PAINTのiPad版が書き出しているため、読み込みだけに対応する。
+実機へサムネイル拡張込みで署名導入する際は、本体バンドルIDの末尾に`.thumbnail`を付けた別個のプロビジョニングプロファイルが必要である。`install-dev.sh`実行時に該当プロファイルが存在しない場合は警告を出して拡張を除外した本体のみを導入する。Xcodeの自動署名で同識別子の拡張を含むターゲットを一度実機ビルドするとApple IDへApp IDとプロファイルが作成される。iOSシミュレーターでは署名プロファイルなしで単体検証できる。
 
-アプリ拡張の署名には、アプリとは別のプロビジョニングプロファイルが要る。識別子は、
-アプリの識別子の後に`.thumbnail`を付けたものである。`install-dev.sh`では、拡張の
-プロファイルがない場合に警告が表示され、拡張を外したアプリが導入される。
-プロファイルは、Xcodeの自動署名でその識別子の拡張を含むアプリを端末向けに構築すると
-作られる。この操作でApple IDに新しいApp IDが登録される。
+### 予測タッチとペン表示遅延の実機計測
 
-シミュレーターでは署名のプロファイルが要らない。`krita/integration/`は、`krita`という
-名前のアプリのターゲットを持つCMakeのプロジェクトから`add_subdirectory`で読み込めるため、
-`-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator`で拡張だけを構築できる。
-そのアプリの`Info.plist`には`krita/Info.ios.plist.in`を使う。`simctl install`で導入し、
-別のアプリから`QLThumbnailGenerator`で要求した結果を、文書の中の画像と比べる。
-
-### 予測の線の実機での確認
-
-iOSの予測タッチから作る線を実機で確かめる。端末の準備と接続はAltStoreへの配備と同じである。
+Apple Pencilの予測タッチ経路の実機確認には`check-prediction.sh`を使用する。案内表示に従って20本以上のストロークを緩急をつけて描き、200件以上のキー更新、99%以上の照合一致率、予測点の描画と消去が満たされれば終了コード0となる。
 
 ```sh
 packaging/ios/scripts/check-prediction.sh [device-id]
 ```
 
-省略時は最初の利用可能なCoreDeviceを選ぶ。導入済みのLibrePaintを再起動し、記録を
-`Library/Application Support/latency.csv`へ書く。案内に従い、新しい画像にApple Pencilで線を20本以上描く。
-速く描いて止める線と、ゆっくり描く線を混ぜる。待ち時間は`KRITA_IOS_PREDICTION_SECONDS`で決まり、既定は120秒である。
-待ち時間の間は30秒ごとに残りの秒数を表示する。記録と`librepaint.log`は`build-ios/deploy/prediction-<日時>.csv`と
-`.log`へ回収する。
+Apple Pencil入力から画面表示までの実機遅延を計測する際は、USB接続したiPad上でRecap合成ペンイベントを`testmanagerd`経由で再生し、Mac側からiPad画面を60fpsカメラ入力としてキャプチャして`capture_analyze.py`で解析する。ホバー検知を持たないiPad機種も含め共通の手順で測れるよう、計測対象は接触描画によるインクの線のみとする。
 
-判定では、iOSの予測の線の記録、200以上の更新のキー、99%以上の一致率、点を持つOSの項目、描いた予測点、
-予測点の消去を確かめる。条件を満たさない場合は`ANOMALY`行を標準エラーへ書く。終了コードの意味は次のとおりである。
-
-- 0:すべての条件を満たす。
-- 1:いずれかの条件を満たさない。
-- 2:引数が誤っているか、導入済みのアプリが見つからない。
-- 3:記録またはログを回収できない。
-
-### ペン入力から表示までの遅れの計測
-
-USBでMacにつないだiPadで、合成したApple Pencilの線をLibrePaintに描かせ、入力から表示までの遅れを測る。
-Macでは、iPadの画面を取り込みながら手順を進める。結果は他の環境と同じ`inject.csv`と`capture.csv`になり、
-`capture_analyze.py`で解析する。この機種のiPadはペン先のホバーを検知できないので、計測の対象はインクの線だけである。
-
-準備は次のとおりである。
-
-- 実機の計測にもXcodeのiOSプラットフォームが要る。入っていない場合は`xcodebuild -downloadPlatform iOS -architectureVariant arm64`で入れる。
-- iPadの設定のデベロッパの項目でUI Automationを有効にする。最初の実行で求められたらiPadでパスコードを入力する。
-- 試験用のアプリに署名する開発チームを環境変数`IPAD_DEVELOPMENT_TEAM`で渡す。
-- 最初の実行でMacにカメラの利用の確認が出たら許可する。iPadの画面の取り込みは、macOSではカメラの装置として扱われる。
-- 取り込みでフレームが届かない場合は、iPadのケーブルを一度抜いて差し直す。差し直すとUSBの接続が画面の取り込み用に切り替わる。
-
-LibrePaintは増分構築で作ったIPAに開発用のプロファイルで署名して入れる。プロファイルは
-識別子`local.librepaint.ipad.xcodedev`のアプリをXcodeの自動署名で端末向けに構築すると作られる。
+事前に`xcodebuild -downloadPlatform iOS -architectureVariant arm64`の導入、iPad側の設定におけるUI Automationの有効化、Mac側のカメラ権限許可を済ませ、署名チームIDを`IPAD_DEVELOPMENT_TEAM`に渡して実行する。キャプチャ映像が届かない場合はUSBケーブルを抜き差しして映像ストリーム接続を再確立する。
 
 ```sh
 KRITA_IOS_IPA_ONLY=1 build-incremental ios deploy [device-id]
 scripts/perf/ipad-pen/install-dev.sh build-ios/deploy/LibrePaint-iOS-<版>.ipa <device-id>
-IPAD_DEVELOPMENT_TEAM=<チーム> scripts/perf/ipad-pen/run-ipad.sh NAME RUNS OUT_DIR
-python3 scripts/perf/pen-latency/capture_analyze.py OUT_DIR/NAME-*
+IPAD_DEVELOPMENT_TEAM=<チームID> scripts/perf/ipad-pen/run-ipad.sh <名前> <回数> <出力先>
+python3 scripts/perf/pen-latency/capture_analyze.py <出力先>/<名前>-*
 ```
 
-`KRITA_IOS_IPA_ONLY=1`を付けるとAltStoreへの配備の手順はIPAを`build-ios/deploy/`へ書いたところで終わる。
-`run-ipad.sh`の手順は次のとおりである。
+`run-ipad.sh`では較正用アプリ`PencilProbe`の白黒点滅をストローク再生の前後に挟み、iPad側の単調時計とMac側のキャプチャフレーム時刻のオフセットおよびドリフトを線形補間して`inject.csv`を生成する。60fps取り込みに伴う最大8.3msの標本化遅延は変更前後の双方に等しく加わるため、同一条件での前後比較で改善・悪化を判定する。
 
-1. 試験用のアプリPencilProbeとそのUIの試験を構築し、3点を叩く較正でパネル本来の縦向きの座標からウィンドウの座標への写像を求める。
-2. LibrePaintを新しい2048×1536の画像と計測の記録で起動し、取り込んだ画面からキャンバスを見つける。キャンバスの中に`trajectory.py`の線を置いた計画を作る。
-3. 回ごとにLibrePaintを起動し直す。取り込みを始め、PencilProbeの点滅、線の再生、2回目の点滅の順に進める。計測するアプリがPencilProbe自身の場合は、1回目の点滅を起動の前に置く。点滅で同じアプリが終了するため、記録を2回目の点滅の前に回収する。
-4. LibrePaintの記録からApple Pencilの各点の時刻と位置を読む。時計の差で時刻をMacの時計に直して`inject.csv`を書く。
+またiPadOS上で達成可能な最小表示遅延の基準値を得るため、`PencilProbe`には`-reference <mode>`引数で起動できる6種類の参照描画モード`metal-immediate`、`metal-displaylink`、`metal-predicted`、`metal-lowlatency`、`metal-immediate-present`、`pencilkit`を組み込んでいる。集計には`scripts/perf/ipad-pen/ipad_reference.py`を使用する。
 
-線を描くには、Recapで合成したペンのイベントの列を試験の実行役からtestmanagerdの再生の受け口へ直接渡す。
-XCTestの公開の機能では指のタッチしか合成できず、再生の公開の入口は一般の開発者の端末では断られる。
-LibrePaintではApple Pencilのタッチを受けるたびに計測の記録へ`ios_pencil_sample`の行が書かれる。
-この行にはOSの時刻と位置が入る。計測の起動では`LIBREPAINT_SKIP_AUTOSAVE_RECOVERY=1`を渡し、
-強制終了で残った自動保存の復元の確認を飛ばす。
+### プラグインと実機検証
 
-時計の差は点滅で求める。PencilProbeでは1秒あたり120回の表示の13回ごとに画面が白と黒に切り替わり、
-各切り替えの表示の予定時刻がiPadの時計で記録される。Macで取り込んだフレームの時刻との差の中央値が、その時点の時計の差である。
-取り込みは1秒あたり60回なので、切り替えの半分は1回分の8.3ミリ秒遅れて見える。予定時刻どおりに見えた側の組から差を求める。
-2つの時計の進み方は100万分の50前後違い、取り込み側の時刻は約17秒ごとに0.8ミリ秒の段で補正される。
-そのため、各点の差は線の前後2回の点滅の間で補間する。
-
-計測の値には、取り込みの間隔による最大8.3ミリ秒の上乗せが入る。前後の比較では、変更の前と後の両方に同じ条件で入る。
-ハイスピードカメラとの突き合わせによる絶対値の確認は、まだ行っていない。
-`ANOMALY`行は点滅の組が足りない場合、時計の差の動きが100万分の200を超える場合、
-LibrePaintの記録の点が計画より少ない場合に出る。
-
-### ペン表示の参照アプリの計測
-
-iPadOSが許す最速のペン表示をLibrePaintと同じ取り込みと解析で測る。参照の6方式を試験用のアプリPencilProbeに組み込み、起動引数`-reference <mode>`で選ぶ。方式は`metal-immediate`、`metal-displaylink`、`metal-predicted`、`metal-lowlatency`、`metal-immediate-present`、`pencilkit`である。`metal-lowlatency`と`metal-immediate-present`はiOS 18の`UIUpdateLink`で低遅延の配送を要求し、`metal-immediate-present`は即時表示も要求する。無料の開発プロファイルで実機に入るアプリは3つまでのため、参照のための別のアプリは作らない。`-reference`のない起動と`-flash`の起動では、従来のタッチの記録と時計の較正の動作を保つ。
-
-```sh
-IPAD_DEVELOPMENT_TEAM=<チーム> scripts/perf/ipad-pen/run-ipad.sh NAME RUNS OUT_DIR
-IPAD_DEVELOPMENT_TEAM=<チーム> IPAD_APP_BUNDLE=local.librepaint.pencilprobe \
-  IPAD_APP_ARGS='-reference metal-displaylink' SETTLE_SECONDS=4 \
-  scripts/perf/ipad-pen/run-ipad.sh NAME RUNS OUT_DIR
-python3 scripts/perf/ipad-pen/ipad_reference.py --json OUT_JSON OUT_DIR/NAME-*
-```
-
-`run-ipad.sh`の1回の呼び出しでは、1つのアプリだけを測る。LibrePaintは既定の起動引数で測り、参照の方式は`IPAD_APP_BUNDLE`と`IPAD_APP_ARGS`で選ぶ。方式ごとに呼び出しを分け、巡ごとに始めの対象をずらす。`ipad_reference.py`では、方式ごとに`inject.csv`と`capture.csv`から入力から表示までを求め、`ref_commit`の行がある方式では入力から描画の受け渡しまでと、受け渡しから表示までに分ける。`pencilkit`では描画の受け渡しの時刻を記録しないため、この2つを記録なしとする。取り込みは1秒あたり60回なので、表示の時刻には最大16.7ミリ秒の量子化が入る。
-
-計測するアプリがPencilProbe自身の回では、時計の較正の点滅で同じアプリが終了する。そのため、点滅のバンドル識別子と計測するアプリのバンドル識別子が一致する回では、線の前の点滅を起動の前に置き、記録を線の後の点滅の前に回収する。LibrePaintの回では順序を変えない。
-
-### LiveContainerへの導入
-
-設定済みのLiveContainerへ`build-ios/nix-results/librepaint-ios-ipa/LibrePaint-iOS-unsigned.ipa`を
-インポートする。iOS 26ではJITなしモードでの新規インポート・起動が確認されている。
-IPAはディレクトリー`0755`、データ`0644`、実行形式`0755`へ正規化し、
-読取り専用属性など、インポート後の修正・署名・片付けを妨げる属性を検査する。
-
-過去の失敗で読取り専用の一時`Payload`が残ると、修正版IPAの読込み前に失敗する場合がある。
-必要なアプリデータを保護し、LiveContainer側の残存状態を確認する。
-具体的な画面操作による復旧手順の実機確認は[Issue #67](https://github.com/serika12345/librepaint/issues/67)で扱う。
-
-### 依存物と最小アプリの診断
-
-現在の依存物全体と利用側の最終リンクは次で検査する。
-ソースからの構築を確認する場合は`--no-substitute`を追加する。
+iOSビルドに組み込む全依存ライブラリーとKF6最終リンクの単体検証には次のコマンドを使用する。
 
 ```sh
 nix build .#ios-dependencies --no-link
 nix build .#kf6-consumer-check --no-link
 ```
 
-個別の診断用配置は次の順序で構築する。`build-dependencies.sh device harfbuzz`のように
-名前を付けると対象と依存物に限定できる。
-
-```sh
-packaging/ios/scripts/build-dependencies.sh device
-packaging/ios/scripts/probe-dependencies.sh device
-packaging/ios/scripts/build-qt.sh device
-packaging/ios/scripts/build-dependencies.sh device
-packaging/ios/scripts/probe-qt.sh device
-packaging/ios/scripts/build-frameworks.sh device
-packaging/ios/scripts/probe-frameworks.sh device
-packaging/ios/scripts/build-smoke.sh device
-packaging/ios/scripts/build-smoke.sh simulator
-```
-
-実機とシミュレーターの配置を分け、静的アーカイブの全要素と試験用アプリのAppleプラットフォームを検査する。
-Qtの再利用はソース、レシピ、Xcode／SDKの構成指紋で決める。Qt専用配置の再作成は
-`build-qt.sh device --clean`。KF6の設定生成器はmacOS上で実行し、ライブラリーはiOSへリンクする。
-依存定義は`packaging/ios/deps/dependencies.json`、`packaging/ios/frameworks/frameworks.json`、
-`nix/ios/packages/`を参照する。
-
-### プラグインと実機検証
-
-採用する機能の正本は[initial-plugin-profile.json](../../packaging/ios/manifests/initial-plugin-profile.json)。
-プラグインを追加・削除した場合は目録を再生成する。
+採用する静的プラグインの正本は[initial-plugin-profile.json](../../packaging/ios/manifests/initial-plugin-profile.json)である。プラグインを追加または削除した際は次のスクリプトで`packaging/ios/manifests/plugins.json`と`dependencies.json`の目録を再生成し、[iOS非コード資産の境界文書](../ios/non-code-assets.md)およびライセンス目録との整合を保つ。
 
 ```sh
 python3 packaging/ios/scripts/inventory-plugins.py
 ```
 
-目録は`packaging/ios/manifests/plugins.json`と`dependencies.json`、構築物は`build-ios/`、
-コマンドログは`logs/ios/`にある。ソース内の権利表記と
-[資産の採用・帰属資料](../ios/non-code-assets.md)を維持する。
+iPadOS固有の実行環境制約に合わせて次の実装構成を採っている。
 
-実機試験は端末、ビルド、設定、ファイル、試験時間を固定し、構築成功・IPA検査・操作の結果を分けて記録する。
+- ストーリーボードドッカーのPDF出力にはQt PrintSupportに代えてQtGuiの`QPdfWriter`を使用する。
+- テキストツールとテキストプロパティドッカーのQt Quick画面はQMLモジュールを実行ファイルへ静的リンクし、キャンバスの描画経路へ干渉しないよう`QT_QUICK_BACKEND=software`で描画する。新しいQMLモジュールを追加した場合は`krita/CMakeLists.txt`の`QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS`へパスを追加する。
+- フォント探索では同梱の`krita/data/fontconfig/fonts-ios.conf`から`/System/Library/Fonts`を走査し、キャッシュをアプリのキャッシュ領域へ保存する。
+- アニメーションとレコーダーの動画書き出しでは、`KisAppleVideoWriter`の`AVAssetWriter`でMP4／H.264を出力し、FFmpegライブラリーでGIFを出力する。`KisAppleVideoWriter`の契約テストは`packaging/ios/scripts/check-video-writer.sh simulator`または`macos`で実行できる。
 
-| 変更範囲 | 実機で確認する操作 |
+実機受け入れ試験では次の項目を確認する。
+
+| 確認領域 | 実機で確認する操作 |
 | --- | --- |
-| 描画・入力 | Pencilの押下・移動・解放、筆圧・傾き、指との分離、ダブルタップ、アンドゥ／リドゥ |
-| キャンバス・タッチ画面 | 通常ピンチ・回転、クイックピンチ、割込み、画面回転、ツールバー下への全体表示、通常画面への復帰 |
-| ファイル保存 | KRA／ORA／PNG／JPEGをアプリ内と外部Files提供元へ保存・再読込し、寸法・画素・文書内容を確認 |
-| バックアップ・復旧 | バックアップ有無、既存文書の上書き、自動保存、提供元の失敗、完成済み一時書出しの保持 |
-| OSライフサイクル | 前景復帰、休止中の回転、未保存文書、メモリー警告、キャンバス再表示と描画再開 |
-| 機能・資源追加 | 対象ツール・ドッカー・形式・バンドルの実操作、登録と読込み |
-
-実施済み結果と残る受入れは会話で報告する。
-[Issue #67](https://github.com/serika12345/librepaint/issues/67)と子Issueへの反映は依頼と文面承認を経て行う。
-採用プロファイルにはPython／PyQt、G'MIC、PrintSupport、外部プロセス型の媒体処理を含めない。
-これらはiOSで実行環境や製品側対応が必要なため、専用作業として扱う。iPhone専用画面と
-App Store向け配布・製品署名も対応する受入れ範囲を定めて進める。
-
-iPadOSの制約に合わせて実装を選んだ機能は次のとおりである。
-
-- ストーリーボードのドッカーは、PDFをQtGuiの`QPdfWriter`で書き出す。
-- テキストツールとテキストのプロパティのドッカーはQt Quickで動く。QMLのモジュールは実行ファイルに静的に組み込まれ、描画は`QT_QUICK_BACKEND=software`で行われる。QMLのモジュールを追加した場合は、`krita/CMakeLists.txt`の`QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS`にソースのディレクトリーを加える。
-- テキストのフォントは、アプリに同梱した`krita/data/fontconfig/fonts-ios.conf`をFontconfigが読んで`/System/Library/Fonts`から探す。索引はアプリのキャッシュのディレクトリーに保存される。
-- アニメーションのレンダリングとレコーダーの動画の書き出しでは、MP4/H.264を`KisAppleVideoWriter`が`AVAssetWriter`で符号化し、GIFをFFmpegのライブラリーで符号化する。レコーダーの途中の画像は、書類フォルダーの`Recordings`に保存する。
-
-`KisAppleVideoWriter`の契約テストは、起動中のiPadOSのシミュレーターで実行する。書き出したMP4が`AVAssetReader`で読み戻され、寸法、フレーム数、時刻、色、音声の長さが検査される。
-
-```sh
-packaging/ios/scripts/check-video-writer.sh simulator [device]
-packaging/ios/scripts/check-video-writer.sh macos
-```
+| 描画とペン入力 | Apple Pencilの押下・移動・離脱、筆圧と傾き、パームリジェクション、ダブルタップ切り替え、Undo／Redoを確認する |
+| タッチ画面とジェスチャ | ピンチズーム、回転、クイックピンチ整列、操作中の割り込み、画面回転、キャンバスのみ表示の開閉を確認する |
+| ファイル入出力 | KRA、ORA、PNG、JPEGのアプリ内および外部Filesプロバイダーへの保存と再読み込みを確認する |
+| バックアップと復旧 | 既存ファイルの上書き、自動保存からの復旧、外部転送失敗時の一時ファイル保持を確認する |
+| OSライフサイクル | バックグラウンドからの復帰、休止中の画面回転、未保存状態の保持、メモリー警告後の描画継続を確認する |
 
 ## 保守
 
-### Nix環境とキャッシュ
+### Nix環境とバイナリキャッシュの保守
 
-依存物、製品コンパイル、アプリ包装、署名、配備を変更頻度と権限に沿って分離する。
-日常の編集は既存のNinja木とキャッシュを使い、成果物の検査時に名前付きNix出力を構築する。
-
-大きな作業でローカルFlakeを意図的に再評価する前後は、未使用ソースの件数と容量を比較する。
+ローカルFlakeの再評価を伴う大きな構成作業を行う前後では、ストア内の未参照`-source`パスの件数と合計NARサイズを比較して意図しないソース複製の混入がないことを確認する。
 
 ```sh
 nix-store --gc --print-dead | rg -- '-(source|librepaint-source)$' | wc -l
@@ -2202,65 +976,22 @@ nix-store --gc --print-dead | rg -- '-(source|librepaint-source)$' \
   | xargs nix path-info --json -S | jq 'map(.narSize // 0) | add'
 ```
 
-想定外の増加時は評価済みプロファイルへ戻し、原因・増加量・再開条件を会話で報告する。
-ローカルの容量や保存物の詳細は会話内で扱う。
-削除は対象の未使用パスを特定し、利用中のプロファイル、主増分構築木、共有キャッシュを保護してから行う。
-
-iOSのローカルバイナリキャッシュは次の入口で保存・復元する。
-
-```sh
-packaging/ios/scripts/publish-nix-cache.sh .#zlib-ios
-packaging/ios/scripts/restore-nix-cache.sh .#zlib-ios
-```
-
-既定の保存先は`build-ios/nix-binary-cache`。`KRITA_IOS_NIX_CACHE_URI`で私有ストアを指定でき、
-ファイル以外の宛先には`KRITA_IOS_NIX_CACHE_SIGNING_KEY`も必要。
-共有時はキャッシュと信頼する公開鍵をNixへ登録する。Apple由来の成果物は私有キャッシュで扱い、
-Xcode／SDK／Clangの版ごとに分離する。署名の認証情報はローカル環境で管理する。
-
-配備時の`maintain-build-cache.sh`は現在の構築グラフの入力を保護する。
-依存レシピを固定し直す専用操作
-`packaging/ios/scripts/bootstrap-ios-dependencies.sh --confirm-pinning-complete`は、
-旧GCルートを解放し、**Nixストア全体のごみ収集**後に集約依存物を再構築する。
-全レシピが固定・コミット済みで、削除範囲への承認を得た保守時に使う。
+iOS依存派生物の私有バイナリキャッシュへの書き出しと復元には`packaging/ios/scripts/publish-nix-cache.sh`および`restore-nix-cache.sh`を使用する。既定の保存先は`build-ios/nix-binary-cache`であり、`KRITA_IOS_NIX_CACHE_URI`と`KRITA_IOS_NIX_CACHE_SIGNING_KEY`でリモートキャッシュを指定できる。なお`packaging/ios/scripts/bootstrap-ios-dependencies.sh --confirm-pinning-complete`は古いGCルートを解放してNixストア全体のガベージコレクションを実行した後に全依存を再構築する専用スクリプトであるため、全レシピをコミットし削除範囲を確認した保守作業時にのみ使用する。
 
 ### 再構築の範囲
 
-Nixは派生物の入力のハッシュで再構築を決める。入力にファイルを含む派生物は、そのファイルを使わなくても、
-編集のたびに変わる。Krita本体のコンパイルはLinuxで約100分、Windowsで約85分かかるため、編集の種類ごとに
-再構築される派生物を定め、次の3種類の検査で守る。
+Nixでは派生物の入力ハッシュによって再ビルドの有無が決まるため、不要なファイルが入力に含まれると無関係な編集のたびにLinuxで約100分、Windowsで約85分かかる本体コンパイルが再実行されてしまう。これを防ぐため、派生物を各プラットフォームで次の4区分に分離している。
 
-派生物は、プラットフォーム（Linux、Windows、Android、macOS、iOS）ごとに4区分に分ける。
-
-| 区分 | 内容 | 入力 |
+| 区分 | 内容 | 入力に含めるもの |
 | --- | --- | --- |
-| コンパイル | Krita本体をコンパイルして導入する。Linuxは`librepaint-linux-unwrapped`、Windowsは`librepaint-windows-unwrapped`、Androidは`librepaint-android-native`（ABIごと）、macOSは`librepaint-macos-unwrapped`、iOSは`krita-ios-app` | プラットフォーム別の構築用ソースと依存 |
-| パッケージ化 | コンパイルの出力を配布物にする。Linuxのラッパーと AppImage、WindowsのZIP、AndroidのAPKとAAB、macOSのバンドル、iOSのIPA | コンパイルの出力と、各プラットフォームの組み立て定義 |
-| 依存 | Qt、KDE Frameworks、サードパーティーライブラリー | 依存の定義と`flake.lock`。構築用ソースを含まない |
-| 開発シェル | `nix develop`の環境 | 依存の定義。構築用ソースを含まない |
+| コンパイル | 本体コードをコンパイルする`librepaint-*-unwrapped`、`librepaint-android-native`、`krita-ios-app` | `nix/build-source.json`の許可リストで抽出したソースと依存派生物 |
+| パッケージ化 | コンパイル済み出力からAppImage、ZIP、インストーラー、APK／AAB、`.app`、IPAを組み立てる派生物 | コンパイル出力と各プラットフォームのパッケージング定義 |
+| 依存 | Qt、KDE Frameworks、各種コーデックなどの外部ライブラリー派生物 | 依存のNix式と`flake.lock`のみとし、本体ソースは一切含めない |
+| 開発シェル | `nix develop`が読み込む環境 | 依存定義と検査ツールのみとし、本体ソースは一切含めない |
 
-構築用のソース（`flake.nix`の`mkLibrepaintBuildSource`）は許可リスト方式で作る。全プラットフォーム共通で
-`3rdparty_vendor`、`CMakeLists.txt`、`COPYING*`、`LICENSES`、`cmake`、`krita`、`libs`、`pch`、`pics`、
-`plugins`、`po`、`qmlmodules`、`sdk`を含め、プラットフォーム別に次を足す。リストにないファイルは、新規に追加しても
-どのコンパイルの入力にもならない。コンパイルが読むファイルを増やすときは、`flake.nix`の
-`*BuildSourceEntries`へ足し、`scripts/rebuild-scope.json`に代表の編集を足す。
+コンパイル入力の正本は`nix/build-source.json`の許可リストであり、全プラットフォーム共通で`3rdparty_vendor`、`CMakeLists.txt`、`COPYING*`、`LICENSES`、`cmake`、`krita`、`libs`、`pch`、`pics`、`plugins`、`po`、`qmlmodules`、`sdk`だけを含め、`tests`、`autotests`、`benchmarks`という名前のディレクトリーはすべて除外している。そこへプラットフォーム別の追加ファイルとしてWindowsに`winquirks`、macOSに`packaging/macos/LibrePaint.icns`、iOSにCMakeがインストールする権利表示7ファイルだけを加える。製品コンパイルが参照する新しいトップレベルパスを追加する際は、`nix/build-source.json`と`scripts/rebuild-scope.json`の双方を更新する。
 
-| プラットフォーム | 追加する入力 |
-| --- | --- |
-| Linux、Android | なし |
-| Windows | `winquirks` |
-| macOS | `packaging/macos/LibrePaint.icns` |
-| iOS | `packaging/ios/manifests`と`packaging/ios/notices`のうちCMakeが導入する7ファイル |
-
-名前が`tests`、`autotests`、`benchmarks`のディレクトリーは、全プラットフォームの構築用ソースから除く。製品の構築は
-`BUILD_TESTING=OFF`で動くため、CMakeは`if(BUILD_TESTING)`の中でだけこれらのディレクトリーを読む。
-`add_subdirectory`、製品ライブラリーのソース一覧、試験用マクロの呼び出しが、この条件の外でテストのパスを
-読むことはない。Androidの配布物の検査（`scripts/platform/audit-android-package`）とiOSの静的資源の検査
-（`packaging/ios/scripts/audit-static-dependency-resources.py`）は、構築用ソースと別の`lib.fileset`から読む。
-
-編集の種類ごとの再構築範囲を次に示す。表の外の派生物は変わらない。検査用の`governance`派生物は`scripts/`と`docs/`を含む
-方針用のソースを使うため、すべての編集で変わる。表は`scripts/rebuild-scope.json`から生成する
-（`python3 scripts/check-rebuild-scope.py --render-table`）。
+以下の表は`scripts/rebuild-scope.json`から`python3 scripts/check-rebuild-scope.py --render-table`で自動生成される再構築範囲の一覧である。検査用の`governance`派生物だけは全編集で変化するため表から除いている。
 
 <!-- rebuild-scope:begin -->
 | 編集の種類 | 代表の編集 | 再構築される派生物 |
@@ -2303,98 +1034,40 @@ Nixは派生物の入力のハッシュで再構築を決める。入力にフ�
 | 内容の変わらないコミット（コミットの識別子と日時だけが違う） | なし | なし |
 <!-- rebuild-scope:end -->
 
-表のうち、次の結合は現在の構造から生じる。Windowsのインストーラー定義（`packaging/windows/installer`）は、CMakeのオプション`KRITA_INSTALL_NSIS_INSTALLER`を切ったWindowsの構築が読まないため、コンパイルの入力にならない。
+`packaging/ios/scripts/audit-static-dependency-resources.py`がiOSコンパイル派生物の`postInstallCheck`で実行される点と、`libs/macosutils`や`krita/data`・`po`・`pics`の変更が全プラットフォームのコンパイル入力に含まれる点は現在の派生物境界によるものであり、後者のさらなる分離は[Issue #119](https://github.com/serika12345/librepaint/issues/119)で扱う。
 
-- `packaging/ios/scripts/audit-static-dependency-resources.py`は、iOSのアプリ派生物の`postInstallCheck`が実行する。IPAの派生物へ移すには、Xcodeのツールチェーンを`__impureHostDeps`で渡す必要がある。
-- Krita本体のソースの中にある、プラットフォーム専用のディレクトリー（`libs/macosutils`など）と、`krita/data`・`po`・`pics`のデータは、コンパイルと同じ派生物に導入されるため、編集すると全プラットフォームのコンパイルが変わる。これらの残余は[#119](https://github.com/serika12345/librepaint/issues/119)で扱う。
-
-コンパイルの入力に入るファイルの一覧は`nix/build-source.json`が正本である。`flake.nix`と`check-build-inputs.py`が同じファイルを読む。
-
-検査は次の5種類で、編集の対象に応じて実行する。
+増分ビルドとNixビルドの入力・構成の乖離を防ぐため、次の5つの検査スクリプトを整備している。
 
 ```sh
-python3 scripts/check-build-inputs.py             # 増分ビルドが読んだファイルがNixのソースに入るかの照合（verify-quick）
-python3 scripts/check-build-configuration.py      # 増分ビルドとNixの設定の差の検査（verify-quick、LinuxとmacOS）
-python3 scripts/check-test-gating.py              # テストを読むCMake定義の静的検査（verify-quick）
-python3 scripts/check-test-gating.py --configure  # 構築用のLinuxソースをBUILD_TESTING=OFFで構成（verify）
-python3 scripts/check-rebuild-scope.py            # 代表の編集ごとにdrvPathを比べる（verify）
+python3 scripts/check-build-inputs.py
+python3 scripts/check-build-configuration.py
+python3 scripts/check-test-gating.py
+python3 scripts/check-test-gating.py --configure
+python3 scripts/check-rebuild-scope.py
 ```
 
-`check-build-inputs.py`は、各OSの最新の増分ビルドの木から、コンパイラーが読んだヘッダー、`build.ninja`にあるソースとCMakeの入力、
-導入されるファイルを集める。選別の一覧から漏れたファイルと、`git add`をしていないファイルがあると失敗する。増分ビルドの木がないOSは、
-`no build tree`に表示する。意図して除くファイルは、スクリプトの`EXPECTED`へ理由とともに書く。
+- `check-build-inputs.py`：各OSの増分ビルド木から実際にコンパイラーやCMakeが参照した全ファイルを収集し、`nix/build-source.json`からの漏れやGit未追跡ファイルの混入を検出する。
+- `check-build-configuration.py`：増分ビルドのCMake解決結果と`nix/build-configuration/<OS>.json`に記録されたNixビルドの設定を比較し、`expected-differences.json`に理由付きで登録された項目以外の差異を拒否する。CMakeオプションや依存を変更した際は該当OS上で`--update`を実行して記録を更新し、`verify`では`--nix`により実際のNix評価結果との一致を検証する。
+- `check-test-gating.py`：`BUILD_TESTING=OFF`時にテストディレクトリーが参照されないことを静的検査し、`--configure`指定時は絞り込み済みソースを実際に`BUILD_TESTING=OFF`でCMake構成して検証する。
+- `check-rebuild-scope.py`：`HEAD`上に一時インデックスで代表編集の使い捨てコミットを作って`git+file://`経由でdrvPathの変化を比較し、上の表と一致することをビルドなしで検証する。
 
-`check-build-configuration.py`は、CMakeが解決した後の設定を増分ビルドとNixの間で比べる。対象は、オプション、見つかったパッケージと機能、
-生成された設定のヘッダー、製品のターゲット、導入先のフォルダーである。Nixの設定は`nix/build-configuration/<OS>.json`に記録してあり、
-日常の検査ではNixを呼び出さない。意図した差は`nix/build-configuration/expected-differences.json`へ理由とともに書く。
-一覧にない差、理由のない項目、実際の差がなくなった項目があると失敗する。依存、オプション、ターゲットを変更したときは、
-変更したOSの開発機で次を実行して記録を更新する。Nixの構築のうち設定だけが実行され、約1分で終わる。
+### 依存グラフとキャッシュ利用の検査
 
-```sh
-python3 scripts/check-build-configuration.py --update  # Nixの設定を記録し、増分ビルドと比べる
-python3 scripts/check-build-configuration.py --nix     # 記録がNixの設定と一致するかを確かめる（verify）
-```
-
-iPadOSのIPAは、Nixの構築と`deploy-altstore.sh`のどちらでも`packaging/ios/scripts/check-ipa-assets.py`で検査される。
-`installed-asset-licenses.json`の素材がすべて入っていることと、一覧にない素材が入っていないことを、ファイルの内容で照合する。
-
-`check-rebuild-scope.py`は、HEADの上に一時インデックスで編集を適用した使い捨てのコミットを作り、`git+file://…?rev=<コミット>`の
-Flakeを評価する。参照、ブランチ、作業ツリーは変わらない。未コミットの作業ツリーは評価しない。作業ツリーの評価では
-`.gitattributes`の改行変換（`*.bat`はCRLF）で`packaging/android/apk/gradlew.bat`の内容が変わり、結果が正しくならない。
-評価1回ごとにリポジトリー全体の複製（約0.5GiB）がNixストアにできる。`--probe <名前>`で探針を絞り、`--jobs`で並列数を変える。
-構築は行わず、`nix build`の前に評価だけで再構築範囲を確かめられる。
-
-### 依存の検査
-
-構築の前に、依存の版の整合とキャッシュの利用を派生物のグラフだけで検査する。
-検査は構築を行わない。規則と許可一覧は `nix/dependency-policy.json` が正本。
+ビルドを実行する前に、派生物グラフだけから依存バージョンの整合とバイナリキャッシュの利用状況を`scripts/platform/check-nix-deps.py`で検査できる。規則と上限値の正本は`nix/dependency-policy.json`である。
 
 ```sh
 python3 scripts/platform/check-nix-deps.py --platform all
 python3 scripts/platform/check-nix-deps.py --platform windows --json build/nix-deps.json
-```
-
-`--platform` は `linux`、`macos`、`windows`、`android`、`ios`、`all`（既定）。
-`--save-graph` は取得したグラフを `<platform>-<n>.json` として保存し、
-`--graph-dir` はそのディレクトリを読んで取得を省く。
-`--cache-snapshot` は `{"<ハッシュ32文字>": true/false}` の JSON をキャッシュの代わりに使い、
-`--save-cache-snapshot` は照会の結果を保存する。
-`--json` は表示と同じ内容を JSON に書く。
-
-出力はプラットフォームごとに、手元構築の件数（own、small、target、host）、
-キャッシュの件数、host の違反、件数の超過、許可の警告、未使用の許可、判定不能、
-版の違反と警告を並べ、最後に`結果: 合格`または
-`結果: 不合格（host の違反 N 件、版の違反 M 件、件数の超過 K 件）`を出す。
-終了コードは合格 0、違反 1、取得・設定・ネットワーク・グラフの誤り 2。
-`--platform all` は 1 つのプラットフォームが失敗しても残りを検査し、最後に 2 で終わる。
-
-許可一覧に項目を足すのは、キャッシュに無い構築機側の派生物を、許可した理由と
-除去条件を説明できる場合に限る。`match` はハッシュと`.drv`を除いた名前を小文字にした
-文字列への`re.search`の正規表現とし、`^`と`$`は項目側に書く。
-原因をまだ特定していないものは`provisional: true`を付け、暫定の許可だけに当たる
-派生物は警告として表示され、失敗にはならない。原因を特定したら`provisional`を外すか
-項目を削除する。対象側の派生物は`target_patterns`で数え、許可一覧には入れない。
-未使用の許可は出力に現れるため、不要になった項目は削除する。
-
-`local_build_limits`は、プラットフォームごとに、手元で構築する`target`（対象側）と
-`host`（構築機側）の派生物の件数の上限を持つ。無駄な手元構築が増えたことを検出するための
-値であり、`own`と`small`には上限を付けない。件数が上限を超えると`件数の超過`として
-表示し、終了コード1で失敗する。上限が書かれていないプラットフォームや種別は検査しない。
-上限を超えたときは、原則として依存を減らす。必要な増加なら、
-`docs/architecture/DEPENDENCIES.md`に根拠を書き、`docs/perf/DECISIONS.md`に理由を1行
-書いてから、`nix/dependency-policy.json`の上限を上げる。依存を減らして件数が下がった
-ときは、上限を新しい値に下げる。
-
-検査の単体試験は次のコマンドで動かす。
-
-```sh
 python3 -m unittest discover -s scripts/tests -p "test_check_nix_deps.py"
 ```
 
-### Ninjaの依存記録の修復
+`--platform`には`linux`、`macos`、`windows`、`android`、`ios`、または既定値の`all`を指定する。`--save-graph`と`--graph-dir`で派生物グラフを、`--save-cache-snapshot`と`--cache-snapshot`でキャッシュ照会結果をファイルへ保存・再利用できる。終了コードは合格が`0`、規則違反が`1`、評価や通信のエラーが`2`である。
 
-`premature end of file; recovering`とともに変更のない対象が再構築される場合は、
-対象構築を停止し、依存記録を退避してNix環境のNinjaで再圧縮する。macOSの例:
+`nix/dependency-policy.json`の許可一覧へ構築ホスト側の手元ビルド項目を追加できるのは、キャッシュ外となる理由と将来の除去条件を明示できる場合に限られる。`local_build_limits`にはプラットフォーム別の`target`および`host`手元ビルド件数の上限を定めており、上限を超えた場合は原則として不要機能を削って依存を減らす。機能追加に伴い上限引き上げが不可欠な場合は、先に[`DEPENDENCIES.md`](DEPENDENCIES.md)へ根拠を追記し、[`DECISIONS.md`](../perf/DECISIONS.md)へ判断理由を記録してから上限値を更新する。逆に依存削減で件数が減った際は上限値も新しい件数へ引き下げる。
+
+### Ninja依存データベースの修復
+
+ビルド中断などにより`premature end of file; recovering`の警告が出て未変更ターゲットが毎回再ビルドされる状態になった場合は、ビルドを止めて`.ninja_deps`と`.ninja_log`の控えを取った上で`ninja -t recompact`を実行する。
 
 ```sh
 cp -p build/tdd-macos/.ninja_deps build/tdd-macos/.ninja_deps.backup
@@ -2402,137 +1075,72 @@ cp -p build/tdd-macos/.ninja_log build/tdd-macos/.ninja_log.backup
 ./scripts/run-shared-test-env ninja -C build/tdd-macos -t recompact
 ```
 
-対象を一度構築して不足記録を再生成し、続く構築が`ninja: no work to do.`になることを確認する。
+再圧縮後に対象を1回ビルドして不足していた依存記録を再生成し、直後の再実行で`ninja: no work to do.`となることを確認する。
 
-### 設計・文書・図の保守
+### 設計文書とアーキテクチャ図の保守
 
-| 正本 | 所有する情報 |
+| 情報の種類 | 正本 |
 | --- | --- |
-| 本書 | 全OSの開発操作と保守手順 |
-| [アーキテクチャガイド](README.md) | 現在の責務、依存方向、実行経路、ソースの調査入口 |
-| [GitHub Issues](https://github.com/serika12345/librepaint/issues) | 目的、対象範囲、前提、完了条件、検証結果、残作業 |
-| [GitHub Projects](https://github.com/users/serika12345/projects/2) | 作業の着手順と進行状態 |
-| GitHubの子Issue・依存関係 | 作業の分割と完了を待つ条件 |
-| [AGENTS.md](../../AGENTS.md) | エージェントの作業規則 |
-| [資産の採用・帰属資料](../ios/non-code-assets.md)と各ソースの通知 | 配布資産の範囲とライセンス根拠 |
+| 全OSの環境構築、ビルド、検証、配備、保守手順 | 本書`docs/architecture/DEVELOPMENT.md` |
+| モジュールの責務境界、依存方向、実行経路、調査の起点 | [アーキテクチャガイド](README.md) |
+| 個別課題の目的、対象範囲、完了条件、検証結果 | [GitHub Issues](https://github.com/serika12345/librepaint/issues) |
+| 作業の優先順位と進行状態 | [GitHub Projects](https://github.com/users/serika12345/projects/2) |
+| コーディングエージェントの動作契約 | [AGENTS.md](../../AGENTS.md) |
+| 同梱資産の範囲とライセンス根拠 | [iOS非コード資産の境界文書](../ios/non-code-assets.md)および`packaging/ios/`の各目録 |
 
-新しい操作手順は本書の対応する節を更新する。固定バージョン、プラグイン一覧、資産一覧は
-定義ファイルを正本とし、文書からその定義へリンクする。過去の作業結果はIssueとGit履歴で参照する。
+操作手順が変わったときは本書の該当節を同時に更新する。固定バージョン番号、採用プラグイン一覧、ライセンス目録はそれぞれの定義ファイルを正本とし、文書からはリンクで参照する。
 
-責務・所有ターゲット・許可する直接リンクを変更するときは
-`docs/architecture/package-boundaries.json`とCMakeを同期する。各OSの`configure`は
-CMake File APIから所有と依存方向、製品ターゲット全体の非循環性を検査する。
-ソースの調査はアーキテクチャガイドの[変更内容から見る場所](README.md#変更内容から見る場所)を起点に、
-呼出元、近傍CMake、プラグインJSON、試験を確認する。
-
-D2を編集したらdocsシェルでSVGを再生成し、設計と図の対応をレビューする。
+`docs/architecture/*.d2`の図ソースを編集した場合は`docs`シェル環境でSVGを再生成し、Markdownからの表示と設計との一致を確認する。
 
 ```sh
 scripts/docs/render-architecture.sh
 ```
 
-図の生成元は`docs/architecture/*.d2`。Markdownから参照するSVGも追跡する。
-
 ## Issueによる作業管理
 
-Issueへの書き込みは、利用者の明示的な依頼を受け、対象と文面・変更内容の全体を提示し、
-その案への承認を得てから行う。起票、コメント、本文編集、ラベル・状態変更、削除のすべてに適用する。
-実装依頼や作業完了、文書の同期はIssueへの書き込み許可を兼ねない。
-既存投稿の修正にも同じ手順を適用し、承認された変更だけを実行する。
-本書のIssueへの記録・同期手順はすべてこの条件に従う。
+GitHub IssuesおよびProjectsには、公開可能な製品仕様、設計根拠、一般化された再現・検証手順だけを記録する。秘密鍵や認証情報の保管場所、個人のローカルパス、手元のホスト名や機器の稼働予定、ローカルストレージの棚卸し情報は、秘密値そのものを含んでいなくても公開文書やIssueへ書き込まない。なおコーディングエージェントによるIssueの起票・編集・クローズおよびブランチ運用の権限境界は[AGENTS.md](../../AGENTS.md)の定めに従う。
 
-ローカルの作業内容と秘密情報の運用状況は、秘密値が含まれなくても機微情報として扱う。
-実際の鍵の保管・復旧方法、認証情報の設定状況、個人のパス、ホストや端末の稼働状況、
-保存物や容量の詳細は会話内で扱う。非公開の保存先は利用者が指定したものを使う。
-Issue、Projects、追跡文書には、一般化した手順と公開可能な製品・開発情報を置く。
-
-作業開始時はProjectsで進行中・レビュー待ちの作業と着手順を確認し、対象Issueの本文、親子関係、
-依存関係、関連PR、直近の検証結果を現在のファイルへ照合する。コマンドラインでは次を入口にする。
+作業を始める際はProjects上の進行中タスクと優先順を確認し、対象Issueの本文、親子関係、依存関係、直近の検証記録を現在のソースツリーと照合する。
 
 ```sh
 git status --short --branch
 gh project item-list 2 --owner serika12345
 gh issue list --repo serika12345/librepaint --state open
-gh issue view <issue-number> --repo serika12345/librepaint --comments
+gh issue view <issue番号> --repo serika12345/librepaint --comments
 ```
 
-起票前に既存Issueを検索する。同じ目的は集約し、大きい作業は有限な子Issueへ分ける。
-各Issueには目的、観測する結果、範囲と所有ファイル、構造変更の移動元・移動先、
-完了条件、プラットフォーム別検証、停止条件を記載する。前提は必要な成果と所有Issueを併記し、
-単独で理解できる文面にする。作業の分割は子Issue、他Issueの完了待ちは依存関係へ登録する。
-部分的な成果を利用できる関係や調査と本番統合の条件は、本文で区別する。
-
-進行状態と着手順はProjectsを正本とし、Issueのopen／closedと終了理由で受入れ・中止を表す。
-停止した作業はIssueへ再開条件を記録する。Milestoneは期限や完了条件を持つ成果物・リリースに使用する。
-起票フォームは`.github/ISSUE_TEMPLATE/work.yml`で管理する。
-
-検証は会話で報告し、公開用の案には挙動と検証を説明するために必要な情報だけを含める。
-作業完了時は設計文書と開発手順を更新し、検証結果、残作業、次の操作を会話で報告する。
-Issueへの反映は依頼と文面承認を経て行い、未反映の作業詳細は会話内で扱う。
-コミット、プッシュ、マージ、ブランチ削除、成果物公開は明示的な依頼後に行う。
+新規起票の前には既存Issueを検索して同一目的の課題をまとめ、大きな課題は完了判定が可能な子Issueへ分割する。起票テンプレートは`.github/ISSUE_TEMPLATE/work.yml`で管理しており、各Issueには目的、観測可能な結果、対象パス、構造移動がある場合の移動元と移動先、完了条件、プラットフォーム別の検証方法、停止条件を単独で理解できる文面で記載する。
 
 ## 責務単位の並列実装
 
-並列作業は一人の統合担当と最大三つの実装担当で行う。製品ヘッダー、実装、試験、CMake、
-生成物の所有が重ならない範囲へ分ける。統合担当は開始前に同じ基準コミットから担当票を作り、
-担当票と`preparing`、`implementing`、`ready`、`blocked`、`integrated`の状態を作業中の会話で共有する。
+複数の変更を並行して進める場合は、1名の統合担当と最大3名の実装担当へ分割し、公開ヘッダー、実装ファイル、テスト、`CMakeLists.txt`、生成物の変更範囲が互いに重ならないよう事前に割り当てる。統合担当が`AGENTS.md`、アーキテクチャ文書、共有生成物の更新を受け持ち、同一の基準コミットから各担当の作業範囲票を作成する。
 
 ```text
-担当識別子・基準コミット・作業ツリー絶対パス:
-目的と観測する挙動:
-公開ヘッダー・public API識別子・変更許可パス:
-担当CMakeファイルと対象・最も近い既存契約:
-対象プラットフォーム・共有コンパイラーキャッシュ:
-構築実行許可: waiting | granted
-Git操作権限: uncommitted | transport-commit
-追加委任: forbidden | authorized
-統合順・停止条件:
+担当識別子・基準コミット・作業ツリーパス:
+目的と観測する振る舞い:
+変更を許可するパスと公開API識別子:
+担当CMakeターゲットと近傍の既存契約テスト:
+対象プラットフォームと共有ccacheパス:
+ビルド実行状態: waiting | granted
+引渡し形式: uncommitted | transport-commit
+統合順序と停止条件:
 ```
 
-統合担当は`AGENTS.md`、アーキテクチャ文書、共有生成物を所有する。
-明示的なブランチ作成権限を得て、存在しない兄弟ディレクトリーへ専用作業ツリーを作る。
+専用の作業ツリーは本書の「作業ツリーの作成と片付け」の手順に従い、必ず`scripts/new-worktree.py`を用いてリポジトリ外へ作成する。
 
 ```sh
-task_primary_root="$(pwd -P)"
-task_base_commit="$(git rev-parse HEAD)"
-task_lane="<担当識別子>"
-task_worktree="$(dirname "$task_primary_root")/librepaint-work-$task_lane"
-test ! -e "$task_worktree"
-git worktree add -b "work/$task_lane" "$task_worktree" "$task_base_commit"
+scripts/new-worktree.py <担当識別子> \
+  --purpose "<作業の目的>" \
+  --new-branch "work/<担当識別子>"
 ```
 
-各担当は専用Ninja木を使い、コンパイラーキャッシュだけを共有する。
-主作業ツリーの評価済み環境を`run-shared-test-env`で読み込む。担当票のキャッシュ絶対パスを指定する。
+各作業ツリーでは独立したNinja構築ディレクトリーを使用し、コンパイラーキャッシュだけを`LIBREPAINT_SHARED_CCACHE`で共有して`./scripts/run-shared-test-env`経由でビルドとテストを実行する。
 
 ```sh
-task_shared_ccache="<共有コンパイラーキャッシュの絶対パス>"
-LIBREPAINT_SHARED_CCACHE="$task_shared_ccache" \
+LIBREPAINT_SHARED_CCACHE="<共有ccacheの絶対パス>" \
   ./scripts/run-shared-test-env ./scripts/run-test <target> [ctest-regex]
 ```
 
-環境自体の変更は主作業ツリーを割り当てた担当が行う。各担当は変更前の計画、直接依存、空構築範囲を
-確認し、構築許可後に対象試験・反復・影響範囲・高速検査を実行する。
-Linux検証はLinux担当が対象ホストで実施し、未実施条件を他OSの結果と区別する。
-許可パス・公開API・依存を越える変更、他担当との重複、曖昧な挙動分類を発見したら停止する。
+許可されたパスや公開APIを越える変更、他担当とのファイル競合、仕様上の曖昧さが見つかった時点でその担当作業を止めて統合担当と調整する。各担当からの引き渡し時には、基準コミット、変更パス、保証する振る舞いと契約テスト、変更前後のビルドコマンド数、CTestおよび`verify-quick`の結果、未検証プラットフォームと残存リスクを記録する。
 
-引渡しには次を記録する。
-
-```text
-状態: ready | blocked
-基準コミット・担当先端・変更パス・移動元と移動先:
-保証する挙動と分類・利用者から観測する結果と試験:
-期待した最初の診断:
-変更前後の計画・直接依存・コマンド数・入力数:
-対象CTest・反復・影響範囲・高速検査の結果:
-未実施プラットフォーム・残る危険・次の操作:
-```
-
-`transport-commit`の担当は許可パスの変更を引渡しコミットにまとめる。
-`uncommitted`の担当は未コミットのまま引き渡す。統合担当は一件ずつ範囲と非重複を確認して取り込み、
-設計文書と開発手順を同期し、対象CTestと高速検査を再実行する。
-Issueへの反映は依頼と文面承認を経て行う。
-
-統合と検証が済んだ担当作業ツリーは、処理終了、変更なし、ブランチによる履歴保持を確認して除去する。
-`git worktree remove --force <絶対パス>`は登録済み担当パスに限定し、無視対象の専用構築木も同時に除去する。
-未統合・未コミットの作業ツリーは保持する。利用中の主増分構築木・共有キャッシュ・利用者の成果物を保護し、
-回収量と保持した生成物を会話で報告する。ブランチ削除は別途明示的な依頼を受けて行う。
+統合担当は1件ずつ変更範囲の非重複を確認して取り込み、設計文書と開発手順を同期させた上で対象CTestと`verify-quick`を再実行する。統合と検証が完了し不要になった作業ツリーは、未コミット変更がないことを確認した上で`scripts/worktree-gc.py --apply`により作業ツリー、台帳項目、状態ディレクトリーをまとめて回収する。
