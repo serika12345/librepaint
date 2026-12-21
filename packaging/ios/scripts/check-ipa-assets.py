@@ -92,9 +92,11 @@ def read_application(ipa):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("ipa", type=pathlib.Path)
-    parser.add_argument("--source", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[3])
+    # The Nix build copies this script alone into the store and passes --source.
+    parser.add_argument("--source", type=pathlib.Path)
     args = parser.parse_args()
-    count, problems = check(args.source, read_application(args.ipa))
+    source = args.source or pathlib.Path(__file__).resolve().parents[3]
+    count, problems = check(source, read_application(args.ipa))
     if problems:
         print("\n".join(problems), file=sys.stderr)
         print(f"check-ipa-assets: {len(problems)} violation(s)", file=sys.stderr)
