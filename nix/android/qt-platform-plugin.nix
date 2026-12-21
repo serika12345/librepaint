@@ -9,7 +9,10 @@ in
 qtbase.overrideAttrs (old: {
   pname = "qt-android-platform-plugin-${androidAbi}";
 
-  patches = (old.patches or [ ]) ++ [ ./patches/qtbase-tablet-global-position.patch ];
+  patches = (old.patches or [ ]) ++ [
+    ./patches/qtbase-tablet-global-position.patch
+    ./patches/qtbase-child-window-expose.patch
+  ];
 
   buildPhase = ''
     runHook preBuild

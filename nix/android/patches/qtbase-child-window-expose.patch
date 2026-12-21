@@ -1,0 +1,35 @@
+Re-expose child windows when the application state changes
+
+QAndroidPlatformScreen::applicationStateChanged() sends a fresh expose only to
+the top-level windows of its window stack. A child QWindow, such as a canvas in
+QWidget::createWindowContainer(), gets its expose events from Surface changes
+that the Android thread posts while the application is still hidden, and
+QWindowSystemInterface records isExposed() when the event is created. After the
+application returns from another activity the child window can therefore stay
+unexposed, and it draws nothing until another expose arrives. Remove the patch
+with the first Qt release that re-exposes child windows on application state
+changes.
+
+--- a/src/plugins/platforms/android/qandroidplatformscreen.cpp
++++ b/src/plugins/platforms/android/qandroidplatformscreen.cpp
+@@ -286,6 +286,20 @@
+ {
+     for (QAndroidPlatformWindow *w : std::as_const(m_windowStack))
+         w->applicationStateChanged(state);
++
++    // Child windows are not in the window stack, and the expose events that
++    // their Surface changes post from the Android thread record isExposed()
++    // while the application is still hidden. Send each child window an expose
++    // that records the new state, as the top-level windows get above. The base
++    // implementation only sends the expose; the surface of a child window is
++    // left to its SurfaceView.
++    const auto windows = QGuiApplication::allWindows();
++    for (QWindow *window : windows) {
++        if (window->isTopLevel() || !window->handle())
++            continue;
++        static_cast<QAndroidPlatformWindow *>(window->handle())
++                ->QAndroidPlatformWindow::applicationStateChanged(state);
++    }
+ }
+ 
+ void QAndroidPlatformScreen::topVisibleWindowChanged()
