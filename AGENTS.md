@@ -46,6 +46,22 @@ pen input and the displayed result. Before any performance work, read
   Issue with its evidence. Leave an Issue open when a condition lacks
   evidence, and name that condition in the report.
 
+## Responding to reports
+
+- Before proposing a change for a reported problem, check on a device or in
+  the code whether the existing feature works for the reported operation.
+- When the existing feature works and the cause is on the reporter's side,
+  such as their operation, file name, or download path, propose only a reply
+  to the reporter and no change to the application.
+- Propose a change only for a defect confirmed on a device or in the code.
+  Present an unconfirmed item as an investigation step.
+- Before recommending an added feature, check whether an existing feature
+  already covers the need; recommend it only when none does.
+- The user reads every recommendation as work to implement. Decide each
+  recommendation yourself. When asking another agent for a judgment, ask
+  first whether any change is needed, and check its proposal against these
+  rules before adopting it.
+
 ## Communication
 
 Use Japanese for plans, progress, blockers, verification results, and final
