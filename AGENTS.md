@@ -91,6 +91,20 @@ in `DECISIONS.md`. The Issue #108 body tracks only the current state; update it
 with `scripts/perf/issue_body.py publish --issue 108 --base <fetched> <edited>`
 to prevent concurrent overwrites and oversized table cells.
 
+## Responding to Reports
+
+Before proposing a change for a reported problem, confirm on a device or in the
+code whether the existing feature works for the reported operation. When it
+works and the cause lies with the reporter, such as their operation, file name,
+or download path, reply to the reporter with guidance and leave the application
+unchanged. Propose changes only for defects confirmed on a device or in the
+code, and present unconfirmed items as investigation steps. Before recommending
+a new feature, check whether an existing feature already covers the need.
+Maintainers treat every recommendation as work to implement, so decide each
+recommendation yourself. When asking another agent for a judgment, ask first
+whether any change is needed, and check its proposal against these rules before
+adopting it.
+
 ## Documentation
 
 Update `docs/architecture/DEVELOPMENT.md` whenever setup, build, verification,
