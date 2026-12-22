@@ -47,6 +47,9 @@ public:
     /// Mode of the active tool (KisTool::ToolMode), or -1 without a tool.
     int activeToolMode() const;
 
+    /// Factory of the active tool, or nullptr without a tool or factory.
+    KoToolFactoryBase *activeToolFactory() const;
+
     /**
      * Reports a finger that changes while the primary action is running.
      * Returns true when the active tool uses it.

@@ -7,6 +7,7 @@
 
 #include <KSharedConfig>
 #include <KoPointerEvent.h>
+#include <KoToolFactoryBase.h>
 
 KisInputConfig::KisInputConfig(bool readOnly)
     : m_config(KSharedConfig::openConfig()->group(QString()))
@@ -21,12 +22,26 @@ KisInputConfig::~KisInputConfig()
     }
 }
 
-bool KisInputConfig::disableTouchOnCanvas() const
+bool KisInputConfig::toolDrawsWithTouch(const KoToolFactoryBase *toolFactory)
 {
+    if (!toolFactory) {
+        return true;
+    }
+
+    const QString section = toolFactory->section();
+    return section == ToolBoxSection::Shape || section == ToolBoxSection::Fill
+        || section == ToolBoxSection::Select
+        || toolFactory->id() == QLatin1String("KarbonCalligraphyTool");
+}
+
+bool KisInputConfig::disableTouchOnCanvas(const KoToolFactoryBase *activeToolFactory) const
+{
+    // The stored values of KisConfig::TouchPainting.
     enum TouchPainting {
         TouchPaintingAuto,
         TouchPaintingEnabled,
         TouchPaintingDisabled,
+        TouchPaintingAutoAllTools,
     };
 
     switch (m_config.readEntry("touchPainting", int(TouchPaintingAuto))) {
@@ -34,8 +49,10 @@ bool KisInputConfig::disableTouchOnCanvas() const
         return false;
     case TouchPaintingDisabled:
         return true;
-    default:
+    case TouchPaintingAutoAllTools:
         return KoPointerEvent::tabletInputReceived();
+    default:
+        return KoPointerEvent::tabletInputReceived() && toolDrawsWithTouch(activeToolFactory);
     }
 }
 

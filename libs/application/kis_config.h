@@ -47,6 +47,10 @@ public:
         TOUCH_PAINTING_AUTO,
         TOUCH_PAINTING_ENABLED,
         TOUCH_PAINTING_DISABLED,
+        /// Upstream Krita's automatic mode: after the first pen input, no
+        /// tool takes one finger. TOUCH_PAINTING_AUTO keeps fingers only
+        /// from the tools that draw.
+        TOUCH_PAINTING_AUTO_ALL_TOOLS,
     };
 
     TouchPainting touchPainting(bool defaultValue = false) const;
