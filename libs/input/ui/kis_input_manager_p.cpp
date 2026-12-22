@@ -361,10 +361,17 @@ bool KisInputManager::Private::CanvasSwitcher::eventFilter(QObject* object, QEve
             d->canvas = canvas;
             d->toolProxy = qobject_cast<KisToolProxy*>(canvas->toolProxy());
 
-            d->q->setupAsEventFilter(object);
+            // Installing a filter moves it to the front of the receiver's
+            // filter list. A pen press on a canvas without focus moves the
+            // focus here while Qt is still calling the canvas filters, and
+            // moving the input manager to the front then makes Qt skip it for
+            // that press. Reinstall the filters only for a new receiver.
+            if (d->eventsReceiver != object) {
+                d->q->setupAsEventFilter(object);
 
-            object->removeEventFilter(this);
-            object->installEventFilter(this);
+                object->removeEventFilter(this);
+                object->installEventFilter(this);
+            }
 
             setupFocusThreshold(object);
             focusSwitchThreshold.setEnabled(false);
