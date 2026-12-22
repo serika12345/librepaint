@@ -243,6 +243,12 @@ int KisToolProxy::activeToolMode() const
     return activeTool ? activeTool->latencyProbeToolMode() : -1;
 }
 
+KoToolFactoryBase *KisToolProxy::activeToolFactory() const
+{
+    KoToolBase *activeTool = const_cast<KisToolProxy*>(this)->priv()->activeTool;
+    return activeTool ? activeTool->factory() : nullptr;
+}
+
 void KisToolProxy::setHoverOutlineVisible(bool visible)
 {
     KisTool *activeTool = dynamic_cast<KisTool*>(

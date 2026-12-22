@@ -106,6 +106,8 @@ public:
     void setMaskSyntheticEvents(bool value);
     void resetCompressor();
     void startBlockingTouch();
+    /// KisInputConfig::disableTouchOnCanvas() for the active tool.
+    bool disableTouchOnCanvas() const;
     void stopBlockingTouch();
     void restartTouchHoldTimer();
     void cancelTouchHoldTimer();

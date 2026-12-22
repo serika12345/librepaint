@@ -1140,7 +1140,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         }
 #endif
         // if the event isn't handled, Qt starts to send MouseEvents
-        if (!KisInputConfig(true).disableTouchOnCanvas())
+        if (!d->disableTouchOnCanvas())
             retval = true;
 
         event->accept();
@@ -1167,7 +1167,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
             d->previousPos = {0, 0};
             d->touchStrokeStarted = false; // stroke ended
         } else if (!d->touchStrokeBlocked
-                   && !KisInputConfig(true).disableTouchOnCanvas() && !d->touchHasBlockedPressEvents
+                   && !d->disableTouchOnCanvas() && !d->touchHasBlockedPressEvents
                    && touchEvent->touchPoints().count() == 1) {
             // If no stroke has been started while touch painting is enabled,
             // the user tapped with one finger, but didn't make any motion that
@@ -1189,7 +1189,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         }
 
         // if the event isn't handled, Qt starts to send MouseEvents
-        if (!KisInputConfig(true).disableTouchOnCanvas())
+        if (!d->disableTouchOnCanvas())
             retval = true;
 
         event->accept();
@@ -1287,7 +1287,7 @@ bool KisInputManager::startTouch(bool &retval)
     Q_UNUSED(retval);
 
     // Touch rejection: if touch is disabled on canvas, no need to block mouse press events
-    if (KisInputConfig(true).disableTouchOnCanvas()) {
+    if (d->disableTouchOnCanvas()) {
         d->eatOneMousePress();
     }
 
@@ -1324,7 +1324,7 @@ bool KisInputManager::handleTouchUpdate(QTouchEvent *touchEvent)
     QPointF currentPos = touchEvent->touchPoints().at(0).pos();
     if (d->touchStrokeStarted
         || (!d->touchStrokeBlocked
-            && !KisInputConfig(true).disableTouchOnCanvas() && !d->touchHasBlockedPressEvents
+            && !d->disableTouchOnCanvas() && !d->touchHasBlockedPressEvents
             && touchEvent->touchPoints().count() == 1 && touchEvent->touchPointStates() != Qt::TouchPointStationary
             && (qAbs(currentPos.x() - d->previousPos.x()) > 1 // stop wobbliness which Qt sends us
                 || qAbs(currentPos.y() - d->previousPos.y()) > 1))) {

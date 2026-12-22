@@ -742,8 +742,8 @@ void KisInputManager::Private::addTouchShortcut(KisAbstractInputAction* action, 
         // touch hold shortcuts, since touching and holding in one spot does
         // nothing otherwise and is therefore unambiguous.
         shortcut->setDisabledWhenTouchPaintingActive(true);
-        shortcut->setTouchPaintingActiveCallback([]() {
-            return !KisInputConfig(true).disableTouchOnCanvas();
+        shortcut->setTouchPaintingActiveCallback([this]() {
+            return !disableTouchOnCanvas();
         });
     }
 
@@ -941,6 +941,11 @@ void KisInputManager::Private::eatOneMousePress()
 void KisInputManager::Private::resetCompressor() {
     compressedMoveEvent.reset();
     moveEventCompressor.stop();
+}
+
+bool KisInputManager::Private::disableTouchOnCanvas() const
+{
+    return KisInputConfig(true).disableTouchOnCanvas(toolProxy ? toolProxy->activeToolFactory() : nullptr);
 }
 
 void KisInputManager::Private::startBlockingTouch()
