@@ -6,10 +6,18 @@ entries are symbolic links into ``$LIBREPAINT_STATE_ROOT/<worktree>-<hash>/``.
 A ``path:`` flake copies the whole repository root into the Nix store, so the
 entries must not be real directories.
 
+The worktree's state directory also holds ``source``, a symbolic link back to
+the worktree.  The incremental builds configure CMake through that link and
+place their build trees in the same state directory, so the relative path from
+a build tree to the sources is the same in every worktree.  The compiler cache
+sets ``CCACHE_BASEDIR`` to the state root and shares one cache directory per
+platform, ``$LIBREPAINT_STATE_ROOT/ccache/<platform>``, among all worktrees.
+
 Without arguments the script creates missing links and refuses to touch real
 directories.  ``--migrate`` moves real directories into the state root and
 replaces them with links.  ``--check`` reports real directories without
-changing anything.
+changing anything.  ``--print-environment <platform>`` creates the links and
+prints the shell assignments of the shared compiler cache and the source link.
 """
 
 import argparse
@@ -17,10 +25,19 @@ import contextlib
 import fcntl
 import hashlib
 import os
+import re
+import shlex
 import subprocess
 import sys
 
 STATE_NAMES = ("build", ".cache", "logs", "build-ios")
+SOURCE_LINK_NAME = "source"
+CCACHE_DIRECTORY = "ccache"
+# The size limit written into a new shared cache; ccache's own default of 5 GB
+# holds less than one native build with debug information.
+CCACHE_MAX_SIZES = {"native": "40G"}
+DEFAULT_CCACHE_MAX_SIZE = "20G"
+PLATFORM_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 DEFAULT_STATE_ROOT = "~/.local/state/librepaint"
 
 
@@ -264,6 +281,64 @@ def ensure_name(root, name, migrate=False, proc_entries=process_cwd_entries, qui
         print("linked %s -> %s" % (link, target))
 
 
+def source_link_path(root, environ=None):
+    # The physical state directory: the build trees are configured through
+    # their physical paths, and the relative path from them to this link must
+    # not pass through another symbolic link.
+    return os.path.join(
+        os.path.realpath(worktree_state_dir(root, environ)), SOURCE_LINK_NAME
+    )
+
+
+def ensure_source_link(root, quiet=False, environ=None):
+    link = source_link_path(root, environ)
+    worktree = os.path.realpath(root)
+    for _attempt in range(2):
+        if os.path.islink(link):
+            if os.path.realpath(_link_target(link)) == worktree:
+                return
+            _fail("%s points to another worktree: %s" % (link, _link_target(link)))
+        if os.path.lexists(link):
+            _fail("%s exists and is not a symbolic link" % link)
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        try:
+            os.symlink(worktree, link)
+        except FileExistsError:
+            # Another process created it at the same time; check its target.
+            continue
+        if not quiet:
+            print("linked %s -> %s" % (link, worktree))
+        return
+
+
+def build_environment(root, platform_name, environ=None):
+    """The shell assignments that let worktrees share one compiler cache."""
+    if not PLATFORM_NAME.match(platform_name):
+        raise ConfigurationError("invalid platform name: %s" % platform_name)
+    shared_root = os.path.realpath(state_root(environ))
+    return [
+        ("LIBREPAINT_SOURCE_LINK", source_link_path(root, environ)),
+        ("CCACHE_DIR", os.path.join(shared_root, CCACHE_DIRECTORY, platform_name)),
+        ("CCACHE_BASEDIR", shared_root),
+        ("CCACHE_NOHASHDIR", "true"),
+        ("CCACHE_COMPILERCHECK", "content"),
+    ]
+
+
+def ensure_ccache_directory(directory, platform_name):
+    """Create a shared cache with its size limit; keep an existing limit."""
+    os.makedirs(directory, exist_ok=True)
+    configuration = os.path.join(directory, "ccache.conf")
+    if os.path.exists(configuration):
+        return
+    size = CCACHE_MAX_SIZES.get(platform_name, DEFAULT_CCACHE_MAX_SIZE)
+    try:
+        with open(configuration, "x", encoding="utf-8") as handle:
+            handle.write("max_size = %s\n" % size)
+    except FileExistsError:
+        pass
+
+
 def ensure_repository(root=None, migrate=False, quiet=False, proc_entries=process_cwd_entries, environ=None):
     root = repository_root() if root is None else root
     for name in STATE_NAMES:
@@ -275,6 +350,7 @@ def ensure_repository(root=None, migrate=False, quiet=False, proc_entries=proces
             quiet=quiet,
             environ=environ,
         )
+    ensure_source_link(root, quiet=quiet, environ=environ)
 
 
 def main(argv=None):
@@ -282,16 +358,30 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--migrate", action="store_true", help="move real directories into the state root")
     mode.add_argument("--check", action="store_true", help="report real directories without changing anything")
+    mode.add_argument(
+        "--print-environment",
+        metavar="PLATFORM",
+        help="create the links and print the shared compiler cache assignments",
+    )
     parser.add_argument("--quiet", action="store_true", help="only print errors")
     args = parser.parse_args(argv)
 
     try:
         state_root()
+        if args.print_environment is not None:
+            assignments = build_environment(repository_root(), args.print_environment)
     except ConfigurationError as error:
         print("error: %s" % error, file=sys.stderr)
         return 2
 
     root = repository_root()
+
+    if args.print_environment is not None:
+        ensure_repository(root, quiet=True)
+        ensure_ccache_directory(dict(assignments)["CCACHE_DIR"], args.print_environment)
+        for name, value in assignments:
+            print("export %s=%s" % (name, shlex.quote(value)))
+        return 0
 
     if args.check:
         violations = check_roots(root)

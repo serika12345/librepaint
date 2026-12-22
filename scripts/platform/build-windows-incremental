@@ -49,17 +49,20 @@ source_dir="$target_root/source"
 build_dir="$target_root/ninja"
 marker_path="$build_dir/.librepaint-incremental-config"
 source_fingerprint_path="$source_dir/.librepaint-windows-patch-inputs"
-cache_root="${LIBREPAINT_CACHE_ROOT:-$repo_root/.cache/librepaint}"
 target="${1:-all}"
 boundary_checker="$repo_root/scripts/architecture/check_package_boundaries.py"
 
 if [[ "$target_root" != /* ]]; then
     target_root="$repo_root/$target_root"
-    source_dir="$target_root/source"
-    build_dir="$target_root/ninja"
-    marker_path="$build_dir/.librepaint-incremental-config"
-    source_fingerprint_path="$source_dir/.librepaint-windows-patch-inputs"
 fi
+# build/ is a symbolic link into the state root. The physical paths keep the
+# compiler arguments below CCACHE_BASEDIR, so every worktree shares the
+# compiler cache entries.
+target_root="$(realpath -m -- "$target_root")"
+source_dir="$target_root/source"
+build_dir="$target_root/ninja"
+marker_path="$build_dir/.librepaint-incremental-config"
+source_fingerprint_path="$source_dir/.librepaint-windows-patch-inputs"
 if [[ "$target_root" == "/" || "$target_root" == "$repo_root" ]]; then
     echo "unsafe Windows build root: $target_root" >&2
     exit 1
@@ -134,11 +137,11 @@ sync_source() {
 }
 
 prepare_environment() {
+    local build_environment
     export LIBREPAINT_WINDOWS_AUXILIARY_DIR="$target_root/auxiliary"
-    export CCACHE_DIR="$cache_root/ccache/windows"
-    export CCACHE_BASEDIR="$repo_root"
-    export CCACHE_COMPILERCHECK=content
-    export CCACHE_NOHASHDIR=true
+    build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
+        --print-environment windows)"
+    eval "$build_environment"
     export NINJA_STATUS='[%f/%t] '
     mkdir -p "$LIBREPAINT_WINDOWS_AUXILIARY_DIR" "$CCACHE_DIR"
     # shellcheck source=/dev/null
@@ -155,9 +158,15 @@ configure_prepared_tree() {
 
     python3 "$boundary_checker" --prepare-query "$build_dir"
     mapfile -t cmake_args <"$LIBREPAINT_WINDOWS_CMAKE_FLAGS_FILE"
+    fresh_argument=()
+    if [[ -f "$build_dir/CMakeCache.txt" ]] \
+        && ! grep -Fxq "CMAKE_HOME_DIRECTORY:INTERNAL=$source_dir" "$build_dir/CMakeCache.txt"; then
+        # CMake refuses a cache that names another path of the source tree.
+        fresh_argument=(--fresh)
+    fi
     (
         cd "$build_dir"
-        cmake -S "$source_dir" -B "$build_dir" -G Ninja \
+        cmake -S "$source_dir" -B "$build_dir" -G Ninja "${fresh_argument[@]}" \
             "${cmake_args[@]}" \
             -DCMAKE_C_COMPILER_LAUNCHER:FILEPATH="$(command -v ccache)" \
             -DCMAKE_CXX_COMPILER_LAUNCHER:FILEPATH="$(command -v ccache)" \
@@ -169,9 +178,10 @@ configure_prepared_tree() {
         --build-profile windows-x86_64-incremental \
         --configuration Release
     {
-        printf 'schema=1\n'
+        printf 'schema=2\n'
         printf 'platform=windows-x86_64\n'
         printf 'config=%s\n' "$LIBREPAINT_WINDOWS_CONFIG_ID"
+        printf 'source=%s\n' "$source_dir"
     } >"$marker_path.tmp"
     mv "$marker_path.tmp" "$marker_path"
 }
@@ -187,10 +197,19 @@ ensure_tree() {
     prepare_environment
     if [[ ! -f "$build_dir/build.ninja" ]] \
         || [[ ! -f "$marker_path" ]] \
-        || ! grep -Fxq "config=$LIBREPAINT_WINDOWS_CONFIG_ID" "$marker_path"; then
+        || ! grep -Fxq "config=$LIBREPAINT_WINDOWS_CONFIG_ID" "$marker_path" \
+        || ! grep -Fxq "source=$source_dir" "$marker_path"; then
         configure_prepared_tree
     fi
 }
+
+# shellcheck source=build-tree-lock.sh
+source "$repo_root/scripts/platform/build-tree-lock.sh"
+case "$operation" in
+    configure | plan | build | bootstrap)
+        lock_build_tree "$target_root"
+        ;;
+esac
 
 case "$operation" in
     path)

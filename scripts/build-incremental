@@ -96,14 +96,23 @@ case "$platform" in
         ;;
 esac
 
+# The compiler cache and the source path that all worktrees share; CMake reads
+# the sources through the worktree's state directory.
+build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
+    --print-environment native)"
+eval "$build_environment"
+# shellcheck source=platform/build-tree-lock.sh
+source "$repo_root/scripts/platform/build-tree-lock.sh"
+
 build_dir="${LIBREPAINT_NATIVE_BUILD_DIR:-$repo_root/build/$preset}"
 marker_path="${LIBREPAINT_NATIVE_MARKER_PATH:-$build_dir/.librepaint-incremental-config}"
 compile_commands_link_path="${LIBREPAINT_COMPILE_COMMANDS_LINK_PATH:-$repo_root/compile_commands.json}"
 boundary_checker="$repo_root/scripts/architecture/check_package_boundaries.py"
 native_plan_manifest=""
 native_config_fingerprint="$({
-    printf 'schema=3\n'
+    printf 'schema=4\n'
     printf 'preset=%s\n' "$preset"
+    printf 'source=%s\n' "$LIBREPAINT_SOURCE_LINK"
     printf 'buildInputs=%s\n' "${buildInputs:-}"
     printf 'nativeBuildInputs=%s\n' "${nativeBuildInputs:-}"
     sha256sum "$repo_root/CMakePresets.json"
@@ -146,7 +155,11 @@ configure_native() {
     # through the link; configuring with the physical path keeps them valid.
     # --fresh drops the cached compiler, Qt and KDE Frameworks paths of an earlier
     # development shell, which a plain re-configure keeps.
-    cmake --preset "$preset" --fresh -B "$(realpath -m -- "$build_dir")"
+    # The source link sits next to the build tree in the state directory, so
+    # the compiler arguments relative to CCACHE_BASEDIR are the same in every
+    # worktree.
+    cmake -S "$LIBREPAINT_SOURCE_LINK" --preset "$preset" --fresh \
+        -B "$(realpath -m -- "$build_dir")"
     check_native_boundaries
     mkdir -p "$(dirname -- "$marker_path")"
     {
@@ -193,6 +206,12 @@ plan_native() {
     native_plan_manifest=""
     trap - EXIT
 }
+
+case "$operation" in
+    configure | plan | build | bootstrap)
+        lock_build_tree "$build_dir"
+        ;;
+esac
 
 case "$operation" in
     path)

@@ -4,6 +4,14 @@ add_subdirectory( data )
 add_subdirectory( "pics/branding/${BRANDING}" )
 
 set(krita_SRCS main.cc KisOverlayDiag.cpp)
+# main.cc refuses to start an executable below this directory. The definition
+# reaches main.cc alone: a generated header would give every file that
+# includes it the build path of its worktree, and the compiler cache of one
+# worktree would then miss in another.
+set(KRITA_BUILD_DIR "${CMAKE_BINARY_DIR}" CACHE STRING
+    "Directory from which the krita executable refuses to start")
+set_property(SOURCE main.cc APPEND PROPERTY
+    COMPILE_DEFINITIONS "KRITA_BUILD_DIR=\"${KRITA_BUILD_DIR}\"")
 set(KRITA_MACOS_BUNDLE_ICON_FILE "LibrePaint")
 
 if (IOS)

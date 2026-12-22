@@ -63,13 +63,6 @@
   },
   {
     "platforms": ["macos"],
-    "kind": "define",
-    "name": "KoConfig.h:KRITA_BUILD_DIR",
-    "nix": "\"/build/librepaint\"",
-    "reason": "The package replaces the temporary build path, so its output does not depend on it."
-  },
-  {
-    "platforms": ["macos"],
     "kind": "target",
     "name": "krita/integration/LibrePaint*ContractTest",
     "incremental": "built",
