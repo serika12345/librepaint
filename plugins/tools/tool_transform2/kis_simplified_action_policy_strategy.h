@@ -40,6 +40,7 @@ public:
 
 private:
     QPointF snapDocPoint(const QPointF &point, Qt::KeyboardModifiers modifiers) const;
+    void updateTransformFunction(const QPointF &imagePos);
 
 protected:
 
