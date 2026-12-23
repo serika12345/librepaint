@@ -307,11 +307,10 @@ if (NOT ANDROID AND NOT IOS)
   )
 
   if(APPLE)
-      set_target_properties(krita_version PROPERTIES INSTALL_RPATH "@loader_path/../Frameworks;@executable_path/../lib;@executable_path/../Frameworks")
       set_property(TARGET krita_version PROPERTY MACOSX_BUNDLE OFF)
   endif ()
-
-  install(TARGETS krita_version ${INSTALL_TARGETS_DEFAULT_ARGS})
+  # No package ships krita_version, which prints the version from the build
+  # tree.
 endif()
 
 
@@ -342,7 +341,7 @@ elseif(ANDROID)
 else()
     install(TARGETS krita ${INSTALL_TARGETS_DEFAULT_ARGS})
 endif()
-install(FILES io.github.serika12345.librepaint.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(io.github.serika12345.librepaint.desktop)
 
 set(actions_files krita.action kritamenu.action)
 if (ANDROID)
@@ -353,7 +352,9 @@ if (ANDROID)
 endif()
 install(FILES ${actions_files} DESTINATION ${KDE_INSTALL_DATADIR}/krita/actions)
 
-install(FILES  io.github.serika12345.librepaint.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR} )
+if(NOT APPLE)
+    install(FILES io.github.serika12345.librepaint.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
+endif()
 
 install(DIRECTORY DESTINATION ${KDE_INSTALL_DATADIR}/krita/shortcuts)
 

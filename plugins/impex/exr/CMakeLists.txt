@@ -45,4 +45,4 @@ install( FILES
     exrchannels.schema
     DESTINATION ${KDE_INSTALL_DATADIR}/krita/metadata/schemas)
 
-install(FILES librepaint_exr.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_exr.desktop)

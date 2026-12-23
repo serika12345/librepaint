@@ -953,6 +953,14 @@ function(krita_select_pch_file targetname pch_file_name)
     endif()
 endfunction()
 
+# Desktop entries and AppStream metadata serve the freedesktop.org desktops.
+# The macOS and iOS bundles carry their own launch metadata in Info.plist.
+function(kis_install_desktop_entries)
+    if(NOT APPLE)
+        install(FILES ${ARGN} DESTINATION ${KDE_INSTALL_APPDIR})
+    endif()
+endfunction()
+
 macro(kis_add_library)
     # the first run strips only options specific to kis_add_library
     # to create arguments for real add_library call

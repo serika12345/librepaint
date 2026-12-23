@@ -113,10 +113,6 @@ let
       "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
     ];
 
-    postInstall = ''
-      rm -f "$out/bin/krita_version" "$out/bin/kritarunner"
-    '';
-
     passthru.linuxDependencyMembers =
       nativeBuildInputs
       ++ buildInputs

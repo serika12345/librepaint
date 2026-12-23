@@ -322,7 +322,6 @@ let
       rm -f \
         "$out/bin/Qt6QuickTest.dll" \
         "$out/bin/Qt6Test.dll" \
-        "$out/bin/krita_version.exe" \
         "$out/lib/site-packages/PyQt6/QtTest.pyd"
       find "$out/bin" -maxdepth 1 -type f \
         \( -iname '_test*.dll' -o -iname '_*_test*.dll' \

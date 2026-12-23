@@ -429,8 +429,8 @@
       "description": "Linux のコンパイルの定義",
       "path": "nix/linux/krita.nix",
       "edit": {
-        "insert_after": "rm -f \"\\$out/bin/krita_version\"",
-        "text": "# rebuild-scope probe"
+        "insert_after": "cmakeBuildType = \"RelWithDebInfo\";",
+        "text": "preConfigure = \"# rebuild-scope probe\";"
       },
       "changes": [
         "linux/compile",

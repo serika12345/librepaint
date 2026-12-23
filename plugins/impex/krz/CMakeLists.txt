@@ -8,4 +8,4 @@ target_link_libraries(kritakrzexport kritaapplication kritaapplicationui kritali
 
 install(TARGETS kritakrzexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES librepaint_krz.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_krz.desktop)

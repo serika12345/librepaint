@@ -26,4 +26,4 @@ target_link_libraries(kritatgaimport kritaapplicationui)
 
 install(TARGETS kritatgaimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES librepaint_tga.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_tga.desktop)

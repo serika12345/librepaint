@@ -31,4 +31,4 @@ target_link_libraries(kritawebpimport kritaapplicationui WebP::webp WebP::webpde
 
 install(TARGETS kritawebpimport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES librepaint_webp.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_webp.desktop)
