@@ -283,6 +283,22 @@ let
       "/translations"
     ];
     ignoreCollisions = true;
+    # CMake resolves a directory that a find command searches and re-roots it
+    # when its real path lies outside CMAKE_FIND_ROOT_PATH, so a header
+    # directory that buildEnv links as a whole is not found. The prefix holds
+    # real directories and links only files.
+    postBuild = ''
+      while true; do
+        mapfile -d "" directory_links < <(find "$out" -type l -xtype d -print0)
+        (( ''${#directory_links[@]} )) || break
+        for link in "''${directory_links[@]}"; do
+          target="$(readlink -f "$link")"
+          rm "$link"
+          mkdir "$link"
+          cp -rs "$target/." "$link/"
+        done
+      done
+    '';
   };
 
   # The stock gradle_8 comes from the binary cache. Overriding its java would
@@ -508,18 +524,9 @@ let
       "-DECM_DIR:PATH=${androidHost.kdePackages.extra-cmake-modules}/share/ECM/cmake"
       "-DEGL_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
       "-DEGL_LIBRARY:FILEPATH=${androidPlatformLibDir}/libEGL.so"
-      "-DEXPAT_INCLUDE_DIR:PATH=${dependencyPrefix}/include"
-      "-DEXPAT_LIBRARY:FILEPATH=${dependencyPrefix}/lib/libexpat.a"
-      "-DFREETYPE_INCLUDE_DIR_freetype2:PATH=${dependencyPrefix}/include/freetype2"
-      "-DFREETYPE_INCLUDE_DIR_ft2build:PATH=${dependencyPrefix}/include/freetype2"
-      "-DFREETYPE_LIBRARY:FILEPATH=${dependencyPrefix}/lib/libfreetype.a"
-      "-DFriBidi_INCLUDE_DIR:PATH=${dependencyPrefix}/include"
-      "-DFriBidi_LIBRARY:FILEPATH=${dependencyPrefix}/lib/libfribidi.a"
       "-DGETTEXT_MSGFMT_EXECUTABLE:FILEPATH=${androidHost.gettext}/bin/msgfmt"
       "-DGLESv2_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
       "-DGLESv2_LIBRARY:FILEPATH=${androidPlatformLibDir}/libGLESv2.so"
-      "-DHarfBuzz_INCLUDE_DIR:PATH=${dependencyPrefix}/include/harfbuzz"
-      "-DHarfBuzz_LIBRARY:FILEPATH=${dependencyPrefix}/lib/libharfbuzz.a"
       "-DHIDE_SAFE_ASSERTS:BOOL=ON"
       "-DKF6_HOST_TOOLING:PATH=${lib.getDev androidHost.kdePackages.kconfig}/lib/cmake"
       "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
