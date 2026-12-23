@@ -8,7 +8,6 @@
   "KoConfig.h:HAVE_LCMS24": "1",
   "KoConfig.h:HAVE_LCMS_FAST_FLOAT_PLUGIN": "undefined",
   "KoConfig.h:HAVE_OPENEXR": "1",
-  "KoConfig.h:KRITA_BUILD_DIR": "\"/build/librepaint\"",
   "KoConfig.h:USE_DRMINGW": "undefined",
   "KoConfig.h:WORDS_BIGENDIAN": "undefined",
   "KoConfig.h:_FILE_OFFSET_BITS": "64",

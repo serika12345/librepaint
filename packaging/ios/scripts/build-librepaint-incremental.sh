@@ -136,7 +136,6 @@ fi
 marker_path="$build_dir/.krita-ios-incremental-config"
 lock_dir="${build_dir}.lock"
 target=krita
-configure_header_backup=""
 boundary_checker="$repo_root/scripts/architecture/check_package_boundaries.py"
 
 prepare_environment() {
@@ -151,19 +150,20 @@ prepare_environment() {
         QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH \
         QT_ADDITIONAL_PACKAGES_PREFIX_PATH QT_OPTIONAL_TOOLS_PATH
 
+    local build_environment
+    build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
+        --print-environment ios)"
+    eval "$build_environment"
+    mkdir -p "$CCACHE_DIR"
+
     export SOURCE_DATE_EPOCH=1
     export ZERO_AR_DATE=1
-    export CFLAGS="-ffile-prefix-map=$repo_root=/build/source -fdebug-prefix-map=$repo_root=/build/source"
+    export CFLAGS="-ffile-prefix-map=$LIBREPAINT_SOURCE_LINK=/build/source -fdebug-prefix-map=$LIBREPAINT_SOURCE_LINK=/build/source"
     export CXXFLAGS="$CFLAGS"
     export ASMFLAGS="$CFLAGS"
     export OBJCFLAGS="$CFLAGS"
     export OBJCXXFLAGS="$CXXFLAGS"
     export NINJA_STATUS='[%f/%t] '
-    export CCACHE_DIR="${LIBREPAINT_CACHE_ROOT:-$repo_root/.cache/librepaint}/ccache/ios"
-    export CCACHE_BASEDIR="$repo_root"
-    export CCACHE_COMPILERCHECK=content
-    export CCACHE_NOHASHDIR=true
-    mkdir -p "$CCACHE_DIR"
 
     target_roots=""
     for arg in "${cmake_args[@]}"; do
@@ -223,37 +223,6 @@ check_cache_value() {
     fi
 }
 
-normalize_krita_build_dir() {
-    local config_header="$build_dir/KoConfig.h"
-    local configured_line="#define KRITA_BUILD_DIR \"$build_dir\""
-    local normalized_line='#define KRITA_BUILD_DIR "/build"'
-    local configured_count normalized_count line
-
-    if [[ ! -f "$config_header" ]]; then
-        echo "error: configured Krita tree omitted KoConfig.h" >&2
-        exit 1
-    fi
-    configured_count="$(grep -Fxc "$configured_line" "$config_header" || true)"
-    normalized_count="$(grep -Fxc "$normalized_line" "$config_header" || true)"
-    if [[ "$configured_count" == "0" && "$normalized_count" == "1" ]]; then
-        return 0
-    fi
-    if [[ "$configured_count" != "1" || "$normalized_count" != "0" ]]; then
-        echo "error: KoConfig.h contains an unexpected KRITA_BUILD_DIR definition" >&2
-        exit 1
-    fi
-
-    : >"$config_header.tmp"
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ "$line" == "$configured_line" ]]; then
-            printf '%s\n' "$normalized_line" >>"$config_header.tmp"
-        else
-            printf '%s\n' "$line" >>"$config_header.tmp"
-        fi
-    done <"$config_header"
-    mv "$config_header.tmp" "$config_header"
-}
-
 validate_configure_contract() {
     local name expected
     local -a cache_names=(
@@ -266,6 +235,7 @@ validate_configure_contract() {
         KRITA_IOS_BUILD_PLUGINS
         KRITA_IOS_BUILD_QML_MODULES
         KF6_HOST_TOOLING
+        KRITA_BUILD_DIR
         Qt6LinguistTools_DIR
     )
     for name in "${cache_names[@]}"; do
@@ -275,7 +245,6 @@ validate_configure_contract() {
         fi
         check_cache_value "$name" "$expected"
     done
-    normalize_krita_build_dir
 }
 
 write_marker() {
@@ -329,9 +298,6 @@ validate_host() {
 }
 
 release_lock() {
-    if [[ -n "$configure_header_backup" ]]; then
-        rm -f "$configure_header_backup"
-    fi
     rmdir "$lock_dir" 2>/dev/null || true
 }
 
@@ -353,14 +319,16 @@ configure_tree() {
     validate_configure_destination
     prepare_environment
     mkdir -p "$build_dir"
-    configure_header_backup=""
-    if [[ -f "$build_dir/KoConfig.h" ]] \
-        && grep -Fxq '#define KRITA_BUILD_DIR "/build"' "$build_dir/KoConfig.h"; then
-        configure_header_backup="$(mktemp "${TMPDIR:-/tmp}/krita-ios-KoConfig.XXXXXX")"
-        cp -p "$build_dir/KoConfig.h" "$configure_header_backup"
-    fi
     python3 "$boundary_checker" --prepare-query "$build_dir"
-    if ! cmake -S "$repo_root" -B "$build_dir" \
+    fresh_argument=()
+    if [[ -f "$build_dir/CMakeCache.txt" ]] && ! source_link_configured; then
+        # CMake refuses a cache that names another path of the source tree.
+        fresh_argument=(--fresh)
+    fi
+    # The source link sits next to the build tree in the state directory, so
+    # the compiler arguments relative to CCACHE_BASEDIR are the same in every
+    # worktree.
+    if ! cmake -S "$LIBREPAINT_SOURCE_LINK" -B "$build_dir" "${fresh_argument[@]}" \
         "${cmake_args[@]}" \
         -DCMAKE_C_COMPILER_LAUNCHER="$ccache_path" \
         -DCMAKE_CXX_COMPILER_LAUNCHER="$ccache_path" \
@@ -375,14 +343,12 @@ configure_tree() {
         --platform ios \
         --build-profile ios-device-incremental \
         --configuration Release
-    if [[ -n "$configure_header_backup" ]]; then
-        if cmp -s "$configure_header_backup" "$build_dir/KoConfig.h"; then
-            touch -r "$configure_header_backup" "$build_dir/KoConfig.h"
-        fi
-        rm -f "$configure_header_backup"
-        configure_header_backup=""
-    fi
     write_marker
+}
+
+source_link_configured() {
+    grep -Fxq "CMAKE_HOME_DIRECTORY:INTERNAL=$LIBREPAINT_SOURCE_LINK" \
+        "$build_dir/CMakeCache.txt"
 }
 
 refresh_tree() {
@@ -398,6 +364,9 @@ refresh_tree() {
     fi
     if grep -Eq '^\[[0-9]+/[0-9]+\]' <<<"$regeneration_plan"; then
         echo "CMake inputs changed; regenerating the Ninja graph..."
+        configure_tree
+    elif ! source_link_configured; then
+        echo "the build tree reads another source path; reconfiguring..."
         configure_tree
     fi
     validate_configure_contract

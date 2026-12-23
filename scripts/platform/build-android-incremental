@@ -91,25 +91,26 @@ cleanup_android_test() {
 
 if [[ "$build_dir" != /* ]]; then
     build_dir="$repo_root/$build_dir"
-    install_dir="$build_dir/install"
-    marker_path="$build_dir/.librepaint-incremental-config"
 fi
+# build/ is a symbolic link into the state root. AUTOMOC writes moc include
+# paths relative to the logical build directory, which the compiler resolves
+# through the link; the physical paths keep them valid and keep the compiler
+# arguments below CCACHE_BASEDIR.
+build_dir="$(realpath -m -- "$build_dir")"
+install_dir="$build_dir/install"
+marker_path="$build_dir/.librepaint-incremental-config"
 if [[ "$build_dir" == "/" || "$build_dir" == "$repo_root" ]]; then
     echo "unsafe Android build tree: $build_dir" >&2
     exit 1
 fi
 
 prepare_environment() {
+    local build_environment
     export ANDROID_USER_HOME="$cache_root/android/user-home"
     export GRADLE_USER_HOME="$cache_root/android/gradle"
-    if [[ "$ANDROID_ABI" == "arm64-v8a" ]]; then
-        export CCACHE_DIR="$cache_root/ccache/android"
-    else
-        export CCACHE_DIR="$cache_root/ccache/android-$ANDROID_ABI"
-    fi
-    export CCACHE_BASEDIR="$repo_root"
-    export CCACHE_COMPILERCHECK=content
-    export CCACHE_NOHASHDIR=true
+    build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
+        --print-environment "$environment_platform")"
+    eval "$build_environment"
     export KRITA_INSTALL_PREFIX="$install_dir"
     export KRITA_UNSTABLE_PACKAGE_SUFFIX=""
     export NINJA_STATUS='[%f/%t] '
@@ -135,11 +136,18 @@ configure_tree() {
     # CMake flags name Qt's template APK. The incremental tree also packages
     # the product APK, which needs LibrePaint's own manifest, activity and
     # Gradle configuration.
-    cmake_args+=("-DANDROID_APK_DIR:PATH=$repo_root/packaging/android/apk")
-    # build/ is a symbolic link into the state root. AUTOMOC writes moc include
-    # paths relative to the logical build directory, which the compiler resolves
-    # through the link; configuring with the physical path keeps them valid.
-    cmake -S "$repo_root" -B "$(realpath -m -- "$build_dir")" -G Ninja \
+    cmake_args+=("-DANDROID_APK_DIR:PATH=$LIBREPAINT_SOURCE_LINK/packaging/android/apk")
+    fresh_argument=()
+    if [[ -f "$build_dir/CMakeCache.txt" ]] \
+        && ! grep -Fxq "CMAKE_HOME_DIRECTORY:INTERNAL=$LIBREPAINT_SOURCE_LINK" \
+            "$build_dir/CMakeCache.txt"; then
+        # CMake refuses a cache that names another path of the source tree.
+        fresh_argument=(--fresh)
+    fi
+    # The source link sits next to the build tree in the state directory, so
+    # the compiler arguments relative to CCACHE_BASEDIR are the same in every
+    # worktree.
+    cmake -S "$LIBREPAINT_SOURCE_LINK" -B "$build_dir" -G Ninja "${fresh_argument[@]}" \
         "${cmake_args[@]}" \
         -DCMAKE_INSTALL_PREFIX:PATH="$install_dir" \
         -DCMAKE_FIND_ROOT_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$install_dir" \
@@ -158,9 +166,10 @@ configure_tree() {
     grep -Fq 'kritawebpexport' "$build_dir/build.ninja"
     grep -Fxq '#define HAVE_JPEG_TURBO 1' "$build_dir/config-jpeg.h"
     {
-        printf 'schema=1\n'
+        printf 'schema=2\n'
         printf 'platform=android-%s\n' "$ANDROID_ABI"
         printf 'config=%s\n' "$LIBREPAINT_ANDROID_CONFIG_ID"
+        printf 'source=%s\n' "$LIBREPAINT_SOURCE_LINK"
     } >"$marker_path.tmp"
     mv "$marker_path.tmp" "$marker_path"
 }
@@ -169,7 +178,8 @@ ensure_tree() {
     prepare_environment
     if [[ ! -f "$build_dir/build.ninja" ]] \
         || [[ ! -f "$marker_path" ]] \
-        || ! grep -Fxq "config=$LIBREPAINT_ANDROID_CONFIG_ID" "$marker_path"; then
+        || ! grep -Fxq "config=$LIBREPAINT_ANDROID_CONFIG_ID" "$marker_path" \
+        || ! grep -Fxq "source=$LIBREPAINT_SOURCE_LINK" "$marker_path"; then
         configure_tree
     fi
 }
@@ -446,6 +456,14 @@ run_android_test() {
         return "$device_status"
     fi
 }
+
+# shellcheck source=build-tree-lock.sh
+source "$repo_root/scripts/platform/build-tree-lock.sh"
+case "$operation" in
+    configure | plan | build | bootstrap | package-product | package-test | run-test)
+        lock_build_tree "$build_dir"
+        ;;
+esac
 
 case "$operation" in
     path)

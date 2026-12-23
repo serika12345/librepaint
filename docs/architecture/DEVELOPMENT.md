@@ -38,7 +38,7 @@ run-test kis_strokes_queue_test
 verify-quick
 ```
 
-自動実行スクリプトなどdirenvの環境変数を引き継がないプロセスからは、`./scripts/run-shared-test-env`を経由して呼び出す。このラッパーでは主作業ツリーの評価済み`.direnv/flake-profile`を`nix print-dev-env`で読み込む。
+自動実行スクリプトなどdirenvの環境変数を引き継がないプロセスからは、`./scripts/run-shared-test-env`を経由して呼び出す。このラッパーでは、主作業ツリーの`.direnv/flake-profile-<ハッシュ>`のうち最も新しい評価済みプロファイルを`nix print-dev-env`で読み込む。
 
 ```sh
 ./scripts/run-shared-test-env ./scripts/build-incremental native build krita
@@ -187,14 +187,18 @@ build-incremental <platform> <operation> [target]
 | `bootstrap [target]` | 初回または大規模な構成変更後に増分ビルドの基準木を作成する |
 | `cache-stats` | ネイティブ、Android、Windows向けのコンパイラーキャッシュ統計を表示する |
 
+`configure`、`plan`、`build`、`bootstrap`では、構築木ごとの`<構築木>.lock`が`scripts/platform/hold-build-lock.py`によって排他的に確保され、スクリプトの終了まで保持される。同じ構築木への2つ目の操作は、待機中であることを表示して先の操作の終了を待つ。Ninjaには構築木の排他制御がないため、同じ構築木で2つのNinjaが走ると同じターゲットを二重に構築し、`.ninja_log`と`.ninja_deps`の更新が競合する。Androidでは`package-product`、`package-test`、`run-test`も同じ構築木を排他し、iOSでは従来どおり`<構築木>.lock`ディレクトリーで排他する。
+
 ネイティブ環境の`configure`、`plan`、`build`、`bootstrap`を実行した場合は、リポジトリルートの`compile_commands.json`が選択中の構築ディレクトリーへ接続され、`clangd`から実際のビルドフラグを参照できるようになる。
 
 | 対象プラットフォーム | 永続構築ディレクトリー | コンパイラーキャッシュ |
 | --- | --- | --- |
-| macOS／Linux | `build/tdd-macos`／`build/tdd-linux` | `.cache/librepaint/ccache/native` |
-| iOS | `build-ios/krita/device-incremental/<構成指紋>` | `.cache/librepaint/ccache/ios` |
-| Android ARM64／x86_64 | `build/android/<ABI>/<構成指紋>` | `.cache/librepaint/ccache/android`／`android-x86_64` |
-| Windows | `build/windows/x86_64/<構成指紋>/ninja` | `.cache/librepaint/ccache/windows` |
+| macOS／Linux | `build/tdd-macos`／`build/tdd-linux` | `$LIBREPAINT_STATE_ROOT/ccache/native` |
+| iOS | `build-ios/krita/device-incremental/<構成指紋>` | `$LIBREPAINT_STATE_ROOT/ccache/ios` |
+| Android ARM64／x86_64 | `build/android/<ABI>/<構成指紋>` | `$LIBREPAINT_STATE_ROOT/ccache/android`／`android-x86_64` |
+| Windows | `build/windows/x86_64/<構成指紋>/ninja` | `$LIBREPAINT_STATE_ROOT/ccache/windows` |
+
+コンパイラーキャッシュは全作業ツリーで共有する。作業ツリーの状態ディレクトリーには作業ツリーを指すシンボリックリンク`source`が置かれ、増分構築ではCMakeのソースディレクトリーにこのリンクを、構築ディレクトリーに状態ディレクトリー内の実パスを渡す。`CCACHE_BASEDIR`は状態ルートであり、ccacheではコンパイラーの引数の絶対パスが構築ディレクトリーからの相対パスに書き換えられる。構築ディレクトリーから`source`までの相対パスはどの作業ツリーでも同じため、ある作業ツリーでコンパイルした結果が別の作業ツリーで再利用される。これらの値は`scripts/ensure-state-links.py --print-environment <プラットフォーム>`で求められ、開発シェルと各構築スクリプトで同じ値が設定される。テストのターゲットには`FILES_DATA_DIR`や`QT_TESTCASE_BUILDDIR`などの作業ツリーごとの絶対パスが定義されるため、テストのコンパイル結果は作業ツリーをまたいで再利用されない。共有の置き場を作るときには、ネイティブでは40GB、そのほかでは20GBの上限が`ccache.conf`へ書き込まれる。既にある`ccache.conf`の上限はそのまま使われ、`ccache -M`で変更できる。
 
 iOS、Android、Windowsでは依存定義のハッシュごとに開発プロファイルを`build-ios/nix-profiles/`または`build/nix-profiles/`へ固定する。製品ソースの編集では同じプロファイル、Ninja構築木、ccacheが再利用され、依存定義を変更したときだけ新しい構成指紋の構築木へ切り替わる。
 
@@ -1120,7 +1124,7 @@ gh issue view <issue番号> --repo serika12345/librepaint --comments
 目的と観測する振る舞い:
 変更を許可するパスと公開API識別子:
 担当CMakeターゲットと近傍の既存契約テスト:
-対象プラットフォームと共有ccacheパス:
+対象プラットフォーム:
 ビルド実行状態: waiting | granted
 引渡し形式: uncommitted | transport-commit
 統合順序と停止条件:
@@ -1134,11 +1138,10 @@ scripts/new-worktree.py <担当識別子> \
   --new-branch "work/<担当識別子>"
 ```
 
-各作業ツリーでは独立したNinja構築ディレクトリーを使用し、コンパイラーキャッシュだけを`LIBREPAINT_SHARED_CCACHE`で共有して`./scripts/run-shared-test-env`経由でビルドとテストを実行する。
+各作業ツリーでは独立したNinja構築ディレクトリーを使用し、`./scripts/run-shared-test-env`経由でビルドとテストを実行する。コンパイラーキャッシュは「増分構築」の節のとおり全作業ツリーで共有される。
 
 ```sh
-LIBREPAINT_SHARED_CCACHE="<共有ccacheの絶対パス>" \
-  ./scripts/run-shared-test-env ./scripts/run-test <target> [ctest-regex]
+./scripts/run-shared-test-env ./scripts/run-test <target> [ctest-regex]
 ```
 
 許可されたパスや公開APIを越える変更、他担当とのファイル競合、仕様上の曖昧さが見つかった時点でその担当作業を止めて統合担当と調整する。各担当からの引き渡し時には、基準コミット、変更パス、保証する振る舞いと契約テスト、変更前後のビルドコマンド数、CTestおよび`verify-quick`の結果、未検証プラットフォームと残存リスクを記録する。

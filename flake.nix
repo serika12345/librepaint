@@ -604,12 +604,15 @@
             export LIBREPAINT_REPO_ROOT="$PWD"
             export LIBREPAINT_BUILD_ROOT="$PWD/build"
             export LIBREPAINT_CACHE_ROOT="$PWD/.cache/librepaint"
-            export CCACHE_DIR="$LIBREPAINT_CACHE_ROOT/ccache/native"
-            export CCACHE_BASEDIR="$PWD"
-            export CCACHE_COMPILERCHECK=content
-            export CCACHE_NOHASHDIR=true
+            # The compiler cache that every worktree shares; build-incremental
+            # sets the same values before it builds.
+            if librepaint_build_environment="$(python3 "$PWD/scripts/ensure-state-links.py" \
+                --quiet --print-environment native)"; then
+              eval "$librepaint_build_environment"
+              mkdir -p "$CCACHE_DIR"
+            fi
+            unset librepaint_build_environment
             export NINJA_STATUS='[%f/%t] '
-            mkdir -p "$CCACHE_DIR"
             echo "LibrePaint native test and policy shell"
             echo "  build:  build-incremental native build [target]"
             echo "  quick:  ./scripts/verify-quick"

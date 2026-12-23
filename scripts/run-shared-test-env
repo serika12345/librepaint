@@ -7,7 +7,7 @@ usage() {
 usage: run-shared-test-env <command> [arguments...]
 
 Run a command for the current Git worktree with the primary worktree's cached
-test development profile and compiler cache.
+test development profile. The compiler cache is shared by all worktrees.
 EOF
     exit 2
 }
@@ -24,10 +24,17 @@ else
     primary_root="$(cd -- "$primary_root" && pwd -P)"
 fi
 
-shared_cache="${LIBREPAINT_SHARED_CCACHE:-$primary_root/.cache/librepaint/ccache/native}"
-profile="$primary_root/.direnv/flake-profile"
+# nix-direnv names the profile after a hash of the flake inputs; the newest
+# one is the profile of the current shell definition.
+profile=""
+for candidate in "$primary_root"/.direnv/flake-profile-*; do
+    [[ -L "$candidate" && "$candidate" != *.rc ]] || continue
+    if [[ -z "$profile" || "$candidate" -nt "$profile" ]]; then
+        profile="$candidate"
+    fi
+done
 
-if [[ ! -e "$profile" ]]; then
+if [[ -z "$profile" || ! -e "$profile" ]]; then
     echo "primary test environment is unavailable; run direnv allow and enter: $primary_root" >&2
     exit 1
 fi
@@ -42,21 +49,21 @@ exec "$BASH" -c '
     set -euo pipefail
     repo_root="$1"
     primary_root="$2"
-    shared_cache="$3"
-    profile="$4"
-    nix_command="$5"
-    shift 5
+    profile="$3"
+    nix_command="$4"
+    shift 4
 
     cd "$repo_root"
     export PATH="$repo_root/scripts/nix-guard:$PATH"
     python3 "$repo_root/scripts/check-store-hygiene.py"
     eval "$("$nix_command" print-dev-env "$profile")" >/dev/null
     export PATH="$repo_root/scripts:$PATH"
-    export CCACHE_BASEDIR="$repo_root"
-    export CCACHE_DIR="$shared_cache"
+    build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
+        --print-environment native)"
+    eval "$build_environment"
     export LIBREPAINT_REPO_ROOT="$repo_root"
     export LIBREPAINT_BUILD_ROOT="$repo_root/build"
     export LIBREPAINT_CACHE_ROOT="$primary_root/.cache/librepaint"
     exec "$@"
 ' run-shared-test-env \
-    "$repo_root" "$primary_root" "$shared_cache" "$profile" "$nix_command" "$@"
+    "$repo_root" "$primary_root" "$profile" "$nix_command" "$@"

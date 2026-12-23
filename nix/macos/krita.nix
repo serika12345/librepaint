@@ -111,6 +111,9 @@ let
     cmakeBuildType = "Release";
     cmakeFlags = [
       "-DLIBREPAINT_CHANNEL:STRING=release"
+      # The launch guard of main.cc names a fixed path instead of Nix's
+      # temporary build directory, so the shipped binary does not depend on it.
+      "-DKRITA_BUILD_DIR:STRING=/build/librepaint"
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
       "-DBUILD_TESTING=OFF"
       "-DBUILD_WITH_QT6=ON"
@@ -133,13 +136,6 @@ let
 
       buildPrefix=/build/librepaint
       export NIX_CFLAGS_COMPILE="''${NIX_CFLAGS_COMPILE-} -ffile-prefix-map=$NIX_BUILD_TOP=$buildPrefix -fmacro-prefix-map=$NIX_BUILD_TOP=$buildPrefix -fdebug-prefix-map=$NIX_BUILD_TOP=$buildPrefix"
-    '';
-
-    postConfigure = ''
-      grep -Fx "#define KRITA_BUILD_DIR \"$PWD\"" KoConfig.h
-      substituteInPlace KoConfig.h \
-        --replace-fail "#define KRITA_BUILD_DIR \"$PWD\"" \
-        '#define KRITA_BUILD_DIR "/build/librepaint"'
     '';
 
     postInstall = ''
