@@ -69,6 +69,32 @@ while IFS= read -r reference; do
     esac
 done < <(nix-store --query --requisites "$profile")
 
-exec nix develop "$profile" --command env \
+# The development shell of the work tree exports the search paths of the
+# native build. The platform environment sets its own and must not inherit
+# those, or CMake, Qt and pkg-config find host packages in them.
+inherited_search_paths=(
+    ACLOCAL_PATH
+    CMAKE_FRAMEWORK_PATH
+    CMAKE_INCLUDE_PATH
+    CMAKE_LIBRARY_PATH
+    CMAKE_PREFIX_PATH
+    GI_TYPELIB_PATH
+    NIXPKGS_CMAKE_PREFIX_PATH
+    NIX_CFLAGS_COMPILE
+    NIX_CFLAGS_LINK
+    NIX_LDFLAGS
+    PKG_CONFIG_PATH
+    PYTHONPATH
+    QML2_IMPORT_PATH
+    QT_ADDITIONAL_PACKAGES_PREFIX_PATH
+    QT_PLUGIN_PATH
+    XDG_DATA_DIRS
+)
+unset_arguments=()
+for name in "${inherited_search_paths[@]}"; do
+    unset_arguments+=(-u "$name")
+done
+
+exec env "${unset_arguments[@]}" nix develop "$profile" --command env \
     "$marker=1" \
     "$command_path" "$@"

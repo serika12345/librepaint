@@ -60,13 +60,24 @@ mark_as_advanced(libjpeg-turbo_DIR)
 # if we found the WebP CMake package then we are done, and
 # can print what we found and return.
 if(libjpeg-turbo_FOUND)
+    # A static-only installation, as on Android and iOS, exports only the
+    # -static targets; the shared names then link them.
+    foreach(_krita_jpeg_turbo_library jpeg turbojpeg)
+        if(NOT TARGET libjpeg-turbo::${_krita_jpeg_turbo_library}
+                AND TARGET libjpeg-turbo::${_krita_jpeg_turbo_library}-static)
+            add_library(libjpeg-turbo::${_krita_jpeg_turbo_library} INTERFACE IMPORTED)
+            set_target_properties(libjpeg-turbo::${_krita_jpeg_turbo_library} PROPERTIES
+                INTERFACE_LINK_LIBRARIES libjpeg-turbo::${_krita_jpeg_turbo_library}-static)
+        endif()
+    endforeach()
+
     if(TARGET libjpeg-turbo::jpeg)
         set(libjpeg-turbo_jpeg_FOUND ON)
     else()
         set(libjpeg-turbo_jpeg_FOUND OFF)
     endif()
 
-    if(TARGET libjpeg-turbo::jpeg_static)
+    if(TARGET libjpeg-turbo::jpeg-static)
         set(libjpeg-turbo_jpeg_static_FOUND ON)
     else()
         set(libjpeg-turbo_jpeg_static_FOUND OFF)
@@ -78,7 +89,7 @@ if(libjpeg-turbo_FOUND)
         set(libjpeg-turbo_turbojpeg_FOUND OFF)
     endif()
 
-    if(TARGET libjpeg-turbo::turbojpeg_static)
+    if(TARGET libjpeg-turbo::turbojpeg-static)
         set(libjpeg-turbo_turbojpeg_static_FOUND ON)
     else()
         set(libjpeg-turbo_turbojpeg_static_FOUND OFF)

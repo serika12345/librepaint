@@ -137,17 +137,11 @@ configure_tree() {
     # the product APK, which needs LibrePaint's own manifest, activity and
     # Gradle configuration.
     cmake_args+=("-DANDROID_APK_DIR:PATH=$LIBREPAINT_SOURCE_LINK/packaging/android/apk")
-    fresh_argument=()
-    if [[ -f "$build_dir/CMakeCache.txt" ]] \
-        && ! grep -Fxq "CMAKE_HOME_DIRECTORY:INTERNAL=$LIBREPAINT_SOURCE_LINK" \
-            "$build_dir/CMakeCache.txt"; then
-        # CMake refuses a cache that names another path of the source tree.
-        fresh_argument=(--fresh)
-    fi
     # The source link sits next to the build tree in the state directory, so
     # the compiler arguments relative to CCACHE_BASEDIR are the same in every
-    # worktree.
-    cmake -S "$LIBREPAINT_SOURCE_LINK" -B "$build_dir" -G Ninja "${fresh_argument[@]}" \
+    # worktree. --fresh drops the package paths that an earlier configuration
+    # found, so the cache holds only what the current environment provides.
+    cmake -S "$LIBREPAINT_SOURCE_LINK" -B "$build_dir" -G Ninja --fresh \
         "${cmake_args[@]}" \
         -DCMAKE_INSTALL_PREFIX:PATH="$install_dir" \
         -DCMAKE_FIND_ROOT_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$install_dir" \
