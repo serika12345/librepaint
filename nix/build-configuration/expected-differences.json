@@ -8,34 +8,20 @@
     "reason": "The incremental build runs the tests; the package does not contain them."
   },
   {
-    "platforms": ["linux", "macos"],
-    "kind": "option",
-    "name": "CRASH_ON_SAFE_ASSERTS",
-    "incremental": "ON",
-    "nix": "OFF",
-    "reason": "A failed assertion has to fail a test and must not close the user's document."
-  },
-  {
-    "platforms": ["linux", "macos"],
-    "kind": "feature",
-    "name": "Crash on safe asserts",
-    "incremental": "on",
-    "nix": "off",
-    "reason": "Follows CRASH_ON_SAFE_ASSERTS."
-  },
-  {
-    "platforms": ["linux", "macos"],
-    "kind": "define",
-    "name": "config-safe-asserts.h:CRASH_ON_SAFE_ASSERTS",
-    "reason": "Follows CRASH_ON_SAFE_ASSERTS."
-  },
-  {
     "platforms": ["linux", "windows", "android", "macos"],
     "kind": "option",
     "name": "LIBREPAINT_CHANNEL",
     "incremental": "dev",
     "nix": "release",
-    "reason": "The development and the release application are installed side by side."
+    "reason": "Chooses only the packaging data of the development application: its identifiers, display name and marker. The program reads the channel from them, so the compiled code is the same."
+  },
+  {
+    "platforms": ["linux", "windows"],
+    "kind": "install",
+    "name": "<prefix>/share/librepaint",
+    "incremental": "used",
+    "nix": "absent",
+    "reason": "The development installation holds the marker of its channel."
   },
   {
     "platforms": ["linux", "android", "macos"],
@@ -44,14 +30,6 @@
     "incremental": "built",
     "nix": "absent",
     "reason": "A test of the headers; it exists only when BUILD_TESTING is on."
-  },
-  {
-    "platforms": ["macos"],
-    "kind": "option",
-    "name": "CMAKE_BUILD_TYPE",
-    "incremental": "RelWithDebInfo",
-    "nix": "Release",
-    "reason": "The incremental build keeps line tables for a debugger. Drawing speed is measured on the package."
   },
   {
     "platforms": ["macos"],

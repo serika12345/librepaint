@@ -10,7 +10,6 @@
         "CMAKE_C_COMPILER_LAUNCHER": "ccache",
         "CMAKE_CXX_COMPILER_LAUNCHER": "ccache",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CRASH_ON_SAFE_ASSERTS": "ON",
         "KRITA_ENABLE_BROKEN_TESTS": "OFF",
         "LIMIT_LONG_TESTS": "ON"
       }
@@ -119,7 +118,8 @@
       "configurePreset": "tdd-macos",
       "environment": {
         "KIS_TEST_PREFIX_PATH": "${sourceDir}/build/tdd-macos",
-        "QT_QPA_PLATFORM": "offscreen"
+        "QT_QPA_PLATFORM": "offscreen",
+        "KRITA_CRASH_ON_SAFE_ASSERTS": "1"
       },
       "execution": {
         "noTestsAction": "error",
@@ -136,7 +136,8 @@
         "KIS_TEST_PREFIX_PATH": "${sourceDir}/build/tdd-linux",
         "QT_QPA_PLATFORM": "offscreen",
         "DISPLAY": "",
-        "WAYLAND_DISPLAY": ""
+        "WAYLAND_DISPLAY": "",
+        "KRITA_CRASH_ON_SAFE_ASSERTS": "1"
       },
       "execution": {
         "noTestsAction": "error",

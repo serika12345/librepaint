@@ -10,6 +10,9 @@ set(kritaversion_LIB_SRCS
 
 kis_add_library(kritaversion SHARED ${kritaversion_LIB_SRCS})
 target_link_libraries(kritaversion Qt${QT_MAJOR_VERSION}::Core)
+if(APPLE)
+    target_link_libraries(kritaversion PRIVATE "-framework CoreFoundation")
+endif()
 generate_export_header(kritaversion BASE_NAME kritaversion)
 
 set_target_properties(kritaversion PROPERTIES

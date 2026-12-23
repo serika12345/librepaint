@@ -225,7 +225,7 @@ open build/macos-app/LibrePaint/bin/LibrePaint.app
 
 ### 開発版とリリース版の同居
 
-CMakeオプション`LIBREPAINT_CHANNEL`によって開発版`dev`とリリース版`release`を切り替える。既定値は`dev`であり、増分構築やCMakeプリセットでは開発版が生成され、Nixの配布パッケージ出力では`-DLIBREPAINT_CHANNEL:STRING=release`によりリリース版が生成される。開発版とリリース版は同一端末へ同時に導入でき、設定ファイル、リソース保存先、多重起動防止キーが分離されているため並行して起動できる。
+開発版とリリース版では同じプログラムが動作し、起動時に`KritaVersionWrapper::isDevelopersBuild()`でパッケージから版が判定される。macOSとiPadOSではバンドル識別子、Androidではパッケージ名に末尾が`dev`の構成要素があると開発版と判定される。LinuxとWindowsでは、プログラムのディレクトリーの隣に`share/librepaint/development-channel`があると開発版と判定される。CMakeオプション`LIBREPAINT_CHANNEL`では、識別子、表示名、この目印のファイルといったパッケージのデータだけが切り替わる。既定値は`dev`であり、増分構築やCMakeプリセットでは開発版が生成され、Nixの配布パッケージ出力では`-DLIBREPAINT_CHANNEL:STRING=release`によりリリース版が生成される。構築木にも目印のファイルが置かれるため、構築木から実行するテストは開発版として動作する。開発版とリリース版は同一端末へ同時に導入でき、設定ファイル、リソース保存先、多重起動防止キーが分離されているため並行して起動できる。
 
 | OS | リリース版 | 開発版 |
 | --- | --- | --- |
@@ -329,7 +329,7 @@ ctest --test-dir "$(build-incremental native path)" \
   --output-on-failure -R '<影響範囲の正規表現>'
 ```
 
-`verify`では`verify-quick`に加えてネイティブ全ターゲットのビルドと通常のCTestスイート全体を実行する。macOSでは`tdd-macos`、Linuxでは`tdd-linux`のCMakeプリセットが使用され、いずれも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、`LIMIT_LONG_TESTS=ON`、`CRASH_ON_SAFE_ASSERTS=ON`が有効になる。製品の構成のフラグは、Nix式の`productCmakeFlags`から開発シェルの`LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE`を経由して`build-incremental native`の構成に渡される。全ターゲットのビルドの後には`check-build-configuration.py --require <OS>`でネイティブの構築木の構成がNixの記録と照合される。不安定なテストを隔離する場合は再現条件と復帰条件をIssue #108に記録し、原因修正後に1件ずつ通常スイートへ戻す。
+`verify`では`verify-quick`に加えてネイティブ全ターゲットのビルドと通常のCTestスイート全体を実行する。macOSでは`tdd-macos`、Linuxでは`tdd-linux`のCMakeプリセットが使用され、いずれも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、`LIMIT_LONG_TESTS=ON`が有効になる。テストでは環境変数`KRITA_CRASH_ON_SAFE_ASSERTS=1`が設定され、安全な表明の失敗でテストが終了する。この環境変数はCTestのプリセットと、テストごとに生成されるソースの両方で設定されるため、テストの実行ファイルを直接起動した場合にも有効になる。製品の構成のフラグは、Nix式の`productCmakeFlags`から開発シェルの`LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE`を経由して`build-incremental native`の構成に渡される。全ターゲットのビルドの後には`check-build-configuration.py --require <OS>`でネイティブの構築木の構成がNixの記録と照合される。不安定なテストを隔離する場合は再現条件と復帰条件をIssue #108に記録し、原因修正後に1件ずつ通常スイートへ戻す。
 
 ビルドとテストの並列数はホストの論理プロセッサー数から自動決定される。メモリー容量の制約で並列数を抑える場合は`CMAKE_BUILD_PARALLEL_LEVEL`と`CTEST_PARALLEL_LEVEL`を指定して実行する。
 

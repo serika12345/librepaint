@@ -138,9 +138,13 @@ endif()
 ######################
 set(LIBREPAINT_VERSION_STRING "1.1.0" CACHE STRING "LibrePaint release version")
 
-# The channel separates a development build from an installed release: the
-# application identifier, display name, per-user settings and data locations,
-# and the single-instance name follow it. Release packaging sets "release".
+# The channel separates a development build from an installed release. The
+# program is the same in both: KritaVersionWrapper::isDevelopersBuild() reads
+# the channel from the application identifier on macOS, iPadOS and Android and
+# from a marker on Linux and Windows, and the per-user settings and data
+# locations and the single-instance name follow it. This setting chooses the
+# identifiers, display names and the marker of the package. Release packaging
+# sets "release".
 set(LIBREPAINT_CHANNEL "dev" CACHE STRING "LibrePaint build channel: release or dev")
 set_property(CACHE LIBREPAINT_CHANNEL PROPERTY STRINGS release dev)
 if(LIBREPAINT_CHANNEL STREQUAL "dev")
@@ -340,9 +344,6 @@ add_feature_info("Install NSIS installer definition" KRITA_INSTALL_NSIS_INSTALLE
 option(INSTALL_BENCHMARKS "Install benchmarks into the installation root to make them packagable" OFF)
 add_feature_info("Install benchmarks" INSTALL_BENCHMARKS "Install benchmarks into the installation root to make them packagable")
 
-option(CRASH_ON_SAFE_ASSERTS "Crash unconditionally whenever a \"safe\" assert happens. Useful for running unittests" OFF)
-add_feature_info("Crash on safe asserts" CRASH_ON_SAFE_ASSERTS "Crash unconditionally whenever a \"safe\" assert happens. Useful for running unittests")
-
 configure_file(cmake/config/config-safe-asserts.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-safe-asserts.h)
 
 option(USE_LOCK_FREE_HASH_TABLE "Use lock free hash table instead of blocking." ON)
@@ -529,6 +530,14 @@ set (KDE_SKIP_NULLPTR_WARNINGS_SETTINGS TRUE)
 include(KDECompilerSettings)
 
 include(KDEInstallDirs)
+
+# The development installation on Linux and Windows holds a marker beside its
+# data; the build tree holds one for the programs that run from it.
+if(LIBREPAINT_CHANNEL_DEV AND NOT APPLE AND NOT ANDROID)
+    file(WRITE "${CMAKE_BINARY_DIR}/share/librepaint/development-channel" "")
+    install(FILES "${CMAKE_BINARY_DIR}/share/librepaint/development-channel"
+        DESTINATION ${KDE_INSTALL_DATADIR}/librepaint)
+endif()
 
 include(KDECMakeSettings)
 
