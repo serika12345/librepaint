@@ -276,6 +276,18 @@
       "changes": []
     },
     {
+      "name": "packaging-ios-runtime-data",
+      "description": "iOS の実行時データのインストールスクリプト",
+      "path": "packaging/ios/runtime-data.cmake.in",
+      "edit": {
+        "append": "# rebuild-scope probe\n"
+      },
+      "changes": [
+        "ios/compile",
+        "ios/package"
+      ]
+    },
+    {
       "name": "packaging-android-apk",
       "description": "Android の APK の定義",
       "path": "packaging/android/apk/build.gradle",

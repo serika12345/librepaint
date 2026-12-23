@@ -414,3 +414,4 @@
 | 2026-12-23 | macOSのNixの構築の`CMAKE_BUILD_TYPE`を、増分ビルドとLinuxのNixの構築と同じ`RelWithDebInfo`にする | 構築の種類が異なると増分ビルドで計測した描画の性能と配布物の性能が一致しない。Linuxの配布物は既に`RelWithDebInfo`で構築している | 描画の指標に影響しうるため、macOSのペンの遅延を変更の前後で計測する |
 | 2026-12-23 | 開発版とリリース版の区別を、コンパイル時の定義から実行時の判定に移す。macOS、iPadOS、Androidではアプリの識別子、LinuxとWindowsではインストール先の目印のファイルで判定する。`LIBREPAINT_CHANNEL`はパッケージのデータの切り替えに限る | コンパイル時の定義では、開発版の増分ビルドとリリース版のNixの構築でプログラムが異なる。識別子と目印のファイルはパッケージのデータなので、両者のプログラムは一致する | 描画の指標には影響しない。判定は起動時に1回だけ実行される |
 | 2026-12-23 | AndroidのAPKとAABは、Nixの配布パッケージと増分ビルドのどちらでも`packaging/android/package-product`で組み立てる。増分ビルドのGradleも`nix/android/gradle-deps.json`に固定した依存を使い、`res/values/libs.xml`はQtの雛形を使う。本体のCMakeからはAPKの組み立ての指定を除く | 2つの経路で、取り込むライブラリーの指定、Gradle本体と依存の入手先、`libs.xml`が異なっていた。増分ビルドではGradleの依存をネットワークから取得していた | 描画の指標には影響しない |
+| 2026-12-23 | iPadOSのアプリの実行時データは、本体のCMakeが構築木に書き出す`ios-runtime-data.cmake`でインストールし、Nixのパッケージと`deploy-altstore.sh`の両方がこのスクリプトを実行する | 同じ手順をNix式とシェルスクリプトに二重に書いていた | 描画の指標には影響しない |

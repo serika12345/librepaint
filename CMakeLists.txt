@@ -1767,6 +1767,19 @@ if(ANDROID AND NOT QT_MAJOR_VERSION STREQUAL "6")
 endif()
 add_subdirectory(krita)
 
+if(IOS)
+    # The packages of the iPadOS application install their runtime data with
+    # this script.
+    set(LIBREPAINT_IOS_MLT_DATA_DIR "")
+    if(Mlt7_FOUND)
+        get_filename_component(LIBREPAINT_IOS_MLT_DATA_DIR "${Mlt7_DIR}/../../../share/mlt" ABSOLUTE)
+        if(NOT IS_DIRECTORY "${LIBREPAINT_IOS_MLT_DATA_DIR}")
+            message(FATAL_ERROR "The MLT package omits its data: ${LIBREPAINT_IOS_MLT_DATA_DIR}")
+        endif()
+    endif()
+    configure_file(packaging/ios/runtime-data.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/ios-runtime-data.cmake @ONLY)
+endif()
+
 configure_file(cmake/config/KoConfig.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/KoConfig.h )
 configure_file(cmake/config/KoTestConfig.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/KoTestConfig.h )
 configure_file(cmake/config/config_convolution.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config_convolution.h)

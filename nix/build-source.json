@@ -38,7 +38,8 @@
       "packaging/ios/notices/installed-drawing-assets.md",
       "packaging/ios/notices/librepaint-brand-assets.md",
       "packaging/ios/notices/qtbase-icc-attribution.json",
-      "packaging/ios/notices/retained-functional-assets.md"
+      "packaging/ios/notices/retained-functional-assets.md",
+      "packaging/ios/runtime-data.cmake.in"
     ]
   }
 }

@@ -177,11 +177,8 @@ mkIOSCMakePackage {
     "krita"
     "pofiles"
   ];
-  installScripts = [
-    "krita/data/cmake_install.cmake"
-    "plugins/cmake_install.cmake"
-    "libs/flake/styles/cmake_install.cmake"
-  ];
+  # packaging/ios/scripts/deploy-altstore.sh runs the same script.
+  installScripts = [ "ios-runtime-data.cmake" ];
 
   cmakeFlags = [
     "-DLIBREPAINT_CHANNEL:STRING=release"
@@ -317,22 +314,6 @@ mkIOSCMakePackage {
       echo "error: LibrePaint build did not produce bin/LibrePaint.app" >&2
       exit 1
     fi
-
-    install -Dm644 \
-      "${kritaSource}/krita/krita.action" \
-      "$out/share/krita/actions/krita.action"
-    install -Dm644 \
-      "${kritaSource}/krita/kritamenu.action" \
-      "$out/share/krita/actions/kritamenu.action"
-
-    # The top-level install script owns the translations.
-    cmake -DCMAKE_INSTALL_PREFIX="$out" -DCMAKE_INSTALL_LOCAL_ONLY=TRUE -P cmake_install.cmake
-
-    # MLT reads its profiles, presets and module descriptions from the
-    # application bundle; the static MLT sets the paths to this place.
-    mkdir -p "$out/share/mlt-7"
-    cp -R "${mlt-ios}/share/mlt/." "$out/share/mlt-7/"
-    chmod -R u+w "$out/share/mlt-7"
 
     cp -R bin/LibrePaint.app "$out/LibrePaint.app"
     cp -R "$out/share" "$out/LibrePaint.app/share"

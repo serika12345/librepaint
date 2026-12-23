@@ -896,6 +896,8 @@ nix build .#librepaint-ios-app --out-link build-ios/nix-results/librepaint-ios-a
 nix build .#librepaint-ios-ipa --out-link build-ios/nix-results/librepaint-ios-ipa
 ```
 
+アプリの実行時データは、構成の段階で構築木に書き出される`ios-runtime-data.cmake`でインストールされる。このスクリプトは`packaging/ios/runtime-data.cmake.in`から作られ、Nixのパッケージと`build-incremental ios deploy`の両方で実行されるので、2つのIPAは同じデータを含む。
+
 ### AltStore経由の実機配備
 
 実機をUSB接続してロック解除、このMacへの信頼、開発者モードを有効化し、端末側のAltStoreとMac側のAltServerが同一ローカルネットワーク上で通信できる状態にして次のコマンドを実行する。
@@ -1019,6 +1021,7 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | macOS の配備の道具 | `packaging/macos/macos-deploy.py` | なし |
 | Android の試験実行器 | `packaging/android/testrunner/CMakeLists.txt` | なし |
 | iOS の構築と配備の道具 | `packaging/ios/scripts/build-smoke.sh` | なし |
+| iOS の実行時データのインストールスクリプト | `packaging/ios/runtime-data.cmake.in` | iOSのコンパイル、iOSのパッケージ化 |
 | Android の APK の定義 | `packaging/android/apk/build.gradle` | Androidのパッケージ化 |
 | Android の APK と AAB を組み立てるスクリプト | `packaging/android/package-product` | Androidのパッケージ化 |
 | Windows のインストーラーの定義 | `packaging/windows/installer/installer_krita.nsi` | なし |

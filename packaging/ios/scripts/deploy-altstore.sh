@@ -172,50 +172,14 @@ fi
 
 runtime_prefix="$stage_dir/runtime"
 runtime_install_log="$stage_dir/runtime-install.log"
-if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
-    -P "$build_dir/krita/data/cmake_install.cmake" >"$runtime_install_log" 2>&1; then
-    cat "$runtime_install_log" >&2
-    exit 1
-fi
-for install_script in plugins libs/flake/styles; do
-    if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
-        -P "$build_dir/$install_script/cmake_install.cmake" >>"$runtime_install_log" 2>&1; then
-        cat "$runtime_install_log" >&2
-        exit 1
-    fi
-done
-
-# The application target leaves the translations out, and the top-level install
-# script owns them. CMAKE_INSTALL_LOCAL_ONLY skips the subdirectories.
-if ! "$cmake_command" --build "$build_dir" --target pofiles >>"$runtime_install_log" 2>&1 \
+# nix/ios/krita.nix installs the runtime data with the same script, which the
+# configuration writes into the build tree.
+if ! "$cmake_command" --build "$build_dir" --target pofiles >"$runtime_install_log" 2>&1 \
     || ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
-        -DCMAKE_INSTALL_LOCAL_ONLY=TRUE \
-        -P "$build_dir/cmake_install.cmake" >>"$runtime_install_log" 2>&1; then
+        -P "$build_dir/ios-runtime-data.cmake" >>"$runtime_install_log" 2>&1; then
     cat "$runtime_install_log" >&2
     exit 1
 fi
-
-# These core action registries are installed by krita/CMakeLists.txt rather
-# than the krita/data subtree. Stage them without running the complete Krita
-# install script, which would also duplicate and mutate the application bundle.
-core_actions_dir="$runtime_prefix/share/krita/actions"
-"$cmake_command" -E make_directory "$core_actions_dir"
-"$cmake_command" -E copy_if_different \
-    "$repo_root/krita/krita.action" \
-    "$repo_root/krita/kritamenu.action" \
-    "$core_actions_dir"
-
-# MLT reads its profiles, presets and module descriptions from the application
-# bundle, as in nix/ios/krita.nix.
-mlt_cmake_dir="$(awk -F= '$1 ~ /^Mlt7_DIR:/ { print $2; exit }' "$build_dir/CMakeCache.txt")"
-if [[ -z "$mlt_cmake_dir" || ! -d "$mlt_cmake_dir/../../../share/mlt" ]]; then
-    echo "error: could not find the MLT data used to configure the build" >&2
-    exit 1
-fi
-mkdir -p "$runtime_prefix/share/mlt-7"
-COPYFILE_DISABLE=1 /bin/cp -RX \
-    "$mlt_cmake_dir/../../../share/mlt/." "$runtime_prefix/share/mlt-7"
-chmod -R u+w "$runtime_prefix/share/mlt-7"
 
 if [[ ! -d "$runtime_prefix/share" ]]; then
     echo "error: the iPadOS runtime data install produced no share directory" >&2
