@@ -701,14 +701,9 @@ pkgs.stdenv.mkDerivation {
   PYTHONPATH = hostPythonPath;
 
   postInstall = ''
-    test -f "$out/bin/krita.exe"
+    test -f "$out/bin/LibrePaint.exe"
     test -f "$out/bin/krita.dll"
     test -d "$out/lib/kritaplugins"
-
-    mv "$out/bin/krita.exe" "$out/bin/LibrePaint.exe"
-    if test -f "$out/bin/krita.com"; then
-      mv "$out/bin/krita.com" "$out/bin/LibrePaint.com"
-    fi
   '';
 
   enableParallelBuilding = true;

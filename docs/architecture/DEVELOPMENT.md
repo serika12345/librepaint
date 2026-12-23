@@ -204,14 +204,14 @@ iOS、Android、Windowsでは依存定義のハッシュごとに開発プロフ
 
 #### 増分構築したアプリの起動
 
-`krita/main.cc`では実行ファイルパスに`KRITA_BUILD_DIR`が含まれていると`qFatal`で起動を拒否するため、`build/tdd-linux/bin/krita`を直接実行することはできない。増分ビルド後に任意の展開先ディレクトリーへ`cmake --install`で配置してから起動する。この展開は数秒で完了する。
+`krita/main.cc`では実行ファイルパスに`KRITA_BUILD_DIR`が含まれていると`qFatal`で起動を拒否するため、`build/tdd-linux/bin/LibrePaint`を直接実行することはできない。増分ビルド後に任意の展開先ディレクトリーへ`cmake --install`で配置してから起動する。この展開は数秒で完了する。
 
 ```sh
 direnv exec . cmake --install build/tdd-linux --prefix <展開先>
-direnv exec . env LD_LIBRARY_PATH=<展開先>/lib <展開先>/bin/krita
+direnv exec . env LD_LIBRARY_PATH=<展開先>/lib <展開先>/bin/LibrePaint
 ```
 
-展開されたバイナリーにはRPATHが付与されないため、`LD_LIBRARY_PATH`で`<展開先>/lib`を指定し、Qtなどの外部ライブラリーは開発シェルの環境変数から解決する。後述の性能計測や画面確認スクリプトから増分ビルド版を起動する場合は、開発シェルの環境変数を読み込んだ後に`HOME`、`XDG_*`、`DISPLAY`を実行時の値へ戻して`<展開先>/bin/krita`を呼び出す小さな起動ラッパースクリプトを用意して渡す。フルビルドを行う`nix build .#librepaint-linux`は本体全体を再コンパイルして1時間以上を要するため、依存定義や配布パッケージ構成を検証するときにだけ使用する。
+展開されたバイナリーにはRPATHが付与されないため、`LD_LIBRARY_PATH`で`<展開先>/lib`を指定し、Qtなどの外部ライブラリーは開発シェルの環境変数から解決する。後述の性能計測や画面確認スクリプトから増分ビルド版を起動する場合は、開発シェルの環境変数を読み込んだ後に`HOME`、`XDG_*`、`DISPLAY`を実行時の値へ戻して`<展開先>/bin/LibrePaint`を呼び出す小さな起動ラッパースクリプトを用意して渡す。フルビルドを行う`nix build .#librepaint-linux`は本体全体を再コンパイルして1時間以上を要するため、依存定義や配布パッケージ構成を検証するときにだけ使用する。
 
 macOSでは`scripts/platform/install-macos-incremental`を実行した場合は、増分構築木からそのまま起動可能な`LibrePaint.app`バンドルが組み立てられる。G'MIC、Python、MLT、FFmpeg、Qtプラグインのパスを解決するランチャーは`nix/macos/bundle-tools.nix`で生成され、配布用の`nix build .#librepaint-macos`とも同じツールを共有している。ランチャーのパスは開発シェルの環境変数`LIBREPAINT_MACOS_BUNDLE_TOOLS`から渡される。
 

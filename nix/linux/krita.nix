@@ -168,28 +168,13 @@ in
     # package.  It keeps the desktop, GLib, Qt, Python, and plugin discovery
     # environment intact without copying dependency trees into the output.
     postBuild = ''
-      mv "$out/bin/krita" "$out/bin/LibrePaint"
-
-      # symlinkJoin links these files to the immutable unwrapped output.  Replace
-      # them with local copies before adjusting the LibrePaint launch metadata.
-      desktopFile="$out/share/applications/io.github.serika12345.librepaint.desktop"
-      appStreamFile="$out/share/metainfo/io.github.serika12345.librepaint.appdata.xml"
-      rm "$desktopFile" "$appStreamFile"
-      cp "${librepaintUnwrapped}/share/applications/io.github.serika12345.librepaint.desktop" "$desktopFile"
-      cp "${librepaintUnwrapped}/share/metainfo/io.github.serika12345.librepaint.appdata.xml" "$appStreamFile"
-
-      substituteInPlace "$desktopFile" \
-        --replace-fail "Exec=krita %F" "Exec=LibrePaint %F"
-      substituteInPlace "$appStreamFile" \
-        --replace-fail "<binary>krita</binary>" "<binary>LibrePaint</binary>"
-
-          gappsWrapperArgsHook
-          wrapQtApp "$out/bin/LibrePaint" \
-            "''${gappsWrapperArgs[@]}" \
-            --prefix PATH : "${lib.makeBinPath [ pkgs.ffmpeg_8 ]}" \
-            --prefix PYTHONPATH : "${runtimePythonPath}" \
-            --set FONTCONFIG_FILE "${pkgs.fontconfig.out}/etc/fonts/fonts.conf" \
-            --set KRITA_PLUGIN_PATH "$out/lib/kritaplugins"
+      gappsWrapperArgsHook
+      wrapQtApp "$out/bin/LibrePaint" \
+        "''${gappsWrapperArgs[@]}" \
+        --prefix PATH : "${lib.makeBinPath [ pkgs.ffmpeg_8 ]}" \
+        --prefix PYTHONPATH : "${runtimePythonPath}" \
+        --set FONTCONFIG_FILE "${pkgs.fontconfig.out}/etc/fonts/fonts.conf" \
+        --set KRITA_PLUGIN_PATH "$out/lib/kritaplugins"
     '';
 
     passthru = {

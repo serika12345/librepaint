@@ -83,7 +83,7 @@ FORBIDDEN_EXECUTABLES = frozenset(
     }
 )
 REQUIRED_FEATURES = {
-    "LibrePaint executable": "nix/store/*-librepaint-linux-unwrapped-*/bin/krita",
+    "LibrePaint executable": "nix/store/*-librepaint-linux-unwrapped-*/bin/LibrePaint",
     "Pixel and clone brush engines": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritadefaultpaintops.so",
     "Basic canvas tools": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritadefaulttools.so",
     "Krita Python plugin": "nix/store/*-librepaint-linux-unwrapped-*/lib/kritaplugins/kritapykrita.so",

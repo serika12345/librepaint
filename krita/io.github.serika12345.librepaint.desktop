@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=LibrePaint
-Exec=krita %F
+Exec=LibrePaint %F
 GenericName=Digital Painting
 GenericName[ar]=رسم رقمي
 GenericName[bs]=Digitalno Bojenje

@@ -42,13 +42,13 @@ class LinuxReleaseAppImageTest(unittest.TestCase):
         root = Path(directory)
         app = root / "nix/store" / APP_ITEM
         runtime = root / "nix/store" / RUNTIME_ITEM
-        executable = app / "bin/krita"
+        executable = app / "bin/LibrePaint"
         executable.parent.mkdir(parents=True)
         executable.write_bytes(
             elf_bytes() + f"/nix/store/{RUNTIME_ITEM}/lib".encode()
         )
         executable.chmod(0o755)
-        (root / "entrypoint").symlink_to(f"/nix/store/{APP_ITEM}/bin/krita")
+        (root / "entrypoint").symlink_to(f"/nix/store/{APP_ITEM}/bin/LibrePaint")
 
         plugin_dir = app / "lib/kritaplugins"
         plugin_dir.mkdir(parents=True)
@@ -159,7 +159,7 @@ class LinuxReleaseAppImageTest(unittest.TestCase):
             translations = root / "nix/store" / translations_item / "translations"
             translations.mkdir(parents=True)
             (translations / "qtbase_en.qm").write_bytes(b"translation\n")
-            executable = root / "nix/store" / APP_ITEM / "bin/krita"
+            executable = root / "nix/store" / APP_ITEM / "bin/LibrePaint"
             with executable.open("ab") as stream:
                 stream.write(
                     f"/nix/store/{translations_item}/translations".encode("utf-16-le")
@@ -199,7 +199,7 @@ class LinuxReleaseAppImageTest(unittest.TestCase):
             data = root / "nix/store" / data_item
             data.mkdir()
             (data / "data").write_text("runtime data\n")
-            executable = root / "nix/store" / APP_ITEM / "bin/krita"
+            executable = root / "nix/store" / APP_ITEM / "bin/LibrePaint"
             with executable.open("ab") as stream:
                 stream.write(f"/nix/store/{config_item}".encode())
             report = self.inspect(root)
@@ -213,7 +213,7 @@ class LinuxReleaseAppImageTest(unittest.TestCase):
             webengine = root / "nix/store" / webengine_item
             webengine.mkdir()
             (webengine / "resources.pak").write_bytes(b"unused web runtime")
-            executable = root / "nix/store" / APP_ITEM / "bin/krita"
+            executable = root / "nix/store" / APP_ITEM / "bin/LibrePaint"
             with executable.open("ab") as stream:
                 stream.write(f"/nix/store/{webengine_item}/resources.pak".encode())
             with self.assertRaisesRegex(audit.AuditError, "Qt WebEngine"):
@@ -370,7 +370,7 @@ class LinuxReleaseAppImageTest(unittest.TestCase):
             glibc = root / "nix/store" / glibc_item / "lib"
             glibc.mkdir(parents=True)
             (glibc / "libc.so.6").write_bytes(elf_bytes())
-            executable = root / "nix/store" / APP_ITEM / "bin/krita"
+            executable = root / "nix/store" / APP_ITEM / "bin/LibrePaint"
             with executable.open("ab") as stream:
                 stream.write(f"/nix/store/{glibc_item}/lib/libc.so.6".encode())
             (glibc / "ld-linux-x86-64.so.2").write_bytes(elf_bytes())
@@ -386,7 +386,7 @@ class LinuxReleaseAppImageTest(unittest.TestCase):
             glibc = root / "nix/store" / glibc_item / "lib"
             glibc.mkdir(parents=True)
             (glibc / "libc.so.6").write_bytes(elf_bytes())
-            executable = root / "nix/store" / APP_ITEM / "bin/krita"
+            executable = root / "nix/store" / APP_ITEM / "bin/LibrePaint"
             with executable.open("ab") as stream:
                 stream.write(f"/nix/store/{glibc_item}/lib/libc.so.6".encode())
             with self.assertRaisesRegex(audit.AuditError, "missing ELF dependencies"):
@@ -400,7 +400,7 @@ class LinuxReleaseAppImageTest(unittest.TestCase):
             (glibc / "unused").mkdir(parents=True)
             (glibc / "ld-linux-x86-64.so.2").write_bytes(elf_bytes())
             (glibc / "unused/libmisplaced.so").write_bytes(elf_bytes())
-            executable = root / "nix/store" / APP_ITEM / "bin/krita"
+            executable = root / "nix/store" / APP_ITEM / "bin/LibrePaint"
             with executable.open("ab") as stream:
                 stream.write(f"/nix/store/{glibc_item}/lib".encode())
             with self.assertRaisesRegex(audit.AuditError, "libmisplaced[.]so"):
