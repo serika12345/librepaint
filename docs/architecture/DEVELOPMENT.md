@@ -198,7 +198,7 @@ build-incremental <platform> <operation> [target]
 | Android ARM64／x86_64 | `build/android/<ABI>/<構成指紋>` | `$LIBREPAINT_STATE_ROOT/ccache/android`／`android-x86_64` |
 | Windows | `build/windows/x86_64/<構成指紋>/ninja` | `$LIBREPAINT_STATE_ROOT/ccache/windows` |
 
-コンパイラーキャッシュは全作業ツリーで共有する。作業ツリーの状態ディレクトリーには作業ツリーを指すシンボリックリンク`source`が置かれ、増分構築ではCMakeのソースディレクトリーにこのリンクを、構築ディレクトリーに状態ディレクトリー内の実パスを渡す。`CCACHE_BASEDIR`は状態ルートであり、ccacheではコンパイラーの引数の絶対パスが構築ディレクトリーからの相対パスに書き換えられる。構築ディレクトリーから`source`までの相対パスはどの作業ツリーでも同じため、ある作業ツリーでコンパイルした結果が別の作業ツリーで再利用される。これらの値は`scripts/ensure-state-links.py --print-environment <プラットフォーム>`で求められ、開発シェルと各構築スクリプトで同じ値が設定される。テストのターゲットには`FILES_DATA_DIR`や`QT_TESTCASE_BUILDDIR`などの作業ツリーごとの絶対パスが定義されるため、テストのコンパイル結果は作業ツリーをまたいで再利用されない。共有の置き場を作るときには、ネイティブでは40GB、そのほかでは20GBの上限が`ccache.conf`へ書き込まれる。既にある`ccache.conf`の上限はそのまま使われ、`ccache -M`で変更できる。
+コンパイラーキャッシュは全作業ツリーで共有する。作業ツリーの状態ディレクトリーには作業ツリーを指すシンボリックリンク`source`が置かれ、増分構築ではCMakeのソースディレクトリーにこのリンクを、構築ディレクトリーに状態ディレクトリー内の実パスを渡す。`CCACHE_BASEDIR`は状態ルートであり、ccacheではコンパイラーの引数の絶対パスが構築ディレクトリーからの相対パスに書き換えられる。構築ディレクトリーから`source`までの相対パスはどの作業ツリーでも同じため、ある作業ツリーでコンパイルした結果が別の作業ツリーで再利用される。これらの値は`scripts/ensure-state-links.py --print-environment <プラットフォーム>`で求められ、開発シェルと各構築スクリプトで同じ値が設定される。テストのデータと出力先の絶対パスは、ターゲットごとに生成される`<ターゲット>_test_paths.cpp`と`kritatestsdk_paths.cpp`に書かれる。テストのソースでは`FILES_DATA_DIR`などのマクロが`sdk/tests/KisTestPaths.h`で宣言された記号名に展開されるため、テストのコンパイル結果も作業ツリーをまたいで再利用される。`AOSP_MODEL_PATH`などの絶対パスをマクロで受け取る一部のテストは、作業ツリーごとにコンパイルされる。共有の置き場を作るときには、ネイティブでは40GB、そのほかでは20GBの上限が`ccache.conf`へ書き込まれる。既にある`ccache.conf`の上限はそのまま使われ、`ccache -M`で変更できる。
 
 iOS、Android、Windowsでは依存定義のハッシュごとに開発プロファイルを`build-ios/nix-profiles/`または`build/nix-profiles/`へ固定する。製品ソースの編集では同じプロファイル、Ninja構築木、ccacheが再利用され、依存定義を変更したときだけ新しい構成指紋の構築木へ切り替わる。
 
