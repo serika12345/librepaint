@@ -13,7 +13,15 @@
     "name": "LIBREPAINT_CHANNEL",
     "incremental": "dev",
     "nix": "release",
-    "reason": "The development and the release application are installed side by side."
+    "reason": "Chooses only the packaging data of the development application: its identifiers, display name and marker. The program reads the channel from them, so the compiled code is the same."
+  },
+  {
+    "platforms": ["linux", "windows"],
+    "kind": "install",
+    "name": "<prefix>/share/librepaint",
+    "incremental": "used",
+    "nix": "absent",
+    "reason": "The development installation holds the marker of its channel."
   },
   {
     "platforms": ["linux", "android", "macos"],

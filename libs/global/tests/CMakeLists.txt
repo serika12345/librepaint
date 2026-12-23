@@ -220,9 +220,7 @@ kis_add_test(
         KF${KF_MAJOR}::ConfigCore
 )
 target_compile_definitions(KisTemporaryFileConfigurationTest PRIVATE kritaglobal_EXPORTS)
-if(LIBREPAINT_CHANNEL_DEV)
-    target_compile_definitions(KisTemporaryFileConfigurationTest PRIVATE LIBREPAINT_CHANNEL_DEV=1)
-endif()
+target_link_libraries(KisTemporaryFileConfigurationTest kritaversion)
 
 # XDG_CONFIG_HOME places the configuration directory behind a symbolic link.
 if(UNIX AND NOT APPLE AND NOT ANDROID)
@@ -239,10 +237,8 @@ if(UNIX AND NOT APPLE AND NOT ANDROID)
         ${CMAKE_CURRENT_SOURCE_DIR}/..
         ${CMAKE_CURRENT_BINARY_DIR}/..
     )
-    target_compile_definitions(KisBuildChannelContractTest PRIVATE
-        kritaglobal_EXPORTS
-        $<$<BOOL:${LIBREPAINT_CHANNEL_DEV}>:LIBREPAINT_CHANNEL_DEV=1>
-    )
+    target_compile_definitions(KisBuildChannelContractTest PRIVATE kritaglobal_EXPORTS)
+    target_link_libraries(KisBuildChannelContractTest kritaversion)
 endif()
 
 kis_add_test(

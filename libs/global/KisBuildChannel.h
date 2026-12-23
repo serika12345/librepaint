@@ -16,8 +16,8 @@
  * The build channel separates a development build from a release build that
  * is installed for the same user, so both can run side by side.
  *
- * The CMake setting LIBREPAINT_CHANNEL chooses the channel: "release" or
- * "dev". A release build keeps the settings, data and single-instance
+ * KritaVersionWrapper::isDevelopersBuild() reads the channel from the
+ * package, so both channels run the same program. A release build keeps the settings, data and single-instance
  * identity of the published application. A development build keeps its own:
  * every location below gets a channel directory, and the names used to find a
  * running instance get a channel suffix.

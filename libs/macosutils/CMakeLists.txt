@@ -25,9 +25,7 @@ target_link_libraries(kritamacosutils
 set_target_properties(kritamacosutils PROPERTIES
     COMPILE_FLAGS "-fobjc-arc")
 
-if(LIBREPAINT_CHANNEL_DEV)
-    target_compile_definitions(kritamacosutils PRIVATE LIBREPAINT_CHANNEL_DEV=1)
-endif()
+target_link_libraries(kritamacosutils PRIVATE kritaversion)
 
 set_target_properties(kritamacosutils PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}

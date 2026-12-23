@@ -7,6 +7,7 @@
 #import "KisMacosSecurityBookmarkManager.h"
 
 #import <Foundation/Foundation.h>
+#include <KritaVersionWrapper.h>
 #import <Security/SecCode.h>
 
 #ifdef KIS_STANDALONE
@@ -43,10 +44,10 @@ Q_GLOBAL_STATIC(KisMacosSecurityBookmarkManager, s_instance)
 static QString securityBookmarkConfigLocation()
 {
     QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-#ifdef LIBREPAINT_CHANNEL_DEV
-    path += QStringLiteral("/librepaint-dev");
-    QDir().mkpath(path);
-#endif
+    if (KritaVersionWrapper::isDevelopersBuild()) {
+        path += QStringLiteral("/librepaint-dev");
+        QDir().mkpath(path);
+    }
     return path;
 }
 
