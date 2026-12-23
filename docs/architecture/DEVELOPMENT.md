@@ -684,7 +684,7 @@ scripts/platform/sign-appimage --verify LibrePaint-<版番号>-x86_64.AppImage
 
 AppImage生成時には`scripts/platform/audit-linux-appimage.py`が自動実行され、全ELFバイナリーのインタープリター、共有ライブラリー解決、RPATH／RUNPATHへの空要素やNixストア残存の不在、必須プラグイン・Python／PyQt6・G'MIC・FFmpeg／MLT・Qt XCB／Wayland・アイコン・フォント構成の収録、およびヘッダーや静的アーカイブ等の不要な開発用ファイルの除外が検査される。ホスト側パスとして許可されるのはGPUドライバー用の`/run/opengl-driver/lib`と`/run/opengl-driver-32/lib`のみである。
 
-なおLinuxの色管理モジュール`libs/color`ではQt DBusの検出有無によって`kritacolord`とダミー実装が切り替わるため、検出条件を変更した際は標準構成と`-DHAVE_DBUS=ON`構成の双方で`KisColorManagerPublicApiTest`および`KisColordPublicApiTest`を実行する。またNixを使わずDebian互換の依存ツリーからAppImageを構築する場合は`LIBREPAINT_DEPS_PATH`を指定して`packaging/linux/appimage/build-krita.sh`と`build-image.sh`を実行できる。
+なおLinuxの色管理モジュール`libs/color`ではQt DBusの検出有無によって`kritacolord`とダミー実装が切り替わるため、検出条件を変更した際は標準構成と`-DHAVE_DBUS=ON`構成の双方で`KisColorManagerPublicApiTest`および`KisColordPublicApiTest`を実行する。
 
 ### Windows
 
@@ -1015,7 +1015,6 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | CMake のプリセット | `CMakePresets.json` | なし |
 | 整形の設定 | `.clang-format` | なし |
 | flake.nix のコメント | `flake.nix` | なし |
-| AppImage の組み立ての道具 | `packaging/linux/appimage/build-image.sh` | なし |
 | macOS の配備の道具 | `packaging/macos/macos-deploy.py` | macOSのパッケージ化 |
 | Android の試験実行器 | `packaging/android/testrunner/CMakeLists.txt` | なし |
 | iOS の構築と配備の道具 | `packaging/ios/scripts/build-smoke.sh` | なし |

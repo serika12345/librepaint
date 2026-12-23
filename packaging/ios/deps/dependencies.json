@@ -542,9 +542,6 @@
       "required_paths": [
         "include/harfbuzz/hb.h",
         "lib/cmake/harfbuzz/harfbuzzConfig.cmake"
-      ],
-      "relocate_cmake": [
-        "lib/cmake/harfbuzz/harfbuzzConfig.cmake"
       ]
     },
     {
@@ -552,9 +549,6 @@
       "version": "7.0",
       "source_flake_attr": "source-libunibreak",
       "cmake_source_dir": "packaging/ios/deps/libunibreak",
-      "fingerprint_files": [
-        "packaging/ios/deps/libunibreak/CMakeLists.txt"
-      ],
       "dependencies": [],
       "cmake_args": [
         "-DLIBUNIBREAK_SOURCE_DIR={source_dir}"
@@ -707,16 +701,6 @@
         [
           "libgif.a"
         ]
-      ],
-      "make_install_files": [
-        {
-          "source": "gif_lib.h",
-          "destination": "include/gif_lib.h"
-        },
-        {
-          "source": "libgif.a",
-          "destination": "lib/libgif.a"
-        }
       ],
       "artifacts": [
         "lib/libgif.a"
