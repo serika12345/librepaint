@@ -241,15 +241,6 @@
       "changes": []
     },
     {
-      "name": "packaging-appimage",
-      "description": "AppImage の組み立ての道具",
-      "path": "packaging/linux/appimage/build-image.sh",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
       "name": "packaging-macos-deploy",
       "description": "macOS の配備の道具",
       "path": "packaging/macos/macos-deploy.py",
