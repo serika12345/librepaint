@@ -133,6 +133,16 @@ def quoted_paths(text: str, source: Path) -> Iterator[str]:
         yield match.group(1).replace("$ ", " ")
 
 
+def manifest_outputs(text: str) -> Set[str]:
+    """Return the outputs of the build statements of a ninja manifest."""
+    outputs: Set[str] = set()
+    for match in re.finditer(r"^build ((?:\$.|[^:$\n])*):", text, re.MULTILINE):
+        for token in re.findall(r"(?:\$.|[^ $])+", match.group(1)):
+            if token != "|":
+                outputs.add(re.sub(r"\$(.)", r"\1", token))
+    return outputs
+
+
 def files_read(tree: BuildTree, test_directories: List[str]) -> Set[str]:
     """Return the repository files the tree reads, relative to the source."""
     prefix = f"{tree.source}/"
@@ -140,9 +150,15 @@ def files_read(tree: BuildTree, test_directories: List[str]) -> Set[str]:
 
     deps = tree.build / ".ninja_deps"
     if deps.is_file():
+        # The log keeps the records of outputs that a target no longer has,
+        # for example after a test moved to another directory, until ninja
+        # compacts it.
+        live = manifest_outputs(
+            (tree.build / "build.ninja").read_text(encoding="utf-8", errors="replace")
+        )
         product: Set[str] = set()
         for output, inputs in read_ninja_deps(deps):
-            if not has_test_component(output, test_directories):
+            if output in live and not has_test_component(output, test_directories):
                 product.update(inputs)
         for name in product:
             absolute = os.path.normpath(os.path.join(tree.build, name))
