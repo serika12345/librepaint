@@ -98,7 +98,9 @@ def copyDirSub(src: pathlib.Path, dst: pathlib.Path, extra_args: list=None
                , capture_output=True):
     if only_contents:
         src = str(src) + os.sep
-    cmd = ['rsync','-priul']
+    # The sources in the Nix store are read-only, and rsync gives a copied
+    # directory its permissions before it fills the directory.
+    cmd = ['rsync','-priul','--chmod=u+w']
     if extra_args:
         cmd.extend(extra_args)
     cmd.extend([src,dst])
