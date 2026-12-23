@@ -243,8 +243,6 @@
   "aab": "built",
   "aar": "built",
   "apk": "built",
-  "create-aab-krita": "built",
-  "create-apk-krita": "built",
   "krita/_qt_internal_apk_dependencies": "built",
   "krita/apk_all": "built",
   "krita/krita": "built",

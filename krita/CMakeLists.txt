@@ -430,14 +430,8 @@ if(UNIX AND NOT APPLE AND NOT ANDROID)
 endif()
 
 if(ANDROID)
-    set_target_properties(krita PROPERTIES
-        PREFIX "lib"
-        QT_ANDROID_PACKAGE_SOURCE_DIR "${ANDROID_APK_DIR}"
-    )
-    if(ANDROID_EXTRA_LIBS)
-        set_target_properties(krita PROPERTIES
-            QT_ANDROID_EXTRA_LIBS "${ANDROID_EXTRA_LIBS}"
-        )
-    endif()
+    # packaging/android/package-product builds the APK from the installed
+    # library.
+    set_target_properties(krita PROPERTIES PREFIX "lib")
     qt_finalize_executable(krita)
 endif()

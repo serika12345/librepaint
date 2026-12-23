@@ -132,11 +132,6 @@ configure_tree() {
 
     python3 "$boundary_checker" --prepare-query "$build_dir"
     mapfile -t cmake_args <"$LIBREPAINT_ANDROID_CMAKE_FLAGS_FILE"
-    # The native build derivation only compiles the shared library, so its
-    # CMake flags name Qt's template APK. The incremental tree also packages
-    # the product APK, which needs LibrePaint's own manifest, activity and
-    # Gradle configuration.
-    cmake_args+=("-DANDROID_APK_DIR:PATH=$LIBREPAINT_SOURCE_LINK/packaging/android/apk")
     # The source link sits next to the build tree in the state directory, so
     # the compiler arguments relative to CCACHE_BASEDIR are the same in every
     # worktree. --fresh drops the package paths that an earlier configuration
@@ -146,7 +141,6 @@ configure_tree() {
         -DCMAKE_INSTALL_PREFIX:PATH="$install_dir" \
         -DCMAKE_FIND_ROOT_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$install_dir" \
         -DCMAKE_PREFIX_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$install_dir" \
-        -DECM_ADDITIONAL_FIND_ROOT_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$install_dir" \
         -DCMAKE_C_COMPILER_LAUNCHER:FILEPATH="$(command -v ccache)" \
         -DCMAKE_CXX_COMPILER_LAUNCHER:FILEPATH="$(command -v ccache)" \
         -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=ON
@@ -187,55 +181,33 @@ validate_test_target() {
 }
 
 package_android_product() {
-    local package_prefix="$build_dir/product-package-prefix"
-    local product_apk
-    local product_aab
+    local product_dir="$build_dir/product-package"
+    local product_apk="$product_dir/out/LibrePaint-$ANDROID_ABI.apk"
+    local product_aab="$product_dir/out/LibrePaint-$ANDROID_ABI.aab"
 
     ensure_tree
     cmake --build "$build_dir" --target all --parallel
     cmake --install "$build_dir"
-    cmake -E remove_directory "$package_prefix"
-    mkdir -p "$package_prefix"
-    for runtime_prefix in "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" "$install_dir" \
-        "$LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN"; do
-        for runtime_tree in lib share etc translations jar plugins qml; do
-            if [[ -e "$runtime_prefix/$runtime_tree" ]]; then
-                mkdir -p "$package_prefix/$runtime_tree"
-                cp -aL --reflink=auto \
-                    "$runtime_prefix/$runtime_tree/." "$package_prefix/$runtime_tree/"
-                chmod -R u+w "$package_prefix/$runtime_tree"
-            fi
-        done
+    "$repo_root/packaging/android/package-product" \
+        --abi "$ANDROID_ABI" \
+        --native-prefix "$install_dir" \
+        --dependency-prefix "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" \
+        --runtime-prefix "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" \
+        --runtime-prefix "$install_dir" \
+        --runtime-prefix "$LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN" \
+        --cmake-flags-file "$LIBREPAINT_ANDROID_PACKAGE_CMAKE_FLAGS_FILE" \
+        --work-dir "$product_dir/work" \
+        --output-dir "$product_dir/out" \
+        --channel dev
+
+    for package in "$product_apk" "$product_aab"; do
+        "$repo_root/scripts/platform/audit-android-package" \
+            "$package" \
+            "$ANDROID_ABI" \
+            "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" \
+            product
     done
-    export KRITA_INSTALL_PREFIX="$package_prefix"
-    if [[ -d "$build_dir/krita/android-build" ]]; then
-        chmod -R u+w "$build_dir/krita/android-build"
-    fi
-    cmake --build "$build_dir" --target create-apk-krita --parallel
-    chmod -R u+w "$build_dir/krita/android-build"
-    cmake --build "$build_dir" --target create-aab-krita --parallel
-
-    product_apk="$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
-        -type f -name '*-release-unsigned.apk' -print -quit)"
-    product_aab="$(find "$build_dir/krita/android-build/build/outputs/bundle/release" \
-        -type f -name '*.aab' -print -quit)"
-    if [[ ! -s "$product_apk" || ! -s "$product_aab" ]]; then
-        echo "Android product APK or AAB was not produced" >&2
-        exit 1
-    fi
-
-    "$repo_root/scripts/platform/audit-android-package" \
-        "$product_apk" \
-        "$ANDROID_ABI" \
-        "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-        "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" \
-        product
-    "$repo_root/scripts/platform/audit-android-package" \
-        "$product_aab" \
-        "$ANDROID_ABI" \
-        "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-        "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" \
-        product
     printf '%s\n%s\n' "$product_apk" "$product_aab"
 }
 
@@ -288,13 +260,11 @@ package_android_test() {
     cmake -S "$repo_root/packaging/android/testrunner" \
         -B "$package_dir/build" -G Ninja \
         "${cmake_args[@]}" \
-        -DANDROIDDEPLOYQT_EXTRA_ARGS:STRING= \
         -DANDROID_TEST_APK_DIR:PATH="$apk_template_dir" \
         -DANDROID_TEST_LIBRARY:FILEPATH="$test_library" \
         -DCMAKE_FIND_ROOT_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$build_dir" \
         -DCMAKE_INSTALL_PREFIX:PATH="$build_dir" \
         -DCMAKE_PREFIX_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$build_dir" \
-        -DECM_ADDITIONAL_FIND_ROOT_PATH:PATH="$build_dir;$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX"
     cmake --build "$package_dir/build" \
         --target create-apk-librepaint_android_test --parallel
 

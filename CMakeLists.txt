@@ -775,10 +775,6 @@ set_package_properties(Qt${QT_MAJOR_VERSION}QuickWidgets PROPERTIES
         PURPOSE "Optionally used for the touch gui for Krita")
 
 if (Qt${QT_MAJOR_VERSION}QuickWidgets_FOUND)
-    # This is needed because Qt dependencies aren't added by ECM but by androideployqt,
-    # so it doesn't benefit from our patch in ECM.
-    list (APPEND ANDROID_EXTRA_LIBS $<TARGET_FILE:Qt${QT_MAJOR_VERSION}::QuickWidgets>)
-
     find_package(Qt${QT_MAJOR_VERSION}QuickControls2 ${MIN_QT_VERSION})
     set_package_properties(Qt${QT_MAJOR_VERSION}QuickControls2 PROPERTIES
             DESCRIPTION "QtQuickControls"
@@ -1766,16 +1762,8 @@ if (BUILD_TESTING)
         add_subdirectory(benchmarks)
     endif()
 endif()
-if(ANDROID)
-    if(NOT QT_MAJOR_VERSION STREQUAL "6")
-        message(FATAL_ERROR "Android builds require Qt 6")
-    endif()
-    if(NOT ANDROID_APK_DIR)
-        set(ANDROID_APK_DIR "${CMAKE_SOURCE_DIR}/packaging/android/apk")
-    endif()
-    if(NOT EXISTS "${ANDROID_APK_DIR}/AndroidManifest.xml")
-        message(FATAL_ERROR "Android package source omits AndroidManifest.xml: ${ANDROID_APK_DIR}")
-    endif()
+if(ANDROID AND NOT QT_MAJOR_VERSION STREQUAL "6")
+    message(FATAL_ERROR "Android builds require Qt 6")
 endif()
 add_subdirectory(krita)
 
@@ -1801,10 +1789,5 @@ endif()
 feature_summary(FILENAME "${CMAKE_BINARY_DIR}/feature-summary.txt" WHAT ALL)
 feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)
 
-if(ANDROID)
-    add_custom_target(create-apk-krita DEPENDS krita_make_apk)
-    add_custom_target(create-aab-krita DEPENDS krita_make_aab)
-    add_dependencies(create-aab-krita create-apk-krita)
-endif()
 
 ki18n_install(po)

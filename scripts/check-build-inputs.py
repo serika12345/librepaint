@@ -45,11 +45,6 @@ EXPECTED = (
         "CMakePresets.json",
         "holds the options of the incremental native build",
     ),
-    (
-        ("android",),
-        "packaging/android/apk",
-        "nix/android/default.nix packages it as apkSource, outside the compilation",
-    ),
 )
 
 

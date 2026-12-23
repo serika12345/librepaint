@@ -171,12 +171,12 @@ if [[ -z "$apk" ]]; then
         export ORG_GRADLE_PROJECT_librepaintDebuggable=1
         (cd "$repo_root" && scripts/build-incremental android package-product >/dev/null)
         build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
-        apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
-            -maxdepth 1 -type f -name '*-release-unsigned.apk' -print -quit)
+        apk=$(find "$build_dir/product-package/out" \
+            -maxdepth 1 -type f -name 'LibrePaint-*.apk' -print -quit)
     else
         build_dir=$(cd "$repo_root" && scripts/build-incremental android path | tail -n 1)
-        apk=$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
-            -maxdepth 1 -type f -name '*-release-unsigned.apk' -print -quit)
+        apk=$(find "$build_dir/product-package/out" \
+            -maxdepth 1 -type f -name 'LibrePaint-*.apk' -print -quit)
     fi
 fi
 [[ -f "$apk" ]] || { echo "error: product APK not found: $apk" >&2; exit 1; }

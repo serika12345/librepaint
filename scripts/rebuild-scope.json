@@ -287,6 +287,17 @@
       ]
     },
     {
+      "name": "packaging-android-package-script",
+      "description": "Android の APK と AAB を組み立てるスクリプト",
+      "path": "packaging/android/package-product",
+      "edit": {
+        "append": "# rebuild-scope probe\n"
+      },
+      "changes": [
+        "android/package"
+      ]
+    },
+    {
       "name": "packaging-windows-installer",
       "description": "Windows のインストーラーの定義",
       "path": "packaging/windows/installer/installer_krita.nsi",

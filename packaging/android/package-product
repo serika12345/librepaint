@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Assembles the LibrePaint APK and AAB of one ABI from the installed native
+# libraries. The Nix package and the incremental build both run this script,
+# so they package the same files the same way.
+#
+# The caller provides the Android SDK and NDK variables, JAVA_HOME and
+# LIBREPAINT_ANDROID_GRADLE_WRAPPER, which packaging/android/apk/gradlew runs.
+
+set -euo pipefail
+
+usage() {
+    cat >&2 <<'EOF'
+usage: package-product --abi ABI --native-prefix DIR --dependency-prefix DIR
+                       --runtime-prefix DIR [--runtime-prefix DIR ...]
+                       --cmake-flags-file FILE --work-dir DIR --output-dir DIR
+                       --channel dev|release
+
+  --native-prefix       the installed LibrePaint libraries and data
+  --dependency-prefix   the Qt and dependency libraries the package links
+  --runtime-prefix      a prefix whose lib, share, etc, translations, jar,
+                        plugins and qml trees the APK contains; later prefixes
+                        replace files of earlier ones
+  --cmake-flags-file    the CMake flags of the packaging project, one a line
+  --work-dir            a directory this script owns; it is emptied first
+  --output-dir          receives LibrePaint-<ABI>.apk and LibrePaint-<ABI>.aab
+EOF
+    exit 2
+}
+
+abi=""
+native_prefix=""
+dependency_prefix=""
+runtime_prefixes=()
+cmake_flags_file=""
+work_dir=""
+output_dir=""
+channel=""
+while (( $# > 0 )); do
+    (( $# >= 2 )) || usage
+    case "$1" in
+        --abi) abi="$2" ;;
+        --native-prefix) native_prefix="$2" ;;
+        --dependency-prefix) dependency_prefix="$2" ;;
+        --runtime-prefix) runtime_prefixes+=("$2") ;;
+        --cmake-flags-file) cmake_flags_file="$2" ;;
+        --work-dir) work_dir="$2" ;;
+        --output-dir) output_dir="$2" ;;
+        --channel) channel="$2" ;;
+        *) usage ;;
+    esac
+    shift 2
+done
+for value in "$abi" "$native_prefix" "$dependency_prefix" "$cmake_flags_file" \
+    "$work_dir" "$output_dir" "$channel"; do
+    [[ -n "$value" ]] || usage
+done
+(( ${#runtime_prefixes[@]} > 0 )) || usage
+[[ "$channel" == dev || "$channel" == release ]] || usage
+: "${LIBREPAINT_ANDROID_GRADLE_WRAPPER:?the Gradle wrapper is unavailable}"
+
+package_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source_dir="$work_dir/source"
+install_prefix="$work_dir/runtime"
+extra_lib_dir="$work_dir/extra-libs"
+build_dir="$work_dir/build"
+
+if [[ -d "$work_dir" ]]; then
+    chmod -R u+w "$work_dir"
+fi
+rm -rf -- "$work_dir"
+mkdir -p "$source_dir" "$install_prefix" "$extra_lib_dir" "$output_dir"
+
+# The packaging project imports the finished native library; androiddeployqt
+# overlays the APK sources on the templates of Qt.  It rewrites
+# res/values/libs.xml in place, and the copy of the template from the
+# read-only Qt prefix cannot be written, so the APK sources carry that file.
+cp -a "$package_root/apk" "$source_dir/apk"
+test -f "$source_dir/apk/res/values/libs.xml" || {
+    echo "APK sources omit res/values/libs.xml" >&2
+    exit 1
+}
+rm -f "$source_dir/apk/gradlew.bat"
+sed "s/@androidAbi@/$abi/g" "$package_root/package.cmake" >"$source_dir/CMakeLists.txt"
+chmod -R u+w "$source_dir"
+
+# Gradle reads one runtime tree.
+for runtime_prefix in "${runtime_prefixes[@]}"; do
+    for runtime_tree in lib share etc translations jar plugins qml; do
+        if [[ -e "$runtime_prefix/$runtime_tree" ]]; then
+            mkdir -p "$install_prefix/$runtime_tree"
+            cp -aL --reflink=auto "$runtime_prefix/$runtime_tree/." "$install_prefix/$runtime_tree/"
+            chmod -R u+w "$install_prefix/$runtime_tree"
+        fi
+    done
+done
+
+# androiddeployqt follows the dependencies of these libraries and lists them
+# for loading. MLT finds its plugins by the lib_mltplugin_ prefix.
+extra_libs=("$install_prefix/lib/libQt6QuickWidgets_$abi.so")
+plugin_count=0
+while IFS= read -r -d "" plugin; do
+    staged="$extra_lib_dir/lib_mltplugin_${plugin##*/libmlt}"
+    ln -s "$plugin" "$staged"
+    extra_libs+=("$staged")
+    plugin_count=$((plugin_count + 1))
+done < <(find "$install_prefix/lib/mlt-7" -maxdepth 1 -type f -name 'libmlt*.so' -print0 | sort -z)
+if (( plugin_count == 0 )); then
+    echo "package-product: no MLT plugin below $install_prefix/lib/mlt-7" >&2
+    exit 1
+fi
+for library in "${extra_libs[@]}"; do
+    [[ -e "$library" ]] || { echo "package-product: missing $library" >&2; exit 1; }
+done
+
+mapfile -t cmake_flags <"$cmake_flags_file"
+cmake -S "$source_dir" -B "$build_dir" -G Ninja \
+    "${cmake_flags[@]}" \
+    -DCMAKE_BUILD_TYPE:STRING=Release \
+    -DCMAKE_FIND_ROOT_PATH:PATH="$dependency_prefix;$native_prefix" \
+    -DCMAKE_INSTALL_PREFIX:PATH="$native_prefix" \
+    -DCMAKE_PREFIX_PATH:PATH="$dependency_prefix;$native_prefix" \
+    -DNATIVE_PREFIX:PATH="$native_prefix" \
+    -DANDROID_EXTRA_LIBS:STRING="$(IFS=';'; echo "${extra_libs[*]}")"
+
+export KRITA_INSTALL_PREFIX="$install_prefix"
+export KRITA_UNSTABLE_PACKAGE_SUFFIX=""
+export ORG_GRADLE_PROJECT_librepaintChannel="$channel"
+for target in create-apk-krita create-aab-krita; do
+    # androiddeployqt copies read-only files from the prefixes.
+    if [[ -d "$build_dir/android-build" ]]; then
+        chmod -R u+w "$build_dir/android-build"
+    fi
+    cmake --build "$build_dir" --target "$target"
+done
+
+apk="$(find "$build_dir/android-build/build/outputs/apk/release" -type f \
+    -name '*-release-unsigned.apk' -print -quit)"
+aab="$(find "$build_dir/android-build/build/outputs/bundle/release" -type f \
+    -name '*.aab' -print -quit)"
+if [[ ! -s "$apk" || ! -s "$aab" ]]; then
+    echo "package-product: Gradle produced no APK or AAB" >&2
+    exit 1
+fi
+install -m 0644 "$apk" "$output_dir/LibrePaint-$abi.apk"
+install -m 0644 "$aab" "$output_dir/LibrePaint-$abi.aab"

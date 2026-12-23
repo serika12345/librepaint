@@ -351,10 +351,8 @@ let
     pkg = gradleLockProject;
     data = ./gradle-deps.json;
   };
+  # packaging/android/apk/gradlew runs this in the Gradle project directory.
   gradleWrapper = androidHost.writeShellScript "librepaint-android-gradle" ''
-    gradleProjectDir="$(dirname "$0")"
-    chmod -R u+w "$gradleProjectDir"
-    cd "$gradleProjectDir"
     exec ${gradle}/bin/gradle \
       --no-daemon \
       --init-script ${pkgs.path}/pkgs/development/tools/build-managers/gradle/init-build.gradle \
@@ -489,8 +487,6 @@ let
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS:BOOL=OFF"
       "-DBUILD_TESTING:BOOL=OFF"
       "-DBUILD_WITH_QT6:BOOL=ON"
-      "-DANDROIDDEPLOYQT_EXTRA_ARGS:STRING=--release"
-      "-DANDROID_APK_DIR:PATH=${qtbase}/src/android/templates"
       "-DCMAKE_BUILD_TYPE:STRING=Release"
       "-DCMAKE_INSTALL_BINDIR:PATH=bin"
       "-DCMAKE_INSTALL_DOCDIR:PATH=share/doc/krita"
@@ -509,7 +505,6 @@ let
       "-DCMAKE_SHARED_LINKER_FLAGS:STRING=-Wl,-z,max-page-size=16384"
       "-DCMAKE_STRIP:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
       "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake"
-      "-DECM_ADDITIONAL_FIND_ROOT_PATH:PATH=${dependencyPrefix}"
       "-DECM_DIR:PATH=${androidHost.kdePackages.extra-cmake-modules}/share/ECM/cmake"
       "-DEGL_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
       "-DEGL_LIBRARY:FILEPATH=${androidPlatformLibDir}/libEGL.so"
@@ -648,26 +643,36 @@ let
     ];
   };
 
-  packagingCmake = androidHost.replaceVars ./package.cmake { inherit androidAbi; };
-
-  # gradlew.bat is the Windows launcher and has the attribute eol=crlf, so Nix
-  # reads different bytes for it from a checked-out work tree and from a
-  # commit. The Linux build never runs it, and leaving it out keeps the
-  # derivation the same for both.
-  apkSource = lib.fileset.toSource {
-    root = ../../packaging/android/apk;
-    fileset = lib.fileset.difference ../../packaging/android/apk ../../packaging/android/apk/gradlew.bat;
+  # packaging/android/package-product assembles the APK and AAB in this
+  # package and in the incremental build. gradlew.bat is the Windows launcher
+  # and has the attribute eol=crlf, so Nix reads different bytes for it from a
+  # checked-out work tree and from a commit; the script leaves it out.
+  androidPackageSource = lib.fileset.toSource {
+    root = ../../packaging/android;
+    fileset = lib.fileset.unions [
+      (lib.fileset.difference ../../packaging/android/apk ../../packaging/android/apk/gradlew.bat)
+      ../../packaging/android/package.cmake
+      ../../packaging/android/package-product
+    ];
   };
 
-  androidPackageSource = androidHost.runCommand "${packageName}-package-source" { } ''
-    mkdir -p "$out"
-    cp -a ${apkSource} "$out/apk"
-    chmod -R u+w "$out/apk"
-    install -m 0644 ${packagingCmake} "$out/CMakeLists.txt"
-    install -m 0755 ${gradleWrapper} "$out/apk/gradlew"
-    install -m 0644 ${qtbase}/src/android/templates/res/values/libs.xml \
-      "$out/apk/res/values/libs.xml"
-  '';
+  # The CMake flags of the packaging project. They name no native build, so
+  # the development shell exports them too.
+  packageCmakeFlags = [
+    "-DCMAKE_AR:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+    "-DCMAKE_RANLIB:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib"
+    "-DCMAKE_STRIP:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+    "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake"
+    "-DEGL_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
+    "-DEGL_LIBRARY:FILEPATH=${androidPlatformLibDir}/libEGL.so"
+    "-DGLESv2_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
+    "-DGLESv2_LIBRARY:FILEPATH=${androidPlatformLibDir}/libGLESv2.so"
+    "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
+    "-DQT_HOST_PATH:PATH=${qtbase.hostQt}"
+  ];
+  packageCmakeFlagsFile = androidHost.writeText "${packageName}-package-cmake-flags" (
+    lib.concatLines packageCmakeFlags
+  );
 
   librepaint = pkgs.stdenv.mkDerivation (finalAttrs: {
     pname = packageName;
@@ -690,27 +695,7 @@ let
 
     mitmCache = androidGradleCache;
 
-    cmakeGenerator = "Ninja";
-    cmakeBuildDir = "build";
-    cmakeBuildType = "Release";
-    cmakeFlags = [
-      "-DANDROIDDEPLOYQT_EXTRA_ARGS:STRING=--release"
-      "-DCMAKE_AR:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
-      "-DCMAKE_FIND_ROOT_PATH:PATH=${dependencyPrefix};${nativeBuild}"
-      "-DCMAKE_INSTALL_PREFIX:PATH=${nativeBuild}"
-      "-DCMAKE_PREFIX_PATH:PATH=${dependencyPrefix};${nativeBuild}"
-      "-DCMAKE_RANLIB:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib"
-      "-DCMAKE_STRIP:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-      "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake"
-      "-DECM_ADDITIONAL_FIND_ROOT_PATH:PATH=${dependencyPrefix};${nativeBuild}"
-      "-DEGL_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
-      "-DEGL_LIBRARY:FILEPATH=${androidPlatformLibDir}/libEGL.so"
-      "-DGLESv2_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
-      "-DGLESv2_LIBRARY:FILEPATH=${androidPlatformLibDir}/libGLESv2.so"
-      "-DNATIVE_PREFIX:PATH=${nativeBuild}"
-      "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
-      "-DQT_HOST_PATH:PATH=${qtbase.hostQt}"
-    ];
+    dontUseCmakeConfigure = true;
 
     preConfigure = ''
       export ANDROID_ABI=${androidAbi}
@@ -725,86 +710,35 @@ let
       export KDECI_ANDROID_ABI=${androidAbi}
       export KDECI_ANDROID_NDK_ROOT=${androidNdkRoot}
       export KDECI_ANDROID_SDK_ROOT=${androidSdkRoot}
-      export KRITA_INSTALL_PREFIX=${nativeBuild}
-      export KRITA_UNSTABLE_PACKAGE_SUFFIX=""
+      export LIBREPAINT_ANDROID_GRADLE_WRAPPER=${gradleWrapper}
       export QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH='${qtdeclarative.hostQtModule};${qtlanguageserver.hostQtModule};${qtshadertools.hostQtModule};${qtsvg.hostQtModule}'
       export PATH="${qtbase.hostQt}/bin:$PATH"
       mkdir -p "$ANDROID_USER_HOME" "$GRADLE_USER_HOME" "$HOME"
-
-      androidExtraLibs=(
-        "${qtdeclarative}/lib/libQt6QuickWidgets_${androidAbi}.so"
-      )
-      mltPluginDir="${applicationDependencies.mlt}/lib/mlt-7"
-      test -d "$mltPluginDir"
-      mltExtraLibDir="$NIX_BUILD_TOP/android-extra-libs"
-      mkdir -p "$mltExtraLibDir"
-      mltPluginCount=0
-      while IFS= read -r -d "" plugin; do
-        pluginName="''${plugin##*/libmlt}"
-        stagedPlugin="$mltExtraLibDir/lib_mltplugin_$pluginName"
-        ln -s "$plugin" "$stagedPlugin"
-        androidExtraLibs+=("$stagedPlugin")
-        mltPluginCount=$((mltPluginCount + 1))
-      done < <(
-        find "$mltPluginDir" -maxdepth 1 -type f \
-          -name 'libmlt*.so' -print0 | sort -z
-      )
-      test "$mltPluginCount" -gt 0
-      androidExtraLibsFlag="$(IFS=';'; echo "''${androidExtraLibs[*]}")"
-      appendToVar cmakeFlags \
-        "-DANDROID_EXTRA_LIBS:STRING=$androidExtraLibsFlag"
-      appendToVar cmakeFlags "-DANDROID_APK_OUTPUT_DIR:PATH=$out"
     '';
 
     preBuild = ''
-      mkdir -p "$out"
       test -n "''${MITM_CACHE_CA-}"
-
-      # Gradle consumes one mutable runtime tree. Compose it from the immutable
-      # source-built dependency and application outputs without making the
-      # application derivation own or rebuild those dependencies.
-      gradleInstallPrefix="$NIX_BUILD_TOP/gradle-install-prefix"
-      mkdir -p "$gradleInstallPrefix"
-      for runtimePrefix in ${dependencyPrefix} ${nativeBuild} ${qtPlatformPlugin}; do
-        for runtimeTree in lib share etc translations jar plugins qml; do
-          if test -e "$runtimePrefix/$runtimeTree"; then
-            mkdir -p "$gradleInstallPrefix/$runtimeTree"
-            cp -aL --reflink=auto \
-              "$runtimePrefix/$runtimeTree/." "$gradleInstallPrefix/$runtimeTree/"
-            chmod -R u+w "$gradleInstallPrefix/$runtimeTree"
-          fi
-        done
-      done
-      export KRITA_INSTALL_PREFIX="$gradleInstallPrefix"
-      export ORG_GRADLE_PROJECT_librepaintChannel=release
       export GRADLE_OPTS="''${GRADLE_OPTS-} -Dhttp.proxyHost=$MITM_CACHE_HOST -Dhttp.proxyPort=$MITM_CACHE_PORT -Dhttps.proxyHost=$MITM_CACHE_HOST -Dhttps.proxyPort=$MITM_CACHE_PORT -Djavax.net.ssl.trustStore=$MITM_CACHE_KEYSTORE -Djavax.net.ssl.trustStorePassword=$MITM_CACHE_KS_PWD"
     '';
 
     buildPhase = ''
       runHook preBuild
-      if test -d android-build; then
-        chmod -R u+w android-build
-      fi
-      cmake --build . --target create-apk-krita
-      chmod -R u+w android-build
-      cmake --build . --target create-aab-krita
+      bash ./package-product \
+        --abi ${androidAbi} \
+        --native-prefix ${nativeBuild} \
+        --dependency-prefix ${dependencyPrefix} \
+        --runtime-prefix ${dependencyPrefix} \
+        --runtime-prefix ${nativeBuild} \
+        --runtime-prefix ${qtPlatformPlugin} \
+        --cmake-flags-file ${packageCmakeFlagsFile} \
+        --work-dir "$NIX_BUILD_TOP/package" \
+        --output-dir "$out" \
+        --channel release
       runHook postBuild
     '';
 
     installPhase = ''
       runHook preInstall
-      releaseApk="$(find "$NIX_BUILD_TOP" -type f \
-        -path '*/android-build/build/outputs/apk/release/*-release-unsigned.apk' \
-        -print -quit)"
-      test -n "$releaseApk"
-      test -s "$releaseApk"
-      install -m 0644 "$releaseApk" "$out/LibrePaint-${androidAbi}.apk"
-      releaseAab="$(find "$NIX_BUILD_TOP" -type f \
-        -path '*/android-build/build/outputs/bundle/release/*.aab' \
-        -print -quit)"
-      test -n "$releaseAab"
-      test -s "$releaseAab"
-      install -m 0644 "$releaseAab" "$out/LibrePaint-${androidAbi}.aab"
       # GNU readelf completes the short ELF header output before the auditor's
       # machine-field check closes its pipe; the NDK reader can exit with 74.
       ${androidHost.bash}/bin/bash ${packageAudit}/scripts/platform/audit-android-package \
@@ -861,6 +795,7 @@ let
     shellHook = ''
       export LIBREPAINT_ANDROID_INCREMENTAL_SHELL=1
       export LIBREPAINT_ANDROID_CMAKE_FLAGS_FILE=${androidCmakeFlagsFile}
+      export LIBREPAINT_ANDROID_PACKAGE_CMAKE_FLAGS_FILE=${packageCmakeFlagsFile}
       export LIBREPAINT_ANDROID_CONFIG_ID=${androidConfigIdentity}
       export LIBREPAINT_ANDROID_DEPENDENCY_PREFIX=${dependencyPrefix}
       export LIBREPAINT_ANDROID_GRADLE_WRAPPER=${androidTestGradleWrapper}
@@ -873,7 +808,6 @@ let
       export ANDROID_SDK_ROOT=${androidSdkRoot}
       export CMAKE_FIND_ROOT_PATH=${dependencyPrefix}
       export CMAKE_PREFIX_PATH=${dependencyPrefix}
-      export ECM_ADDITIONAL_FIND_ROOT_PATH=${dependencyPrefix}
       export JAVA_HOME=${androidHost.jdk17_headless.home}
       export KDECI_ANDROID_ABI=${androidAbi}
       export KDECI_ANDROID_NDK_ROOT=${androidNdkRoot}

@@ -760,6 +760,8 @@ build-incremental android package-product
 build-incremental android-x86_64 build krita
 ```
 
+APKとAABは、Nixの配布パッケージと`package-product`のどちらでも`packaging/android/package-product`で組み立てられる。このスクリプトでは、インストール済みの本体ライブラリーを`packaging/android/package.cmake`の小さなCMakeプロジェクトへ取り込み、依存ライブラリー、本体、`qtforandroid`の順に重ねた実行時のファイルからGradleでAPKとAABを作る。Gradleは`packaging/android/apk/gradlew`から環境変数`LIBREPAINT_ANDROID_GRADLE_WRAPPER`のラッパーで起動され、`nix/android/gradle-deps.json`に固定した依存だけが使われる。増分構築の成果物は構築木の`product-package/out/`に出力される。
+
 クリーンな配布用成果物は次のコマンドで作成する。各`result/`配下に`.apk`と`.aab`が出力され、ビルド中にABI、ELF構造、16KiBページ境界整列、単一の共有C++ランタイム、プラグイン・資産構成、ManifestのSDK条件、および共有ライブラリー間で`dynamic_cast`・`typeid`・例外捕捉に使われるC++ RTTI型情報の一意性が自動監査される。共有ライブラリーをまたぐ新しい多態型や例外型を追加した場合は`audit-android-cross-library-rtti.py`の監査対象へ登録する。
 
 ```sh
@@ -1018,6 +1020,7 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | Android の試験実行器 | `packaging/android/testrunner/CMakeLists.txt` | なし |
 | iOS の構築と配備の道具 | `packaging/ios/scripts/build-smoke.sh` | なし |
 | Android の APK の定義 | `packaging/android/apk/build.gradle` | Androidのパッケージ化 |
+| Android の APK と AAB を組み立てるスクリプト | `packaging/android/package-product` | Androidのパッケージ化 |
 | Windows のインストーラーの定義 | `packaging/windows/installer/installer_krita.nsi` | なし |
 | iOS が同梱する権利表示 | `packaging/ios/manifests/non-code-licenses.md` | iOSのコンパイル、iOSのパッケージ化 |
 | iOS の静的資源の検査 | `packaging/ios/scripts/audit-static-dependency-resources.py` | iOSのコンパイル、iOSのパッケージ化 |
