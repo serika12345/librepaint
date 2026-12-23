@@ -116,6 +116,7 @@ native_config_fingerprint="$({
     printf 'buildInputs=%s\n' "${buildInputs:-}"
     printf 'nativeBuildInputs=%s\n' "${nativeBuildInputs:-}"
     sha256sum "$repo_root/CMakePresets.json"
+    printf 'flags=%s\n' "${LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE:-}"
     printf 'cmake=%s\n' "$(command -v cmake || true)"
     printf 'ninja=%s\n' "$(command -v ninja || true)"
     printf 'ccache=%s\n' "$(command -v ccache || true)"
@@ -149,6 +150,11 @@ configure_native() {
         echo "native configuration uses the direnv or nix develop .#test environment" >&2
         exit 1
     fi
+    : "${LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE:?the development shell provides the product CMake flags}"
+    # The package and this tree share the product flags; the preset adds the
+    # tests and the tools of the development build.
+    local product_flags
+    mapfile -t product_flags <"$LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE"
     prepare_boundary_query
     # build/ is a symbolic link into the state root. AUTOMOC writes moc include
     # paths relative to the logical build directory, which the compiler resolves
@@ -159,6 +165,7 @@ configure_native() {
     # the compiler arguments relative to CCACHE_BASEDIR are the same in every
     # worktree.
     cmake -S "$LIBREPAINT_SOURCE_LINK" --preset "$preset" --fresh \
+        "${product_flags[@]}" \
         -B "$(realpath -m -- "$build_dir")"
     check_native_boundaries
     mkdir -p "$(dirname -- "$marker_path")"

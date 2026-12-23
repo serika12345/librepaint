@@ -17,10 +17,16 @@ difference is listed in nix/build-configuration/expected-differences.json with
 its reason.  An unlisted difference fails, and so does an entry without a
 reason or an entry that no longer matches a difference.
 
-  check-build-configuration.py            compare the existing build trees
-  check-build-configuration.py --nix      configure the Nix build of this host
-                                          and compare it with the record
-  check-build-configuration.py --update   write the record from that build
+Linux, Windows and Android build on the Linux host; macOS and iOS on the macOS
+host.  A platform without a build tree, or with a tree older than a CMake file,
+is reported as not checked; --require turns that into a failure, so a check
+after a build cannot pass without comparing.
+
+  check-build-configuration.py                compare the existing build trees
+  check-build-configuration.py --require P    fail when platform P is not checked
+  check-build-configuration.py --nix          configure the Nix builds of this
+                                              host and compare them with the records
+  check-build-configuration.py --update       write the records from those builds
 """
 
 from __future__ import annotations
@@ -218,8 +224,31 @@ def newer_input(root: Path, build: Path) -> Optional[Path]:
     return next((path for path in inputs if path.stat().st_mtime > configured), None)
 
 
+class Platform(NamedTuple):
+    name: str
+    host: str
+    system: str
+    trees: str
+
+
+# The incremental trees of Windows, Android and iOS sit below a directory per
+# configuration; the newest one belongs to the current development shell.
+PLATFORMS = (
+    Platform("linux", "Linux", "x86_64-linux", "build/tdd-linux"),
+    Platform("windows", "Linux", "x86_64-linux", "build/windows/x86_64/*/ninja"),
+    Platform("android", "Linux", "x86_64-linux", "build/android/arm64-v8a/*"),
+    Platform("macos", "Darwin", "aarch64-darwin", "build/tdd-macos"),
+    Platform("ios", "Darwin", "aarch64-darwin", "build-ios/krita/device-incremental/*"),
+)
+
+
+def build_tree(root: Path, item: Platform) -> Optional[Path]:
+    trees = [path for path in root.glob(item.trees) if (path / "build.ninja").is_file()]
+    return max(trees, key=lambda path: (path / "build.ninja").stat().st_mtime, default=None)
+
+
 def nix_configuration(root: Path, name: str, options: Set[str]) -> Configuration:
-    system = {"linux": "x86_64-linux", "macos": "aarch64-darwin"}[name]
+    system = next(item.system for item in PLATFORMS if item.name == name)
     attribute = f"git+file://{root}#legacyPackages.{system}.buildConfigurations.{name}"
     output = subprocess.run(
         ["nix", "build", "--no-link", "--print-out-paths", attribute],
@@ -234,7 +263,14 @@ def main(argv: List[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--nix", action="store_true", help="also check the record against Nix")
-    parser.add_argument("--update", action="store_true", help="write the record from Nix")
+    parser.add_argument("--update", action="store_true", help="write the records from Nix")
+    parser.add_argument(
+        "--require",
+        action="append",
+        default=[],
+        choices=[item.name for item in PLATFORMS],
+        help="fail when this platform has no current build tree",
+    )
     args = parser.parse_args(argv)
     root = args.root.resolve()
     records = root / "nix" / "build-configuration"
@@ -242,34 +278,43 @@ def main(argv: List[str]) -> int:
     problems: List[str] = []
 
     if args.nix or args.update:
-        host = {"Linux": "linux", "Darwin": "macos"}[platform.system()]
-        current = nix_configuration(root, host, options)
-        record = records / f"{host}.json"
-        if args.update:
-            record.write_text(json.dumps(current, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-            print(f"check-build-configuration: wrote {record.relative_to(root)}")
-        for item in differences(current, json.loads(record.read_text(encoding="utf-8"))):
-            problems.append(
-                f"{host}: the record is outdated; run --update: {item.kind} {item.name}:"
-                f" record {item.nix!r}, nix {item.incremental!r}"
-            )
+        for item in PLATFORMS:
+            if item.host != platform.system():
+                continue
+            current = nix_configuration(root, item.name, options)
+            record = records / f"{item.name}.json"
+            if args.update:
+                record.write_text(
+                    json.dumps(current, indent=1, sort_keys=True) + "\n", encoding="utf-8"
+                )
+                print(f"check-build-configuration: wrote {record.relative_to(root)}")
+            for found in differences(current, json.loads(record.read_text(encoding="utf-8"))):
+                problems.append(
+                    f"{item.name}: the record is outdated; run --update: {found.kind} {found.name}:"
+                    f" record {found.nix!r}, nix {found.incremental!r}"
+                )
 
     expected = json.loads((records / "expected-differences.json").read_text(encoding="utf-8"))
     states = []
-    for name in ("linux", "macos"):
-        build = root / "build" / f"tdd-{name}"
-        if not (build / "build.ninja").is_file():
-            states.append(f"{name}: no build tree")
+    for item in PLATFORMS:
+        build = build_tree(root, item)
+        state = ""
+        if build is None:
+            state = "no build tree"
+        else:
+            newer = newer_input(root, build)
+            if newer:
+                state = f"not checked, {newer.relative_to(root)} is newer than the build tree"
+        if state:
+            states.append(f"{item.name}: {state}")
+            if item.name in args.require:
+                problems.append(f"{item.name}: {state}")
             continue
-        newer = newer_input(root, build)
-        if newer:
-            states.append(f"{name}: not checked, {newer.relative_to(root)} is newer than the build tree")
-            continue
-        record = json.loads((records / f"{name}.json").read_text(encoding="utf-8"))
+        record = json.loads((records / f"{item.name}.json").read_text(encoding="utf-8"))
         problems += judge(
-            differences(read_configuration(build, options), record), expected, name
+            differences(read_configuration(build, options), record), expected, item.name
         )
-        states.append(f"{name}: checked")
+        states.append(f"{item.name}: checked")
 
     for problem in problems:
         print(problem, file=sys.stderr)

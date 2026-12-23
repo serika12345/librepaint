@@ -653,6 +653,11 @@ pkgs.stdenv.mkDerivation {
     "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=ON"
     "-DBUILD_TESTING=OFF"
     "-DBUILD_WITH_QT6=ON"
+    # The KDE defaults of Windows put the data below bin/data and the QML
+    # modules below lib/qml; the package keeps the layout of the other
+    # platforms, and the incremental build reads these flags too.
+    "-DKDE_INSTALL_DATAROOTDIR=share"
+    "-DKDE_INSTALL_QMLDIR=lib/qt-6/qml"
     # The ZIP omits the installer definition, so the build neither reads nor
     # installs packaging/windows/installer.
     "-DKRITA_INSTALL_NSIS_INSTALLER=OFF"

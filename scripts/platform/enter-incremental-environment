@@ -33,16 +33,14 @@ esac
     exit 1
 }
 
+# The profile is evaluated again when a file that the Nix expressions read
+# changes, also one outside the platform directory.
 configuration_fingerprint="$({
-    printf 'schema=1\n'
+    printf 'schema=2\n'
     printf 'shell=%s\n' "$flake_shell"
-    {
-        printf '%s\n' "$repo_root/flake.nix" "$repo_root/flake.lock"
-        find "$configuration_root" -type f -print
-    } | LC_ALL=C sort | while IFS= read -r input_path; do
-        printf 'path=%s\n' "${input_path#"$repo_root/"}"
-        sha256sum "$input_path"
-    done
+    cd "$repo_root"
+    python3 "$script_dir/nix-input-files.py" --root "$repo_root" --null \
+        | xargs -0 sha256sum --
 } | sha256sum | awk '{print $1}')"
 
 profile_root="$repo_root/build/nix-profiles/$platform-incremental"
@@ -71,6 +69,32 @@ while IFS= read -r reference; do
     esac
 done < <(nix-store --query --requisites "$profile")
 
-exec nix develop "$profile" --command env \
+# The development shell of the work tree exports the search paths of the
+# native build. The platform environment sets its own and must not inherit
+# those, or CMake, Qt and pkg-config find host packages in them.
+inherited_search_paths=(
+    ACLOCAL_PATH
+    CMAKE_FRAMEWORK_PATH
+    CMAKE_INCLUDE_PATH
+    CMAKE_LIBRARY_PATH
+    CMAKE_PREFIX_PATH
+    GI_TYPELIB_PATH
+    NIXPKGS_CMAKE_PREFIX_PATH
+    NIX_CFLAGS_COMPILE
+    NIX_CFLAGS_LINK
+    NIX_LDFLAGS
+    PKG_CONFIG_PATH
+    PYTHONPATH
+    QML2_IMPORT_PATH
+    QT_ADDITIONAL_PACKAGES_PREFIX_PATH
+    QT_PLUGIN_PATH
+    XDG_DATA_DIRS
+)
+unset_arguments=()
+for name in "${inherited_search_paths[@]}"; do
+    unset_arguments+=(-u "$name")
+done
+
+exec env "${unset_arguments[@]}" nix develop "$profile" --command env \
     "$marker=1" \
     "$command_path" "$@"

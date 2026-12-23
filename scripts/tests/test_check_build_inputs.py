@@ -51,7 +51,10 @@ class CheckBuildInputsTest(unittest.TestCase):
         self.root.mkdir()
         self.build.mkdir()
         self.write_source("libs/a.cpp", "libs/a.h")
-        (self.build / "build.ninja").write_text("", encoding="utf-8")
+        (self.build / "build.ninja").write_text(
+            "build libs/a.o: CXX_COMPILER\nbuild libs/tests/test.o: CXX_COMPILER\n",
+            encoding="utf-8",
+        )
 
     def write_source(self, *names):
         for name in names:
@@ -103,6 +106,17 @@ class CheckBuildInputsTest(unittest.TestCase):
         self.assertEqual(self.problems(), {})
         self.record("libs/a.o", "libs/tests/helper.h")
         self.assertIn("test directory", self.problems()["libs/tests/helper.h"])
+
+    def test_ignores_the_record_of_an_output_the_manifest_no_longer_has(self):
+        self.write_source("libs/tests/helper.h")
+        self.record("krita/old.o", "libs/tests/helper.h")
+        self.assertEqual(self.problems(), {})
+
+    def test_reads_escaped_and_implicit_outputs_of_the_manifest(self):
+        self.assertEqual(
+            MODULE.manifest_outputs("build a$ b.o c$:d.o | e.o: CXX x.cpp || y\nrule CXX\n"),
+            {"a b.o", "c:d.o", "e.o"},
+        )
 
     def test_uses_the_latest_record_and_existing_files(self):
         self.write_source("config/old.h")

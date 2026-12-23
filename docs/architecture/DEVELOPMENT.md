@@ -200,7 +200,7 @@ build-incremental <platform> <operation> [target]
 
 コンパイラーキャッシュは全作業ツリーで共有する。作業ツリーの状態ディレクトリーには作業ツリーを指すシンボリックリンク`source`が置かれ、増分構築ではCMakeのソースディレクトリーにこのリンクを、構築ディレクトリーに状態ディレクトリー内の実パスを渡す。`CCACHE_BASEDIR`は状態ルートであり、ccacheではコンパイラーの引数の絶対パスが構築ディレクトリーからの相対パスに書き換えられる。構築ディレクトリーから`source`までの相対パスはどの作業ツリーでも同じため、ある作業ツリーでコンパイルした結果が別の作業ツリーで再利用される。これらの値は`scripts/ensure-state-links.py --print-environment <プラットフォーム>`で求められ、開発シェルと各構築スクリプトで同じ値が設定される。テストのデータと出力先の絶対パスは、ターゲットごとに生成される`<ターゲット>_test_paths.cpp`と`kritatestsdk_paths.cpp`に書かれる。テストのソースでは`FILES_DATA_DIR`などのマクロが`sdk/tests/KisTestPaths.h`で宣言された記号名に展開されるため、テストのコンパイル結果も作業ツリーをまたいで再利用される。`AOSP_MODEL_PATH`などの絶対パスをマクロで受け取る一部のテストは、作業ツリーごとにコンパイルされる。共有の置き場を作るときには、ネイティブでは40GB、そのほかでは20GBの上限が`ccache.conf`へ書き込まれる。既にある`ccache.conf`の上限はそのまま使われ、`ccache -M`で変更できる。
 
-iOS、Android、Windowsでは依存定義のハッシュごとに開発プロファイルを`build-ios/nix-profiles/`または`build/nix-profiles/`へ固定する。製品ソースの編集では同じプロファイル、Ninja構築木、ccacheが再利用され、依存定義を変更したときだけ新しい構成指紋の構築木へ切り替わる。
+iOS、Android、Windowsでは、Nix式が読むリポジトリー内のファイルのハッシュごとに開発プロファイルを`build-ios/nix-profiles/`または`build/nix-profiles/`へ固定する。対象のファイルは`flake.nix`と`flake.lock`から相対パスをたどって`scripts/platform/nix-input-files.py`で列挙され、direnvでも同じファイルが監視される。製品ソースの編集では同じプロファイル、Ninja構築木、ccacheが再利用され、依存定義を変更したときだけ新しい構成指紋の構築木へ切り替わる。各プラットフォームの構成では毎回`--fresh`でCMakeのキャッシュを作り直し、現在の環境で見つかるパッケージのパスだけを記録する。プラットフォームの開発シェルに入る際は、作業ツリーの開発シェルが設定した`CMAKE_PREFIX_PATH`などの探索パスが外される。
 
 #### 増分構築したアプリの起動
 
@@ -329,7 +329,7 @@ ctest --test-dir "$(build-incremental native path)" \
   --output-on-failure -R '<影響範囲の正規表現>'
 ```
 
-`verify`では`verify-quick`に加えてネイティブ全ターゲットのビルドと通常のCTestスイート全体を実行する。macOSでは`tdd-macos`、Linuxでは`tdd-linux`のCMakeプリセットが使用され、いずれも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、`LIMIT_LONG_TESTS=ON`、`CRASH_ON_SAFE_ASSERTS=ON`が有効になる。不安定なテストを隔離する場合は再現条件と復帰条件をIssue #108に記録し、原因修正後に1件ずつ通常スイートへ戻す。
+`verify`では`verify-quick`に加えてネイティブ全ターゲットのビルドと通常のCTestスイート全体を実行する。macOSでは`tdd-macos`、Linuxでは`tdd-linux`のCMakeプリセットが使用され、いずれも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、`LIMIT_LONG_TESTS=ON`、`CRASH_ON_SAFE_ASSERTS=ON`が有効になる。製品の構成のフラグは、Nix式の`productCmakeFlags`から開発シェルの`LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE`を経由して`build-incremental native`の構成に渡される。全ターゲットのビルドの後には`check-build-configuration.py --require <OS>`でネイティブの構築木の構成がNixの記録と照合される。不安定なテストを隔離する場合は再現条件と復帰条件をIssue #108に記録し、原因修正後に1件ずつ通常スイートへ戻す。
 
 ビルドとテストの並列数はホストの論理プロセッサー数から自動決定される。メモリー容量の制約で並列数を抑える場合は`CMAKE_BUILD_PARALLEL_LEVEL`と`CTEST_PARALLEL_LEVEL`を指定して実行する。
 
@@ -1051,7 +1051,7 @@ python3 scripts/check-rebuild-scope.py
 ```
 
 - `check-build-inputs.py`：各OSの増分ビルド木から実際にコンパイラーやCMakeが参照した全ファイルを収集し、`nix/build-source.json`からの漏れやGit未追跡ファイルの混入を検出する。
-- `check-build-configuration.py`：増分ビルドのCMake解決結果と`nix/build-configuration/<OS>.json`に記録されたNixビルドの設定を比較し、`expected-differences.json`に理由付きで登録された項目以外の差異を拒否する。CMakeオプションや依存を変更した際は該当OS上で`--update`を実行して記録を更新し、`verify`では`--nix`により実際のNix評価結果との一致を検証する。
+- `check-build-configuration.py`：linux、windows、android、macos、iosの増分ビルド木のCMake解決結果と`nix/build-configuration/<OS>.json`に記録されたNixビルドの設定を比較し、`expected-differences.json`に理由付きで登録された項目以外の差異を拒否する。構築木がないプラットフォームと、記録やCMakeの入力より古い構築木は比較の対象外として報告される。`--require <OS>`を指定するとそのプラットフォームの構築木がないことや古いことも失敗になる。CMakeオプションや依存を変更した際は、`--update`で記録を更新する。linux、windows、androidの記録はLinuxで、macos、iosの記録はmacOSで更新できる。`verify`では`--nix`により実際のNix評価結果との一致を検証する。
 - `check-test-gating.py`：`BUILD_TESTING=OFF`時にテストディレクトリーが参照されないことを静的検査し、`--configure`指定時は絞り込み済みソースを実際に`BUILD_TESTING=OFF`でCMake構成して検証する。
 - `check-rebuild-scope.py`：`HEAD`上に一時インデックスで代表編集の使い捨てコミットを作って`git+file://`経由でdrvPathの変化を比較し、上の表と一致することをビルドなしで検証する。
 

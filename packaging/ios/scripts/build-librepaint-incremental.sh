@@ -27,24 +27,12 @@ script_path="$script_dir/build-librepaint-incremental.sh"
 if [[ "${KRITA_IOS_INCREMENTAL_ENV:-0}" != "1" ]]; then
     cd "$repo_root"
 
+    # The profile is evaluated again when a file that the Nix expressions read
+    # changes.
     environment_fingerprint="$({
-        printf 'schema=2\n'
-        {
-            printf '%s\n' \
-                "$repo_root/flake.nix" \
-                "$repo_root/flake.lock" \
-                "$repo_root/packaging/ios/versions.env"
-            find \
-                "$repo_root/nix/ios" \
-                "$repo_root/packaging/ios/deps" \
-                "$repo_root/packaging/ios/frameworks" \
-                "$repo_root/packaging/ios/manifests" \
-                "$repo_root/packaging/ios/qt" \
-                -type f -print
-        } | LC_ALL=C sort | while IFS= read -r input_path; do
-            printf 'path=%s\n' "${input_path#"$repo_root/"}"
-            shasum -a 256 "$input_path" | awk '{ print "sha256=" $1 }'
-        done
+        printf 'schema=3\n'
+        python3 "$repo_root/scripts/platform/nix-input-files.py" --root "$repo_root" --null \
+            | xargs -0 shasum -a 256 --
     } | shasum -a 256 | awk '{ print $1 }')"
 
     environment_profile_root="$repo_root/build-ios/nix-profiles/krita-ios-incremental"

@@ -86,6 +86,21 @@ let
     pythonPackages.sip
   ];
 
+  productCmakeFlags = [
+    "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
+    "-DBUILD_WITH_QT6=ON"
+    "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient=TRUE"
+    "-DCMAKE_OSX_DEPLOYMENT_TARGET=${deploymentTarget}"
+    "-DCMAKE_REQUIRE_FIND_PACKAGE_Mlt7=TRUE"
+    "-DCMAKE_REQUIRE_FIND_PACKAGE_PyQt6=TRUE"
+    "-DCMAKE_REQUIRE_FIND_PACKAGE_PythonLibrary=TRUE"
+    "-DCMAKE_REQUIRE_FIND_PACKAGE_SIP=TRUE"
+    "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
+    "-DKDE_INSTALL_QMLDIR=lib/qt-6/qml"
+    "-DKRITA_MACOS_USE_XCODE_TOOLS=OFF"
+    "-DMACOS_MINIMUM_VERSION=${deploymentTarget}"
+  ];
+
   librepaintUnwrapped = pkgs.stdenv.mkDerivation {
     pname = "librepaint-macos-unwrapped";
     version = "1.1.0";
@@ -108,19 +123,13 @@ let
       # The launch guard of main.cc names a fixed path instead of Nix's
       # temporary build directory, so the shipped binary does not depend on it.
       "-DKRITA_BUILD_DIR:STRING=/build/librepaint"
-      "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
       "-DBUILD_TESTING=OFF"
-      "-DBUILD_WITH_QT6=ON"
-      "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient=TRUE"
-      "-DCMAKE_OSX_DEPLOYMENT_TARGET=${deploymentTarget}"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_Mlt7=TRUE"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_PyQt6=TRUE"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_PythonLibrary=TRUE"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_SIP=TRUE"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
-      "-DKRITA_MACOS_USE_XCODE_TOOLS=OFF"
-      "-DMACOS_MINIMUM_VERSION=${deploymentTarget}"
-    ];
+    ]
+    ++ productCmakeFlags;
+
+    # The incremental build configures with the same product flags and the
+    # same build type; the development shell writes them to a file.
+    passthru.productCmakeFlags = productCmakeFlags ++ [ "-DCMAKE_BUILD_TYPE=Release" ];
 
     preConfigure = ''
       if "$CC" --version | grep -q Apple; then

@@ -88,15 +88,11 @@ configure_prepared_tree() {
 
     python3 "$boundary_checker" --prepare-query "$build_dir"
     mapfile -t cmake_args <"$LIBREPAINT_WINDOWS_CMAKE_FLAGS_FILE"
-    fresh_argument=()
-    if [[ -f "$build_dir/CMakeCache.txt" ]] \
-        && ! grep -Fxq "CMAKE_HOME_DIRECTORY:INTERNAL=$source_dir" "$build_dir/CMakeCache.txt"; then
-        # CMake refuses a cache that names another path of the source tree.
-        fresh_argument=(--fresh)
-    fi
+    # --fresh drops the package paths that an earlier configuration found, so
+    # the cache holds only what the current environment provides.
     (
         cd "$build_dir"
-        cmake -S "$source_dir" -B "$build_dir" -G Ninja "${fresh_argument[@]}" \
+        cmake -S "$source_dir" -B "$build_dir" -G Ninja --fresh \
             "${cmake_args[@]}" \
             -DCMAKE_C_COMPILER_LAUNCHER:FILEPATH="$(command -v ccache)" \
             -DCMAKE_CXX_COMPILER_LAUNCHER:FILEPATH="$(command -v ccache)" \

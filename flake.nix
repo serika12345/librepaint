@@ -590,6 +590,10 @@
         packageSet: application: environment:
         packageSet.mkShell (environment // {
           inputsFrom = [ application ];
+          # build-incremental configures with the product flags of the package.
+          LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE = packageSet.writeText "librepaint-native-cmake-flags" (
+            packageSet.lib.concatStringsSep "\n" application.productCmakeFlags + "\n"
+          );
           packages = policyTools packageSet ++ (with packageSet; [
             ccache
             clang-tools
@@ -1032,6 +1036,9 @@
         buildConfigurations.macos = import ./nix/build-configuration.nix {
           application = macosPackages.librepaintUnwrapped;
         };
+        buildConfigurations.ios = import ./nix/build-configuration.nix {
+          application = iosPackages.krita-ios-app;
+        };
         buildSources = {
           macos = macosBuildSource;
           ios = iosBuildSource;
@@ -1040,6 +1047,12 @@
       legacyPackages.${linuxSystem} = {
         buildConfigurations.linux = import ./nix/build-configuration.nix {
           application = linuxPackages.librepaintUnwrapped;
+        };
+        buildConfigurations.windows = import ./nix/build-configuration.nix {
+          application = windowsPackages.librepaintUnwrapped;
+        };
+        buildConfigurations.android = import ./nix/build-configuration.nix {
+          application = linuxAndroidPackages.nativeBuild;
         };
         buildSources = {
           linux = linuxBuildSource;
