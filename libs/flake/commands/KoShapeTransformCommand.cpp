@@ -36,7 +36,6 @@ void applyTransformationBatch(const QList<KoShape *> &shapes, const QList<QTrans
 TransformationBatchApplier activeTransformationBatchApplier = applyTransformationBatch;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_TRANSFORM_COMMAND_CONTRACT_TESTING)
 namespace KoShapeTransformCommandTesting
 {
 Q_DECL_HIDDEN void setTransformationBatchApplierForTesting(TransformationBatchApplier applier)
@@ -49,7 +48,6 @@ Q_DECL_HIDDEN void resetTransformationBatchApplierForTesting()
     activeTransformationBatchApplier = applyTransformationBatch;
 }
 } // namespace KoShapeTransformCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeTransformCommand::Private
 {

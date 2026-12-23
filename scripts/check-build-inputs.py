@@ -46,16 +46,6 @@ EXPECTED = (
         "holds the options of the incremental native build",
     ),
     (
-        ("linux", "macos", "android"),
-        "libs/flake/tests/MockShapes.cpp",
-        "kritaflake contains it only when BUILD_TESTING is on",
-    ),
-    (
-        ("linux", "macos", "android"),
-        "libs/flake/tests/MockShapes.h",
-        "kritaflake contains it only when BUILD_TESTING is on",
-    ),
-    (
         ("android",),
         "packaging/android/apk",
         "nix/android/default.nix packages it as apkSource, outside the compilation",

@@ -46,7 +46,6 @@ PositionReader activePositionReader = readPosition;
 PositionBatchApplier activePositionBatchApplier = applyPositionBatch;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_MOVE_COMMAND_CONTRACT_TESTING)
 namespace KoShapeMoveCommandTesting
 {
 Q_DECL_HIDDEN void setShapeAccessForTesting(PositionReader reader, PositionBatchApplier applier)
@@ -61,7 +60,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activePositionBatchApplier = applyPositionBatch;
 }
 } // namespace KoShapeMoveCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeMoveCommand::Private
 {

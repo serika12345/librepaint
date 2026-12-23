@@ -58,7 +58,6 @@ void applyOffsetBatch(const OffsetMap &points, const QSet<KoPathShape *> &paths,
 OffsetBatchApplier activeOffsetBatchApplier = applyOffsetBatch;
 } // namespace
 
-#ifdef KRITAFLAKE_PATH_POINT_MOVE_COMMAND_CONTRACT_TESTING
 namespace KoPathPointMoveCommandTesting
 {
 Q_DECL_HIDDEN void setOffsetBatchApplierForTesting(OffsetBatchApplier applier)
@@ -71,7 +70,6 @@ Q_DECL_HIDDEN void resetOffsetBatchApplierForTesting()
     activeOffsetBatchApplier = applyOffsetBatch;
 }
 } // namespace KoPathPointMoveCommandTesting
-#endif
 
 class KoPathPointMoveCommandPrivate
 {
