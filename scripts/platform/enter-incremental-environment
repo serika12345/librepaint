@@ -33,16 +33,14 @@ esac
     exit 1
 }
 
+# The profile is evaluated again when a file that the Nix expressions read
+# changes, also one outside the platform directory.
 configuration_fingerprint="$({
-    printf 'schema=1\n'
+    printf 'schema=2\n'
     printf 'shell=%s\n' "$flake_shell"
-    {
-        printf '%s\n' "$repo_root/flake.nix" "$repo_root/flake.lock"
-        find "$configuration_root" -type f -print
-    } | LC_ALL=C sort | while IFS= read -r input_path; do
-        printf 'path=%s\n' "${input_path#"$repo_root/"}"
-        sha256sum "$input_path"
-    done
+    cd "$repo_root"
+    python3 "$script_dir/nix-input-files.py" --root "$repo_root" --null \
+        | xargs -0 sha256sum --
 } | sha256sum | awk '{print $1}')"
 
 profile_root="$repo_root/build/nix-profiles/$platform-incremental"
