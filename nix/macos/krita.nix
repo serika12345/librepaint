@@ -117,7 +117,7 @@ let
     # generators, as the development shell does.
     PYTHONPATH = pythonPath;
 
-    cmakeBuildType = "Release";
+    cmakeBuildType = "RelWithDebInfo";
     cmakeFlags = [
       "-DLIBREPAINT_CHANNEL:STRING=release"
       # The launch guard of main.cc names a fixed path instead of Nix's
@@ -129,7 +129,7 @@ let
 
     # The incremental build configures with the same product flags and the
     # same build type; the development shell writes them to a file.
-    passthru.productCmakeFlags = productCmakeFlags ++ [ "-DCMAKE_BUILD_TYPE=Release" ];
+    passthru.productCmakeFlags = productCmakeFlags ++ [ "-DCMAKE_BUILD_TYPE=RelWithDebInfo" ];
 
     preConfigure = ''
       if "$CC" --version | grep -q Apple; then

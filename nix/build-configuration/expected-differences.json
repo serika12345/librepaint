@@ -25,14 +25,6 @@
   },
   {
     "platforms": ["macos"],
-    "kind": "option",
-    "name": "CMAKE_BUILD_TYPE",
-    "incremental": "RelWithDebInfo",
-    "nix": "Release",
-    "reason": "The incremental build keeps line tables for a debugger. Drawing speed is measured on the package."
-  },
-  {
-    "platforms": ["macos"],
     "kind": "target",
     "name": "krita/integration/LibrePaint*ContractTest",
     "incremental": "built",
