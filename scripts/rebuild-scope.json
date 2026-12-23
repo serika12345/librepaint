@@ -418,7 +418,7 @@
       "description": "Android の APK の組み立ての定義",
       "path": "nix/android/default.nix",
       "edit": {
-        "insert_after": "test -s \"\\$releaseApk\"",
+        "insert_after": "--channel release",
         "text": "# rebuild-scope probe"
       },
       "changes": [
