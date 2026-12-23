@@ -98,15 +98,9 @@ let
 
     inherit nativeBuildInputs buildInputs;
 
-    postPatch = ''
-      substituteInPlace cmake/modules/FindSIP.cmake \
-        --replace-fail 'PYTHONPATH=''${_pyqt5_python_path}' 'PYTHONPATH=${pythonPath}'
-      substituteInPlace cmake/modules/SIPMacros.cmake \
-        --replace-fail 'PYTHONPATH=''${_krita_python_path}' 'PYTHONPATH=${pythonPath}'
-
-      substituteInPlace plugins/impex/jp2/jp2_converter.cc \
-        --replace-fail '<openjpeg.h>' '<${pkgs.openjpeg.incDir}/openjpeg.h>'
-    '';
+    # The SIP helpers of cmake/modules pass PYTHONPATH to the binding
+    # generators, as the development shell does.
+    PYTHONPATH = pythonPath;
 
     cmakeBuildType = "Release";
     cmakeFlags = [

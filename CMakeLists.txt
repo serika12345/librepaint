@@ -473,7 +473,15 @@ endif()
 
 if(WIN32)
     set(Python_FIND_STRATEGY LOCATION)
-    find_package(Python 3.8 COMPONENTS Development Interpreter)
+    if(CMAKE_CROSSCOMPILING AND Python_EXECUTABLE)
+        # The binding generators run on the build host, so Python_EXECUTABLE
+        # names the host interpreter and FindPython resolves only the target
+        # development files, which it cannot match with that interpreter.
+        find_package(Python 3.8 COMPONENTS Development)
+        set(Python_Interpreter_FOUND TRUE)
+    else()
+        find_package(Python 3.8 COMPONENTS Development Interpreter)
+    endif()
     if (Python_FOUND)
         find_package(PythonLibrary 3.8)
         TestCompileLinkPythonLibs(CAN_USE_PYTHON_LIBS)

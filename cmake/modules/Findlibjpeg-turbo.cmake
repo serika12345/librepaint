@@ -48,7 +48,13 @@ This will define the following variables in your project:
 
 include(FindPackageHandleStandardArgs)
 
+# The nested probe of the libjpeg-turbo configuration file runs without the
+# component names of this module and can replace them, so the module restores
+# them for the checks below.
+set(_krita_jpeg_turbo_components "${libjpeg-turbo_FIND_COMPONENTS}")
+set(libjpeg-turbo_FIND_COMPONENTS)
 find_package(libjpeg-turbo QUIET NO_MODULE)
+set(libjpeg-turbo_FIND_COMPONENTS "${_krita_jpeg_turbo_components}")
 mark_as_advanced(libjpeg-turbo_DIR)
 
 # if we found the WebP CMake package then we are done, and

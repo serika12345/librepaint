@@ -193,8 +193,7 @@ def check(
         )
         return [Finding(tree.platform, ".ninja_deps", problem)]
     for path in sorted(read):
-        # The records of an older build name files that no longer exist, and the
-        # Windows tree compiles a copy of the work tree.
+        # The records of an older build name files that no longer exist.
         if not (repository / path).is_file() or matches(path, expected):
             continue
         # CMake finds FindHarfBuzz.cmake as Findharfbuzz.cmake on a volume that
