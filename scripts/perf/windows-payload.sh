@@ -37,7 +37,6 @@ EOF
 allowed_work=(
     "CMakeFiles/pofiles-*|the po stamp file is never written, so the plan repeats the mo generation, and the mo files change no product DLL"
     "CMakeFiles/tsfiles-*|the ts stamp file is never written, so the plan repeats the ts generation, and the ts files change no product DLL"
-    "bin/kritawebpexport.dll|the prepare step rewrites auxiliary/libwebpmux.dll.a on every run, so this plugin relinks from the same objects"
 )
 
 allowed_reason() {

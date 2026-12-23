@@ -65,7 +65,6 @@ fi
 
 prepare_environment() {
     local build_environment
-    export LIBREPAINT_WINDOWS_AUXILIARY_DIR="$target_root/auxiliary"
     build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
         --print-environment windows)"
     eval "$build_environment"
@@ -73,7 +72,7 @@ prepare_environment() {
     # the compiler arguments name the same paths in every work tree.
     source_dir="$LIBREPAINT_SOURCE_LINK"
     export NINJA_STATUS='[%f/%t] '
-    mkdir -p "$LIBREPAINT_WINDOWS_AUXILIARY_DIR" "$CCACHE_DIR"
+    mkdir -p "$CCACHE_DIR"
     # shellcheck source=/dev/null
     source "$LIBREPAINT_WINDOWS_BUILD_PREPARER"
 }

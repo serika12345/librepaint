@@ -618,21 +618,6 @@ class PyQtBindings(_PyQtBindings):
   buildPreparer = buildPkgs.writeText "librepaint-windows-prepare-build" ''
     unset _PYTHON_HOST_PLATFORM
     unset _PYTHON_SYSCONFIGDATA_NAME
-
-    auxiliaryDir="''${LIBREPAINT_WINDOWS_AUXILIARY_DIR:-''${TMPDIR:?}}"
-    mkdir -p "$auxiliaryDir"
-    webpMuxDef="$auxiliaryDir/libwebpmux.def"
-    {
-      printf 'EXPORTS\n'
-      ${pkgs.stdenv.cc.bintools.bintools}/bin/${pkgs.stdenv.cc.targetPrefix}objdump \
-        -p ${pkgs.libwebp}/bin/libwebpmux.dll \
-        | awk '/^.*\[[[:space:]]*[0-9]+\] [+]base\[[[:space:]]*[0-9]+\]/ && $NF != "RVA" { print $NF }'
-    } > "$webpMuxDef"
-    export KRITA_WEBP_MUX_LIBRARY="$auxiliaryDir/libwebpmux.dll.a"
-    ${pkgs.stdenv.cc.bintools.bintools}/bin/${pkgs.stdenv.cc.targetPrefix}dlltool \
-      --input-def "$webpMuxDef" \
-      --dllname libwebpmux.dll \
-      --output-lib "$KRITA_WEBP_MUX_LIBRARY"
   '';
 in
 pkgs.stdenv.mkDerivation {

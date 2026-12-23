@@ -159,9 +159,6 @@
                     '-version-info @SHARED_VERSION_INFO@' \
                     '-version-info @SHARED_VERSION_INFO@ -no-undefined'
               '';
-              postInstall = (old.postInstall or "") + ''
-                ln -s libfftw3.dll.a "$out/lib/libfftw3_threads.dll.a"
-              '';
             });
 
             # LibrePaint loads JPEG XL through the library only.  The command
@@ -316,28 +313,18 @@
               buildInputs = (old.buildInputs or [ ]) ++ [ previous.gettext ];
               nativeCheckInputs = [ ];
               buildFlags = [ "all" ];
-              cmakeFlags = previous.lib.filter (flag: flag != "-DEXIV2_BUILD_DOC=ON") (old.cmakeFlags or [ ]) ++ [ "-DEXIV2_BUILD_DOC=OFF" ];
+              # CMake writes an import library for every MinGW executable, and
+              # the one of the exiv2 program, libexiv2.dll.a, replaces the
+              # import library of the exiv2 library; build the library without
+              # that program.
+              cmakeFlags = previous.lib.filter (flag: flag != "-DEXIV2_BUILD_DOC=ON") (old.cmakeFlags or [ ]) ++ [
+                "-DEXIV2_BUILD_DOC=OFF"
+                "-DEXIV2_BUILD_EXIV2_COMMAND=OFF"
+              ];
               # nixpkgs removes compiler references from ELF library names.
               # MinGW installs DLLs instead, so the original glob has no
               # matches and causes the generic fixup phase to fail.
               preFixup = "";
-              postFixup = ''
-                # CMake's MinGW import archive is truncated to its two DLL
-                # metadata members when output splitting moves it to $lib.
-                # Regenerate it from the completed DLL export table, keeping
-                # the Windows library itself source-built and self-contained.
-                exiv2Def="$TMPDIR/exiv2.def"
-                {
-                  printf 'EXPORTS\n'
-                  ${previous.stdenv.cc.bintools.bintools}/bin/${previous.stdenv.cc.targetPrefix}objdump \
-                    -p "$out/bin/libexiv2.dll" \
-                    | awk '/^.*\[[[:space:]]*[0-9]+\] [+]base\[[[:space:]]*[0-9]+\]/ && $NF != "RVA" { print $NF }'
-                } > "$exiv2Def"
-                ${previous.stdenv.cc.bintools.bintools}/bin/${previous.stdenv.cc.targetPrefix}dlltool \
-                  --input-def "$exiv2Def" \
-                  --dllname libexiv2.dll \
-                  --output-lib "$lib/lib/libexiv2.dll.a"
-              '';
               doCheck = false;
             });
 
@@ -349,12 +336,18 @@
             # The MinGW build of libwebp's optional img2webp command fails to
             # link.  Qt only needs the core decoder library; leave image
             # conversion programs out of the Windows dependency closure.
-            libwebp = previous.libwebp.override {
+            # CMake writes an import library for every MinGW executable, and
+            # the one of the webpmux program, libwebpmux.dll.a, replaces the
+            # import library of the libwebpmux library; build the library
+            # without that program.
+            libwebp = (previous.libwebp.override {
               gifSupport = false;
               jpegSupport = false;
               pngSupport = false;
               tiffSupport = false;
-            };
+            }).overrideAttrs (old: {
+              cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-DWEBP_BUILD_WEBPMUX=OFF" ];
+            });
 
             # LibRaw's bundled examples include a POSIX pthread sample.  They
             # are not needed by LibrePaint and cannot compile for MinGW.
