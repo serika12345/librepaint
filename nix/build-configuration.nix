@@ -16,4 +16,7 @@ application.overrideAttrs (old: {
       -exec cp --parents {} "$out/" \;
   '';
   dontFixup = true;
+  # The checks of the application inspect the installed application, which
+  # this derivation does not build.
+  doInstallCheck = false;
 })
