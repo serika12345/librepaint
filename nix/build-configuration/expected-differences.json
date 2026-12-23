@@ -8,7 +8,7 @@
     "reason": "The incremental build runs the tests; the package does not contain them."
   },
   {
-    "platforms": ["linux", "windows", "android", "macos"],
+    "platforms": ["linux", "windows", "android", "macos", "ios"],
     "kind": "option",
     "name": "LIBREPAINT_CHANNEL",
     "incremental": "dev",
