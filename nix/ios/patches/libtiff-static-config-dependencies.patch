@@ -1,0 +1,32 @@
+--- a/cmake/tiff-config.cmake.in	2026-12-23 15:54:16.046923875 +0900
++++ b/cmake/tiff-config.cmake.in	2026-12-23 15:54:16.114761624 +0900
+@@ -1,5 +1,28 @@
+ if(NOT "@BUILD_SHARED_LIBS@")
+-    # TODO: import dependencies
++    # The static library links the targets of its codec libraries, so define
++    # them as the build of the library found them.
++    include(CMakeFindDependencyMacro)
++    if(@ZLIB_SUPPORT@ AND NOT TARGET ZLIB::ZLIB)
++        find_dependency(ZLIB)
++    endif()
++    if(@LIBDEFLATE_SUPPORT@ AND NOT TARGET Deflate::Deflate)
++        find_dependency(libdeflate CONFIG)
++        add_library(Deflate::Deflate INTERFACE IMPORTED)
++        if(TARGET libdeflate::libdeflate_static)
++            target_link_libraries(Deflate::Deflate INTERFACE libdeflate::libdeflate_static)
++        else()
++            target_link_libraries(Deflate::Deflate INTERFACE libdeflate::libdeflate_shared)
++        endif()
++    endif()
++    if(@JPEG_SUPPORT@ AND NOT TARGET JPEG::JPEG)
++        find_dependency(libjpeg-turbo CONFIG)
++        add_library(JPEG::JPEG INTERFACE IMPORTED)
++        if(TARGET libjpeg-turbo::jpeg-static)
++            target_link_libraries(JPEG::JPEG INTERFACE libjpeg-turbo::jpeg-static)
++        else()
++            target_link_libraries(JPEG::JPEG INTERFACE libjpeg-turbo::jpeg)
++        endif()
++    endif()
+ endif()
+ 
+ function(set_variable_from_rel_or_absolute_path var root rel_or_abs_path)

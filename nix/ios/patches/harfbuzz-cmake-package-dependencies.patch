@@ -1,0 +1,91 @@
+diff -ruN a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -138,6 +138,11 @@
+ set(PC_REQUIRES_PRIV "")
+ set(PC_LIBS_PRIV "")
+ 
++# The installed package configuration resolves the imported targets that the
++# exported link interface names.
++set(HB_CONFIG_FIND_THREADS FALSE)
++set(HB_CONFIG_FIND_FREETYPE FALSE)
++
+ if (NOT MSVC)
+   set(THREADS_PREFER_PTHREAD_FLAG ON)
+   find_package(Threads)
+@@ -145,6 +150,7 @@
+     add_compile_definitions(HAVE_PTHREAD)
+     list(APPEND THIRD_PARTY_LIBS Threads::Threads)
+     list(APPEND PC_LIBS_PRIV -pthread)
++    set(HB_CONFIG_FIND_THREADS TRUE)
+   endif ()
+ endif ()
+ 
+@@ -319,7 +325,10 @@
+     message(FATAL_ERROR "HB_HAVE_FREETYPE was set, but we failed to find it. Maybe add a CMAKE_PREFIX_PATH= to your Freetype2 install prefix")
+   endif ()
+ 
+-  list(APPEND THIRD_PARTY_LIBS ${FREETYPE_LIBRARIES})
++  # Link the imported target so the export names FreeType instead of the
++  # archive path found on the build machine.
++  list(APPEND THIRD_PARTY_LIBS Freetype::Freetype)
++  set(HB_CONFIG_FIND_FREETYPE TRUE)
+   include_directories(AFTER ${FREETYPE_INCLUDE_DIRS})
+   add_compile_definitions(HAVE_FREETYPE=1)
+ 
+@@ -398,23 +407,24 @@
+   list(APPEND project_headers ${PROJECT_SOURCE_DIR}/src/hb-coretext.h)
+ 
+   if (HB_IOS)
++    # Link the frameworks by name so consumers resolve them in their own SDK.
+     find_library(COREFOUNDATION CoreFoundation)
+     if (COREFOUNDATION)
+-      list(APPEND THIRD_PARTY_LIBS ${COREFOUNDATION})
++      list(APPEND THIRD_PARTY_LIBS "-framework CoreFoundation")
+       list(APPEND PC_LIBS_PRIV "-framework CoreFoundation")
+     endif ()
+     mark_as_advanced(COREFOUNDATION)
+ 
+     find_library(CORETEXT CoreText)
+     if (CORETEXT)
+-      list(APPEND THIRD_PARTY_LIBS ${CORETEXT})
++      list(APPEND THIRD_PARTY_LIBS "-framework CoreText")
+       list(APPEND PC_LIBS_PRIV "-framework CoreText")
+     endif ()
+     mark_as_advanced(CORETEXT)
+ 
+     find_library(COREGRAPHICS CoreGraphics)
+     if (COREGRAPHICS)
+-      list(APPEND THIRD_PARTY_LIBS ${COREGRAPHICS})
++      list(APPEND THIRD_PARTY_LIBS "-framework CoreGraphics")
+       list(APPEND PC_LIBS_PRIV "-framework CoreGraphics")
+     endif ()
+     mark_as_advanced(COREGRAPHICS)
+@@ -1298,7 +1308,12 @@
+     COMPONENT runtime OPTIONAL
+   )
+   install(EXPORT harfbuzzConfig
++    FILE harfbuzzTargets.cmake
+     NAMESPACE harfbuzz::
++    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/harfbuzz
++  )
++  configure_file(harfbuzzConfig.cmake.in harfbuzzConfig.cmake @ONLY)
++  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/harfbuzzConfig.cmake
+     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/harfbuzz
+   )
+ endif ()
+diff -ruN a/harfbuzzConfig.cmake.in b/harfbuzzConfig.cmake.in
+--- a/harfbuzzConfig.cmake.in
++++ b/harfbuzzConfig.cmake.in
+@@ -0,0 +1,11 @@
++# Resolve the imported targets that the exported link interface names.
++include(CMakeFindDependencyMacro)
++if (@HB_CONFIG_FIND_THREADS@)
++  find_dependency(Threads)
++endif ()
++# A static FreeType carries its own dependencies only in its CMake package.
++if (@HB_CONFIG_FIND_FREETYPE@ AND NOT TARGET Freetype::Freetype)
++  find_dependency(Freetype CONFIG)
++endif ()
++
++include("${CMAKE_CURRENT_LIST_DIR}/harfbuzzTargets.cmake")

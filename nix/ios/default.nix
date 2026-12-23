@@ -265,7 +265,6 @@ let
       libdeflate-ios
       libjpeg-turbo-ios
       mkIOSCMakePackage
-      toolchain
       zlib-ios
       ;
     packageSpec = dependencyByName.libtiff;
@@ -324,7 +323,7 @@ let
   };
 
   harfbuzz-ios = pkgs.callPackage ./packages/harfbuzz.nix {
-    inherit freetype-ios mkIOSCMakePackage toolchain;
+    inherit freetype-ios mkIOSCMakePackage;
     packageSpec = dependencyByName.harfbuzz;
   };
 

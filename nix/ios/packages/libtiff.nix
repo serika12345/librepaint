@@ -5,7 +5,6 @@
   libtiff,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
   zlib-ios,
 }:
 
@@ -25,6 +24,11 @@ mkIOSCMakePackage {
   inherit (packageSpec) version;
   src = libtiff.src;
 
+  # The static package configuration resolves ZLIB::ZLIB, Deflate::Deflate and
+  # JPEG::JPEG, which the exported TIFF::tiff target links. The manifest sets
+  # CMath_LIBRARY to m so the export names libm instead of the SDK path.
+  patches = [ ../patches/libtiff-static-config-dependencies.patch ];
+
   targetDependencies = [
     zlib-ios
     libjpeg-turbo-ios
@@ -36,23 +40,29 @@ mkIOSCMakePackage {
     "include/tiff.h"
     "include/tiffio.h"
     "lib/libtiff.a"
+    "lib/cmake/tiff/tiff-config.cmake"
+    "lib/cmake/tiff/tiff-targets.cmake"
+    "lib/cmake/tiff/tiff-targets-release.cmake"
   ];
   staticArchives = [ "lib/libtiff.a" ];
 
-  # libtiff records the absolute SDK path to libm in its exported CMake target.
-  # Consumers resolve -lm through their own selected iOS SDK, so retain that
-  # link requirement without embedding this machine's Xcode location. Its
-  # target also names static dependencies, so resolve those before importing.
-  postInstall = ''
-        config="$out/lib/cmake/tiff/tiff-config.cmake"
-        sed -i '1i\
-    include(CMakeFindDependencyMacro)\
-    find_dependency(ZLIB)\
-    find_dependency(Deflate CONFIG)\
-    find_dependency(JPEG)\
-    ' "$config"
-        substituteInPlace "$out/lib/cmake/tiff/tiff-targets.cmake" \
-          --replace-fail "${toolchain.sdkRoot}/usr/lib/libm.tbd" "m"
+  postInstallCheck = ''
+    cmake_dir="$out/lib/cmake/tiff"
+    config="$cmake_dir/tiff-config.cmake"
+    grep -Fxq 'if(NOT "OFF")' "$config"
+    grep -Fxq '    if(TRUE AND NOT TARGET ZLIB::ZLIB)' "$config"
+    grep -Fxq '        find_dependency(ZLIB)' "$config"
+    grep -Fxq '    if(TRUE AND NOT TARGET Deflate::Deflate)' "$config"
+    grep -Fxq '        find_dependency(libdeflate CONFIG)' "$config"
+    grep -Fxq '    if(TRUE AND NOT TARGET JPEG::JPEG)' "$config"
+    grep -Fxq '        find_dependency(libjpeg-turbo CONFIG)' "$config"
+    grep -Fq \
+      'INTERFACE_LINK_LIBRARIES "\$<LINK_ONLY:ZLIB::ZLIB>;\$<LINK_ONLY:Deflate::Deflate>;\$<LINK_ONLY:JPEG::JPEG>;\$<LINK_ONLY:m>"' \
+      "$cmake_dir/tiff-targets.cmake"
+
+    # The package configuration loads the CMake packages of these libraries.
+    test -f "${libdeflate-ios}/lib/cmake/libdeflate/libdeflate-config.cmake"
+    test -f "${libjpeg-turbo-ios}/lib/cmake/libjpeg-turbo/libjpeg-turboConfig.cmake"
   '';
 
   meta = {

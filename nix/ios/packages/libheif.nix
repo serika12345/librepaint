@@ -32,40 +32,33 @@ mkIOSCMakePackage {
   cmakeFlags = packageSpec.cmake_args;
   enableTargetPkgConfig = true;
 
-  requiredPaths = packageSpec.required_paths ++ packageSpec.artifacts;
+  # The static library links the built-in AOM backend through AOM::aom, and
+  # upstream installs the exported targets as the package configuration
+  # itself. The patch installs them as libheif-targets.cmake behind a
+  # configuration that loads the AOM package first.
+  patches = [ ../patches/libheif-static-config-dependencies.patch ];
+
+  requiredPaths =
+    packageSpec.required_paths
+    ++ packageSpec.artifacts
+    ++ [
+      "lib/cmake/libheif/libheif-targets.cmake"
+    ];
   inspectAllAppleObjects = true;
 
-  # The static libheif package exports its AOM dependency as the imported
-  # target AOM::aom without any find_dependency for it. Replace both
-  # occurrences with the static archive path, matching x265 and libde265.
-  postInstall = ''
-    libheif_cmake_config="$out/lib/cmake/libheif/libheif-config.cmake"
-    libheif_aom_pattern='\$<LINK_ONLY:AOM::aom>'
-    libheif_aom_count="$(
-      grep -o -F "$libheif_aom_pattern" "$libheif_cmake_config" | grep -c 'AOM::aom' || true
-    )"
-    if test "$libheif_aom_count" -ne 2; then
-      echo "error: expected 2 '$libheif_aom_pattern' entries in $libheif_cmake_config; found $libheif_aom_count" >&2
-      exit 1
-    fi
-    substituteInPlace "$libheif_cmake_config" \
-      --replace-fail "$libheif_aom_pattern" '${libaom-ios}/lib/libaom.a'
-    if grep -F 'AOM::aom' "$libheif_cmake_config"; then
-      echo "error: $libheif_cmake_config still references AOM::aom" >&2
-      exit 1
-    fi
-  '';
-
   postInstallCheck = ''
-    libheif_cmake_config="$out/lib/cmake/libheif/libheif-config.cmake"
-    if grep -F -q 'AOM::aom' "$libheif_cmake_config"; then
-      echo "error: $libheif_cmake_config still references AOM::aom" >&2
+    cmake_dir="$out/lib/cmake/libheif"
+    config="$cmake_dir/libheif-config.cmake"
+    targets="$cmake_dir/libheif-targets.cmake"
+    grep -Fxq 'if (TRUE)' "$config"
+    grep -Fxq '    find_dependency(AOM CONFIG)' "$config"
+    grep -Fxq 'include("''${CMAKE_CURRENT_LIST_DIR}/libheif-targets.cmake")' "$config"
+    grep -Fq '$<LINK_ONLY:AOM::aom>' "$targets"
+    if grep -R -F -q '${libaom-ios}/lib/libaom.a' "$cmake_dir"; then
+      echo "error: $cmake_dir names the libaom archive instead of AOM::aom" >&2
       exit 1
     fi
-    if ! grep -F -q '${libaom-ios}/lib/libaom.a' "$libheif_cmake_config"; then
-      echo "error: $libheif_cmake_config does not reference ${libaom-ios}/lib/libaom.a" >&2
-      exit 1
-    fi
+    test -f "${libaom-ios}/lib/cmake/AOM/AOMConfig.cmake"
   '';
 
   meta = {

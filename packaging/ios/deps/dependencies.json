@@ -149,7 +149,8 @@
         "-Dlerc=OFF",
         "-Dlzma=OFF",
         "-Dwebp=OFF",
-        "-Dzstd=OFF"
+        "-Dzstd=OFF",
+        "-DCMath_LIBRARY:STRING=m"
       ],
       "artifacts": [
         "lib/libtiff.a"

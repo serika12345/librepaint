@@ -50,9 +50,21 @@ mkIOSCMakePackage {
   inherit (packageSpec) version;
   src = exiv2.src;
 
+  # The pkg-config file derives its prefix from its own location, and the
+  # manual page of the disabled command is not installed.
+  patches = [ ../patches/exiv2-relocatable-pkg-config.patch ];
+
   targetDependencies = [ zlib-ios ];
 
-  cmakeFlags = [ "-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=TRUE" ] ++ packageSpec.cmake_args;
+  # The static-library try_compile classifies the SDK iconv as part of the C
+  # library, although iOS executables link it from libiconv. Naming the
+  # library makes Exiv2 link Iconv::Iconv, write -liconv into exiv2.pc and
+  # resolve Iconv in its package configuration.
+  cmakeFlags = [
+    "-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=TRUE"
+    "-DIconv_LIBRARY:STRING=iconv"
+  ]
+  ++ packageSpec.cmake_args;
 
   requiredPaths = [
     "include/exiv2/basicio.hpp"
@@ -76,30 +88,6 @@ mkIOSCMakePackage {
   ];
 
   staticArchives = [ "lib/libexiv2.a" ];
-
-  postInstall = ''
-    pc="$out/lib/pkgconfig/exiv2.pc"
-    targets="$out/lib/cmake/exiv2/exiv2Targets.cmake"
-
-    # Upstream writes CMAKE_INSTALL_PREFIX literally into the pkg-config file.
-    # Derive it from the installed metadata location so the package can also be
-    # consumed from a materialized cache prefix without retaining its old path.
-    substituteInPlace "$pc" \
-      --replace-fail "prefix=$out" 'prefix=''${pcfiledir}/../..' \
-      --replace-fail 'Libs.private: ' 'Libs.private: -liconv'
-
-    # CMake's static-library try_compile classifies the SDK Iconv as built in,
-    # although final iOS executables still need the SDK's portable -liconv link
-    # item. Export that contract without embedding the external SDK path.
-    substituteInPlace "$targets" \
-      --replace-fail \
-        'INTERFACE_LINK_LIBRARIES "\$<LINK_ONLY:ZLIB::ZLIB>"' \
-        'INTERFACE_LINK_LIBRARIES "\$<LINK_ONLY:ZLIB::ZLIB>;\$<LINK_ONLY:-liconv>"'
-
-    # The command-line tool is disabled; its installed manual is not useful in
-    # a target library package and needlessly enlarges the aggregate prefix.
-    rm -rf "$out/share/man"
-  '';
 
   postInstallCheck = ''
     if test -d "$out/bin"; then
@@ -170,13 +158,10 @@ mkIOSCMakePackage {
     grep -Fq 'add_library(exiv2lib ALIAS Exiv2::exiv2lib)' "$config"
     grep -Fq 'add_library(Exiv2::exiv2lib STATIC IMPORTED)' "$targets"
     grep -Fq 'INTERFACE_INCLUDE_DIRECTORIES "''${_IMPORT_PREFIX}/include"' "$targets"
-    grep -Fq 'INTERFACE_LINK_LIBRARIES "\$<LINK_ONLY:ZLIB::ZLIB>;\$<LINK_ONLY:-liconv>"' "$targets"
+    grep -Fq 'INTERFACE_LINK_LIBRARIES "\$<LINK_ONLY:ZLIB::ZLIB>;\$<LINK_ONLY:Iconv::Iconv>"' "$targets"
     grep -Fq 'IMPORTED_LOCATION_RELEASE "''${_IMPORT_PREFIX}/lib/libexiv2.a"' "$targets_release"
-    grep -Fq 'if(FALSE) # if(EXV_HAVE_LIBICONV)' "$config"
-    if grep -Eq 'INTERFACE_LINK_LIBRARIES ".*Iconv' "$targets"; then
-      echo "error: Exiv2 CMake target unexpectedly propagates Iconv" >&2
-      exit 1
-    fi
+    grep -Fq 'if(TRUE) # if(EXV_HAVE_LIBICONV)' "$config"
+    grep -Fq 'find_dependency(Iconv REQUIRED)' "$config"
 
     pc="$out/lib/pkgconfig/exiv2.pc"
     grep -Fxq 'prefix=''${pcfiledir}/../..' "$pc"
