@@ -76,7 +76,8 @@
     },
     "macos/package": {
       "attrs": [
-        "packages.aarch64-darwin.librepaint-macos"
+        "packages.aarch64-darwin.librepaint-macos",
+        "packages.aarch64-darwin.librepaint-macos-standalone"
       ]
     },
     "macos/dependencies": {
@@ -255,7 +256,9 @@
       "edit": {
         "append": "# rebuild-scope probe\n"
       },
-      "changes": []
+      "changes": [
+        "macos/package"
+      ]
     },
     {
       "name": "packaging-android-testrunner",

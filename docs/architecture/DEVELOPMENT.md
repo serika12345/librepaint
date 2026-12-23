@@ -602,16 +602,14 @@ nix build .#librepaint-macos
 open result/bin/LibrePaint.app
 ```
 
-`nix build .#librepaint-macos`の出力はNixストア上の依存ライブラリーを参照する開発用バンドルである。配布用のスタンドアロン`.app`およびDMGを作成する場合は、`macos-deploy.py`で依存Mach-OとPython／PyQt6内蔵Framework、プラグイン、データ資産をバンドル内部へ収集して相対パス参照へ書き換え、`audit-macos-bundle.py`と`check-macos-release-dmg`でarm64アーキテクチャ、依存閉包、iconv ABI、署名状態を監査する。`--output-dir`は実行開始時に初期化されるため専用の作業ディレクトリーを渡す。
+`nix build .#librepaint-macos`の出力はNixストア上の依存ライブラリーを参照する開発用バンドルである。配布用のスタンドアロン`.app`は`nix build .#librepaint-macos-standalone`で作成する。この派生物では`macos-deploy.py`が実行され、依存Mach-OとPython／PyQt6内蔵Framework、プラグイン、データ資産がバンドル内部へ収集されて相対パス参照へ書き換えられ、`audit-macos-bundle.py`でarm64アーキテクチャ、依存閉包、iconv ABIが監査される。Developer ID署名には発行者の鍵が要るため、Nixの出力は未署名のまま残し、作業ディレクトリーへ複製してから`macos-deploy.py --sign-app`で署名と署名状態の監査を行う。
 
 ```sh
-install_dir="$(nix build .#librepaint-macos --no-link --print-out-paths)"
+nix build .#librepaint-macos-standalone
+cp -R result/LibrePaint.app <作業ディレクトリー>/standalone/LibrePaint.app
 python3 packaging/macos/macos-deploy.py \
-  --install-dir "$install_dir" \
-  --output-dir <作業ディレクトリー>/standalone \
+  --sign-app <作業ディレクトリー>/standalone/LibrePaint.app \
   --source "$PWD"
-python3 scripts/platform/audit-macos-bundle.py \
-  <作業ディレクトリー>/standalone/LibrePaint.app
 ```
 
 既定ではアドホック署名が行われる。Developer ID署名を行う場合は`--signing-identity <識別名>`または環境変数`MACOS_CODESIGN_IDENTITY`を指定する。続いて空の作業ディレクトリー上でDMGを生成して監査する。
@@ -1018,7 +1016,7 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | 整形の設定 | `.clang-format` | なし |
 | flake.nix のコメント | `flake.nix` | なし |
 | AppImage の組み立ての道具 | `packaging/linux/appimage/build-image.sh` | なし |
-| macOS の配備の道具 | `packaging/macos/macos-deploy.py` | なし |
+| macOS の配備の道具 | `packaging/macos/macos-deploy.py` | macOSのパッケージ化 |
 | Android の試験実行器 | `packaging/android/testrunner/CMakeLists.txt` | なし |
 | iOS の構築と配備の道具 | `packaging/ios/scripts/build-smoke.sh` | なし |
 | iOS の実行時データのインストールスクリプト | `packaging/ios/runtime-data.cmake.in` | iOSのコンパイル、iOSのパッケージ化 |
