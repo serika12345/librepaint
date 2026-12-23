@@ -119,15 +119,10 @@ let
   expat = cmakePackage "expat" pkgs.expat [ ] { };
   libpng = cmakePackage "libpng" pkgs.libpng [ zlib ] { };
   libjpeg-turbo = cmakePackage "libjpeg-turbo" pkgs.libjpeg_turbo [ ] { };
+  # The NDK compiler links libm without -lm, so the probe of libwebp would
+  # remove -lm from the pkg-config files that static consumers link with.
   libwebp = cmakePackage "libwebp" pkgs.libwebp [ ] {
-    postInstall = ''
-      for pc in libwebp.pc libsharpyuv.pc; do
-        substituteInPlace "$out/lib/pkgconfig/$pc" \
-          --replace-fail \
-            'Libs.private:   -pthread' \
-            'Libs.private:   -pthread -lm'
-      done
-    '';
+    cmakeFlags = (spec "libwebp").cmake_args ++ [ "-DHAVE_MATH_LIBRARY=OFF" ];
   };
   libtiff =
     cmakePackage "libtiff" pkgs.libtiff
@@ -137,18 +132,9 @@ let
         libdeflate
       ]
       {
-        postInstall = ''
-          substituteInPlace "$out/lib/cmake/tiff/tiff-targets.cmake" \
-            --replace-fail 'Deflate::Deflate' 'libdeflate::libdeflate_static' \
-            --replace-fail 'JPEG::JPEG' 'libjpeg-turbo::jpeg-static'
-              substituteInPlace "$out/lib/cmake/tiff/tiff-config.cmake" \
-                --replace-fail \
-                  'include("''${CMAKE_CURRENT_LIST_DIR}/tiff-targets.cmake")' \
-              'include(CMakeFindDependencyMacro)
-          find_dependency(libdeflate CONFIG)
-          find_dependency(libjpeg-turbo CONFIG)
-          include("''${CMAKE_CURRENT_LIST_DIR}/tiff-targets.cmake")'
-        '';
+        # The package config of the static library defines the codec targets
+        # that its library links.
+        patches = [ ../ios/patches/libtiff-static-config-dependencies.patch ];
       };
   openjpeg = cmakePackage "openjpeg" pkgs.openjpeg [ ] { };
   imath = cmakePackage "imath" pkgs.imath [ ] { };
@@ -241,25 +227,18 @@ let
     pname = "boost-android-${androidAbi}";
     inherit (boostSpec) version;
     src = pkgs.boost.src;
+    # Android x86_64 long double is IEEE binary128, but Boost.Math's x86
+    # fp_traits branch assumes the 80-bit format. Remove when upstream selects
+    # by LDBL_MANT_DIG before the architecture.
+    patches = lib.optional (
+      androidAbi == "x86_64"
+    ) ./patches/boost-math-x86_64-binary128-long-double.patch;
     dontConfigure = true;
     dontBuild = true;
     installPhase = ''
       runHook preInstall
       mkdir -p "$out/include" "$out/lib/cmake/Boost-${boostSpec.version}"
       cp -a boost "$out/include/boost"
-    '' + lib.optionalString (androidAbi == "x86_64") ''
-      # Android x86_64 long double is IEEE binary128, but Boost.Math's x86 fp_traits
-      # branch assumes the 80-bit format. Remove when upstream selects by
-      # LDBL_MANT_DIG before the architecture.
-      substituteInPlace "$out/include/boost/math/special_functions/detail/fp_traits.hpp" \
-        --replace-fail \
-        '#elif defined(__i386) || defined(__i386__) || defined(_M_IX86) \' \
-        '#elif (LDBL_MANT_DIG == 64) && (defined(__i386) || defined(__i386__) || defined(_M_IX86) \' \
-        --replace-fail \
-        '    || defined(__x86_64) || defined(__x86_64__) || defined(_M_X64)' \
-        '    || defined(__x86_64) || defined(__x86_64__) || defined(_M_X64))'
-      test "$(grep -c '(LDBL_MANT_DIG == 64) && (defined(__i386)' "$out/include/boost/math/special_functions/detail/fp_traits.hpp")" = 1
-    '' + ''
       cat > "$out/lib/cmake/Boost-${boostSpec.version}/BoostConfig.cmake" <<'EOF'
       get_filename_component(_BOOST_PREFIX "''${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
       set(Boost_FOUND TRUE)
@@ -347,20 +326,11 @@ let
         --file ${proxyLibintlSource} \
         --strip-components=1 \
         --directory subprojects/proxy-libintl-0.5
+      # The application links libintl-lite as libintl.a with its libintl.h.
+      patch -p1 -d subprojects/proxy-libintl-0.5 \
+        < ${./patches/proxy-libintl-glib-library-name.patch}
     '';
     postInstall = ''
-      mv "$out/lib/libintl.a" "$out/lib/libglibintl.a"
-      rm "$out/include/libintl.h"
-      for pc in \
-        gio-2.0.pc \
-        girepository-2.0.pc \
-        glib-2.0.pc \
-        gmodule-no-export-2.0.pc \
-        gobject-2.0.pc \
-        gthread-2.0.pc; do
-        substituteInPlace "$out/lib/pkgconfig/$pc" \
-          --replace-fail '-lintl' '-lglibintl'
-      done
       rm -rf "$out/bin" "$out/share/bash-completion" "$out/share/man"
     '';
     requiredPaths = glibSpec.required_paths ++ glibSpec.artifacts;

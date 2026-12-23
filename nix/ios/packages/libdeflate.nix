@@ -21,14 +21,16 @@ mkIOSCMakePackage {
   requiredPaths = [
     "include/libdeflate.h"
     "lib/libdeflate.a"
-    "lib/cmake/Deflate/DeflateConfig.cmake"
+    "lib/cmake/libdeflate/libdeflate-config.cmake"
+    "lib/cmake/libdeflate/libdeflate-targets.cmake"
   ];
   staticArchives = [ "lib/libdeflate.a" ];
 
-  postInstall = ''
-    install -Dm644 \
-      ${../cmake/DeflateConfig.cmake} \
-      "$out/lib/cmake/Deflate/DeflateConfig.cmake"
+  # The libtiff and OpenEXR package configurations load this package and link
+  # its static target.
+  postInstallCheck = ''
+    grep -Fq 'add_library(libdeflate::libdeflate_static STATIC IMPORTED)' \
+      "$out/lib/cmake/libdeflate/libdeflate-targets.cmake"
   '';
 
   meta = {

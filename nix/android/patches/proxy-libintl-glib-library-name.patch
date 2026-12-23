@@ -1,0 +1,16 @@
+--- a/meson.build	2026-12-23 15:54:16.140790164 +0900
++++ b/meson.build	2026-12-23 15:54:16.190003398 +0900
+@@ -9,9 +9,10 @@
+   add_project_arguments('-DG_INTL_STATIC_COMPILATION', language : 'c')
+ endif
+ 
+-install_headers('libintl.h')
+-
+-intl_lib = library('intl',
++# GLib links this copy for dcgettext(). The application links libintl-lite
++# as libintl.a with its libintl.h, so this copy has its own name and installs
++# no header.
++intl_lib = library('glibintl',
+   'libintl.c',
+   c_args: ['-DSTUB_ONLY'],
+   soversion : 8,

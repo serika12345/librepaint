@@ -14,8 +14,12 @@ mkIOSCMakePackage {
   # supply zlib to the installed static CMake export.
   targetDependencies = [ exiv2-ios ];
 
+  # The Exiv2 package configuration resolves Iconv through FindIconv. Under
+  # the static-library try_compile it would classify the SDK iconv as part of
+  # the C library, so the consumer names libiconv like the Exiv2 build does.
   cmakeFlags = [
     "-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=TRUE"
+    "-DIconv_LIBRARY:STRING=iconv"
     "-DKRITA_IOS_EXIV2_PREFIX=${exiv2-ios}"
     "-DKRITA_IOS_EXIV2_VERSION=${exiv2-ios.version}"
   ];

@@ -1,0 +1,14 @@
+--- a/boost/math/special_functions/detail/fp_traits.hpp	2026-12-23 15:54:15.927900293 +0900
++++ b/boost/math/special_functions/detail/fp_traits.hpp	2026-12-23 15:54:16.013983502 +0900
+@@ -305,9 +305,9 @@
+ 
+ // long double (>64 bits), x86 and x64 -----------------------------------------
+ 
+-#elif defined(__i386) || defined(__i386__) || defined(_M_IX86) \
++#elif (LDBL_MANT_DIG == 64) && (defined(__i386) || defined(__i386__) || defined(_M_IX86) \
+     || defined(__amd64) || defined(__amd64__)  || defined(_M_AMD64) \
+-    || defined(__x86_64) || defined(__x86_64__) || defined(_M_X64)
++    || defined(__x86_64) || defined(__x86_64__) || defined(_M_X64))
+ 
+ // Intel extended double precision format (80 bits)
+ 

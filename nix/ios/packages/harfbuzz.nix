@@ -4,7 +4,6 @@
   harfbuzz,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
 }:
 
 assert lib.assertMsg (
@@ -18,6 +17,13 @@ mkIOSCMakePackage {
   pname = "harfbuzz-ios";
   inherit (packageSpec) version;
   src = harfbuzz.src;
+
+  # The community-maintained CMake build exports the archive path of FreeType
+  # and the SDK framework paths, and its exported file names Threads::Threads
+  # without resolving it. The patch links Freetype::Freetype and the
+  # frameworks by name, and installs a package configuration that resolves
+  # Threads and FreeType before it includes the exported targets.
+  patches = [ ../patches/harfbuzz-cmake-package-dependencies.patch ];
 
   # FreeType is the only direct target dependency. The common builder adds its
   # propagated zlib/libpng closure to the target-only CMake search roots.
@@ -39,35 +45,13 @@ mkIOSCMakePackage {
     "include/harfbuzz/hb-version.h"
     "lib/libharfbuzz.a"
     "lib/cmake/harfbuzz/harfbuzzConfig.cmake"
-    "lib/cmake/harfbuzz/harfbuzzConfig-release.cmake"
+    "lib/cmake/harfbuzz/harfbuzzTargets.cmake"
+    "lib/cmake/harfbuzz/harfbuzzTargets-release.cmake"
     "lib/pkgconfig/harfbuzz.pc"
     "nix-support/propagated-build-inputs"
   ];
 
   staticArchives = [ "lib/libharfbuzz.a" ];
-
-  postInstall = ''
-    config="$out/lib/cmake/harfbuzz/harfbuzzConfig.cmake"
-
-    # The community-maintained upstream CMake export records a raw FreeType
-    # archive, an unresolved Threads target, and absolute SDK framework paths.
-    # Preserve the relocatable HarfBuzz export while expressing all of those
-    # requirements as consumer-side CMake dependencies/link items.
-    substituteInPlace "$config" \
-      --replace-fail "${freetype-ios}/lib/libfreetype.a" "Freetype::Freetype" \
-      --replace-fail "${toolchain.sdkRoot}/System/Library/Frameworks/CoreFoundation.framework" "-framework CoreFoundation" \
-      --replace-fail "${toolchain.sdkRoot}/System/Library/Frameworks/CoreText.framework" "-framework CoreText" \
-      --replace-fail "${toolchain.sdkRoot}/System/Library/Frameworks/CoreGraphics.framework" "-framework CoreGraphics"
-
-    {
-      echo 'include(CMakeFindDependencyMacro)'
-      echo 'find_dependency(Threads)'
-      echo 'find_dependency(Freetype CONFIG)'
-      echo
-      cat "$config"
-    } > "$config.with-dependencies"
-    mv "$config.with-dependencies" "$config"
-  '';
 
   postInstallCheck = ''
     features="$out/include/harfbuzz/hb-features.h"
@@ -105,16 +89,22 @@ mkIOSCMakePackage {
       fi
     done
 
-    config="$out/lib/cmake/harfbuzz/harfbuzzConfig.cmake"
-    grep -Fxq 'find_dependency(Threads)' "$config"
-    grep -Fxq 'find_dependency(Freetype CONFIG)' "$config"
-    grep -Fq 'Freetype::Freetype' "$config"
-    if grep -Fq '${freetype-ios}/lib/libfreetype.a' "$config"; then
+    cmake_dir="$out/lib/cmake/harfbuzz"
+    config="$cmake_dir/harfbuzzConfig.cmake"
+    targets="$cmake_dir/harfbuzzTargets.cmake"
+    grep -Fxq 'if (TRUE)' "$config"
+    grep -Fxq '  find_dependency(Threads)' "$config"
+    grep -Fxq 'if (TRUE AND NOT TARGET Freetype::Freetype)' "$config"
+    grep -Fxq '  find_dependency(Freetype CONFIG)' "$config"
+    grep -Fxq 'include("''${CMAKE_CURRENT_LIST_DIR}/harfbuzzTargets.cmake")' "$config"
+    grep -Fq 'Threads::Threads' "$targets"
+    grep -Fq 'Freetype::Freetype' "$targets"
+    if grep -R -Fq '${freetype-ios}/lib/libfreetype.a' "$cmake_dir"; then
       echo "error: HarfBuzz CMake export retained its raw FreeType archive" >&2
       exit 1
     fi
     for framework in CoreFoundation CoreText CoreGraphics; do
-      grep -Fq -- "-framework $framework" "$config"
+      grep -Fq -- "-framework $framework" "$targets"
     done
 
     pc="$out/lib/pkgconfig/harfbuzz.pc"
