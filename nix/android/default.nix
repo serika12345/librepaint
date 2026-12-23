@@ -704,6 +704,12 @@ let
 
     dontUseCmakeConfigure = true;
 
+    # androiddeployqt starts apk/gradlew, which names its interpreter through
+    # /usr/bin/env; the build sandbox has no /usr/bin/env.
+    postPatch = ''
+      patchShebangs --build apk/gradlew
+    '';
+
     preConfigure = ''
       export ANDROID_ABI=${androidAbi}
       export ANDROID_HOME=${androidSdkRoot}
