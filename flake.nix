@@ -644,6 +644,7 @@
       packages.${system} = {
         default = macosPackages.librepaint;
         librepaint-macos = macosPackages.librepaint;
+        librepaint-macos-standalone = macosPackages.librepaintStandalone;
         librepaint-macos-unwrapped = macosPackages.librepaintUnwrapped;
         macos-dependencies = macosPackages.macosDependencies;
 

@@ -76,7 +76,8 @@
     },
     "macos/package": {
       "attrs": [
-        "packages.aarch64-darwin.librepaint-macos"
+        "packages.aarch64-darwin.librepaint-macos",
+        "packages.aarch64-darwin.librepaint-macos-standalone"
       ]
     },
     "macos/dependencies": {
@@ -255,7 +256,9 @@
       "edit": {
         "append": "# rebuild-scope probe\n"
       },
-      "changes": []
+      "changes": [
+        "macos/package"
+      ]
     },
     {
       "name": "packaging-android-testrunner",
@@ -276,11 +279,34 @@
       "changes": []
     },
     {
+      "name": "packaging-ios-runtime-data",
+      "description": "iOS の実行時データのインストールスクリプト",
+      "path": "packaging/ios/runtime-data.cmake.in",
+      "edit": {
+        "append": "# rebuild-scope probe\n"
+      },
+      "changes": [
+        "ios/compile",
+        "ios/package"
+      ]
+    },
+    {
       "name": "packaging-android-apk",
       "description": "Android の APK の定義",
       "path": "packaging/android/apk/build.gradle",
       "edit": {
         "append": "// rebuild-scope probe\n"
+      },
+      "changes": [
+        "android/package"
+      ]
+    },
+    {
+      "name": "packaging-android-package-script",
+      "description": "Android の APK と AAB を組み立てるスクリプト",
+      "path": "packaging/android/package-product",
+      "edit": {
+        "append": "# rebuild-scope probe\n"
       },
       "changes": [
         "android/package"
@@ -392,7 +418,7 @@
       "description": "Android の APK の組み立ての定義",
       "path": "nix/android/default.nix",
       "edit": {
-        "insert_after": "test -s \"\\$releaseApk\"",
+        "insert_after": "--channel release",
         "text": "# rebuild-scope probe"
       },
       "changes": [

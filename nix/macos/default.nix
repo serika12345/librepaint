@@ -73,6 +73,39 @@ let
     librepaintGmic
     librepaintUnwrapped
     ;
+  # The standalone application bundle for distribution. The Developer ID
+  # signature needs the publisher's keys, so the bundle leaves Nix unsigned
+  # and packaging/macos/macos-deploy.py --sign-app signs a copy.
+  deploySource = lib.fileset.toSource {
+    root = ../..;
+    fileset = lib.fileset.unions [
+      ../../krita/integration/common/appex_sandbox.entitlements
+      ../../packaging/macos/fonts.conf
+      ../../packaging/macos/macos-bundle-launcher.c
+      ../../packaging/macos/macos-deploy.py
+      ../../packaging/macos/qt.conf
+      ../../scripts/platform/audit-macos-bundle.py
+    ];
+  };
+  librepaintStandalone =
+    pkgs.runCommandCC "librepaint-macos-standalone"
+      {
+        # The interpreter of the bundled framework compiles its modules.
+        nativeBuildInputs = [
+          pkgs.darwin.cctools
+          pkgs.rsync
+          python
+        ];
+        closure = pkgs.closureInfo { rootPaths = [ librepaint ]; };
+      }
+      ''
+        python3 ${deploySource}/packaging/macos/macos-deploy.py \
+          --install-dir ${librepaint} \
+          --closure-file "$closure/store-paths" \
+          --output-dir "$out" \
+          --source ${deploySource} \
+          --unsigned
+      '';
   macosDependencyMembers = librepaintUnwrapped.macosDependencyMembers;
   # Keep a source-independent reference to every direct input used by the
   # macOS app recipe. The manifest makes the members part of this output's
@@ -105,6 +138,7 @@ in
     kseexpr
     librepaint
     librepaintGmic
+    librepaintStandalone
     librepaintUnwrapped
     macosDependencies
     ;

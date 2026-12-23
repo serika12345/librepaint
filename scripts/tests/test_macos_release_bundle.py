@@ -455,16 +455,12 @@ class MacOSReleaseBundleTest(unittest.TestCase):
             source.write_bytes(b"\xcf\xfa\xed\xfeSDL3")
             frameworks = root / "LibrePaint.app/Contents/Frameworks"
             frameworks.mkdir(parents=True)
-            closure = f"{install}\n{sdl3_output}\n"
+            closure_file = root / "store-paths"
+            closure_file.write_text(f"{install}\n{sdl3_output}\n")
 
-            with mock.patch.object(
-                deploy.subprocess,
-                "run",
-                return_value=subprocess.CompletedProcess(
-                    ["nix-store"], 0, closure, ""
-                ),
-            ):
-                destination = deploy.installSdl3Runtime(install, frameworks)
+            destination = deploy.installSdl3Runtime(
+                deploy.runtimeClosure(closure_file), frameworks
+            )
 
             self.assertEqual(destination, frameworks / "libSDL3.dylib")
             self.assertEqual(destination.read_bytes(), b"\xcf\xfa\xed\xfeSDL3")
@@ -481,7 +477,8 @@ class MacOSReleaseBundleTest(unittest.TestCase):
             wrapped_source = root / "kritarunner"
             wrapped_source.write_bytes(b"Mach-O")
 
-            with mock.patch.object(deploy.subprocess, "run") as run:
+            with mock.patch.object(deploy.subprocess, "run") as run, \
+                    mock.patch.dict(deploy.os.environ, {"CC": "cc-wrapper"}):
                 launcher = deploy.installBundleLauncher(
                     source,
                     macos,
@@ -496,7 +493,7 @@ class MacOSReleaseBundleTest(unittest.TestCase):
             )
             run.assert_called_once_with(
                 [
-                    "/usr/bin/clang",
+                    "cc-wrapper",
                     "-Os",
                     '-DBUNDLED_EXECUTABLE=".kritarunner-wrapped"',
                     launcher_source,
@@ -746,15 +743,8 @@ class MacOSReleaseBundleTest(unittest.TestCase):
                 module_root = qt / "lib/qt-6/qml" / module
                 module_root.mkdir()
                 (module_root / "qmldir").write_text("module")
-            closure = f"{application}\n{qt}\n"
-            with mock.patch.object(
-                deploy.subprocess,
-                "run",
-                return_value=subprocess.CompletedProcess(
-                    ["nix-store"], 0, closure, ""
-                ),
-            ):
-                roots = deploy.findNixQmlRuntimeRoots(application)
+            closure = (application, qt)
+            roots = deploy.findNixQmlRuntimeRoots(application, closure)
 
             self.assertEqual(
                 roots,

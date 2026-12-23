@@ -166,10 +166,10 @@ class CheckBuildInputsTest(unittest.TestCase):
         self.assertEqual(set(self.problems()), {"assets/a b.svg", "assets/icon.png"})
 
     def test_accepts_an_expected_file_on_its_platform_only(self):
-        self.write_source("packaging/android/apk/build.gradle")
-        self.record("libs/a.o", "packaging/android/apk/build.gradle")
-        self.assertEqual(self.problems(platform="android"), {})
-        self.assertIn("packaging/android/apk/build.gradle", self.problems())
+        self.write_source("CMakePresets.json")
+        self.record("libs/a.o", "CMakePresets.json")
+        self.assertEqual(self.problems(), {})
+        self.assertIn("CMakePresets.json", self.problems(platform="android"))
 
     def test_the_filter_names_existing_files(self):
         entries, _tests, platforms = MODULE.load_filter(ROOT / "nix" / "build-source.json")
