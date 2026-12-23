@@ -31,11 +31,6 @@
   "libs/global/config-memory-leak-tracker.h:CONFIG_MEMORY_LEAK_TRACKER_H_": "",
   "libs/global/config-memory-leak-tracker.h:HAVE_BACKTRACE_SUPPORT": "undefined",
   "libs/global/config-memory-leak-tracker.h:HAVE_MEMORY_LEAK_TRACKER": "undefined",
-  "libs/widgetutils/config-xmlgui.h:CMAKE_INSTALL_PREFIX": "\"<store>\"",
-  "libs/widgetutils/config-xmlgui.h:KF5_LIBEXEC_INSTALL_DIR": "\"\"",
-  "libs/widgetutils/config-xmlgui.h:XMLGUI_COMPILER_VERSION": "\"\"",
-  "libs/widgetutils/config-xmlgui.h:XMLGUI_COMPILING_OS": "\"Darwin-25.6.0\"",
-  "libs/widgetutils/config-xmlgui.h:XMLGUI_DISTRIBUTION_TEXT": "\"\"",
   "plugins/extensions/pykrita/plugin/config.h:CONFIG_FILE": "\"librepaintpykritarc\"",
   "plugins/extensions/pykrita/plugin/config.h:PYKRITA_PYTHON_LIBRARY": "\"<store>/lib/libpython3.14.dylib\"",
   "plugins/extensions/pykrita/plugin/config.h:SIP_VERSION": "0x061103",
@@ -185,7 +180,6 @@
   "<prefix>/lib/qt-6/qml/org/krita/components/spinbox": "used",
   "<prefix>/lib/qt-6/qml/org/krita/components/textinput": "used",
   "<prefix>/share": "used",
-  "<prefix>/share/applications": "used",
   "<prefix>/share/color-schemes": "used",
   "<prefix>/share/color/icc/krita": "used",
   "<prefix>/share/icons/hicolor/1024x1024/apps": "used",
@@ -243,8 +237,7 @@
   "<prefix>/share/krita/templates/texture/.source": "used",
   "<prefix>/share/krita/windowlayouts": "used",
   "<prefix>/share/krita/workspaces": "used",
-  "<prefix>/share/kritaplugins": "used",
-  "<prefix>/share/metainfo": "used"
+  "<prefix>/share/kritaplugins": "used"
  },
  "option": {
   "BUILD_KRITA_QT_DESIGNER_PLUGINS": "OFF",
