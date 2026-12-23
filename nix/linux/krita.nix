@@ -87,6 +87,14 @@ let
     pythonPackages.dbus-python
   ];
 
+  productCmakeFlags = [
+    "-DALLOW_UNSTABLE=QT6"
+    "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
+    "-DBUILD_WITH_QT6=ON"
+    "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
+    "-DKDE_INSTALL_QMLDIR=lib/qt-6/qml"
+  ];
+
   librepaintUnwrapped = pkgs.stdenv.mkDerivation {
     pname = "librepaint-linux-unwrapped";
     version = "1.1.0";
@@ -105,13 +113,11 @@ let
     PYTHONPATH = pythonPath;
 
     cmakeBuildType = "RelWithDebInfo";
-    cmakeFlags = [
-      "-DLIBREPAINT_CHANNEL:STRING=release"
-      "-DALLOW_UNSTABLE=QT6"
-      "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
-      "-DBUILD_WITH_QT6=ON"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
-    ];
+    cmakeFlags = [ "-DLIBREPAINT_CHANNEL:STRING=release" ] ++ productCmakeFlags;
+
+    # The incremental build configures with the same product flags and the
+    # same build type; the development shell writes them to a file.
+    passthru.productCmakeFlags = productCmakeFlags ++ [ "-DCMAKE_BUILD_TYPE=RelWithDebInfo" ];
 
     passthru.linuxDependencyMembers =
       nativeBuildInputs

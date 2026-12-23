@@ -1,6 +1,6 @@
 [
   {
-    "platforms": ["linux", "macos"],
+    "platforms": ["linux", "android", "macos"],
     "kind": "option",
     "name": "BUILD_TESTING",
     "incremental": "ON",
@@ -30,7 +30,7 @@
     "reason": "Follows CRASH_ON_SAFE_ASSERTS."
   },
   {
-    "platforms": ["linux", "macos"],
+    "platforms": ["linux", "windows", "android", "macos"],
     "kind": "option",
     "name": "LIBREPAINT_CHANNEL",
     "incremental": "dev",
@@ -38,15 +38,7 @@
     "reason": "The development and the release application are installed side by side."
   },
   {
-    "platforms": ["linux"],
-    "kind": "target",
-    "name": "krita/thumbnailer/LibrePaintThumbnailContractTest",
-    "incremental": "built",
-    "nix": "absent",
-    "reason": "A test beside its source; it exists only when BUILD_TESTING is on."
-  },
-  {
-    "platforms": ["linux", "macos"],
+    "platforms": ["linux", "android", "macos"],
     "kind": "target",
     "name": "libs/pigment/kritapigment_header_self_containment",
     "incremental": "built",

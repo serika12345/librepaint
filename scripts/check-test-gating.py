@@ -241,13 +241,15 @@ def configure(root: str, build_directory: Optional[str]) -> int:
     # A cache generated for another source path is rejected, so start clean.
     shutil.rmtree(build_directory, ignore_errors=True)
     os.makedirs(build_directory)
-    flags = [
-        "-DALLOW_UNSTABLE=QT6",
-        "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF",
-        "-DBUILD_TESTING=OFF",
-        "-DBUILD_WITH_QT6=ON",
-        "-DENABLE_UPDATERS=OFF",
-    ]
+    # The product flags of the Linux package, which the development shell
+    # writes to a file.
+    flags_file = os.environ.get("LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE")
+    if not flags_file:
+        sys.stderr.write("check-test-gating: LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE is unset\n")
+        return 1
+    with open(flags_file, encoding="utf-8") as handle:
+        flags = [line for line in handle.read().splitlines() if line]
+    flags += ["-DBUILD_TESTING=OFF", "-DENABLE_UPDATERS=OFF"]
     print(f"configure: {source} -> {build_directory}")
     completed = run(["cmake", "-G", "Ninja", "-S", source, "-B", build_directory, *flags])
     return completed.returncode

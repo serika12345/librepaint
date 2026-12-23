@@ -40,6 +40,16 @@ case "$(uname -s)" in
 esac
 
 ./scripts/build-incremental native build
+# The native tree has just been configured, so its comparison with the record
+# of the Nix configuration must not be skipped as stale.
+case "$(uname -s)" in
+    Darwin)
+        python3 "$repo_root/scripts/check-build-configuration.py" --require macos
+        ;;
+    Linux)
+        python3 "$repo_root/scripts/check-build-configuration.py" --require linux
+        ;;
+esac
 # An empty CTEST_PARALLEL_LEVEL runs one test per processor (CMake 3.29+);
 # a number limits it on machines with less memory.
 export CTEST_PARALLEL_LEVEL="${CTEST_PARALLEL_LEVEL-}"
