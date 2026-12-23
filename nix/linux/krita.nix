@@ -100,17 +100,9 @@ let
     ];
     dontWrapQtApps = true;
 
-    # Krita's CMake helpers replace PYTHONPATH while probing SIP.  Keep the
-    # Nix Python modules visible, as in nixpkgs' krita-unwrapped recipe.
-    postPatch = ''
-      substituteInPlace cmake/modules/FindSIP.cmake \
-        --replace-fail 'PYTHONPATH=''${_pyqt5_python_path}' 'PYTHONPATH=${pythonPath}'
-      substituteInPlace cmake/modules/SIPMacros.cmake \
-        --replace-fail 'PYTHONPATH=''${_krita_python_path}' 'PYTHONPATH=${pythonPath}'
-
-      substituteInPlace plugins/impex/jp2/jp2_converter.cc \
-        --replace-fail '<openjpeg.h>' '<${pkgs.openjpeg.incDir}/openjpeg.h>'
-    '';
+    # The SIP helpers of cmake/modules pass PYTHONPATH to the binding
+    # generators, as the development shell does.
+    PYTHONPATH = pythonPath;
 
     cmakeBuildType = "RelWithDebInfo";
     cmakeFlags = [
@@ -120,10 +112,6 @@ let
       "-DBUILD_WITH_QT6=ON"
       "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
     ];
-
-    postInstall = ''
-      rm -f "$out/bin/krita_version" "$out/bin/kritarunner"
-    '';
 
     passthru.linuxDependencyMembers =
       nativeBuildInputs
@@ -176,28 +164,13 @@ in
     # package.  It keeps the desktop, GLib, Qt, Python, and plugin discovery
     # environment intact without copying dependency trees into the output.
     postBuild = ''
-      mv "$out/bin/krita" "$out/bin/LibrePaint"
-
-      # symlinkJoin links these files to the immutable unwrapped output.  Replace
-      # them with local copies before adjusting the LibrePaint launch metadata.
-      desktopFile="$out/share/applications/io.github.serika12345.librepaint.desktop"
-      appStreamFile="$out/share/metainfo/io.github.serika12345.librepaint.appdata.xml"
-      rm "$desktopFile" "$appStreamFile"
-      cp "${librepaintUnwrapped}/share/applications/io.github.serika12345.librepaint.desktop" "$desktopFile"
-      cp "${librepaintUnwrapped}/share/metainfo/io.github.serika12345.librepaint.appdata.xml" "$appStreamFile"
-
-      substituteInPlace "$desktopFile" \
-        --replace-fail "Exec=krita %F" "Exec=LibrePaint %F"
-      substituteInPlace "$appStreamFile" \
-        --replace-fail "<binary>krita</binary>" "<binary>LibrePaint</binary>"
-
-          gappsWrapperArgsHook
-          wrapQtApp "$out/bin/LibrePaint" \
-            "''${gappsWrapperArgs[@]}" \
-            --prefix PATH : "${lib.makeBinPath [ pkgs.ffmpeg_8 ]}" \
-            --prefix PYTHONPATH : "${runtimePythonPath}" \
-            --set FONTCONFIG_FILE "${pkgs.fontconfig.out}/etc/fonts/fonts.conf" \
-            --set KRITA_PLUGIN_PATH "$out/lib/kritaplugins"
+      gappsWrapperArgsHook
+      wrapQtApp "$out/bin/LibrePaint" \
+        "''${gappsWrapperArgs[@]}" \
+        --prefix PATH : "${lib.makeBinPath [ pkgs.ffmpeg_8 ]}" \
+        --prefix PYTHONPATH : "${runtimePythonPath}" \
+        --set FONTCONFIG_FILE "${pkgs.fontconfig.out}/etc/fonts/fonts.conf" \
+        --set KRITA_PLUGIN_PATH "$out/lib/kritaplugins"
     '';
 
     passthru = {

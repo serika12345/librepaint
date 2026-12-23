@@ -242,23 +242,11 @@ set(GENERIC_KRITA_LIB_SOVERSION "${GENERIC_KRITA_LIB_VERSION_MAJOR}")
 LIST (APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/modules")
 LIST (APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/kde_macro")
 
-# fetch git revision for the current build
-
+# The builds embed no git commit. The Nix source has no .git, and passing the
+# commit to Nix would rebuild the application for every commit, including
+# commits that change only documents. The development build matches it.
 set(KRITA_GIT_SHA1_STRING "")
 set(KRITA_GIT_BRANCH_STRING "")
-
-include(GetGitRevisionDescription)
-get_git_head_hash(GIT_SHA1)
-get_git_branch(GIT_BRANCH)
-
-if(GIT_SHA1)
-   string(SUBSTRING ${GIT_SHA1} 0 7 GIT_SHA1)
-   set(KRITA_GIT_SHA1_STRING ${GIT_SHA1} CACHE STRING "Git commit of the current build" FORCE)
-   if(NOT GIT_BRANCH)
-       set(GIT_BRANCH "(detached HEAD)")
-   endif()
-   set(KRITA_GIT_BRANCH_STRING ${GIT_BRANCH} CACHE STRING "Git branch of the current build" FORCE)
-endif()
 
 # create test make targets
 enable_testing()
@@ -473,7 +461,15 @@ endif()
 
 if(WIN32)
     set(Python_FIND_STRATEGY LOCATION)
-    find_package(Python 3.8 COMPONENTS Development Interpreter)
+    if(CMAKE_CROSSCOMPILING AND Python_EXECUTABLE)
+        # The binding generators run on the build host, so Python_EXECUTABLE
+        # names the host interpreter and FindPython resolves only the target
+        # development files, which it cannot match with that interpreter.
+        find_package(Python 3.8 COMPONENTS Development)
+        set(Python_Interpreter_FOUND TRUE)
+    else()
+        find_package(Python 3.8 COMPONENTS Development Interpreter)
+    endif()
     if (Python_FOUND)
         find_package(PythonLibrary 3.8)
         TestCompileLinkPythonLibs(CAN_USE_PYTHON_LIBS)
@@ -942,6 +938,14 @@ function(krita_select_pch_file targetname pch_file_name)
         set(depends_on_kritalibpaintop $<IN_LIST:kritalibpaintop,${immediate_deps}>)
 
         set(${pch_file_name} $<IF:$<OR:${depends_on_kritalibpaintop},${depends_on_kritalibkis},${depends_on_kritaapplicationui},${depends_on_kritaimage}>,kis_image_pch.h,kis_global_pch.h> PARENT_SCOPE)
+    endif()
+endfunction()
+
+# Desktop entries and AppStream metadata serve the freedesktop.org desktops.
+# The macOS and iOS bundles carry their own launch metadata in Info.plist.
+function(kis_install_desktop_entries)
+    if(NOT APPLE)
+        install(FILES ${ARGN} DESTINATION ${KDE_INSTALL_APPDIR})
     endif()
 endfunction()
 

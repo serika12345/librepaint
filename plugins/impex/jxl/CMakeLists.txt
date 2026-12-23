@@ -26,4 +26,4 @@ target_link_libraries(kritajxlexport kritaapplicationui kritalibkra kritaimpex $
 
 install(TARGETS kritajxlexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES librepaint_jxl.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_jxl.desktop)

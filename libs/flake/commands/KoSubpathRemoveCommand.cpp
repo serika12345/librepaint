@@ -68,7 +68,6 @@ const PathAccess defaultPathAccess{updatePath, removeSubpath, normalizePath, map
 PathAccess activePathAccess = defaultPathAccess;
 } // namespace
 
-#if defined(KRITAFLAKE_SUBPATH_REMOVE_COMMAND_CONTRACT_TESTING)
 namespace KoSubpathRemoveCommandTesting
 {
 Q_DECL_HIDDEN void setPathAccessForTesting(PathUpdater updater,
@@ -86,7 +85,6 @@ Q_DECL_HIDDEN void resetPathAccessForTesting()
     activePathAccess = defaultPathAccess;
 }
 } // namespace KoSubpathRemoveCommandTesting
-#endif
 
 KoSubpathRemoveCommand::KoSubpathRemoveCommand(KoPathShape *pathShape, int subpathIndex, KUndo2Command *parent)
     : KUndo2Command(parent)

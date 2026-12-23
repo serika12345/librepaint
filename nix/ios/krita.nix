@@ -325,11 +325,6 @@ mkIOSCMakePackage {
       "${kritaSource}/krita/kritamenu.action" \
       "$out/share/krita/actions/kritamenu.action"
 
-    # CMake installs desktop service metadata for host integrations that do not
-    # exist on iPadOS. Prune only that exact generated directory before the
-    # runtime share tree is copied into the application bundle.
-    rm -rf -- "$out/share/applications"
-
     # The top-level install script owns the translations.
     cmake -DCMAKE_INSTALL_PREFIX="$out" -DCMAKE_INSTALL_LOCAL_ONLY=TRUE -P cmake_install.cmake
 

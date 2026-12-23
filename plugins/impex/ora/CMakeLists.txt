@@ -41,4 +41,4 @@ target_link_libraries(kritaoraexport kritaapplicationui kritaimpex kritaresource
 
 install(TARGETS kritaoraexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES librepaint_ora.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_ora.desktop)

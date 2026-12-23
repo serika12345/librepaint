@@ -45,7 +45,7 @@ void TestResourceStorage::initTestCase()
 void TestResourceStorage ::testStorage()
 {
     {
-        KisResourceStorage storage(QString(FILES_DATA_DIR));
+        KisResourceStorage storage(QString::fromUtf8(FILES_DATA_DIR));
         QVERIFY(storage.type() == KisResourceStorage::StorageType::Folder);
         QVERIFY(storage.valid());
     }

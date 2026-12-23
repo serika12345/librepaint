@@ -37,8 +37,10 @@ ELSE(SIP_VERSION)
   #       it is unknown if it is going to work on Windows. Currently, our paths
   #       on Windows use '/' as well. We need to test if switching them into '\'
   #       will still work
+  # The separator belongs to the host that runs Python, which is Linux when
+  # the Windows build is cross-compiled.
   set(_path_list_separator ":")
-  if (WIN32)
+  if (CMAKE_HOST_WIN32)
       set(_path_list_separator ";")
   endif()
 

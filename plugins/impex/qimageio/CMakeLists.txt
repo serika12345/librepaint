@@ -26,4 +26,4 @@ target_link_libraries(kritaqimageioimport kritaapplicationui)
 
 install(TARGETS kritaqimageioimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES librepaint_qimageio.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_qimageio.desktop)

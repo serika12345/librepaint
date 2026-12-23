@@ -615,70 +615,6 @@ class PyQtBindings(_PyQtBindings):
     pkgs.stdenv.cc.cc
     qtTranslationsData
   ];
-  sourcePreparer = buildPkgs.writeShellScript "librepaint-windows-prepare-source" ''
-    source ${buildPkgs.stdenv}/setup
-
-    substituteInPlace plugins/impex/jp2/jp2_converter.cc \
-      --replace-fail '<openjpeg.h>' '<${pkgs.openjpeg.incDir}/openjpeg.h>'
-
-    # CMake compiles and links against the target Python while running the
-    # binding generators with a native interpreter on the Linux build host.
-    substituteInPlace CMakeLists.txt \
-      --replace-fail \
-        'find_package(Python 3.8 COMPONENTS Development Interpreter)' \
-        'find_package(Python 3.8 COMPONENTS Development)
-    set(Python_EXECUTABLE ${hostPython}/bin/python3)
-    set(Python_Interpreter_FOUND TRUE)
-    set(Python_FOUND TRUE)'
-    substituteInPlace cmake/modules/FindPythonLibrary.cmake \
-      --replace-fail \
-        'find_package(Python 3.8 REQUIRED COMPONENTS Development Interpreter)' \
-        'find_package(Python 3.8 REQUIRED COMPONENTS Development)
-    set(Python_EXECUTABLE ${hostPython}/bin/python3)
-    set(Python_Interpreter_FOUND TRUE)'
-    substituteInPlace cmake/modules/FindSIP.cmake cmake/modules/FindPyQt6.cmake \
-      --replace-fail 'if (WIN32)' 'if (WIN32 AND NOT CMAKE_CROSSCOMPILING)'
-    substituteInPlace cmake/modules/FindSIP.cmake \
-      --replace-fail 'PYTHONPATH=''${_pyqt5_python_path}' 'PYTHONPATH=${hostPythonPath}'
-    substituteInPlace cmake/modules/FindPyQt6.cmake \
-      --replace-fail 'PYTHONPATH=''${_pyqt6_python_path}' 'PYTHONPATH=${hostPythonPath}'
-    substituteInPlace cmake/modules/SIPMacros.cmake \
-      --replace-fail 'PYTHONPATH=''${_krita_python_path}' 'PYTHONPATH=${hostPythonPath}'
-    substituteInPlace cmake/modules/SIPMacros.cmake \
-      --replace-fail \
-        'if (WIN32)
-            set(_krita_python_path' \
-        'if (WIN32 AND NOT CMAKE_CROSSCOMPILING)
-            set(_krita_python_path'
-
-    # Preserve Krita's component names across WebP's config-mode probe, then
-    # validate the mapped demux and mux targets in FindWebP.
-    substituteInPlace cmake/modules/FindWebP.cmake \
-      --replace-fail \
-        'find_package(WebP QUIET NO_MODULE
-    HINTS ''${PC_WEBP_CONFIG_DIR} /usr/share/WebP/cmake /usr/local/share/WebP/cmake
-)' \
-        'set(_krita_webp_components "''${WebP_FIND_COMPONENTS}")
-set(WebP_FIND_COMPONENTS)
-find_package(WebP QUIET NO_MODULE
-    HINTS ''${PC_WEBP_CONFIG_DIR} /usr/share/WebP/cmake /usr/local/share/WebP/cmake
-)
-set(WebP_FIND_COMPONENTS "''${_krita_webp_components}")'
-
-    substituteInPlace cmake/modules/Findlibjpeg-turbo.cmake \
-      --replace-fail \
-        'find_package(libjpeg-turbo QUIET NO_MODULE)' \
-        'set(_krita_jpeg_turbo_components "''${libjpeg-turbo_FIND_COMPONENTS}")
-set(libjpeg-turbo_FIND_COMPONENTS)
-find_package(libjpeg-turbo QUIET NO_MODULE)
-set(libjpeg-turbo_FIND_COMPONENTS "''${_krita_jpeg_turbo_components}")'
-
-    # Link animated WebP through an import archive generated from the complete
-    # MinGW DLL export table during build preparation.
-    substituteInPlace plugins/impex/webp/CMakeLists.txt \
-      --replace-fail 'WebP::webp WebP::libwebpmux' \
-                     'WebP::webp "$ENV{KRITA_WEBP_MUX_LIBRARY}"'
-  '';
   buildPreparer = buildPkgs.writeText "librepaint-windows-prepare-build" ''
     unset _PYTHON_HOST_PLATFORM
     unset _PYTHON_SYSCONFIGDATA_NAME
@@ -710,10 +646,6 @@ pkgs.stdenv.mkDerivation {
   cmakeBuildType = "Release";
 
   inherit nativeBuildInputs buildInputs;
-
-  postPatch = ''
-    ${sourcePreparer}
-  '';
 
   cmakeFlags = [
     "-DLIBREPAINT_CHANNEL:STRING=release"
@@ -769,14 +701,9 @@ pkgs.stdenv.mkDerivation {
   PYTHONPATH = hostPythonPath;
 
   postInstall = ''
-    test -f "$out/bin/krita.exe"
+    test -f "$out/bin/LibrePaint.exe"
     test -f "$out/bin/krita.dll"
     test -d "$out/lib/kritaplugins"
-
-    mv "$out/bin/krita.exe" "$out/bin/LibrePaint.exe"
-    if test -f "$out/bin/krita.com"; then
-      mv "$out/bin/krita.com" "$out/bin/LibrePaint.com"
-    fi
   '';
 
   enableParallelBuilding = true;
@@ -785,7 +712,6 @@ pkgs.stdenv.mkDerivation {
     inherit
       buildPreparer
       hostPythonPath
-      sourcePreparer
       windowsRuntimeDependencies
       ;
     windowsGmicKdePackages = {

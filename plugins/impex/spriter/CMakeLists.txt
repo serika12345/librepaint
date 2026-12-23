@@ -10,4 +10,4 @@ target_link_libraries(kritaspriterexport kritaapplicationui kritaimpex)
 
 install(TARGETS kritaspriterexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
-install(FILES librepaint_spriter.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_spriter.desktop)

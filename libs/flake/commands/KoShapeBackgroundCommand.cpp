@@ -44,7 +44,6 @@ BackgroundWriter activeBackgroundWriter = writeBackground;
 ShapeUpdater activeShapeUpdater = updateShape;
 } // namespace
 
-#ifdef KRITAFLAKE_SHAPE_BACKGROUND_COMMAND_CONTRACT_TESTING
 namespace KoShapeBackgroundCommandTesting
 {
 void setShapeAccessForTesting(BackgroundReader reader,
@@ -63,7 +62,6 @@ void resetShapeAccessForTesting()
     activeShapeUpdater = updateShape;
 }
 } // namespace KoShapeBackgroundCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeBackgroundCommand::Private
 {

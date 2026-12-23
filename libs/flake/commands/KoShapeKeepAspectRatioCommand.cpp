@@ -38,7 +38,6 @@ const ShapeAccess defaultShapeAccess{readKeepAspectRatio, writeKeepAspectRatio};
 ShapeAccess activeShapeAccess = defaultShapeAccess;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_KEEP_ASPECT_RATIO_COMMAND_CONTRACT_TESTING)
 namespace KoShapeKeepAspectRatioCommandTesting
 {
 Q_DECL_HIDDEN void setShapeAccessForTesting(KeepAspectRatioReader reader, KeepAspectRatioWriter writer)
@@ -51,7 +50,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activeShapeAccess = defaultShapeAccess;
 }
 } // namespace KoShapeKeepAspectRatioCommandTesting
-#endif
 
 KoShapeKeepAspectRatioCommand::KoShapeKeepAspectRatioCommand(const QList<KoShape *> &shapes,
                                                              bool newKeepAspectRatio,

@@ -135,9 +135,6 @@ set_target_properties(kritaflakepathsegmentobjects PROPERTIES
 
 add_library(kritaflakeshapeclipcommandobjects OBJECT commands/KoShapeClipCommand.cpp)
 target_compile_definitions(kritaflakeshapeclipcommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapeclipcommandobjects PRIVATE KRITAFLAKE_SHAPE_CLIP_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapeclipcommandobjects PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}> $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/commands>
@@ -150,9 +147,6 @@ add_library(kritaflakeshapedeletecommandobjects OBJECT
     commands/KoShapeDeleteCommand.cpp
 )
 target_compile_definitions(kritaflakeshapedeletecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapedeletecommandobjects PRIVATE KRITAFLAKE_SHAPE_DELETE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapedeletecommandobjects PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
@@ -178,9 +172,6 @@ add_library(kritaflakesvgtextreordershapeinsidecommandobjects OBJECT
     commands/KoSvgTextReorderShapeInsideCommand.cpp
 )
 target_compile_definitions(kritaflakesvgtextreordershapeinsidecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakesvgtextreordershapeinsidecommandobjects PRIVATE KRITAFLAKE_SVG_TEXT_REORDER_SHAPE_INSIDE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakesvgtextreordershapeinsidecommandobjects PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
@@ -226,9 +217,6 @@ add_library(kritaflakeshapebackgroundcommandobjects OBJECT
     commands/KoShapeBackgroundCommand.cpp
 )
 target_compile_definitions(kritaflakeshapebackgroundcommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapebackgroundcommandobjects PRIVATE KRITAFLAKE_SHAPE_BACKGROUND_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapebackgroundcommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -356,9 +344,6 @@ add_library(kritaflakeshapestrokecommandobjects OBJECT
     commands/KoShapeStrokeCommand.cpp
 )
 target_compile_definitions(kritaflakeshapestrokecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapestrokecommandobjects PRIVATE KRITAFLAKE_SHAPE_STROKE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapestrokecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -386,9 +371,6 @@ add_library(kritaflakeshapemovecommandobjects OBJECT
     commands/KoShapeMoveCommand.cpp
 )
 target_compile_definitions(kritaflakeshapemovecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapemovecommandobjects PRIVATE KRITAFLAKE_SHAPE_MOVE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapemovecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -416,9 +398,6 @@ add_library(kritaflakepathpointmovecommandobjects OBJECT
     commands/KoPathPointMoveCommand.cpp
 )
 target_compile_definitions(kritaflakepathpointmovecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakepathpointmovecommandobjects PRIVATE KRITAFLAKE_PATH_POINT_MOVE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakepathpointmovecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -446,9 +425,6 @@ add_library(kritaflakeshapetransformcommandobjects OBJECT
     commands/KoShapeTransformCommand.cpp
 )
 target_compile_definitions(kritaflakeshapetransformcommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapetransformcommandobjects PRIVATE KRITAFLAKE_SHAPE_TRANSFORM_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapetransformcommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -476,9 +452,6 @@ add_library(kritaflakeshapealigncommandobjects OBJECT
     commands/KoShapeAlignCommand.cpp
 )
 target_compile_definitions(kritaflakeshapealigncommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapealigncommandobjects PRIVATE KRITAFLAKE_SHAPE_ALIGN_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapealigncommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -506,9 +479,6 @@ add_library(kritaflakeshapedistributecommandobjects OBJECT
     commands/KoShapeDistributeCommand.cpp
 )
 target_compile_definitions(kritaflakeshapedistributecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapedistributecommandobjects PRIVATE KRITAFLAKE_SHAPE_DISTRIBUTE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapedistributecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1164,9 +1134,6 @@ add_library(kritaflakepathfillrulecommandobjects OBJECT
     commands/KoPathFillRuleCommand.cpp
 )
 target_compile_definitions(kritaflakepathfillrulecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakepathfillrulecommandobjects PRIVATE KRITAFLAKE_PATH_FILL_RULE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakepathfillrulecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1194,9 +1161,6 @@ add_library(kritaflakeshaperenamecommandobjects OBJECT
     commands/KoShapeRenameCommand.cpp
 )
 target_compile_definitions(kritaflakeshaperenamecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshaperenamecommandobjects PRIVATE KRITAFLAKE_SHAPE_RENAME_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshaperenamecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1224,9 +1188,6 @@ add_library(kritaflakeshapekeepaspectratiocommandobjects OBJECT
     commands/KoShapeKeepAspectRatioCommand.cpp
 )
 target_compile_definitions(kritaflakeshapekeepaspectratiocommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapekeepaspectratiocommandobjects PRIVATE KRITAFLAKE_SHAPE_KEEP_ASPECT_RATIO_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapekeepaspectratiocommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1254,9 +1215,6 @@ add_library(kritaflakepathreversecommandobjects OBJECT
     commands/KoPathReverseCommand.cpp
 )
 target_compile_definitions(kritaflakepathreversecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakepathreversecommandobjects PRIVATE KRITAFLAKE_PATH_REVERSE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakepathreversecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1285,9 +1243,6 @@ add_library(kritaflakeshapesizecommandobjects OBJECT
 )
 
 target_compile_definitions(kritaflakeshapesizecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapesizecommandobjects PRIVATE KRITAFLAKE_SHAPE_SIZE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapesizecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1315,9 +1270,6 @@ add_library(kritaflakeshaperesizecommandobjects OBJECT
     commands/KoShapeResizeCommand.cpp
 )
 target_compile_definitions(kritaflakeshaperesizecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshaperesizecommandobjects PRIVATE KRITAFLAKE_SHAPE_RESIZE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshaperesizecommandobjects PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
@@ -1334,9 +1286,6 @@ add_library(kritaflakeshapeshearcommandobjects OBJECT
     commands/KoShapeShearCommand.cpp
 )
 target_compile_definitions(kritaflakeshapeshearcommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapeshearcommandobjects PRIVATE KRITAFLAKE_SHAPE_SHEAR_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapeshearcommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1364,9 +1313,6 @@ add_library(kritaflakeshapetransparencycommandobjects OBJECT
     commands/KoShapeTransparencyCommand.cpp
 )
 target_compile_definitions(kritaflakeshapetransparencycommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapetransparencycommandobjects PRIVATE KRITAFLAKE_SHAPE_TRANSPARENCY_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapetransparencycommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1394,9 +1340,6 @@ add_library(kritaflakeshapepaintordercommandobjects OBJECT
     commands/KoShapePaintOrderCommand.cpp
 )
 target_compile_definitions(kritaflakeshapepaintordercommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakeshapepaintordercommandobjects PRIVATE KRITAFLAKE_SHAPE_PAINT_ORDER_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakeshapepaintordercommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1424,9 +1367,6 @@ add_library(kritaflakesubpathremovecommandobjects OBJECT
     commands/KoSubpathRemoveCommand.cpp
 )
 target_compile_definitions(kritaflakesubpathremovecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakesubpathremovecommandobjects PRIVATE KRITAFLAKE_SUBPATH_REMOVE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakesubpathremovecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1508,9 +1448,6 @@ add_library(kritaflakesvgtextflipshapecontourtypecommandobjects OBJECT
     commands/KoSvgTextFlipShapeContourTypeCommand.cpp
 )
 target_compile_definitions(kritaflakesvgtextflipshapecontourtypecommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakesvgtextflipshapecontourtypecommandobjects PRIVATE KRITAFLAKE_SVG_TEXT_FLIP_SHAPE_CONTOUR_TYPE_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakesvgtextflipshapecontourtypecommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1539,9 +1476,6 @@ add_library(kritaflakepathshapemarkercommandobjects OBJECT
     commands/KoPathShapeMarkerCommand.cpp
 )
 target_compile_definitions(kritaflakepathshapemarkercommandobjects PRIVATE kritaflake_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritaflakepathshapemarkercommandobjects PRIVATE KRITAFLAKE_PATH_SHAPE_MARKER_COMMAND_CONTRACT_TESTING)
-endif()
 target_include_directories(kritaflakepathshapemarkercommandobjects
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -1926,13 +1860,6 @@ if (KSeExpr_FOUND)
     set(kritaflake_SRCS ${kritaflake_SRCS}
         resources/KisSeExprScript.cpp
     )
-endif()
-
-if(BUILD_TESTING)
-    # MockShape and MockContainer are exported from kritaflake so that the test
-    # executables of other modules can link them.  Product builds omit them,
-    # which keeps the tests directory unread when BUILD_TESTING is off.
-    list(APPEND kritaflake_SRCS tests/MockShapes.cpp)
 endif()
 
 ki18n_wrap_ui(kritaflake_SRCS

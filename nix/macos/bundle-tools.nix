@@ -121,8 +121,6 @@ let
       app="$out/bin/LibrePaint.app"
       test -x "$app/Contents/MacOS/LibrePaint"
       test -f "$app/Contents/Resources/LibrePaint.icns"
-      rm -f "$out/bin/krita_version"
-      rm -rf "$out/share/applications" "$out/share/metainfo"
 
       mkdir -p "$out/lib"
       ln -s ${pythonRuntime} "$out/lib/Python.framework"

@@ -26,7 +26,6 @@ void updateShape(const KoShape *shape)
 ShapeUpdater activeShapeUpdater = updateShape;
 } // namespace
 
-#ifdef KRITAFLAKE_SHAPE_TRANSPARENCY_COMMAND_CONTRACT_TESTING
 namespace KoShapeTransparencyCommandTesting
 {
 void setShapeUpdaterForTesting(ShapeUpdater updater)
@@ -39,7 +38,6 @@ void resetShapeUpdaterForTesting()
     activeShapeUpdater = updateShape;
 }
 } // namespace KoShapeTransparencyCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeTransparencyCommand::Private
 {

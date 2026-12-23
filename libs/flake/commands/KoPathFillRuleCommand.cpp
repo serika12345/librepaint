@@ -46,7 +46,6 @@ const ShapeAccess defaultShapeAccess {readFillRule, writeFillRule, requestUpdate
 ShapeAccess activeShapeAccess = defaultShapeAccess;
 }
 
-#if defined(KRITAFLAKE_PATH_FILL_RULE_COMMAND_CONTRACT_TESTING)
 namespace KoPathFillRuleCommandTesting
 {
 Q_DECL_HIDDEN void setShapeAccessForTesting(FillRuleReader reader, FillRuleWriter writer, UpdateRequester updater)
@@ -59,7 +58,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activeShapeAccess = defaultShapeAccess;
 }
 }
-#endif
 
 class Q_DECL_HIDDEN KoPathFillRuleCommand::Private
 {

@@ -51,7 +51,6 @@ let
   );
   windowsConfigIdentity = builtins.hashString "sha256" (builtins.toJSON {
     cmakeFlags = windowsCmakeFlags;
-    sourcePreparer = toString librepaintUnwrapped.sourcePreparer;
     buildPreparer = toString librepaintUnwrapped.buildPreparer;
   });
   incrementalEnv = librepaintUnwrapped.overrideAttrs (
@@ -323,7 +322,6 @@ let
       rm -f \
         "$out/bin/Qt6QuickTest.dll" \
         "$out/bin/Qt6Test.dll" \
-        "$out/bin/krita_version.exe" \
         "$out/lib/site-packages/PyQt6/QtTest.pyd"
       find "$out/bin" -maxdepth 1 -type f \
         \( -iname '_test*.dll' -o -iname '_*_test*.dll' \
@@ -518,13 +516,11 @@ let
     nativeBuildInputs = [
       buildPkgs.ccache
       buildPkgs.nixfmt
-      buildPkgs.rsync
     ];
     shellHook = ''
       export LIBREPAINT_WINDOWS_INCREMENTAL_SHELL=1
       export LIBREPAINT_WINDOWS_CMAKE_FLAGS_FILE=${windowsCmakeFlagsFile}
       export LIBREPAINT_WINDOWS_CONFIG_ID=${windowsConfigIdentity}
-      export LIBREPAINT_WINDOWS_SOURCE_PREPARER=${librepaintUnwrapped.sourcePreparer}
       export LIBREPAINT_WINDOWS_BUILD_PREPARER=${librepaintUnwrapped.buildPreparer}
       export PYTHONPATH=${librepaintUnwrapped.PYTHONPATH}
       echo "LibrePaint Windows cross environment (x86_64-w64-mingw32)"

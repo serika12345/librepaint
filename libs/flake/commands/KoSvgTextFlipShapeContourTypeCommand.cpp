@@ -30,7 +30,6 @@ ContourMembershipReader contourMembershipReader = readContourMembership;
 ContourMembershipBatchApplier contourMembershipBatchApplier = applyContourMembership;
 } // namespace
 
-#ifdef KRITAFLAKE_SVG_TEXT_FLIP_SHAPE_CONTOUR_TYPE_COMMAND_CONTRACT_TESTING
 namespace KoSvgTextFlipShapeContourTypeCommandTesting
 {
 void setContourAccessForTesting(ContourMembershipReader reader, ContourMembershipBatchApplier applier)
@@ -45,7 +44,6 @@ void resetContourAccessForTesting()
     contourMembershipBatchApplier = applyContourMembership;
 }
 } // namespace KoSvgTextFlipShapeContourTypeCommandTesting
-#endif
 
 struct KoSvgTextFlipShapeContourTypeCommand::Private {
     Private(KoSvgTextShape *_text, KoShape *_shape)
