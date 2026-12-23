@@ -43,7 +43,7 @@ macro(set_test_sdk_compile_definitions _tgt)
     kis_test_c_string(_kis_test_output_dir "${_kis_test_output_dir}")
     file(GENERATE
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${_tgt}_test_paths.cpp"
-        CONTENT "extern \"C\" const char kis_test_files_data_dir[] = ${_kis_test_data_dir};\nextern \"C\" const char kis_test_files_output_dir[] = ${_kis_test_output_dir};\n"
+        CONTENT "#include <QByteArrayView>\n#include <QtGlobal>\nextern \"C\" const char kis_test_files_data_dir[] = ${_kis_test_data_dir};\nextern \"C\" const char kis_test_files_output_dir[] = ${_kis_test_output_dir};\n// A failed safe assertion ends the test, also when it runs without CTest.\n[[maybe_unused]] static const bool kis_test_crash_on_safe_asserts =\n    qEnvironmentVariableIsSet(\"KRITA_CRASH_ON_SAFE_ASSERTS\") || qputenv(\"KRITA_CRASH_ON_SAFE_ASSERTS\", \"1\");\n"
     )
     target_sources(${_tgt} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/${_tgt}_test_paths.cpp")
     target_compile_definitions(${_tgt} PUBLIC

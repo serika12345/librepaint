@@ -8,28 +8,6 @@
     "reason": "The incremental build runs the tests; the package does not contain them."
   },
   {
-    "platforms": ["linux", "macos"],
-    "kind": "option",
-    "name": "CRASH_ON_SAFE_ASSERTS",
-    "incremental": "ON",
-    "nix": "OFF",
-    "reason": "A failed assertion has to fail a test and must not close the user's document."
-  },
-  {
-    "platforms": ["linux", "macos"],
-    "kind": "feature",
-    "name": "Crash on safe asserts",
-    "incremental": "on",
-    "nix": "off",
-    "reason": "Follows CRASH_ON_SAFE_ASSERTS."
-  },
-  {
-    "platforms": ["linux", "macos"],
-    "kind": "define",
-    "name": "config-safe-asserts.h:CRASH_ON_SAFE_ASSERTS",
-    "reason": "Follows CRASH_ON_SAFE_ASSERTS."
-  },
-  {
     "platforms": ["linux", "windows", "android", "macos"],
     "kind": "option",
     "name": "LIBREPAINT_CHANNEL",

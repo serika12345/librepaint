@@ -329,7 +329,7 @@ ctest --test-dir "$(build-incremental native path)" \
   --output-on-failure -R '<影響範囲の正規表現>'
 ```
 
-`verify`では`verify-quick`に加えてネイティブ全ターゲットのビルドと通常のCTestスイート全体を実行する。macOSでは`tdd-macos`、Linuxでは`tdd-linux`のCMakeプリセットが使用され、いずれも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、`LIMIT_LONG_TESTS=ON`、`CRASH_ON_SAFE_ASSERTS=ON`が有効になる。製品の構成のフラグは、Nix式の`productCmakeFlags`から開発シェルの`LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE`を経由して`build-incremental native`の構成に渡される。全ターゲットのビルドの後には`check-build-configuration.py --require <OS>`でネイティブの構築木の構成がNixの記録と照合される。不安定なテストを隔離する場合は再現条件と復帰条件をIssue #108に記録し、原因修正後に1件ずつ通常スイートへ戻す。
+`verify`では`verify-quick`に加えてネイティブ全ターゲットのビルドと通常のCTestスイート全体を実行する。macOSでは`tdd-macos`、Linuxでは`tdd-linux`のCMakeプリセットが使用され、いずれも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、`LIMIT_LONG_TESTS=ON`が有効になる。テストでは環境変数`KRITA_CRASH_ON_SAFE_ASSERTS=1`が設定され、安全な表明の失敗でテストが終了する。この環境変数はCTestのプリセットと、テストごとに生成されるソースの両方で設定されるため、テストの実行ファイルを直接起動した場合にも有効になる。製品の構成のフラグは、Nix式の`productCmakeFlags`から開発シェルの`LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE`を経由して`build-incremental native`の構成に渡される。全ターゲットのビルドの後には`check-build-configuration.py --require <OS>`でネイティブの構築木の構成がNixの記録と照合される。不安定なテストを隔離する場合は再現条件と復帰条件をIssue #108に記録し、原因修正後に1件ずつ通常スイートへ戻す。
 
 ビルドとテストの並列数はホストの論理プロセッサー数から自動決定される。メモリー容量の制約で並列数を抑える場合は`CMAKE_BUILD_PARALLEL_LEVEL`と`CTEST_PARALLEL_LEVEL`を指定して実行する。
 

@@ -252,6 +252,11 @@ kis_add_test(
 target_include_directories(KisNodeAdditionFlagsTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 kis_add_test(
+    KisSafeAssertsTest.cpp
+    LINK_LIBRARIES kritaglobal Qt${QT_MAJOR_VERSION}::Test
+)
+
+kis_add_test(
     KisSignalsBlockerTest.cpp
     LINK_LIBRARIES Qt${QT_MAJOR_VERSION}::Test
 )

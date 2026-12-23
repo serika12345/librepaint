@@ -340,9 +340,6 @@ add_feature_info("Install NSIS installer definition" KRITA_INSTALL_NSIS_INSTALLE
 option(INSTALL_BENCHMARKS "Install benchmarks into the installation root to make them packagable" OFF)
 add_feature_info("Install benchmarks" INSTALL_BENCHMARKS "Install benchmarks into the installation root to make them packagable")
 
-option(CRASH_ON_SAFE_ASSERTS "Crash unconditionally whenever a \"safe\" assert happens. Useful for running unittests" OFF)
-add_feature_info("Crash on safe asserts" CRASH_ON_SAFE_ASSERTS "Crash unconditionally whenever a \"safe\" assert happens. Useful for running unittests")
-
 configure_file(cmake/config/config-safe-asserts.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-safe-asserts.h)
 
 option(USE_LOCK_FREE_HASH_TABLE "Use lock free hash table instead of blocking." ON)
