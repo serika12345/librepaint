@@ -13,6 +13,7 @@
 #include <KoPointerEvent.h>
 #include <KoToolFactoryBase.h>
 #include <kis_input_config.h>
+#include <kis_tool_proxy.h>
 
 namespace
 {
@@ -49,12 +50,12 @@ void setTouchPainting(int value)
 bool draws(const QString &id, const QString &section)
 {
     const SectionToolFactory factory(id, section);
-    return KisInputConfig::toolDrawsWithTouch(&factory);
+    return KisToolProxy::toolDrawsWithTouch(&factory);
 }
 
 bool disableTouch(const KoToolFactoryBase &factory)
 {
-    return KisInputConfig(true).disableTouchOnCanvas(&factory);
+    return KisInputConfig(true).disableTouchOnCanvas(KisToolProxy::toolDrawsWithTouch(&factory));
 }
 
 void receivePenInput()
@@ -93,7 +94,7 @@ void KisTouchPaintingPolicyContractTest::cleanupTestCase()
 
 void KisTouchPaintingPolicyContractTest::drawingToolsComeFromTheToolboxSections()
 {
-    QVERIFY(KisInputConfig::toolDrawsWithTouch(nullptr));
+    QVERIFY(KisToolProxy::toolDrawsWithTouch(nullptr));
     QVERIFY(draws(QStringLiteral("KritaShape/KisToolBrush"), ToolBoxSection::Shape));
     QVERIFY(draws(QStringLiteral("KritaFill/KisToolFill"), ToolBoxSection::Fill));
     QVERIFY(draws(QStringLiteral("KisToolSelectRectangular"), ToolBoxSection::Select));
