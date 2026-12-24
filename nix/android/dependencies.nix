@@ -76,18 +76,10 @@ let
       // extra
     );
 
+  # The static-only CMake package of zlib lists the static component alone
+  # and names ZLIB::ZLIB, as on iPadOS.
   zlib = cmakePackage "zlib" pkgs.zlib [ ] {
-    postInstall = ''
-      substituteInPlace "$out/lib/cmake/zlib/ZLIBConfig.cmake" \
-        --replace-fail 'set(_ZLIB_supported_components "shared" "static")' \
-        'set(_ZLIB_supported_components "static")'
-      cat >> "$out/lib/cmake/zlib/ZLIBConfig.cmake" <<'EOF'
-      if(TARGET ZLIB::ZLIBSTATIC AND NOT TARGET ZLIB::ZLIB)
-        add_library(ZLIB::ZLIB INTERFACE IMPORTED)
-        set_property(TARGET ZLIB::ZLIB PROPERTY INTERFACE_LINK_LIBRARIES ZLIB::ZLIBSTATIC)
-      endif()
-      EOF
-    '';
+    patches = [ ../ios/patches/zlib-static-cmake-config.patch ];
   };
   # The .clip import links SQLite. Its symbols stay hidden in the plugin,
   # apart from the copy inside the SQL driver of Qt.
@@ -403,22 +395,13 @@ let
       url = "https://github.com/j-jorge/libintl-lite/archive/ba1514607d02ce3711d828e784a7e9e2bb25aa84.tar.gz";
       hash = "sha256-bP6TtjJMp1XattlfcMYXw6VqVVYN6C0EHF3A2rIjDO0=";
     };
-    postInstall = ''
-      mkdir -p "$out/lib/pkgconfig"
-      cat > "$out/lib/pkgconfig/intl.pc" <<EOF
-      prefix=$out
-      exec_prefix=$out
-      libdir=$out/lib
-      includedir=$out/include
-
-      Name: intl
-      Description: libintl-lite for Android
-      Version: ${libintlSpec.version}
-      Libs: -L$out/lib -lintl -lc++_shared
-      Cflags: -I$out/include
-      EOF
-    '';
-    requiredPaths = libintlSpec.required_paths ++ libintlSpec.artifacts;
+    # The shared manifest describes the gettext runtime of iPadOS; libintl-lite
+    # installs its header, its library and a CMake package.
+    requiredPaths = [
+      "include/libintl.h"
+      "lib/cmake/LibIntlConfig.cmake"
+    ]
+    ++ libintlSpec.artifacts;
     meta = {
       description = "libintl-lite built from source for Android ${androidAbi}";
       license = lib.licenses.boost;
