@@ -20,10 +20,15 @@ reason or an entry that no longer matches a difference.
 Linux, Windows and Android build on the Linux host; macOS and iOS on the macOS
 host.  A platform without a build tree, or with a tree older than a CMake file,
 is reported as not checked; --require turns that into a failure, so a check
-after a build cannot pass without comparing.
+after a build cannot pass without comparing.  Every incremental build script
+compares the tree that it configured or built, so no incremental build of any
+platform goes unchecked.
 
   check-build-configuration.py                compare the existing build trees
   check-build-configuration.py --require P    fail when platform P is not checked
+  check-build-configuration.py --platform P [--build-tree DIR]
+                                              compare platform P alone, in DIR
+                                              instead of its newest tree
   check-build-configuration.py --nix          configure the Nix builds of this
                                               host and compare them with the records
   check-build-configuration.py --update       write the records from those builds
@@ -217,10 +222,10 @@ def judge(found: List[Difference], expected: List[dict], platform_name: str) -> 
     return problems
 
 
-def newer_input(root: Path, build: Path) -> Optional[Path]:
+def newer_input(root: Path, build: Path, presets: bool) -> Optional[Path]:
     """Return a CMake file that changed after the tree was configured."""
     configured = (build / "build.ninja").stat().st_mtime
-    inputs = [root / "CMakePresets.json", *cmake_inputs(root)]
+    inputs = ([root / "CMakePresets.json"] if presets else []) + cmake_inputs(root)
     return next((path for path in inputs if path.stat().st_mtime > configured), None)
 
 
@@ -229,20 +234,25 @@ class Platform(NamedTuple):
     host: str
     system: str
     trees: str
+    # Only the native trees are configured from CMakePresets.json.
+    presets: bool
 
 
 # The incremental trees of Windows, Android and iOS sit below a directory per
 # configuration; the newest one belongs to the current development shell.
 PLATFORMS = (
-    Platform("linux", "Linux", "x86_64-linux", "build/tdd-linux"),
-    Platform("windows", "Linux", "x86_64-linux", "build/windows/x86_64/*/ninja"),
-    Platform("android", "Linux", "x86_64-linux", "build/android/arm64-v8a/*"),
-    Platform("macos", "Darwin", "aarch64-darwin", "build/tdd-macos"),
-    Platform("ios", "Darwin", "aarch64-darwin", "build-ios/krita/device-incremental/*"),
+    Platform("linux", "Linux", "x86_64-linux", "build/tdd-linux", True),
+    Platform("windows", "Linux", "x86_64-linux", "build/windows/x86_64/*/ninja", False),
+    Platform("android", "Linux", "x86_64-linux", "build/android/arm64-v8a/*", False),
+    Platform("android-x86_64", "Linux", "x86_64-linux", "build/android/x86_64/*", False),
+    Platform("macos", "Darwin", "aarch64-darwin", "build/tdd-macos", True),
+    Platform("ios", "Darwin", "aarch64-darwin", "build-ios/krita/device-incremental/*", False),
 )
 
 
-def build_tree(root: Path, item: Platform) -> Optional[Path]:
+def build_tree(root: Path, item: Platform, explicit: Optional[Path] = None) -> Optional[Path]:
+    if explicit is not None:
+        return explicit if (explicit / "build.ninja").is_file() else None
     trees = [path for path in root.glob(item.trees) if (path / "build.ninja").is_file()]
     return max(trees, key=lambda path: (path / "build.ninja").stat().st_mtime, default=None)
 
@@ -271,14 +281,29 @@ def main(argv: List[str]) -> int:
         choices=[item.name for item in PLATFORMS],
         help="fail when this platform has no current build tree",
     )
+    parser.add_argument(
+        "--platform",
+        action="append",
+        default=[],
+        choices=[item.name for item in PLATFORMS],
+        help="check only this platform",
+    )
+    parser.add_argument(
+        "--build-tree",
+        type=Path,
+        help="the build tree of the one --platform, instead of its newest tree",
+    )
     args = parser.parse_args(argv)
+    if args.build_tree is not None and len(args.platform) != 1:
+        parser.error("--build-tree needs exactly one --platform")
     root = args.root.resolve()
+    selected = [item for item in PLATFORMS if not args.platform or item.name in args.platform]
     records = root / "nix" / "build-configuration"
     options = declared_options(root)
     problems: List[str] = []
 
     if args.nix or args.update:
-        for item in PLATFORMS:
+        for item in selected:
             if item.host != platform.system():
                 continue
             current = nix_configuration(root, item.name, options)
@@ -296,13 +321,14 @@ def main(argv: List[str]) -> int:
 
     expected = json.loads((records / "expected-differences.json").read_text(encoding="utf-8"))
     states = []
-    for item in PLATFORMS:
-        build = build_tree(root, item)
+    for item in selected:
+        explicit = args.build_tree.resolve() if args.build_tree is not None else None
+        build = build_tree(root, item, explicit)
         state = ""
         if build is None:
             state = "no build tree"
         else:
-            newer = newer_input(root, build)
+            newer = newer_input(root, build, item.presets)
             if newer:
                 state = f"not checked, {newer.relative_to(root)} is newer than the build tree"
         if state:

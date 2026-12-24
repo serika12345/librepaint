@@ -114,6 +114,7 @@ mkIOSCMakePackage {
   pname = "quazip-ios";
   inherit (packageSpec) version;
   src = quazip.src;
+  patches = [ ../patches/quazip-relocatable-pkgconfig.patch ];
 
   # QuaZip 1.5 still uses QTextCodec on Qt 6, so Core5Compat is a real
   # target dependency rather than a build-only compatibility aid.
@@ -294,16 +295,6 @@ mkIOSCMakePackage {
       echo "error: QuaZip configure cache contains a host package prefix" >&2
       exit 1
     fi
-  '';
-
-  postInstall = ''
-    pc="$out/lib/pkgconfig/quazip1-qt6.pc"
-    if test "$(grep -Fxc "prefix=$out" "$pc" || true)" -ne 1; then
-      echo "error: QuaZip pkg-config prefix is not the one audited install prefix" >&2
-      exit 1
-    fi
-    substituteInPlace "$pc" \
-      --replace-fail "prefix=$out" 'prefix=''${pcfiledir}/../..'
   '';
 
   postInstallCheck = ''

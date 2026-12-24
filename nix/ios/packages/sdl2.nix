@@ -18,6 +18,8 @@ mkIOSCMakePackage {
     sha256 = "0rairall0w18hffphpg2ndli2i5d4sdrx1x6cmf5717h632r6naz";
   };
 
+  patches = [ ../patches/sdl2-coreaudio-uikit.patch ];
+
   # The CoreAudio driver is Objective-C.
   enableFullAppleToolchain = true;
 
@@ -56,9 +58,11 @@ mkIOSCMakePackage {
 
   postInstall = ''
     rm -rf "$out/bin" "$out/share"
-    # The CoreAudio driver observes UIApplication notifications.
-    sed -i -E 's/^(Libs: .*)$/\1 -Wl,-framework,UIKit/' "$out/lib/pkgconfig/sdl2.pc"
+  '';
+
+  postInstallCheck = ''
     grep -q -- "-Wl,-framework,UIKit" "$out/lib/pkgconfig/sdl2.pc"
+    grep -Fq 'LINK_LIBRARY:FRAMEWORK,UIKit' "$out/lib/cmake/SDL2/SDL2staticTargets.cmake"
   '';
 
   meta = {

@@ -420,19 +420,10 @@
           "lib/cmake/Qt6SvgWidgets/Qt6SvgWidgetsConfig.cmake",
           "lib/cmake/Qt6Gui/Qt6QSvgIconPluginConfig.cmake",
           "lib/cmake/Qt6Gui/Qt6QSvgPluginConfig.cmake",
-          "lib/libQt6Svg.prl",
-          "lib/libQt6SvgWidgets.prl",
           "metatypes/qt6svg_metatypes.json",
           "metatypes/qt6svgwidgets_metatypes.json",
-          "mkspecs/modules/qt_lib_svg.pri",
-          "mkspecs/modules/qt_lib_svg_private.pri",
-          "mkspecs/modules/qt_lib_svgwidgets.pri",
-          "mkspecs/modules/qt_plugin_qsvg.pri",
-          "mkspecs/modules/qt_plugin_qsvgicon.pri",
           "modules/Svg.json",
-          "modules/SvgWidgets.json",
-          "plugins/iconengines/libqsvgicon.prl",
-          "plugins/imageformats/libqsvg.prl"
+          "modules/SvgWidgets.json"
         ],
         "forbidden": {
           "paths": [
@@ -551,10 +542,7 @@
           "include/QtCore5Compat/6.12.0/QtCore5Compat/private/qtcore5compat-config_p.h",
           "lib/cmake/Qt6Core5Compat/Qt6Core5CompatConfig.cmake",
           "lib/cmake/Qt6Core5CompatPrivate/Qt6Core5CompatPrivateConfig.cmake",
-          "lib/libQt6Core5Compat.prl",
           "metatypes/qt6core5compat_metatypes.json",
-          "mkspecs/modules/qt_lib_core5compat.pri",
-          "mkspecs/modules/qt_lib_core5compat_private.pri",
           "modules/Core5Compat.json"
         ],
         "forbidden": {

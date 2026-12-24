@@ -193,9 +193,6 @@ mkIOSCMakePackage {
     "-DGETTEXT_MSGFMT_EXECUTABLE:FILEPATH=${gettext}/bin/msgfmt"
     "-DGETTEXT_MSGMERGE_EXECUTABLE:FILEPATH=${gettext}/bin/msgmerge"
     "-DKF6_HOST_TOOLING:PATH=${kf6HostTooling}"
-    # The launch guard of main.cc names a fixed path instead of Nix's
-    # temporary build directory, so the shipped binary does not depend on it.
-    "-DKRITA_BUILD_DIR:STRING=/build"
     "-DKF_IGNORE_PLATFORM_CHECK:BOOL=ON"
     "-DKRITA_ENABLE_PCH:BOOL=OFF"
     "-DLIBREPAINT_VERSION_STRING:STRING=${librePaintVersion}"
@@ -306,7 +303,6 @@ mkIOSCMakePackage {
     check_cache_value GSL_LIBRARY ${lib.escapeShellArg "${gsl-ios}/lib/libgsl.a"}
     check_cache_value GSL_CBLAS_LIBRARY ${lib.escapeShellArg "${gsl-ios}/lib/libgslcblas.a"}
     check_cache_value FFTW3_LIBRARY ${lib.escapeShellArg "${fftw-ios}/lib/libfftw3.a"}
-    check_cache_value KRITA_BUILD_DIR /build
   '';
 
   postInstall = ''

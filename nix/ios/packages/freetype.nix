@@ -21,6 +21,7 @@ mkIOSCMakePackage {
   pname = "freetype-ios";
   inherit (packageSpec) version;
   src = freetype.src;
+  patches = [ ../patches/freetype-config-find-dependencies.patch ];
 
   targetDependencies = [
     zlib-ios
@@ -35,25 +36,14 @@ mkIOSCMakePackage {
     "include/freetype2/freetype/config/ftoption.h"
     "lib/libfreetype.a"
     "lib/cmake/freetype/freetype-config.cmake"
-    "lib/cmake/freetype/freetype-config-release.cmake"
+    "lib/cmake/freetype/freetype-targets.cmake"
+    "lib/cmake/freetype/freetype-targets-release.cmake"
     "lib/cmake/freetype/freetype-config-version.cmake"
     "lib/pkgconfig/freetype2.pc"
     "nix-support/propagated-build-inputs"
   ];
 
   staticArchives = [ "lib/libfreetype.a" ];
-
-  postInstall = ''
-    config="$out/lib/cmake/freetype/freetype-config.cmake"
-    {
-      echo 'include(CMakeFindDependencyMacro)'
-      echo 'find_dependency(ZLIB CONFIG)'
-      echo 'find_dependency(PNG CONFIG)'
-      echo
-      cat "$config"
-    } > "$config.with-dependencies"
-    mv "$config.with-dependencies" "$config"
-  '';
 
   postInstallCheck = ''
     options="$out/include/freetype2/freetype/config/ftoption.h"

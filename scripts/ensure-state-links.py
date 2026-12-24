@@ -12,12 +12,14 @@ place their build trees in the same state directory, so the relative path from
 a build tree to the sources is the same in every worktree.  The compiler cache
 sets ``CCACHE_BASEDIR`` to the state root and shares one cache directory per
 platform, ``$LIBREPAINT_STATE_ROOT/ccache/<platform>``, among all worktrees.
+The Android platforms also share the Gradle and Android user homes and the key
+that signs the test packages, below ``$LIBREPAINT_STATE_ROOT/android``.
 
 Without arguments the script creates missing links and refuses to touch real
 directories.  ``--migrate`` moves real directories into the state root and
 replaces them with links.  ``--check`` reports real directories without
 changing anything.  ``--print-environment <platform>`` creates the links and
-prints the shell assignments of the shared compiler cache and the source link.
+prints the shell assignments of the shared caches and the source link.
 """
 
 import argparse
@@ -33,6 +35,9 @@ import sys
 STATE_NAMES = ("build", ".cache", "logs", "build-ios")
 SOURCE_LINK_NAME = "source"
 CCACHE_DIRECTORY = "ccache"
+# Gradle and the Android tools lock their user homes, so concurrent builds of
+# several worktrees can use one.
+ANDROID_DIRECTORY = "android"
 # The size limit written into a new shared cache; ccache's own default of 5 GB
 # holds less than one native build with debug information.
 CCACHE_MAX_SIZES = {"native": "40G"}
@@ -312,17 +317,25 @@ def ensure_source_link(root, quiet=False, environ=None):
 
 
 def build_environment(root, platform_name, environ=None):
-    """The shell assignments that let worktrees share one compiler cache."""
+    """The shell assignments that let worktrees share their caches."""
     if not PLATFORM_NAME.match(platform_name):
         raise ConfigurationError("invalid platform name: %s" % platform_name)
     shared_root = os.path.realpath(state_root(environ))
-    return [
+    assignments = [
         ("LIBREPAINT_SOURCE_LINK", source_link_path(root, environ)),
         ("CCACHE_DIR", os.path.join(shared_root, CCACHE_DIRECTORY, platform_name)),
         ("CCACHE_BASEDIR", shared_root),
         ("CCACHE_NOHASHDIR", "true"),
         ("CCACHE_COMPILERCHECK", "content"),
     ]
+    if platform_name == "android" or platform_name.startswith("android-"):
+        android_root = os.path.join(shared_root, ANDROID_DIRECTORY)
+        assignments += [
+            ("GRADLE_USER_HOME", os.path.join(android_root, "gradle")),
+            ("ANDROID_USER_HOME", os.path.join(android_root, "user-home")),
+            ("LIBREPAINT_ANDROID_TEST_SIGNING_DIR", os.path.join(android_root, "test-signing")),
+        ]
+    return assignments
 
 
 def ensure_ccache_directory(directory, platform_name):

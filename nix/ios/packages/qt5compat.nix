@@ -67,17 +67,6 @@ let
     check_cache_boolean ${lib.escapeShellArg "FEATURE_${feature}"} OFF
   '') packageSpec.configure.feature_locks.disabled;
 
-  dependencyEntry = dependency: {
-    key = dependency.outPath;
-    value = dependency;
-  };
-  allowedTargetDependencyClosure = map (entry: entry.value) (
-    builtins.genericClosure {
-      startSet = map dependencyEntry [ qtbase-ios ];
-      operator = entry: map dependencyEntry (entry.value.propagatedBuildInputs or [ ]);
-    }
-  );
-  allowedTargetStorePaths = map toString allowedTargetDependencyClosure;
 in
 assert lib.assertMsg (
   packageSpec.name == "qt5compat"
@@ -215,6 +204,9 @@ mkIOSCMakePackage {
     "-DQT_HOST_PATH:PATH=${hostQt}"
     "-DQT_HOST_PATH_CMAKE_DIR:PATH=${hostQt}/lib/cmake"
     "-DQT_XCRUN:FILEPATH=${qtXcrunShim}/bin/xcrun"
+    # The iOS Qt modules live in separate prefixes and are consumed
+    # through CMake, so qmake's single-prefix .pri and .prl files are left out.
+    "-DQT_NO_QMAKE_SUPPORT_FILES=ON"
   ]
   ++ moduleCacheStringFlags
   ++ cacheBooleanFlags
@@ -349,71 +341,6 @@ mkIOSCMakePackage {
     fi
   '';
 
-  postInstall = ''
-    prl="$out/lib/libQt6Core5Compat.prl"
-    public_pri="$out/mkspecs/modules/qt_lib_core5compat.pri"
-    private_pri="$out/mkspecs/modules/qt_lib_core5compat_private.pri"
-    if ! test -f "$prl" || test -L "$prl"; then
-      echo "error: Qt5Compat PRL is missing or not a regular file" >&2
-      exit 1
-    fi
-    for pri in "$public_pri" "$private_pri"; do
-      if ! test -f "$pri" || test -L "$pri"; then
-        echo "error: Qt5Compat qmake metadata is missing or not a regular file: $pri" >&2
-        exit 1
-      fi
-    done
-
-    core_reference='$$[QT_INSTALL_LIBS]/libQt6Core.a'
-    bundled_pcre2_reference='$$[QT_INSTALL_LIBS]/libQt6BundledPcre2.a'
-    if test "$(grep -Fo "$core_reference" "$prl" | wc -l | tr -d ' ')" -ne 2; then
-      echo "error: Qt5Compat PRL does not contain exactly two relocatable QtCore references" >&2
-      exit 1
-    fi
-    if test "$(grep -Fo "$bundled_pcre2_reference" "$prl" | wc -l | tr -d ' ')" -ne 2; then
-      echo "error: Qt5Compat PRL does not contain exactly two relocatable bundled PCRE2 references" >&2
-      exit 1
-    fi
-
-    substituteInPlace "$prl" \
-      --replace-fail "$core_reference" "${qtbase-ios}/lib/libQt6Core.a" \
-      --replace-fail "$bundled_pcre2_reference" "${qtbase-ios}/lib/libQt6BundledPcre2.a"
-    substituteInPlace "$public_pri" \
-      --replace-fail \
-        'QT.core5compat.libs = $$QT_MODULE_LIB_BASE' \
-        "QT.core5compat.libs = $out/lib" \
-      --replace-fail \
-        'QT.core5compat.includes = $$QT_MODULE_INCLUDE_BASE $$QT_MODULE_INCLUDE_BASE/QtCore5Compat' \
-        "QT.core5compat.includes = $out/include $out/include/QtCore5Compat" \
-      --replace-fail \
-        'QT.core5compat.bins = $$QT_MODULE_BIN_BASE' \
-        'QT.core5compat.bins ='
-    substituteInPlace "$private_pri" \
-      --replace-fail \
-        'QT.core5compat_private.libs = $$QT_MODULE_LIB_BASE' \
-        "QT.core5compat_private.libs = $out/lib" \
-      --replace-fail \
-        'QT.core5compat_private.includes = $$QT_MODULE_INCLUDE_BASE/QtCore5Compat/${packageSpec.version} $$QT_MODULE_INCLUDE_BASE/QtCore5Compat/${packageSpec.version}/QtCore5Compat' \
-        "QT.core5compat_private.includes = $out/include/QtCore5Compat/${packageSpec.version} $out/include/QtCore5Compat/${packageSpec.version}/QtCore5Compat"
-
-    test "$(grep -Foc '${qtbase-ios}/lib/libQt6Core.a' "$prl")" -eq 2
-    test "$(grep -Foc '${qtbase-ios}/lib/libQt6BundledPcre2.a' "$prl")" -eq 2
-    if grep -Fq '$$[QT_INSTALL_LIBS]/libQt6Core.a' "$prl" \
-      || grep -Fq '$$[QT_INSTALL_LIBS]/libQt6BundledPcre2.a' "$prl"; then
-      echo "error: Qt5Compat PRL still contains a self-output Qtbase archive reference" >&2
-      exit 1
-    fi
-    test "$(grep -Fxc "QT.core5compat.libs = $out/lib" "$public_pri")" -eq 1
-    test "$(grep -Fxc "QT.core5compat.includes = $out/include $out/include/QtCore5Compat" "$public_pri")" -eq 1
-    test "$(grep -Fxc 'QT.core5compat.bins =' "$public_pri")" -eq 1
-    test "$(grep -Fxc "QT.core5compat_private.libs = $out/lib" "$private_pri")" -eq 1
-    test "$(grep -Fxc "QT.core5compat_private.includes = $out/include/QtCore5Compat/${packageSpec.version} $out/include/QtCore5Compat/${packageSpec.version}/QtCore5Compat" "$private_pri")" -eq 1
-    if grep -Eq '\$\$QT_MODULE_(LIB|INCLUDE|BIN)_BASE' "$public_pri" "$private_pri"; then
-      echo "error: Qt5Compat qmake metadata still contains a shared-prefix placeholder" >&2
-      exit 1
-    fi
-  '';
-
   postInstallCheck = ''
     expected_archives="$NIX_BUILD_TOP/qt5compat-archives.expected"
     actual_archives="$NIX_BUILD_TOP/qt5compat-archives.actual"
@@ -490,39 +417,11 @@ mkIOSCMakePackage {
       fi
     done < <(find "$out" -type f -perm -0100 -print0)
 
-    prl="$out/lib/libQt6Core5Compat.prl"
-    test "$(grep -Foc '${qtbase-ios}/lib/libQt6Core.a' "$prl")" -eq 2
-    test "$(grep -Foc '${qtbase-ios}/lib/libQt6BundledPcre2.a' "$prl")" -eq 2
-    test -f "${qtbase-ios}/lib/libQt6Core.a"
-    test -f "${qtbase-ios}/lib/libQt6BundledPcre2.a"
-
-    public_pri="$out/mkspecs/modules/qt_lib_core5compat.pri"
-    private_pri="$out/mkspecs/modules/qt_lib_core5compat_private.pri"
-    test "$(grep -Fxc "QT.core5compat.libs = $out/lib" "$public_pri")" -eq 1
-    test "$(grep -Fxc "QT.core5compat.includes = $out/include $out/include/QtCore5Compat" "$public_pri")" -eq 1
-    test "$(grep -Fxc 'QT.core5compat.bins =' "$public_pri")" -eq 1
-    test "$(grep -Fxc "QT.core5compat_private.libs = $out/lib" "$private_pri")" -eq 1
-    test "$(grep -Fxc "QT.core5compat_private.includes = $out/include/QtCore5Compat/${packageSpec.version} $out/include/QtCore5Compat/${packageSpec.version}/QtCore5Compat" "$private_pri")" -eq 1
-
-    metadata_paths=("$prl" "$public_pri" "$private_pri")
-    while IFS= read -r store_path; do
-      test -n "$store_path" || continue
-      allowed=false
-      if test "$store_path" = "$out"; then
-        allowed=true
-      else
-        for allowed_path in ${lib.escapeShellArgs allowedTargetStorePaths}; do
-          if test "$store_path" = "$allowed_path"; then
-            allowed=true
-            break
-          fi
-        done
-      fi
-      if test "$allowed" != true; then
-        echo "error: Qt5Compat qmake metadata refers to undeclared or native store input: $store_path" >&2
-        exit 1
-      fi
-    done < <(grep -ahoE '/nix/store/[0-9a-z]{32}-[^/;"[:space:]]+' "''${metadata_paths[@]}" | LC_ALL=C sort -u || true)
+    qmake_file="$(find "$out" \( -name '*.prl' -o -path "$out/mkspecs/modules/*.pri" \) -print -quit)"
+    if test -n "$qmake_file"; then
+      echo "error: Qt5Compat installed a qmake support file: $qmake_file" >&2
+      exit 1
+    fi
 
     version_impl="$out/lib/cmake/Qt6Core5Compat/Qt6Core5CompatConfigVersionImpl.cmake"
     test "$(grep -Fxc 'set(PACKAGE_VERSION "${packageSpec.version}")' "$version_impl")" -eq 1

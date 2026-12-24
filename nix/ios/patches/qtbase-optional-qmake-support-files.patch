@@ -1,0 +1,46 @@
+QT_NO_QMAKE_SUPPORT_FILES=ON leaves out the qmake module, plugin and
+third-party library files (.pri and .prl). Qt add-on modules built against
+this qtbase use the installed helpers and honour the same variable. qmake
+resolves those files against one Qt prefix, and a build that installs each
+module into its own prefix is consumed through CMake only.
+
+--- a/cmake/Qt3rdPartyLibraryHelpers.cmake
++++ b/cmake/Qt3rdPartyLibraryHelpers.cmake
+@@ -266,9 +266,11 @@
+     set_target_properties("${target}" PROPERTIES _qt_will_install ${will_install})
+ 
+     if(will_install)
+-        qt_generate_3rdparty_lib_pri_file("${target}" "${arg_QMAKE_LIB_NAME}" pri_file)
+-        if(pri_file)
+-            qt_install(FILES "${pri_file}" DESTINATION "${INSTALL_MKSPECSDIR}/modules")
++        if(NOT QT_NO_QMAKE_SUPPORT_FILES)
++            qt_generate_3rdparty_lib_pri_file("${target}" "${arg_QMAKE_LIB_NAME}" pri_file)
++            if(pri_file)
++                qt_install(FILES "${pri_file}" DESTINATION "${INSTALL_MKSPECSDIR}/modules")
++            endif()
+         endif()
+ 
+         set(path_suffix "${INSTALL_CMAKE_NAMESPACE}${target}")
+--- a/cmake/QtModuleHelpers.cmake
++++ b/cmake/QtModuleHelpers.cmake
+@@ -1398,7 +1398,7 @@
+     qt_finalize_framework_headers_copy(${target})
+ 
+     get_target_property(no_qmake_support_files "${target}" _qt_no_qmake_support_files)
+-    if(NOT no_qmake_support_files)
++    if(NOT no_qmake_support_files AND NOT QT_NO_QMAKE_SUPPORT_FILES)
+         qt_generate_prl_file(${target} "${INSTALL_LIBDIR}")
+         qt_generate_module_pri_file("${target}" ${ARGN})
+     endif()
+--- a/cmake/QtPluginHelpers.cmake
++++ b/cmake/QtPluginHelpers.cmake
+@@ -565,7 +565,8 @@
+ 
+     # Generate .prl and .pri files for installed static plugins.
+     get_target_property(target_type "${target}" TYPE)
+-    if(target_type STREQUAL STATIC_LIBRARY AND arg_INSTALL_PATH)
++    if(target_type STREQUAL STATIC_LIBRARY AND arg_INSTALL_PATH
++            AND NOT QT_NO_QMAKE_SUPPORT_FILES)
+         qt_generate_prl_file(${target} "${arg_INSTALL_PATH}")
+ 
+         # There's no point in generating pri files for qml plugins.

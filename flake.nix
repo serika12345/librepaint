@@ -206,21 +206,30 @@
             );
 
             # nixpkgs removes every x265 archive after installation, which
-            # also removes MinGW's DLL import library.  Preserve that import
-            # library so libheif can link its HEVC encoder while continuing
-            # to omit the redundant static codec archive.
+            # also removes MinGW's DLL import library.  The build installs the
+            # import library, which libheif links for its HEVC encoder, and
+            # leaves out the static codec archive: the CLI writes its import
+            # library under another name, and the static library is installed
+            # only when the shared one is not built.  The Windows package
+            # collects the DLL from bin.
             x265 = previous.x265.overrideAttrs (old:
               previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
                 postPatch = (old.postPatch or "") + ''
                   substituteInPlace CMakeLists.txt \
                     --replace-fail \
                       'set_target_properties(cli PROPERTIES OUTPUT_NAME x265)' \
-                      'set_target_properties(cli PROPERTIES OUTPUT_NAME x265 ARCHIVE_OUTPUT_NAME x265-cli)'
+                      'set_target_properties(cli PROPERTIES OUTPUT_NAME x265 ARCHIVE_OUTPUT_NAME x265-cli)' \
+                    --replace-fail \
+                      'install(TARGETS x265-static
+    LIBRARY DESTINATION ''${LIB_INSTALL_DIR}
+    ARCHIVE DESTINATION ''${LIB_INSTALL_DIR})' \
+                      'if(NOT ENABLE_SHARED)
+install(TARGETS x265-static
+    LIBRARY DESTINATION ''${LIB_INSTALL_DIR}
+    ARCHIVE DESTINATION ''${LIB_INSTALL_DIR})
+endif()'
                 '';
-                postInstall = ''
-                  rm -f "$out/lib/libx265.a"
-                  ln -s "$out"/bin/*.dll "$out/lib"
-                '';
+                postInstall = "";
               }
             );
 
@@ -600,7 +609,6 @@
             export LIBREPAINT_TEST_SHELL=1
             export LIBREPAINT_REPO_ROOT="$PWD"
             export LIBREPAINT_BUILD_ROOT="$PWD/build"
-            export LIBREPAINT_CACHE_ROOT="$PWD/.cache/librepaint"
             # The compiler cache that every worktree shares; build-incremental
             # sets the same values before it builds.
             if librepaint_build_environment="$(python3 "$PWD/scripts/ensure-state-links.py" \
@@ -1047,6 +1055,9 @@
         };
         buildConfigurations.android = import ./nix/build-configuration.nix {
           application = linuxAndroidPackages.nativeBuild;
+        };
+        buildConfigurations.android-x86_64 = import ./nix/build-configuration.nix {
+          application = linuxAndroidX86_64Packages.nativeBuild;
         };
         buildSources = {
           linux = linuxBuildSource;

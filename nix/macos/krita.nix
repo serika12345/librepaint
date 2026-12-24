@@ -120,9 +120,6 @@ let
     cmakeBuildType = "RelWithDebInfo";
     cmakeFlags = [
       "-DLIBREPAINT_CHANNEL:STRING=release"
-      # The launch guard of main.cc names a fixed path instead of Nix's
-      # temporary build directory, so the shipped binary does not depend on it.
-      "-DKRITA_BUILD_DIR:STRING=/build/librepaint"
       "-DBUILD_TESTING=OFF"
     ]
     ++ productCmakeFlags;

@@ -18,7 +18,10 @@ mkIOSCMakePackage {
   inherit (packageSpec) version;
   src = lcms2.src;
 
-  patches = [ ../patches/lcms2-no-libm-on-apple.patch ];
+  patches = [
+    ../patches/lcms2-no-libm-on-apple.patch
+    ../patches/lcms2-config-find-threads.patch
+  ];
 
   cmakeFlags = packageSpec.cmake_args;
 
@@ -34,17 +37,6 @@ mkIOSCMakePackage {
   ];
 
   staticArchives = [ "lib/liblcms2.a" ];
-
-  postInstall = ''
-    config="$out/lib/cmake/lcms2/lcms2-config.cmake"
-    {
-      echo 'include(CMakeFindDependencyMacro)'
-      echo 'find_dependency(Threads)'
-      echo
-      cat "$config"
-    } > "$config.with-dependencies"
-    mv "$config.with-dependencies" "$config"
-  '';
 
   postInstallCheck = ''
     config="$out/lib/cmake/lcms2/lcms2-config.cmake"

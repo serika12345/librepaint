@@ -1,0 +1,17 @@
+The CoreAudio driver uses UIKit on iOS. The build links UIKit only for the
+UIKit video driver, so a build with audio and without video leaves UIKit out
+of the link interface and of sdl2.pc.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2131,6 +2131,10 @@
+     set(SDL_FRAMEWORK_COREAUDIO 1)
+     set(SDL_FRAMEWORK_AUDIOTOOLBOX 1)
+     set(SDL_FRAMEWORK_AVFOUNDATION 1)
++    if(IOS OR TVOS OR VISIONOS)
++      # The CoreAudio driver observes UIApplication notifications.
++      set(SDL_FRAMEWORK_UIKIT 1)
++    endif()
+   endif()
+ 
+   if(SDL_HIDAPI)

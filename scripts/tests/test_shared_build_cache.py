@@ -74,6 +74,22 @@ class BuildEnvironmentTest(TemporaryCase):
             os.path.join(self.state, "ccache", "android-x86_64"),
         )
 
+    def test_android_platforms_share_the_gradle_and_android_homes(self):
+        primary = self.worktree("repo")
+        secondary = self.worktree("repo-wt", "feature")
+        android_root = os.path.join(self.state, "android")
+        expected = {
+            "GRADLE_USER_HOME": os.path.join(android_root, "gradle"),
+            "ANDROID_USER_HOME": os.path.join(android_root, "user-home"),
+            "LIBREPAINT_ANDROID_TEST_SIGNING_DIR": os.path.join(android_root, "test-signing"),
+        }
+        for root in (primary, secondary):
+            for platform in ("android", "android-x86_64"):
+                values = self.environment(root, platform)
+                for name, path in expected.items():
+                    self.assertEqual(values[name], path, (root, platform, name))
+        self.assertNotIn("GRADLE_USER_HOME", self.environment(primary, "windows"))
+
     def test_new_cache_gets_a_size_limit_and_keeps_a_changed_one(self):
         root = self.worktree("repo")
         configuration = os.path.join(self.environment(root)["CCACHE_DIR"], "ccache.conf")

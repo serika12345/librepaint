@@ -223,7 +223,6 @@ validate_configure_contract() {
         KRITA_IOS_BUILD_PLUGINS
         KRITA_IOS_BUILD_QML_MODULES
         KF6_HOST_TOOLING
-        KRITA_BUILD_DIR
         Qt6LinguistTools_DIR
     )
     for name in "${cache_names[@]}"; do
@@ -331,6 +330,10 @@ configure_tree() {
         --platform ios \
         --build-profile ios-device-incremental \
         --configuration Release
+    # refresh_tree configures again whenever a CMake input changed, so every
+    # configuration of the tree is compared with the one of the Nix package.
+    python3 "$repo_root/scripts/check-build-configuration.py" \
+        --platform ios --build-tree "$build_dir" --require ios
     write_marker
 }
 

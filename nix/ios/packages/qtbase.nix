@@ -178,7 +178,11 @@ mkIOSCMakePackage {
   pname = "qtbase-ios";
   inherit (packageSpec) version;
   src = qtbase.src;
-  patches = [ ../patches/qtbase-accessibility-destroyed-objects.patch ];
+  patches = [
+    ../patches/qtbase-accessibility-destroyed-objects.patch
+    ../patches/qtbase-relocatable-source-tree.patch
+    ../patches/qtbase-optional-qmake-support-files.patch
+  ];
 
   targetDependencies = [
     zlib-ios
@@ -199,6 +203,9 @@ mkIOSCMakePackage {
     "-DQT_HOST_PATH:PATH=${hostQt}"
     "-DQT_HOST_PATH_CMAKE_DIR:PATH=${hostQt}/lib/cmake"
     "-DQT_XCRUN:FILEPATH=${qtXcrunShim}/bin/xcrun"
+    # The iOS Qt modules live in separate prefixes and are consumed
+    # through CMake, so qmake's single-prefix .pri and .prl files are left out.
+    "-DQT_NO_QMAKE_SUPPORT_FILES=ON"
   ]
   ++ qtCacheStringFlags
   ++ cacheBooleanFlags
@@ -316,43 +323,6 @@ mkIOSCMakePackage {
     grep -Fxq 'xcodebuild -version' "$xcrun_log"
   '';
 
-  postInstall = ''
-    build_internals="$out/lib/cmake/Qt6BuildInternals/QtBuildInternalsExtra.cmake"
-    libjpeg_pri="$out/mkspecs/modules/qt_ext_libjpeg.pri"
-    pcre2_pri="$out/mkspecs/modules/qt_ext_pcre2.pri"
-
-    source_tree_count="$(sed -n 's/^set(QT_SOURCE_TREE "\(.*\)" CACHE PATH$/\1/p' "$build_internals" | wc -l | tr -d ' ')"
-    if test "$source_tree_count" -ne 1; then
-      echo "error: expected one installed QT_SOURCE_TREE; found $source_tree_count" >&2
-      exit 1
-    fi
-    qt_source_tree="$(sed -n 's/^set(QT_SOURCE_TREE "\(.*\)" CACHE PATH$/\1/p' "$build_internals")"
-    case "$qt_source_tree" in
-      "$NIX_BUILD_TOP"/*) ;;
-      *)
-        echo "error: unexpected installed Qt source tree: $qt_source_tree" >&2
-        exit 1
-        ;;
-    esac
-
-    substituteInPlace "$build_internals" \
-      --replace-fail \
-        "set(QT_SOURCE_TREE \"$qt_source_tree\" CACHE PATH" \
-        'set(QT_SOURCE_TREE "''${QT_BUILD_INTERNALS_RELOCATABLE_INSTALL_PREFIX}/.qtbase-source-unavailable" CACHE PATH'
-    substituteInPlace "$libjpeg_pri" \
-      --replace-fail \
-        "QMAKE_INCDIR_LIBJPEG = $qt_source_tree/src/3rdparty/libjpeg/src" \
-        'QMAKE_INCDIR_LIBJPEG = $$[QT_INSTALL_HEADERS/get]/QtJpeg'
-    substituteInPlace "$pcre2_pri" \
-      --replace-fail \
-        "QMAKE_INCDIR_PCRE2 = $qt_source_tree/src/3rdparty/pcre2/src" \
-        'QMAKE_INCDIR_PCRE2 ='
-
-    test "$(grep -Fxc 'set(QT_SOURCE_TREE "''${QT_BUILD_INTERNALS_RELOCATABLE_INSTALL_PREFIX}/.qtbase-source-unavailable" CACHE PATH' "$build_internals")" -eq 1
-    test "$(grep -Fxc 'QMAKE_INCDIR_LIBJPEG = $$[QT_INSTALL_HEADERS/get]/QtJpeg' "$libjpeg_pri")" -eq 1
-    test "$(grep -Fxc 'QMAKE_INCDIR_PCRE2 =' "$pcre2_pri")" -eq 1
-  '';
-
   postInstallCheck = ''
     expected_archives="$NIX_BUILD_TOP/qtbase-archives.expected"
     actual_archives="$NIX_BUILD_TOP/qtbase-archives.actual"
@@ -425,8 +395,11 @@ mkIOSCMakePackage {
 
     build_internals="$out/lib/cmake/Qt6BuildInternals/QtBuildInternalsExtra.cmake"
     test "$(grep -Fxc 'set(QT_SOURCE_TREE "''${QT_BUILD_INTERNALS_RELOCATABLE_INSTALL_PREFIX}/.qtbase-source-unavailable" CACHE PATH' "$build_internals")" -eq 1
-    test "$(grep -Fxc 'QMAKE_INCDIR_LIBJPEG = $$[QT_INSTALL_HEADERS/get]/QtJpeg' "$out/mkspecs/modules/qt_ext_libjpeg.pri")" -eq 1
-    test "$(grep -Fxc 'QMAKE_INCDIR_PCRE2 =' "$out/mkspecs/modules/qt_ext_pcre2.pri")" -eq 1
+    qmake_file="$(find "$out" \( -name '*.prl' -o -path "$out/mkspecs/modules/*.pri" \) -print -quit)"
+    if test -n "$qmake_file"; then
+      echo "error: Qtbase installed a qmake support file: $qmake_file" >&2
+      exit 1
+    fi
     test -f "$out/include/QtJpeg/jpeglib.h"
     test -f "$out/include/QtJpeg/jconfig.h"
     test ! -e "$out/.qtbase-source-unavailable"
@@ -453,7 +426,6 @@ mkIOSCMakePackage {
     for config in \
       "$out/bin/target_qt.conf" \
       "$out/mkspecs/qconfig.pri" \
-      "$out/mkspecs/modules/qt_lib_gui_private.pri" \
       "$out/lib/cmake/Qt6/Qt6Dependencies.cmake"; do
       if grep -E -q '(^|[=;: ])(/usr/local|/opt/homebrew)([/;:]|$)' "$config"; then
         echo "error: Qtbase target configuration refers to an undeclared host prefix: $config" >&2

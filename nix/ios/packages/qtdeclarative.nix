@@ -55,6 +55,9 @@ mkIOSCMakePackage {
     "-DQT_HOST_PATH_CMAKE_DIR:PATH=${hostQt}/lib/cmake"
     "-DQT_QMAKE_TARGET_MKSPEC=macx-ios-clang"
     "-DQT_XCRUN:FILEPATH=${qtXcrunShim}/bin/xcrun"
+    # The iOS Qt modules live in separate prefixes and are consumed
+    # through CMake, so qmake's single-prefix .pri and .prl files are left out.
+    "-DQT_NO_QMAKE_SUPPORT_FILES=ON"
     "-DPython_EXECUTABLE:FILEPATH=${python3}/bin/python3"
     # The shader, QML compiler and type registration tools run on the build
     # host. The target libraries need no Qt Shader Tools library.

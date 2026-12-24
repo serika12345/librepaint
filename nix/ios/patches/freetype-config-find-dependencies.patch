@@ -1,0 +1,37 @@
+The static FreeType links zlib and libpng, and its exported package
+configuration imports the targets without finding them. The configuration
+file now finds both libraries and then includes the exported targets.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -677,12 +677,29 @@
+       RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+       FRAMEWORK DESTINATION Library/Frameworks
+       COMPONENT libraries)
++  # The static library needs the libraries it links, so the package
++  # configuration finds them before it imports the targets.
++  set(FREETYPE_CONFIG_DEPENDENCIES "")
++  if (ZLIB_FOUND)
++    string(APPEND FREETYPE_CONFIG_DEPENDENCIES "find_dependency(ZLIB CONFIG)\n")
++  endif ()
++  if (PNG_FOUND)
++    string(APPEND FREETYPE_CONFIG_DEPENDENCIES "find_dependency(PNG CONFIG)\n")
++  endif ()
++  file(WRITE ${PROJECT_BINARY_DIR}/freetype-config.cmake
++    "include(CMakeFindDependencyMacro)\n"
++    "${FREETYPE_CONFIG_DEPENDENCIES}\n"
++    "include(\"\${CMAKE_CURRENT_LIST_DIR}/freetype-targets.cmake\")\n")
+   install(
+     EXPORT freetype-targets
+       DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/freetype
+-      FILE freetype-config.cmake
++      FILE freetype-targets.cmake
+       COMPONENT headers)
+   install(
++    FILES ${PROJECT_BINARY_DIR}/freetype-config.cmake
++    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/freetype
++    COMPONENT headers)
++  install(
+     FILES ${PROJECT_BINARY_DIR}/freetype-config-version.cmake
+     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/freetype
+     COMPONENT headers)

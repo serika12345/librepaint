@@ -73,7 +73,6 @@ config_short="${LIBREPAINT_ANDROID_CONFIG_ID:0:16}"
 build_dir="${LIBREPAINT_ANDROID_BUILD_DIR:-$repo_root/build/android/$ANDROID_ABI/$config_short}"
 install_dir="$build_dir/install"
 marker_path="$build_dir/.librepaint-incremental-config"
-cache_root="${LIBREPAINT_CACHE_ROOT:-$repo_root/.cache/librepaint}"
 target="${1:-all}"
 boundary_checker="$repo_root/scripts/architecture/check_package_boundaries.py"
 android_test_package="org.librepaint.tests"
@@ -106,8 +105,8 @@ fi
 
 prepare_environment() {
     local build_environment
-    export ANDROID_USER_HOME="$cache_root/android/user-home"
-    export GRADLE_USER_HOME="$cache_root/android/gradle"
+    # The compiler cache, the Gradle and Android user homes and the test
+    # signing key are shared by all worktrees.
     build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
         --print-environment "$environment_platform")"
     eval "$build_environment"
@@ -117,8 +116,17 @@ prepare_environment() {
     mkdir -p \
         "$ANDROID_USER_HOME" \
         "$GRADLE_USER_HOME" \
+        "$LIBREPAINT_ANDROID_TEST_SIGNING_DIR" \
         "$CCACHE_DIR" \
         "$install_dir"
+}
+
+# The tree must resolve the configuration of the Nix package of its ABI; the
+# comparison reads files of the tree and takes under a second.
+check_configuration() {
+    python3 "$repo_root/scripts/check-build-configuration.py" \
+        --platform "$environment_platform" --build-tree "$build_dir" \
+        --require "$environment_platform"
 }
 
 configure_tree() {
@@ -153,6 +161,7 @@ configure_tree() {
     grep -Fq 'kritawebpimport' "$build_dir/build.ninja"
     grep -Fq 'kritawebpexport' "$build_dir/build.ninja"
     grep -Fxq '#define HAVE_JPEG_TURBO 1' "$build_dir/config-jpeg.h"
+    check_configuration
     {
         printf 'schema=2\n'
         printf 'platform=android-%s\n' "$ANDROID_ABI"
@@ -187,6 +196,7 @@ package_android_product() {
 
     ensure_tree
     cmake --build "$build_dir" --target all --parallel
+    check_configuration
     cmake --install "$build_dir"
     "$repo_root/packaging/android/package-product" \
         --abi "$ANDROID_ABI" \
@@ -223,6 +233,7 @@ package_android_test() {
     validate_test_target "$test_target"
     ensure_tree
     cmake --build "$build_dir" --target "$test_target" --parallel
+    check_configuration
 
     test_library="$build_dir/lib/lib${test_target}_${ANDROID_ABI}.so"
     if [[ ! -s "$test_library" ]]; then
@@ -288,7 +299,7 @@ package_android_test() {
 sign_android_apk_for_runtime() {
     local unsigned_apk="$1"
     local signed_apk="$2"
-    local signing_dir="$cache_root/android/signing"
+    local signing_dir="$LIBREPAINT_ANDROID_TEST_SIGNING_DIR"
     local keystore="$signing_dir/librepaint-test.p12"
     local keytool="$JAVA_HOME/bin/keytool"
     local apksigner="$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner"
@@ -300,8 +311,12 @@ sign_android_apk_for_runtime() {
 
     mkdir -p "$signing_dir" "$(dirname -- "$signed_apk")"
     if [[ ! -s "$keystore" ]]; then
+        # Worktrees share the key; a hard link publishes a complete key store
+        # once, also when two worktrees create one at the same time.
+        local new_keystore="$keystore.$$"
+        rm -f "$new_keystore"
         "$keytool" -genkeypair -noprompt \
-            -keystore "$keystore" \
+            -keystore "$new_keystore" \
             -storetype PKCS12 \
             -storepass android \
             -keypass android \
@@ -310,6 +325,8 @@ sign_android_apk_for_runtime() {
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=LibrePaint Android Test, O=LibrePaint, C=JP"
+        ln "$new_keystore" "$keystore" 2>/dev/null || true
+        rm -f "$new_keystore"
     fi
 
     install -m 0644 "$unsigned_apk" "$signed_apk"
@@ -447,11 +464,13 @@ case "$operation" in
         (( $# <= 1 )) || usage
         ensure_tree
         cmake --build "$build_dir" --target "$target" --parallel
+        check_configuration
         ;;
     bootstrap)
         (( $# <= 1 )) || usage
         configure_tree
         cmake --build "$build_dir" --target "$target" --parallel
+        check_configuration
         ;;
     package-product)
         (( $# == 0 )) || usage
