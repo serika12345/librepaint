@@ -3,7 +3,6 @@
   libffiReal,
   mkIOSAutotoolsPackage,
   packageSpec,
-  toolchain,
 }:
 
 assert lib.assertMsg (

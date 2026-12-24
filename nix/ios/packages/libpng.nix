@@ -3,7 +3,6 @@
   libpng,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
   zlib-ios,
 }:
 

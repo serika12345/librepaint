@@ -96,7 +96,7 @@ let
   };
 
   libffi-ios = pkgs.callPackage ./packages/libffi.nix {
-    inherit mkIOSAutotoolsPackage toolchain;
+    inherit mkIOSAutotoolsPackage;
     packageSpec = dependencyByName.libffi;
   };
 
@@ -106,17 +106,17 @@ let
   };
 
   expat-ios = pkgs.callPackage ./packages/expat.nix {
-    inherit mkIOSCMakePackage toolchain;
+    inherit mkIOSCMakePackage;
     packageSpec = dependencyByName.expat;
   };
 
   libpng-ios = pkgs.callPackage ./packages/libpng.nix {
-    inherit mkIOSCMakePackage toolchain zlib-ios;
+    inherit mkIOSCMakePackage zlib-ios;
     packageSpec = dependencyByName.libpng;
   };
 
   eigen-ios = pkgs.callPackage ./packages/eigen.nix {
-    inherit mkIOSCMakePackage toolchain;
+    inherit mkIOSCMakePackage;
     packageSpec = dependencyByName.eigen;
   };
 
@@ -146,7 +146,7 @@ let
   };
 
   xsimd-ios = pkgs.callPackage ./packages/xsimd.nix {
-    inherit mkIOSCMakePackage toolchain;
+    inherit mkIOSCMakePackage;
     packageSpec = dependencyByName.xsimd;
   };
 
@@ -156,7 +156,7 @@ let
   };
 
   libjpeg-turbo-ios = pkgs.callPackage ./packages/libjpeg-turbo.nix {
-    inherit mkIOSCMakePackage toolchain;
+    inherit mkIOSCMakePackage;
     packageSpec = dependencyByName.libjpeg-turbo;
   };
 
@@ -191,7 +191,7 @@ let
   };
 
   exiv2-ios = pkgs.callPackage ./packages/exiv2.nix {
-    inherit mkIOSCMakePackage toolchain zlib-ios;
+    inherit mkIOSCMakePackage zlib-ios;
     packageSpec = dependencyByName.exiv2;
   };
 
@@ -222,7 +222,7 @@ let
   };
 
   libintl-ios = pkgs.callPackage ./packages/libintl.nix {
-    inherit mkIOSAutotoolsPackage toolchain;
+    inherit mkIOSAutotoolsPackage;
     packageSpec = dependencyByName.libintl;
   };
 
@@ -248,7 +248,7 @@ let
   };
 
   fribidi-ios = pkgs.callPackage ./packages/fribidi.nix {
-    inherit mkIOSMesonPackage toolchain;
+    inherit mkIOSMesonPackage;
     packageSpec = dependencyByName.fribidi;
   };
 
@@ -258,12 +258,12 @@ let
   };
 
   gsl-ios = pkgs.callPackage ./packages/gsl.nix {
-    inherit mkIOSAutotoolsPackage toolchain;
+    inherit mkIOSAutotoolsPackage;
     packageSpec = dependencyByName.gsl;
   };
 
   fftw-ios = pkgs.callPackage ./packages/fftw.nix {
-    inherit mkIOSAutotoolsPackage toolchain;
+    inherit mkIOSAutotoolsPackage;
     packageSpec = dependencyByName.fftw;
   };
 
@@ -447,7 +447,7 @@ let
   };
 
   lcms2-ios = pkgs.callPackage ./packages/lcms2.nix {
-    inherit mkIOSCMakePackage toolchain;
+    inherit mkIOSCMakePackage;
     packageSpec = dependencyByName.lcms2;
   };
 

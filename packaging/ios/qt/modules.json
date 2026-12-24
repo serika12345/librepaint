@@ -5,49 +5,7 @@
     {
       "name": "qtbase",
       "version": "6.12.0",
-      "source": {
-        "flake_attr": "source-qtbase",
-        "archive_name": "qtbase-everywhere-src-6.12.0.tar.xz",
-        "archive_sha256": "a951bd163c7b80fc6b8c88d7668fb56abf91c152373e13c10666763238131307"
-      },
-      "dependencies": {
-        "target_packages": [
-          "zlib",
-          "libpng",
-          "freetype",
-          "harfbuzz"
-        ],
-        "qt_modules": []
-      },
-      "host_tools": {
-        "flake_attr": "host-qtbase",
-        "version": "6.12.0",
-        "cmake_packages": [
-          "Qt6HostInfo",
-          "Qt6CoreTools",
-          "Qt6GuiTools",
-          "Qt6WidgetsTools"
-        ],
-        "executables": [
-          "libexec/syncqt",
-          "libexec/moc",
-          "libexec/cmake_automoc_parser",
-          "libexec/rcc"
-        ]
-      },
       "configure": {
-        "sdk_lock": {
-          "name": "iphoneos",
-          "cmake_cache_value": "iphoneos",
-          "allow_absolute_path": false
-        },
-        "languages": [
-          "ASM",
-          "C",
-          "CXX",
-          "OBJC",
-          "OBJCXX"
-        ],
         "cache_string_locks": {
           "CMAKE_BUILD_TYPE": "Release",
           "CMAKE_SYSTEM_NAME": "iOS",
@@ -237,46 +195,7 @@
     {
       "name": "qtsvg",
       "version": "6.12.0",
-      "source": {
-        "flake_attr": "source-qtsvg",
-        "archive_name": "qtsvg-everywhere-src-6.12.0.tar.xz",
-        "archive_sha256": "e4ab39534ec97987b1b9b60ef7f4d3253d5912a69f8c713a01753174a4029331"
-      },
-      "dependencies": {
-        "target_packages": [
-          "zlib"
-        ],
-        "qt_modules": [
-          "qtbase"
-        ]
-      },
-      "host_tools": {
-        "flake_attr": "host-qtbase",
-        "version": "6.12.0",
-        "cmake_packages": [
-          "Qt6HostInfo",
-          "Qt6CoreTools",
-          "Qt6GuiTools",
-          "Qt6WidgetsTools"
-        ],
-        "executables": [
-          "libexec/syncqt",
-          "libexec/moc",
-          "libexec/cmake_automoc_parser"
-        ]
-      },
       "configure": {
-        "sdk_lock": {
-          "name": "iphoneos",
-          "cmake_cache_value": "iphoneos",
-          "allow_absolute_path": false
-        },
-        "languages": [
-          "C",
-          "CXX",
-          "OBJC",
-          "OBJCXX"
-        ],
         "cache_string_locks": {
           "CMAKE_BUILD_TYPE": "Release",
           "CMAKE_SYSTEM_NAME": "iOS",
@@ -335,44 +254,7 @@
     {
       "name": "qt5compat",
       "version": "6.12.0",
-      "source": {
-        "flake_attr": "source-qt5compat",
-        "archive_name": "qt5compat-everywhere-src-6.12.0.tar.xz",
-        "archive_sha256": "78cf1c283795312a7fa31c73eb7f7f556b48374adc484f10ad5a3c0bcb59264e"
-      },
-      "dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ]
-      },
-      "host_tools": {
-        "flake_attr": "host-qtbase",
-        "version": "6.12.0",
-        "cmake_packages": [
-          "Qt6HostInfo",
-          "Qt6CoreTools",
-          "Qt6GuiTools",
-          "Qt6WidgetsTools"
-        ],
-        "executables": [
-          "libexec/syncqt",
-          "libexec/moc",
-          "libexec/cmake_automoc_parser"
-        ]
-      },
       "configure": {
-        "sdk_lock": {
-          "name": "iphoneos",
-          "cmake_cache_value": "iphoneos",
-          "allow_absolute_path": false
-        },
-        "languages": [
-          "C",
-          "CXX",
-          "OBJC",
-          "OBJCXX"
-        ],
         "cache_string_locks": {
           "CMAKE_BUILD_TYPE": "Release",
           "CMAKE_SYSTEM_NAME": "iOS",
@@ -428,33 +310,6 @@
     {
       "name": "qtdeclarative",
       "version": "6.12.0",
-      "source": {
-        "flake_attr": "source-qtdeclarative",
-        "archive_name": "qtdeclarative-everywhere-src-6.12.0.tar.xz",
-        "archive_sha256": "311f3a2603e1973bb59baef9dfa740a376de713157d4782ee043681e889c9260"
-      },
-      "dependencies": {
-        "target_packages": [
-          "zlib"
-        ],
-        "qt_modules": [
-          "qtbase"
-        ]
-      },
-      "host_tools": {
-        "flake_attr": "host-qtdeclarative",
-        "version": "6.12.0",
-        "cmake_packages": [
-          "Qt6QmlTools",
-          "Qt6QuickTools",
-          "Qt6ShaderToolsTools"
-        ],
-        "executables": [
-          "libexec/qmlcachegen",
-          "libexec/qmlimportscanner",
-          "libexec/qmltyperegistrar"
-        ]
-      },
       "configure": {
         "feature_locks": {
           "enabled": [

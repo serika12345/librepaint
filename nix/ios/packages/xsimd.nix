@@ -2,7 +2,6 @@
   lib,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
   xsimd,
 }:
 

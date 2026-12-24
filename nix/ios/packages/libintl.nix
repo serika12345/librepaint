@@ -4,7 +4,6 @@
   mkIOSAutotoolsPackage,
   packageSpec,
   perl,
-  toolchain,
 }:
 
 mkIOSAutotoolsPackage {

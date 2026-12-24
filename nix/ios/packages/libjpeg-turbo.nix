@@ -2,7 +2,6 @@
   libjpeg_turbo,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
 }:
 
 mkIOSCMakePackage {

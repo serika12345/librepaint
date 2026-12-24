@@ -2,7 +2,6 @@
   exiv2,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
   zlib-ios,
 }:
 

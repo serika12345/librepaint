@@ -3,7 +3,6 @@
   eigen,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
 }:
 
 assert lib.assertMsg (

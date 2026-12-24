@@ -4,16 +4,8 @@
   "target_defaults": {
     "qt_version": "6.12.0",
     "sdk_lock": {
-      "name": "iphoneos",
-      "cmake_cache_value": "iphoneos",
-      "allow_absolute_path": false
+      "name": "iphoneos"
     },
-    "languages": [
-      "C",
-      "CXX",
-      "OBJC",
-      "OBJCXX"
-    ],
     "cache_string_locks": {
       "CMAKE_BUILD_TYPE": "Release",
       "CMAKE_SYSTEM_NAME": "iOS",
@@ -37,47 +29,11 @@
       "KF_IGNORE_PLATFORM_CHECK": true,
       "KF_SKIP_PO_PROCESSING": false
     },
-    "host_inputs": {
-      "ecm": {
-        "flake_attr": "host-ecm",
-        "version": "6.31.0"
-      },
-      "gettext": {
-        "nixpkgs_attr": "gettext",
-        "version": "1.0"
-      },
-      "kconfig": {
-        "flake_attr": "kf6-host-tooling",
-        "version": "6.31.0"
-      },
-      "python3": {
-        "nixpkgs_attr": "python3",
-        "version": "3.14.8"
-      },
-      "qtbase": {
-        "flake_attr": "host-qtbase",
-        "version": "6.12.0"
-      },
-      "qttools": {
-        "flake_attr": "host-qttools",
-        "version": "6.12.0"
-      }
-    },
     "forbidden": {
       "paths": [
         "bin",
         "libexec",
         "qml"
-      ],
-      "path_globs": [
-        "**/*.app",
-        "**/*.dylib",
-        "**/*.framework",
-        "**/*.so",
-        "**/*.so.*",
-        "doc/**",
-        "examples/**",
-        "tests/**"
       ],
       "reference_literals": [
         "/Applications/Xcode.app"
@@ -87,9 +43,6 @@
         "/private/tmp/nix-build-[^/]+/",
         "/tmp/nix-build-[^/]+/",
         "build-ios/"
-      ],
-      "reference_environment_values": [
-        "NIX_BUILD_TOP"
       ]
     }
   },
@@ -97,9 +50,7 @@
     {
       "name": "ecm",
       "version": "6.31.0",
-      "source_flake_attr": "source-ecm",
       "source": {
-        "flake_attr": "source-ecm",
         "archive_name": "extra-cmake-modules-6.31.0.tar.xz",
         "archive_sha256": "8f74af329e4c918358bfe54316f8cf4d530c28444595a3e2fb15075f72877f17"
       },
@@ -133,15 +84,10 @@
     {
       "name": "kconfig",
       "version": "6.31.0",
-      "source_flake_attr": "source-kconfig",
       "source": {
-        "flake_attr": "source-kconfig",
         "archive_name": "kconfig-6.31.0.tar.xz",
         "archive_sha256": "5572e3e098f7cf5d06c78cd941924333c0e84646d2a18aa6b4c9a6f7eae8a5c9"
       },
-      "patches": [
-        "packaging/ios/frameworks/patches/kconfig-ios-no-tools.patch"
-      ],
       "required_paths": [
         "include/KF6/KConfigGui/kconfigguistaticinitializer.cpp",
         "lib/cmake/KF6Config/KF6ConfigConfig.cmake",
@@ -150,23 +96,10 @@
         "metatypes/qt6kf6configgui_metatypes.json"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/cmake_automoc_parser",
-          "qtbase/libexec/moc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -204,9 +137,7 @@
     {
       "name": "kwidgetsaddons",
       "version": "6.31.0",
-      "source_flake_attr": "source-kwidgetsaddons",
       "source": {
-        "flake_attr": "source-kwidgetsaddons",
         "archive_name": "kwidgetsaddons-6.31.0.tar.xz",
         "archive_sha256": "94d1a1ba334a383c38b7f4238d93895ddd2b40f3d6511b16937bc951b542b5a5"
       },
@@ -216,24 +147,10 @@
         "lib/objects-Release/KF6WidgetsAddons_resources_1/.qt/rcc/qrc_kcharselect-data_init.cpp.o"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/moc",
-          "qtbase/libexec/rcc",
-          "qtbase/libexec/uic",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -259,9 +176,7 @@
     {
       "name": "kcodecs",
       "version": "6.31.0",
-      "source_flake_attr": "source-kcodecs",
       "source": {
-        "flake_attr": "source-kcodecs",
         "archive_name": "kcodecs-6.31.0.tar.xz",
         "archive_sha256": "2d889f4afd881ae3bc532753c7a2758f45842d4ca828a171d52c8f396128d081"
       },
@@ -270,22 +185,10 @@
         "lib/cmake/KF6Codecs/KF6CodecsTargets.cmake"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/moc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -308,9 +211,7 @@
     {
       "name": "kcompletion",
       "version": "6.31.0",
-      "source_flake_attr": "source-kcompletion",
       "source": {
-        "flake_attr": "source-kcompletion",
         "archive_name": "kcompletion-6.31.0.tar.xz",
         "archive_sha256": "b9b0023059c09fadfd9aa5d6cf40b3fb0a72d9b45e73b2146c29c20dfab35689"
       },
@@ -319,27 +220,11 @@
         "lib/cmake/KF6Completion/KF6CompletionTargets.cmake"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [
-          "kcodecs",
-          "kconfig",
-          "kwidgetsaddons"
-        ],
         "native_tools": [
           "ecm",
           "kconfig",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/moc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -363,9 +248,7 @@
     {
       "name": "kcoreaddons",
       "version": "6.31.0",
-      "source_flake_attr": "source-kcoreaddons",
       "source": {
-        "flake_attr": "source-kcoreaddons",
         "archive_name": "kcoreaddons-6.31.0.tar.xz",
         "archive_sha256": "d3a843249177a6e51714a7211c73829cb071dbebe4f30404423bbbc57ca5ee95"
       },
@@ -378,24 +261,10 @@
         "share/mime/packages/kde6.xml"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/cmake_automoc_parser",
-          "qtbase/libexec/moc",
-          "qtbase/libexec/rcc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -409,17 +278,6 @@
           "KDE_L10N_AUTO_TRANSLATIONS": false,
           "KDE_L10N_SYNC_TRANSLATIONS": false,
           "USE_DBUS": false
-        },
-        "feature_locks": {
-          "disabled": [
-            "dbus",
-            "inotify",
-            "libmount",
-            "procstat",
-            "python_bindings",
-            "qml",
-            "udev"
-          ]
         }
       },
       "artifact_contract": {
@@ -432,9 +290,7 @@
     {
       "name": "kguiaddons",
       "version": "6.31.0",
-      "source_flake_attr": "source-kguiaddons",
       "source": {
-        "flake_attr": "source-kguiaddons",
         "archive_name": "kguiaddons-6.31.0.tar.xz",
         "archive_sha256": "d440bbe350282b03c828d5987a6db1f0a4f5d87a528907bf19e1e5bb76d4b219"
       },
@@ -445,20 +301,9 @@
         "metatypes/qt6kf6guiaddons_metatypes.json"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/cmake_automoc_parser",
-          "qtbase/libexec/moc"
         ]
       },
       "configure_locks": {
@@ -471,15 +316,6 @@
           "KDE_L10N_AUTO_TRANSLATIONS": false,
           "KDE_L10N_SYNC_TRANSLATIONS": false,
           "USE_DBUS": false
-        },
-        "feature_locks": {
-          "disabled": [
-            "dbus",
-            "geo_scheme_handler",
-            "python_bindings",
-            "wayland",
-            "x11"
-          ]
         }
       },
       "artifact_contract": {
@@ -492,9 +328,7 @@
     {
       "name": "ki18n",
       "version": "6.31.0",
-      "source_flake_attr": "source-ki18n",
       "source": {
-        "flake_attr": "source-ki18n",
         "archive_name": "ki18n-6.31.0.tar.xz",
         "archive_sha256": "9fa271c7a33b856451de1ed3ff105626c2763fbd3b11d3210b02cb30de43f2ba"
       },
@@ -508,26 +342,11 @@
         "lib/cmake/KF6I18n/ts-pmap-compile.py"
       ],
       "nix_dependencies": {
-        "target_packages": [
-          "libintl"
-        ],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "gettext",
           "python3",
           "qtbase"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "gettext/bin/msgfmt",
-          "gettext/bin/msgmerge",
-          "python3/bin/python3",
-          "qtbase/libexec/moc"
         ]
       },
       "configure_locks": {
@@ -543,16 +362,6 @@
         "cache_boolean_locks": {
           "BUILD_WITH_QML": false,
           "KI18N_EMBEDDED_ISO_CODES_CACHE": false
-        },
-        "feature_locks": {
-          "enabled": [
-            "libintl",
-            "translations"
-          ],
-          "disabled": [
-            "embedded_iso_codes_cache",
-            "qml"
-          ]
         }
       },
       "artifact_contract": {
@@ -573,9 +382,7 @@
     {
       "name": "kitemviews",
       "version": "6.31.0",
-      "source_flake_attr": "source-kitemviews",
       "source": {
-        "flake_attr": "source-kitemviews",
         "archive_name": "kitemviews-6.31.0.tar.xz",
         "archive_sha256": "cf0d9bf175619ed76cda99a20b04d349082a7c0e4bd1b2ce1dcf2631131cabcd"
       },
@@ -584,22 +391,10 @@
         "lib/cmake/KF6ItemViews/KF6ItemViewsTargets.cmake"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/moc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -611,11 +406,6 @@
         "cache_boolean_locks": {
           "KDE_L10N_AUTO_TRANSLATIONS": false,
           "KDE_L10N_SYNC_TRANSLATIONS": false
-        },
-        "feature_locks": {
-          "disabled": [
-            "designer_plugin"
-          ]
         }
       },
       "artifact_contract": {
@@ -628,9 +418,7 @@
     {
       "name": "kcolorscheme",
       "version": "6.31.0",
-      "source_flake_attr": "source-kcolorscheme",
       "source": {
-        "flake_attr": "source-kcolorscheme",
         "archive_name": "kcolorscheme-6.31.0.tar.xz",
         "archive_sha256": "41a8b12a4d9f4fdada70e4853879a2f43a7bf43e870a18c6038eebd956a1f863"
       },
@@ -640,15 +428,6 @@
         "lib/objects-Release/KF6ColorScheme_resources_1/.qt/rcc/qrc_color_schemes_init.cpp.o"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [
-          "kconfig",
-          "kguiaddons",
-          "ki18n"
-        ],
         "native_tools": [
           "ecm",
           "gettext",
@@ -657,29 +436,12 @@
           "qtbase"
         ]
       },
-      "host_tools": {
-        "executables": [
-          "gettext/bin/msgfmt",
-          "gettext/bin/msgmerge",
-          "python3/bin/python3",
-          "qtbase/libexec/moc",
-          "qtbase/libexec/rcc"
-        ]
-      },
       "configure_locks": {
         "required_qt_components": [
           "Core",
           "Gui",
           "GuiPrivate"
-        ],
-        "feature_locks": {
-          "enabled": [
-            "translations"
-          ],
-          "disabled": [
-            "designer_plugin"
-          ]
-        }
+        ]
       },
       "artifact_contract": {
         "static_archives": [

@@ -3,7 +3,6 @@
   lcms2,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
 }:
 
 assert lib.assertMsg (

@@ -3,7 +3,6 @@
   lib,
   mkIOSMesonPackage,
   packageSpec,
-  toolchain,
 }:
 
 assert lib.assertMsg (

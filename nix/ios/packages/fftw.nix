@@ -3,7 +3,6 @@
   lib,
   mkIOSAutotoolsPackage,
   packageSpec,
-  toolchain,
 }:
 
 assert lib.assertMsg (

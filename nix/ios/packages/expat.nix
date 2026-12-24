@@ -3,7 +3,6 @@
   lib,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
 }:
 
 assert lib.assertMsg (
