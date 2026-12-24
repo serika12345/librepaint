@@ -945,7 +945,7 @@ void KisInputManager::Private::resetCompressor() {
 
 bool KisInputManager::Private::disableTouchOnCanvas() const
 {
-    return KisInputConfig(true).disableTouchOnCanvas(toolProxy ? toolProxy->activeToolFactory() : nullptr);
+    return KisInputConfig(true).disableTouchOnCanvas(!toolProxy || toolProxy->activeToolDrawsWithTouch());
 }
 
 void KisInputManager::Private::startBlockingTouch()

@@ -1,5 +1,5 @@
 """The toolbox section of each tool decides whether one finger reaches it
-after the first pen input of a session (KisInputConfig::toolDrawsWithTouch):
+after the first pen input of a session (KisToolProxy::toolDrawsWithTouch):
 the Shape, Fill and Select sections draw and keep fingers out, the other
 sections take one finger. An upstream change of a section, or a new tool,
 changes that silently, so this table fixes the section of every tool."""
@@ -14,7 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 DRAWING_SECTIONS = {"Shape", "Fill", "Select"}
 
 # The calligraphy tool draws vector strokes from the Main section, so
-# KisInputConfig::toolDrawsWithTouch() names it.
+# KisToolProxy::toolDrawsWithTouch() names it.
 CALLIGRAPHY_FACTORY = "plugins/tools/karbonplugins/tools/CalligraphyTool/KarbonCalligraphyToolFactory.cpp"
 
 EXPECTED_SECTIONS = {
@@ -80,10 +80,10 @@ class TouchToolSectionsTest(unittest.TestCase):
     def test_the_calligraphy_exception_names_the_factory_id(self):
         factory = (ROOT / CALLIGRAPHY_FACTORY).read_text()
         self.assertIn('KoToolFactoryBase("KarbonCalligraphyTool")', factory)
-        config = (ROOT / "libs/input/ui/kis_input_config.cpp").read_text()
-        self.assertIn('QLatin1String("KarbonCalligraphyTool")', config)
+        proxy = (ROOT / "libs/input/ui/kis_tool_proxy.cpp").read_text()
+        self.assertIn('QLatin1String("KarbonCalligraphyTool")', proxy)
         for section in DRAWING_SECTIONS:
-            self.assertIn(f"ToolBoxSection::{section}", config)
+            self.assertIn(f"ToolBoxSection::{section}", proxy)
 
 
 if __name__ == "__main__":

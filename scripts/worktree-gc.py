@@ -143,18 +143,6 @@ def last_use_time(path, committed, environ=None):
     return max(committed, used)
 
 
-def stash_related(path, branch):
-    result = run_git(path, ["stash", "list"])
-    if result.returncode != 0:
-        return False
-    messages = [line for line in result.stdout.splitlines() if line.strip()]
-    if not messages:
-        return False
-    if branch:
-        return any(branch in line for line in messages)
-    return True
-
-
 def processes_below(path, proc_entries):
     return [(pid, cwd) for pid, cwd in proc_entries() if ensure_links._is_within(cwd, path)]
 
@@ -221,8 +209,6 @@ def classify(root=None, days=DEFAULT_DAYS, environ=None, proc_entries=None, now=
             blockers = processes_below(path, proc_entries)
             if blockers:
                 reasons.append("プロセスあり")
-            if stash_related(path, result["branch"]):
-                reasons.append("スタッシュあり")
             result["category"] = "needs-review" if reasons else "eligible"
 
         report["entries"].append(result)
