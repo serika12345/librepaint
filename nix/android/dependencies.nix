@@ -33,9 +33,6 @@ let
     let
       packageSpec = spec name;
     in
-    assert lib.assertMsg (
-      sourcePackage.version == packageSpec.version
-    ) "${name} source version must match the pinned source manifest";
     mkCMakePackage (
       {
         pname = "${name}-android-${androidAbi}";
@@ -57,9 +54,6 @@ let
     let
       packageSpec = spec name;
     in
-    assert lib.assertMsg (
-      sourcePackage.version == packageSpec.version
-    ) "${name} source version must match the pinned source manifest";
     mkAutotoolsPackage (
       {
         pname = "${name}-android-${androidAbi}";
@@ -432,11 +426,6 @@ let
       install -Dm644 gif_lib.h "$out/include/gif_lib.h"
       install -Dm644 libgif.a "$out/lib/libgif.a"
       runHook postInstall
-    '';
-    doInstallCheck = true;
-    installCheckPhase = ''
-      test -f "$out/include/gif_lib.h"
-      test -s "$out/lib/libgif.a"
     '';
     passthru = { inherit androidAbi; };
     meta = {

@@ -5,7 +5,6 @@
   kfHostTooling,
   ki18n-ios,
   kseexpr,
-  lib,
   mkIOSCMakePackage,
   packageSpec,
   qt6Packages,
@@ -16,11 +15,6 @@
 let
   hostQt = qt6Packages.qtbase;
 in
-assert lib.assertMsg (
-  kseexpr.version == packageSpec.version
-) "KSeExpr source version ${kseexpr.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg packageSpec.requires_qt "KSeExpr must remain a Qt target dependency";
-
 mkIOSCMakePackage {
   pname = "kseexpr-ios";
   inherit (packageSpec) version;

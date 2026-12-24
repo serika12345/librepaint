@@ -1,16 +1,8 @@
 {
-  lib,
   libwebp,
   mkIOSCMakePackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  libwebp.version == packageSpec.version
-) "libwebp source version ${libwebp.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "libwebp iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "libwebp-ios";

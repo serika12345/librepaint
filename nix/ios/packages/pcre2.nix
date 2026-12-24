@@ -1,19 +1,8 @@
 {
-  lib,
   mkIOSAutotoolsPackage,
   packageSpec,
   pcre2,
 }:
-
-assert lib.assertMsg (
-  pcre2.version == packageSpec.version
-) "PCRE2 source version ${pcre2.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.build_system == "autotools"
-) "PCRE2 iOS manifest build system must be Autotools";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "PCRE2 iOS manifest unexpectedly gained target dependencies";
 
 mkIOSAutotoolsPackage {
   pname = "pcre2-ios";

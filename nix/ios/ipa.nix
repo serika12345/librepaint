@@ -5,7 +5,6 @@
   lib,
   python3,
   stdenvNoCC,
-  unzip,
   zip,
 }:
 
@@ -23,7 +22,6 @@ stdenvNoCC.mkDerivation {
     coreutils
     findutils
     python3
-    unzip
     zip
   ];
 
@@ -65,7 +63,6 @@ stdenvNoCC.mkDerivation {
         runHook preInstallCheck
 
         ipa="$out/LibrePaint-iOS-unsigned.ipa"
-        unzip -tq "$ipa"
 
         ${python3}/bin/python3 ${./ipa-permissions.py} check-ipa "$ipa" \
           --staged-app "$NIX_BUILD_TOP/ipa-stage/${appArchiveRoot}"

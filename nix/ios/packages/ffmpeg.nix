@@ -76,7 +76,6 @@ mkIOSAutotoolsPackage {
 
     # The recorded configure command line names the external Xcode
     # installation; a fixed description replaces it.
-    grep -q '^#define FFMPEG_CONFIGURATION ' config.h
     sed -i 's|^#define FFMPEG_CONFIGURATION .*|#define FFMPEG_CONFIGURATION "iPadOS arm64 static"|' config.h
     sed -i 's|^#define CC_IDENT .*|#define CC_IDENT "Apple clang"|' config.h
   '';

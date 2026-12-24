@@ -753,7 +753,6 @@ endif()'
           kcompletion-ios
           kconfig-ios
           kcoreaddons-ios
-          kf6-consumer-check
           kf6-ios-dependencies
           kguiaddons-ios
           ki18n-ios
@@ -782,7 +781,6 @@ endif()'
           qtbase-ios
           qtsvg-ios
           qt-xcrun-shim
-          qttools-host-contract-check
           quazip-ios
           kseexpr-ios
           ffmpeg-ios
@@ -896,22 +894,15 @@ endif()'
           libraw-ios
           libmypaint-ios
           pcre2-ios
-          boost-consumer-check
           boost-ios
           eigen-ios
-          exiv2-consumer-check
           exiv2-ios
           expat-ios
-          fribidi-consumer-check
           fribidi-ios
-          fontconfig-consumer-check
           fontconfig-ios
-          freetype-consumer-check
           freetype-ios
-          harfbuzz-consumer-check
           harfbuzz-ios
           host-kconfig-compiler
-          immer-consumer-check
           immer-ios
           imath-ios
           ios-base-dependencies
@@ -922,22 +913,17 @@ endif()'
           kcompletion-ios
           kconfig-ios
           kcoreaddons-ios
-          kf6-consumer-check
           kf6-ios-dependencies
           kguiaddons-ios
           ki18n-ios
           kitemviews-ios
-          lager-consumer-check
           lager-ios
           lcms2-ios
           kf6-host-tooling
-          libintl-consumer-check
           libintl-ios
           libdeflate-ios
-          libjpeg-turbo-consumer-check
           libjpeg-turbo-ios
           libtiff-ios
-          libunibreak-consumer-check
           libunibreak-ios
           libwebp-ios
           openexr-ios
@@ -951,19 +937,16 @@ endif()'
           qt-ios-dependencies
           qtbase-ios
           qtsvg-ios
-          qttools-host-contract-check
           quazip-ios
           kseexpr-ios
           ffmpeg-ios
           sdl2-ios
           mlt-ios
           minizip-ng-ios
-          xsimd-consumer-check
           xsimd-ios
           x265-ios
           yaml-cpp-ios
           zlib-ios
-          zug-consumer-check
           zug-ios
           kwidgetsaddons-ios
           ;

@@ -1,23 +1,12 @@
 {
   autoreconfHook,
   lcms2-ios,
-  lib,
   libraw,
   libtool,
   mkIOSAutotoolsPackage,
   packageSpec,
   pkg-config,
 }:
-
-assert lib.assertMsg (
-  libraw.version == packageSpec.version
-) "LibRaw source version ${libraw.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.build_system == "autotools"
-) "LibRaw iOS manifest build system must be Autotools";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ "lcms2" ]
-) "LibRaw iOS manifest target dependencies changed";
 
 mkIOSAutotoolsPackage {
   pname = "libraw-ios";

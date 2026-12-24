@@ -248,8 +248,6 @@ kis_add_test(
     TEST_NAME KisCanvasSurfaceWindowContractTest
     LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
     )
-target_compile_definitions(KisCanvasSurfaceWindowContractTest PRIVATE
-    LIBREPAINT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 if(APPLE AND NOT IOS)
     # The display timing of iOS and macOS reads a real CADisplayLink, so the

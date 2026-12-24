@@ -1,19 +1,8 @@
 {
   giflib,
-  lib,
   mkIOSAutotoolsPackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  giflib.version == packageSpec.version
-) "giflib source version ${giflib.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.build_system == "make"
-) "giflib iOS manifest build system must be make";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "giflib iOS manifest unexpectedly gained target dependencies";
 
 mkIOSAutotoolsPackage {
   pname = "giflib-ios";

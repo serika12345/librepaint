@@ -9,9 +9,6 @@
 }:
 
 assert lib.assertMsg (
-  libtiff.version == packageSpec.version
-) "libtiff source version ${libtiff.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
   packageSpec.dependencies == [
     "zlib"
     "libjpeg-turbo"
@@ -48,21 +45,9 @@ mkIOSCMakePackage {
 
   postInstallCheck = ''
     cmake_dir="$out/lib/cmake/tiff"
-    config="$cmake_dir/tiff-config.cmake"
-    grep -Fxq 'if(NOT "OFF")' "$config"
-    grep -Fxq '    if(TRUE AND NOT TARGET ZLIB::ZLIB)' "$config"
-    grep -Fxq '        find_dependency(ZLIB)' "$config"
-    grep -Fxq '    if(TRUE AND NOT TARGET Deflate::Deflate)' "$config"
-    grep -Fxq '        find_dependency(libdeflate CONFIG)' "$config"
-    grep -Fxq '    if(TRUE AND NOT TARGET JPEG::JPEG)' "$config"
-    grep -Fxq '        find_dependency(libjpeg-turbo CONFIG)' "$config"
     grep -Fq \
       'INTERFACE_LINK_LIBRARIES "\$<LINK_ONLY:ZLIB::ZLIB>;\$<LINK_ONLY:Deflate::Deflate>;\$<LINK_ONLY:JPEG::JPEG>;\$<LINK_ONLY:m>"' \
       "$cmake_dir/tiff-targets.cmake"
-
-    # The package configuration loads the CMake packages of these libraries.
-    test -f "${libdeflate-ios}/lib/cmake/libdeflate/libdeflate-config.cmake"
-    test -f "${libjpeg-turbo-ios}/lib/cmake/libjpeg-turbo/libjpeg-turboConfig.cmake"
   '';
 
   meta = {

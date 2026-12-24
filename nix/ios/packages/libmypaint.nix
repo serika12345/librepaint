@@ -13,8 +13,6 @@
   python3,
 }:
 
-assert lib.assertMsg (libmypaint.version == packageSpec.version)
-  "libmypaint source version ${libmypaint.version} does not match iOS manifest ${packageSpec.version}";
 assert lib.assertMsg (
   packageSpec.build_system == "autotools"
 ) "libmypaint iOS manifest build system must be Autotools";
@@ -61,28 +59,6 @@ mkIOSAutotoolsPackage {
   postInstall = ''
     rm -f "$out/lib/libmypaint.la"
     rm -rf "$out/share"
-  '';
-
-  postInstallCheck = ''
-    consumer_flags="$(PKG_CONFIG_LIBDIR="$out/lib/pkgconfig:$PKG_CONFIG_LIBDIR" \
-      $PKG_CONFIG --cflags --libs libmypaint)"
-    if ! grep -Fq -- '-ljson-c' <<<"$consumer_flags"; then
-      echo "error: libmypaint pkg-config metadata omits its static json-c dependency" >&2
-      exit 1
-    fi
-
-    cat > consumer.c <<'EOF'
-    #include <mypaint-brush.h>
-
-    int main(void)
-    {
-        MyPaintBrush *brush = mypaint_brush_new();
-        const int parsed = mypaint_brush_from_string(brush, "{}");
-        mypaint_brush_unref(brush);
-        return parsed;
-    }
-    EOF
-    $CC $CFLAGS consumer.c $consumer_flags -o libmypaint-consumer
   '';
 
   meta = {

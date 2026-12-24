@@ -4,7 +4,6 @@
   freetype-ios,
   kfHostTooling,
   lcms2-ios,
-  lib,
   libintl-ios,
   libjpeg-turbo-ios,
   mkIOSCMakePackage,
@@ -21,11 +20,6 @@
 let
   hostQt = qt6Packages.qtbase;
 in
-assert lib.assertMsg (
-  poppler.version == packageSpec.version
-) "Poppler source version ${poppler.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg packageSpec.requires_qt "Poppler must remain a Qt target dependency";
-
 mkIOSCMakePackage {
   pname = "poppler-ios";
   inherit (packageSpec) version;

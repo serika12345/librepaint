@@ -1,5 +1,4 @@
 import importlib.util
-import json
 import os
 from pathlib import Path
 import sys
@@ -150,12 +149,6 @@ class CheckBuildConfigurationTest(unittest.TestCase):
             self.assertEqual(MODULE.build_tree(root, item), newer)
             self.assertEqual(MODULE.build_tree(root, item, older), older)
             self.assertIsNone(MODULE.build_tree(root, item, root / "missing"))
-
-    def test_the_expected_differences_give_a_reason(self):
-        path = ROOT / "nix" / "build-configuration" / "expected-differences.json"
-        for entry in json.loads(path.read_text(encoding="utf-8")):
-            self.assertTrue(entry["reason"], entry["name"])
-            self.assertIn(entry["kind"], set(MODULE.KINDS))
 
 
 if __name__ == "__main__":

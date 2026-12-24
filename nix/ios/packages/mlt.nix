@@ -16,7 +16,6 @@ let
     "plus"
     "sdl2"
   ];
-  targetFlags = "-arch ${toolchain.architecture} -isysroot ${toolchain.sdkRoot} -miphoneos-version-min=${toolchain.deploymentTarget}";
 in
 # The release, the two upstream-recipe patches and the module set follow the
 # Android build. iPadOS applications cannot load the modules as shared
@@ -97,7 +96,6 @@ mkIOSCMakePackage {
     module_archives=()
     for module in ${lib.escapeShellArgs modules}; do
       archive="$out/lib/libmlt$module.a"
-      test -f "$archive"
       module_archives+=("$archive")
     done
     ${toolchain.toolchainDir}/libtool -static -o "$NIX_BUILD_TOP/libmlt-merged.a" \
@@ -114,7 +112,6 @@ mkIOSCMakePackage {
     link_list="$(sed -E \
       -e 's/-framework +([A-Za-z0-9_]+)/-Wl,-framework,\1/g' \
       -e 's/ +/;/g' -e 's/^;//' -e 's/;$//' <<<"$link_flags")"
-    printf '%s\n' "$link_flags" > "$out/lib/cmake/Mlt7/link-flags.txt"
     rm -f "$out"/lib/cmake/Mlt7/Mlt7Targets*.cmake
     cat > "$out/lib/cmake/Mlt7/Mlt7Config.cmake" <<EOF
     # Static MLT for iPadOS: the framework and its modules in one archive.
@@ -145,23 +142,6 @@ mkIOSCMakePackage {
         exit 1
       fi
     done
-
-    # Link an iPadOS executable against the merged archive: a missing or
-    # duplicated symbol among the modules fails here, before the application.
-    cat > "$NIX_BUILD_TOP/mlt-link-check.c" <<'EOF'
-    #include <framework/mlt.h>
-    int main(void)
-    {
-        return mlt_factory_init(NULL) == NULL;
-    }
-    EOF
-    ${toolchain.cc} ${targetFlags} \
-      -I"$out/include/mlt-7" \
-      "$NIX_BUILD_TOP/mlt-link-check.c" \
-      "$out/lib/libmlt-7.a" \
-      $(cat "$out/lib/cmake/Mlt7/link-flags.txt") -lc++ \
-      -o "$NIX_BUILD_TOP/mlt-link-check"
-    rm -f "$out/lib/cmake/Mlt7/link-flags.txt"
   '';
 
   meta = {

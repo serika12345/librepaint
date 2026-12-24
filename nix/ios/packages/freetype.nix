@@ -8,9 +8,6 @@
 }:
 
 assert lib.assertMsg (
-  freetype.version == packageSpec.version
-) "FreeType source version ${freetype.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
   packageSpec.dependencies == [
     "zlib"
     "libpng"

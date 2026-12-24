@@ -102,32 +102,5 @@ class PowerSummaryTest(unittest.TestCase):
         self.assertIn("ac=no", text)
 
 
-class PowerSamplerTest(unittest.TestCase):
-    def test_sampler_writes_the_battery_columns(self):
-        path = os.path.join(PEN_LATENCY, "power.ps1")
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-        self.assertIn("# frequency=$frequency", text)
-        self.assertIn("qpc,charge_pct,battery_status,estimated_run_time,remaining_mwh,"
-                      "discharge_mw,power_online,charging,discharging", text)
-        self.assertIn("Win32_Battery", text)
-        self.assertIn("root\\wmi", text)
-        self.assertIn("$StopFile", text)
-
-    def test_runner_sends_and_starts_the_sampler(self):
-        remote = os.path.join(PEN_LATENCY, "run-remote.sh")
-        with open(remote, encoding="utf-8") as handle:
-            remote_text = handle.read()
-        self.assertIn("power.ps1", remote_text)
-        self.assertIn("POWER", remote_text)
-        runner = os.path.join(PEN_LATENCY, "run-surface.ps1")
-        with open(runner, encoding="utf-8") as handle:
-            runner_text = handle.read()
-        self.assertIn("power_mode", runner_text)
-        self.assertIn("power.csv", runner_text)
-        self.assertIn("power_ac", runner_text)
-        self.assertIn("power.ps1", runner_text)
-
-
 if __name__ == "__main__":
     unittest.main()

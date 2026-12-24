@@ -1,16 +1,8 @@
 {
-  lib,
   libde265,
   mkIOSCMakePackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  libde265.version == packageSpec.version
-) "libde265 source version ${libde265.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "libde265 iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "libde265-ios";

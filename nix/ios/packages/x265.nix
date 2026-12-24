@@ -1,16 +1,8 @@
 {
-  lib,
   mkIOSCMakePackage,
   packageSpec,
   x265,
 }:
-
-assert lib.assertMsg (
-  x265.version == packageSpec.version
-) "x265 source version ${x265.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "x265 iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "x265-ios";

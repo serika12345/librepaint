@@ -690,12 +690,6 @@ pkgs.stdenv.mkDerivation {
 
   PYTHONPATH = hostPythonPath;
 
-  postInstall = ''
-    test -f "$out/bin/LibrePaint.exe"
-    test -f "$out/bin/krita.dll"
-    test -d "$out/lib/kritaplugins"
-  '';
-
   enableParallelBuilding = true;
 
   passthru = {

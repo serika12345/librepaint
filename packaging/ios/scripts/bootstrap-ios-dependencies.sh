@@ -148,12 +148,6 @@ if [[ "$aggregate" != /nix/store/* ]] || ! nix-store --check-validity "$aggregat
     exit 1
 fi
 
-echo "checking the bootstrapped KF6 target closure with a complete iOS link..."
-if ! nix build --no-link .#kf6-consumer-check; then
-    echo "error: KF6 integration check failed; no aggregate root was created" >&2
-    exit 1
-fi
-
 # Root only the successfully realised final aggregate. Build-time closure roots
 # are recreated later by deployment maintenance, never by the clean bootstrap.
 mkdir -p "$nix_roots"

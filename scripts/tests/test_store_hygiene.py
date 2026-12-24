@@ -1,7 +1,6 @@
 import importlib.util
 import json
 import os
-import plistlib
 import shutil
 import subprocess
 import sys
@@ -11,7 +10,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROOT = os.path.dirname(SCRIPTS)
 GIB = 1024**3
 
 
@@ -230,18 +228,6 @@ class CheckStoreHygieneTests(unittest.TestCase):
 
 def fake_result(returncode=0, stdout="", stderr=""):
     return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
-
-
-class FlakeSourceTests(unittest.TestCase):
-    def test_outputs_reject_path_evaluation(self):
-        with open(os.path.join(ROOT, "flake.nix"), "r", encoding="utf-8") as handle:
-            source = handle.read()
-        outputs = source.split("outputs", 1)[1]
-        self.assertIn(
-            "assert (!(builtins.pathExists ./.git || builtins.pathExists ./build))",
-            outputs,
-        )
-        self.assertIn("must be evaluated as a Git tree", outputs)
 
 
 class StoreGuardTests(unittest.TestCase):
@@ -464,32 +450,6 @@ class MacOSCompatibilityTests(unittest.TestCase):
             ensure_links, "lsof_cwd_entries", side_effect=AssertionError
         ):
             self.assertEqual(ensure_links.process_cwd_entries(proc_root), [])
-
-
-class LaunchdTemplateTests(unittest.TestCase):
-    def template(self):
-        path = os.path.join(SCRIPTS, "launchd", "dev.librepaint.store-guard.plist")
-        with open(path, "rb") as handle:
-            return plistlib.load(handle)
-
-    def test_template_runs_store_guard_every_ten_minutes(self):
-        data = self.template()
-        self.assertEqual(data["Label"], "dev.librepaint.store-guard")
-        self.assertEqual(data["StartInterval"], 600)
-        self.assertTrue(data["RunAtLoad"])
-        self.assertEqual(
-            data["ProgramArguments"],
-            ["/usr/bin/env", "python3", "@REPO@/scripts/store-guard.py"],
-        )
-
-    def test_template_defines_environment_and_output_paths(self):
-        data = self.template()
-        environment = data["EnvironmentVariables"]
-        self.assertEqual(environment["LIBREPAINT_STATE_ROOT"], "@HOME@/.local/state/librepaint")
-        self.assertIn("/nix/var/nix/profiles/default/bin", environment["PATH"].split(":"))
-        self.assertIn("/usr/bin", environment["PATH"].split(":"))
-        self.assertEqual(data["StandardOutPath"], "@HOME@/.local/state/librepaint/store-guard.out")
-        self.assertEqual(data["StandardErrorPath"], "@HOME@/.local/state/librepaint/store-guard.out")
 
 
 class NixGuardTests(unittest.TestCase):

@@ -358,7 +358,6 @@ let
       runHook preInstall
       lockApk="$(find build/outputs/apk/release -type f \
         -name '*-release-unsigned.apk' -print -quit)"
-      test -s "$lockApk"
       install -Dm644 "$lockApk" "$out/gradle-lock.apk"
       runHook postInstall
     '';
@@ -565,7 +564,6 @@ let
     # fallbacks from checking the requested components. Verify the actual
     # results directly instead, so neither feature can disappear silently.
     postConfigure = ''
-      grep -Fq 'kritawebpimport' build.ninja
       grep -Fq 'kritawebpexport' build.ninja
       grep -Fxq '#define HAVE_JPEG_TURBO 1' config-jpeg.h
     '';

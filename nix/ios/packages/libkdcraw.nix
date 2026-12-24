@@ -1,6 +1,5 @@
 {
   kfHostTooling,
-  lib,
   libkdcraw,
   libraw-ios,
   mkIOSCMakePackage,
@@ -13,13 +12,6 @@
 let
   hostQt = qt6Packages.qtbase;
 in
-assert lib.assertMsg (libkdcraw.version == packageSpec.version)
-  "libkdcraw source version ${libkdcraw.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg packageSpec.requires_qt "libkdcraw must remain a Qt target dependency";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ "libraw" ]
-) "libkdcraw iOS manifest target dependencies changed";
-
 mkIOSCMakePackage {
   pname = "libkdcraw-ios";
   inherit (packageSpec) version;

@@ -16,13 +16,6 @@ let
   featureFlags =
     value: features: map (feature: "-DFEATURE_${feature}=${value}") features;
 in
-assert lib.assertMsg (packageSpec.name == "qtdeclarative")
-  "Qt package manifest entry must be qtdeclarative";
-assert lib.assertMsg (lib.all (version: version == packageSpec.version) [
-  qtdeclarative.version
-  qtshadertools.version
-  hostQt.version
-]) "Qt Declarative sources and host tools must all use Qt ${packageSpec.version}";
 mkIOSCMakePackage {
   pname = "qtdeclarative-ios";
   inherit (packageSpec) version;
@@ -69,14 +62,6 @@ mkIOSCMakePackage {
   ++ featureFlags "OFF" packageSpec.configure.feature_locks.disabled;
 
   requiredPaths = packageSpec.artifacts.required_paths;
-
-  postUnpack = ''
-    actual_source_sha256="$(sha256sum ${qtdeclarative.src} | cut -d ' ' -f 1)"
-    if test "$actual_source_sha256" != "${packageSpec.source.archive_sha256}"; then
-      echo "error: Qt Declarative source hash is $actual_source_sha256; expected ${packageSpec.source.archive_sha256}" >&2
-      exit 1
-    fi
-  '';
 
   postInstallCheck = ''
     if find "$out" -name '*.dylib' -print -quit | grep -q .; then

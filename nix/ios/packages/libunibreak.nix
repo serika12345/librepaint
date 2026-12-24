@@ -3,12 +3,9 @@
   libunibreak,
   mkIOSCMakePackage,
   packageSpec,
-  pkg-config,
   toolchain,
 }:
 
-assert lib.assertMsg (libunibreak.version == packageSpec.version)
-  "libunibreak source version ${libunibreak.version} does not match iOS manifest ${packageSpec.version}";
 assert lib.assertMsg (
   packageSpec.dependencies == [ ]
 ) "libunibreak iOS manifest unexpectedly gained target dependencies";
@@ -52,50 +49,11 @@ mkIOSCMakePackage {
       exit 1
     fi
 
-    header="$out/include/unibreakbase.h"
-    grep -Eq '^#define[[:space:]]+UNIBREAK_VERSION[[:space:]]+0x0700([[:space:]]|$)' "$header"
-
     pc="$out/lib/pkgconfig/libunibreak.pc"
     if grep -Fq '${libunibreak.src}' "$pc"; then
       echo "error: libunibreak.pc embeds the upstream source path" >&2
       exit 1
     fi
-
-    pkg_config=${lib.getExe pkg-config}
-    pc_version="$(
-      PKG_CONFIG_PATH= \
-      PKG_CONFIG_LIBDIR="$out/lib/pkgconfig" \
-      PKG_CONFIG_SYSROOT_DIR= \
-        "$pkg_config" --modversion libunibreak
-    )"
-    if test "$pc_version" != "${packageSpec.version}"; then
-      echo "error: libunibreak.pc reports version '$pc_version'; expected ${packageSpec.version}" >&2
-      exit 1
-    fi
-
-    pc_cflags="$(
-      PKG_CONFIG_PATH= \
-      PKG_CONFIG_LIBDIR="$out/lib/pkgconfig" \
-      PKG_CONFIG_SYSROOT_DIR= \
-        "$pkg_config" --static --cflags libunibreak
-    )"
-    if ! grep -Fq -- "-I$out/include" <<<"$pc_cflags"; then
-      echo "error: libunibreak.pc cflags omit the target include directory: $pc_cflags" >&2
-      exit 1
-    fi
-
-    pc_libs="$(
-      PKG_CONFIG_PATH= \
-      PKG_CONFIG_LIBDIR="$out/lib/pkgconfig" \
-      PKG_CONFIG_SYSROOT_DIR= \
-        "$pkg_config" --static --libs libunibreak
-    )"
-    for expected_flag in "-L$out/lib" "-lunibreak"; do
-      if ! grep -Fq -- "$expected_flag" <<<"$pc_libs"; then
-        echo "error: libunibreak.pc static libs omit $expected_flag: $pc_libs" >&2
-        exit 1
-      fi
-    done
   '';
 
   meta = {

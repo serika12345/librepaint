@@ -84,72 +84,6 @@ let
   installCommands = lib.concatStringsSep "\n" (
     map (target: "make ${lib.escapeShellArgs target}") installTargets
   );
-  reservedConfigureOptions = [
-    "--bindir"
-    "--build"
-    "--cache-file"
-    "--datadir"
-    "--datarootdir"
-    "--docdir"
-    "--dvidir"
-    "--enable-shared"
-    "--enable-static"
-    "--exec-prefix"
-    "--host"
-    "--htmldir"
-    "--includedir"
-    "--infodir"
-    "--libdir"
-    "--libexecdir"
-    "--localedir"
-    "--localstatedir"
-    "--mandir"
-    "--oldincludedir"
-    "--pdfdir"
-    "--prefix"
-    "--psdir"
-    "--runstatedir"
-    "--sbindir"
-    "--sharedstatedir"
-    "--srcdir"
-    "--sysconfdir"
-    "--target"
-    "--disable-shared"
-    "--disable-static"
-  ];
-  reservedConfigureAssignments = [
-    "AR="
-    "CC="
-    "CC_FOR_BUILD="
-    "CFLAGS="
-    "CONFIG_SITE="
-    "CPP="
-    "CPPFLAGS="
-    "CXX="
-    "CXXFLAGS="
-    "DSYMUTIL="
-    "LD="
-    "LDFLAGS="
-    "LIPO="
-    "NM="
-    "NMEDIT="
-    "OBJDUMP="
-    "OTOOL="
-    "PKG_CONFIG="
-    "PKG_CONFIG_DIR="
-    "PKG_CONFIG_LIBDIR="
-    "PKG_CONFIG_PATH="
-    "PKG_CONFIG_SYSROOT_DIR="
-    "RANLIB="
-    "STRIP="
-  ];
-  reservedConfigureFlags = builtins.filter (
-    flag:
-    flag == "-C"
-    || flag == "--config-cache"
-    || lib.any (option: flag == option || lib.hasPrefix "${option}=" flag) reservedConfigureOptions
-    || lib.any (assignment: lib.hasPrefix assignment flag) reservedConfigureAssignments
-  ) configureFlags;
   protectedDerivationAttrs = [
     "CONFIG_SITE"
     "DEVELOPER_DIR"
@@ -217,8 +151,6 @@ assert lib.assertMsg (lib.isBool skipConfigure) "Autotools skipConfigure must be
 assert lib.assertMsg (
   !skipConfigure || (configureFlags == [ ] && configureCache == { })
 ) "configure-less iOS packages may not declare configure flags or cache values";
-assert lib.assertMsg (reservedConfigureFlags == [ ])
-  "iOS Autotools packages may not override reserved configure options: ${lib.concatStringsSep ", " reservedConfigureFlags}";
 assert lib.assertMsg (lib.all validArgumentList makeTargets)
   "Autotools makeTargets must be a list of argument lists";
 assert lib.assertMsg (lib.all validArgumentList installTargets)

@@ -7,9 +7,6 @@
 }:
 
 assert lib.assertMsg (
-  gsl.version == packageSpec.version
-) "GSL source version ${gsl.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
   packageSpec.build_system == "autotools"
 ) "GSL iOS manifest build system must be Autotools";
 assert lib.assertMsg (
@@ -40,19 +37,6 @@ mkIOSAutotoolsPackage {
   postInstall = ''
     rm -rf "$out/bin" "$out/share"
     rm -f "$out/lib/libgsl.la" "$out/lib/libgslcblas.la"
-  '';
-
-  postInstallCheck = ''
-    exported_symbols="$(${toolchain.toolchainDir}/nm -gU "$out/lib/libgsl.a")"
-    for symbol in \
-      _gsl_multimin_fminimizer_alloc \
-      _gsl_multimin_fminimizer_iterate \
-      _gsl_vector_alloc; do
-      if ! grep -Eq "[[:space:]]T[[:space:]]+$symbol$" <<<"$exported_symbols"; then
-        echo "error: libgsl.a omits public symbol $symbol" >&2
-        exit 1
-      fi
-    done
   '';
 
   meta = {

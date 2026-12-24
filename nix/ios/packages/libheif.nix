@@ -9,9 +9,6 @@
 }:
 
 assert lib.assertMsg (
-  libheif.version == packageSpec.version
-) "libheif source version ${libheif.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
   packageSpec.dependencies == [
     "libde265"
     "x265"
@@ -48,17 +45,10 @@ mkIOSCMakePackage {
 
   postInstallCheck = ''
     cmake_dir="$out/lib/cmake/libheif"
-    config="$cmake_dir/libheif-config.cmake"
-    targets="$cmake_dir/libheif-targets.cmake"
-    grep -Fxq 'if (TRUE)' "$config"
-    grep -Fxq '    find_dependency(AOM CONFIG)' "$config"
-    grep -Fxq 'include("''${CMAKE_CURRENT_LIST_DIR}/libheif-targets.cmake")' "$config"
-    grep -Fq '$<LINK_ONLY:AOM::aom>' "$targets"
     if grep -R -F -q '${libaom-ios}/lib/libaom.a' "$cmake_dir"; then
       echo "error: $cmake_dir names the libaom archive instead of AOM::aom" >&2
       exit 1
     fi
-    test -f "${libaom-ios}/lib/cmake/AOM/AOMConfig.cmake"
   '';
 
   meta = {

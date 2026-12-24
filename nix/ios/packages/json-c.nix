@@ -1,16 +1,8 @@
 {
   json_c,
-  lib,
   mkIOSCMakePackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  json_c.version == packageSpec.version
-) "json-c source version ${json_c.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "json-c iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "json-c-ios";

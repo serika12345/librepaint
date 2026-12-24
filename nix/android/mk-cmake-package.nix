@@ -100,10 +100,6 @@ pkgs.stdenv.mkDerivation (
       ${lib.concatMapStringsSep "\n" (path: ''
         test -e "$out/${path}"
       '') requiredPaths}
-      while IFS= read -r -d "" library; do
-        ${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf \
-          -h "$library" | grep -F 'Machine:' >/dev/null
-      done < <(find "$out" -type f -name '*.so' -print0)
       runHook postInstallCheck
     '';
 

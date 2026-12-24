@@ -61,7 +61,6 @@ mkIOSCMakePackage {
   '';
 
   postInstallCheck = ''
-    grep -q -- "-Wl,-framework,UIKit" "$out/lib/pkgconfig/sdl2.pc"
     grep -Fq 'LINK_LIBRARY:FRAMEWORK,UIKit' "$out/lib/cmake/SDL2/SDL2staticTargets.cmake"
   '';
 

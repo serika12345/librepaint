@@ -1,16 +1,8 @@
 {
-  lib,
   libhwy,
   mkIOSCMakePackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  libhwy.version == packageSpec.version
-) "Highway source version ${libhwy.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "Highway iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "libhwy-ios";

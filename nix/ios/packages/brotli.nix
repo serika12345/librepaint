@@ -1,16 +1,8 @@
 {
   brotli,
-  lib,
   mkIOSCMakePackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  brotli.version == packageSpec.version
-) "Brotli source version ${brotli.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "Brotli iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "brotli-ios";

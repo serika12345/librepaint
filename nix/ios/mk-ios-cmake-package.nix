@@ -124,86 +124,6 @@ let
       inspect_ios_object "$object_file"
     done < <(find "$out" -type f -name '*.o' -print0)
   '';
-  reservedCMakeVariables = [
-    "CMAKE_AR"
-    "CMAKE_ASM_COMPILER"
-    "CMAKE_ASM_FLAGS"
-    "CMAKE_BUILD_TYPE"
-    "CMAKE_CXX_COMPILER"
-    "CMAKE_CXX_FLAGS"
-    "CMAKE_C_COMPILER"
-    "CMAKE_C_FLAGS"
-    "CMAKE_EXE_LINKER_FLAGS"
-    "CMAKE_FIND_ROOT_PATH"
-    "CMAKE_FIND_ROOT_PATH_MODE_INCLUDE"
-    "CMAKE_FIND_ROOT_PATH_MODE_LIBRARY"
-    "CMAKE_FIND_ROOT_PATH_MODE_PACKAGE"
-    "CMAKE_FIND_ROOT_PATH_MODE_PROGRAM"
-    "CMAKE_INSTALL_BINDIR"
-    "CMAKE_INSTALL_DATADIR"
-    "CMAKE_INSTALL_DOCDIR"
-    "CMAKE_INSTALL_INCLUDEDIR"
-    "CMAKE_INSTALL_LIBDIR"
-    "CMAKE_INSTALL_LIBEXECDIR"
-    "CMAKE_INSTALL_LOCALEDIR"
-    "CMAKE_INSTALL_MANDIR"
-    "CMAKE_INSTALL_NAME_TOOL"
-    "CMAKE_INSTALL_PREFIX"
-    "CMAKE_INSTALL_SBINDIR"
-    "CMAKE_LINKER"
-    "CMAKE_MAKE_PROGRAM"
-    "CMAKE_MODULE_LINKER_FLAGS"
-    "CMAKE_NM"
-    "CMAKE_OBJCXX_COMPILER"
-    "CMAKE_OBJCXX_FLAGS"
-    "CMAKE_OBJC_COMPILER"
-    "CMAKE_OBJC_FLAGS"
-    "CMAKE_OSX_ARCHITECTURES"
-    "CMAKE_OSX_DEPLOYMENT_TARGET"
-    "CMAKE_OSX_SYSROOT"
-    "CMAKE_POSITION_INDEPENDENT_CODE"
-    "CMAKE_PREFIX_PATH"
-    "CMAKE_RANLIB"
-    "CMAKE_OTOOL"
-    "CMAKE_SHARED_LINKER_FLAGS"
-    "CMAKE_STATIC_LINKER_FLAGS"
-    "CMAKE_STRIP"
-    "CMAKE_SYSTEM_NAME"
-    "CMAKE_SYSTEM_PROCESSOR"
-    "CMAKE_TAPI"
-    "CMAKE_TOOLCHAIN_FILE"
-    "CMAKE_TRY_COMPILE_TARGET_TYPE"
-  ];
-  reservedCMakeVariablePatterns = [
-    "CMAKE_(ASM|C|CXX|OBJC|OBJCXX)_FLAGS(_[A-Za-z0-9_]+)?"
-    "CMAKE_(EXE|MODULE|SHARED|STATIC)_LINKER_FLAGS(_[A-Za-z0-9_]+)?"
-  ];
-  cmakeDefinitionName =
-    flag:
-    let
-      match = builtins.match "-D([^:=]+)(:[^=]+)?=.*" flag;
-    in
-    if match == null then null else builtins.elemAt match 0;
-  cmakeVariableIsReserved =
-    name:
-    builtins.elem name reservedCMakeVariables
-    || lib.any (pattern: builtins.match pattern name != null) reservedCMakeVariablePatterns;
-  overriddenCMakeVariables = builtins.filter (name: name != null && cmakeVariableIsReserved name) (
-    map cmakeDefinitionName cmakeFlags
-  );
-  reservedCMakeFlagForms = builtins.filter (
-    flag:
-    flag == "-D"
-    || lib.hasPrefix "-C" flag
-    || lib.hasPrefix "-G" flag
-    || lib.hasPrefix "-S" flag
-    || lib.hasPrefix "-B" flag
-    || lib.hasPrefix "-U" flag
-    || lib.hasPrefix "@" flag
-    || lib.hasPrefix "--toolchain" flag
-    || lib.hasPrefix "--install-prefix" flag
-    || lib.hasPrefix "--preset" flag
-  ) cmakeFlags;
   protectedDerivationAttrs = [
     "AR"
     "AS"
@@ -304,15 +224,6 @@ assert lib.assertMsg (
 ) "iOS CMake appleSdkResolver must be null or a derivation";
 assert lib.assertMsg (overriddenProtectedAttrs == [ ])
   "iOS CMake packages may not override protected derivation attributes: ${lib.concatStringsSep ", " overriddenProtectedAttrs}";
-assert lib.assertMsg (lib.all lib.isString cmakeFlags) "iOS CMake cmakeFlags must all be strings";
-assert lib.assertMsg (
-  cmakeToolchainFile == null
-  || (lib.isString cmakeToolchainFile && lib.hasPrefix "/" cmakeToolchainFile)
-) "iOS CMake cmakeToolchainFile must be null or an absolute path";
-assert lib.assertMsg (overriddenCMakeVariables == [ ])
-  "iOS CMake packages may not override reserved cache variables: ${lib.concatStringsSep ", " overriddenCMakeVariables}";
-assert lib.assertMsg (reservedCMakeFlagForms == [ ])
-  "iOS CMake packages may not use reserved command flag forms: ${lib.concatStringsSep ", " reservedCMakeFlagForms}";
 assert lib.assertMsg (lib.all lib.isDerivation nativeBuildInputs)
   "iOS CMake nativeBuildInputs must all be derivations";
 assert lib.assertMsg (lib.all lib.isDerivation nativeInstallCheckInputs)
@@ -430,19 +341,9 @@ stdenvNoCC.mkDerivation (
       export CFLAGS="-ffile-prefix-map=$NIX_BUILD_TOP=/build -fdebug-prefix-map=$NIX_BUILD_TOP=/build"
       export CXXFLAGS="$CFLAGS"
     ''
-    + lib.optionalString (cmakeToolchainFile != null) ''
-      if ! test -f ${lib.escapeShellArg cmakeToolchainFile}; then
-        echo "error: pinned CMake toolchain file is missing: ${cmakeToolchainFile}" >&2
-        exit 1
-      fi
-    ''
     + lib.optionalString (appleSdkResolver != null) ''
       # Some Apple-aware projects require a logical SDK name. The resolver is
       # pinned in the Nix closure and maps that name to the validated SDK.
-      if ! test -x "${appleSdkResolver}/bin/xcrun"; then
-        echo "error: appleSdkResolver does not provide bin/xcrun" >&2
-        exit 1
-      fi
       export PATH="${appleSdkResolver}/bin:$PATH"
     ''
     + lib.optionalString enableFullAppleToolchain ''

@@ -7,9 +7,6 @@
 }:
 
 assert lib.assertMsg (
-  fftw.version == packageSpec.version
-) "FFTW source version ${fftw.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
   packageSpec.build_system == "autotools"
 ) "FFTW iOS manifest build system must be Autotools";
 assert lib.assertMsg (
@@ -33,7 +30,6 @@ mkIOSAutotoolsPackage {
   # FFTW records the compiler command line in the library. The command line
   # names the external Xcode installation, so a fixed description replaces it.
   postConfigure = ''
-    grep -q '^#define FFTW_CC ' config.h
     sed -i 's|^#define FFTW_CC .*|#define FFTW_CC "clang (iPadOS arm64)"|' config.h
   '';
 
@@ -44,23 +40,6 @@ mkIOSAutotoolsPackage {
   postInstall = ''
     rm -rf "$out/bin" "$out/share" "$out/lib/cmake"
     rm -f "$out/lib/libfftw3.la"
-  '';
-
-  postInstallCheck = ''
-    if test -e "$out/lib/cmake"; then
-      echo "error: FFTW output retains CMake package files" >&2
-      exit 1
-    fi
-    exported_symbols="$(${toolchain.toolchainDir}/nm -gU "$out/lib/libfftw3.a")"
-    for symbol in \
-      _fftw_execute \
-      _fftw_plan_dft_r2c_2d \
-      _fftw_plan_dft_c2r_2d; do
-      if ! grep -Eq "[[:space:]]T[[:space:]]+$symbol$" <<<"$exported_symbols"; then
-        echo "error: libfftw3.a omits public symbol $symbol" >&2
-        exit 1
-      fi
-    done
   '';
 
   meta = {

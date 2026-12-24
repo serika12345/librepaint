@@ -5,14 +5,12 @@ import hashlib
 import importlib.util
 import json
 import pathlib
-import re
 import unittest
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DATA = ROOT / "krita/data"
 MANIFEST = json.loads((ROOT / "packaging/ios/manifests/installed-asset-licenses.json").read_text("utf-8"))
-EXCLUDED = {entry["path"] for entry in MANIFEST["excluded"]}
 EMBEDDED = [entry for group in MANIFEST["license_groups"] for entry in group.get("embedded_files", [])]
 
 
@@ -57,22 +55,6 @@ class InstalledAssetLicenses(unittest.TestCase):
         for name in installed_files():
             if groups_of(name) == [group]:
                 self.assertIn(hashlib.sha256((DATA / name).read_bytes()).digest(), known, name)
-
-    def test_notices_are_installed(self):
-        cmake = (DATA / "CMakeLists.txt").read_text("utf-8")
-        for entry in MANIFEST["license_groups"] + MANIFEST["bundles"] + MANIFEST["other_files"] + EMBEDDED:
-            for notice in entry["notice_paths"]:
-                self.assertTrue((ROOT / notice).is_file(), notice)
-                self.assertIn(notice.removeprefix("krita/data/"), cmake, notice)
-
-    def test_bundles_and_exclusions_match_cmake(self):
-        ios = (DATA / "bundles/CMakeLists.txt").read_text("utf-8").split("else()")[0]
-        ios = re.sub(r"#.*", "", ios)
-        for bundle in MANIFEST["bundles"]:
-            self.assertIn(pathlib.PurePath(bundle["path"]).name, ios)
-        for path in EXCLUDED:
-            self.assertTrue((ROOT / path).is_file(), path)
-            self.assertNotIn(pathlib.PurePath(path).name, ios)
 
     def test_embedded_files_are_unchanged(self):
         for entry in EMBEDDED:

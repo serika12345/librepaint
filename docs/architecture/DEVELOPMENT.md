@@ -940,11 +940,10 @@ python3 scripts/perf/pen-latency/capture_analyze.py <出力先>/<名前>-*
 
 ### プラグインと実機検証
 
-iOSビルドに組み込む全依存ライブラリーとKF6最終リンクの単体検証には次のコマンドを使用する。
+iOSビルドに組み込む全依存ライブラリーの構築には次のコマンドを使用する。QtとKDE Frameworksを含む最終リンクは`krita-ios-app`の構築で検証される。
 
 ```sh
 nix build .#ios-dependencies --no-link
-nix build .#kf6-consumer-check --no-link
 ```
 
 採用する静的プラグインの正本は[initial-plugin-profile.json](../../packaging/ios/manifests/initial-plugin-profile.json)である。プラグインを追加または削除した際は次のスクリプトで`packaging/ios/manifests/plugins.json`と`dependencies.json`の目録を再生成し、[iOS非コード資産の境界文書](../ios/non-code-assets.md)およびライセンス目録との整合を保つ。

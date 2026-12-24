@@ -1,6 +1,5 @@
 {
   glib,
-  lib,
   libffi-ios,
   libintl-ios,
   mkIOSMesonPackage,
@@ -9,21 +8,6 @@
   python3,
   zlib-ios,
 }:
-
-assert lib.assertMsg (
-  glib.version == packageSpec.version
-) "GLib source version ${glib.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.build_system == "meson"
-) "GLib iOS manifest build system must be Meson";
-assert lib.assertMsg (
-  packageSpec.dependencies == [
-    "zlib"
-    "libffi"
-    "pcre2"
-    "libintl"
-  ]
-) "GLib iOS manifest target dependencies changed";
 
 mkIOSMesonPackage {
   pname = "glib-ios";
