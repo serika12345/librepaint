@@ -2,7 +2,9 @@ QT_NO_QMAKE_SUPPORT_FILES=ON leaves out the qmake module, plugin and
 third-party library files (.pri and .prl). Qt add-on modules built against
 this qtbase use the installed helpers and honour the same variable. qmake
 resolves those files against one Qt prefix, and a build that installs each
-module into its own prefix is consumed through CMake only.
+module into its own prefix is consumed through CMake only. The PRL generator
+itself returns early, which also covers the direct call for the entry point
+library in src/entrypoint.
 
 --- a/cmake/Qt3rdPartyLibraryHelpers.cmake
 +++ b/cmake/Qt3rdPartyLibraryHelpers.cmake
@@ -44,3 +46,15 @@ module into its own prefix is consumed through CMake only.
          qt_generate_prl_file(${target} "${arg_INSTALL_PATH}")
  
          # There's no point in generating pri files for qml plugins.
+--- a/cmake/QtPrlHelpers.cmake
++++ b/cmake/QtPrlHelpers.cmake
+@@ -16,6 +16,9 @@
+ # Generate a qmake .prl file for the given target.
+ # The install_dir argument is a relative path, for example "lib".
+ function(qt_generate_prl_file target install_dir)
++    if(QT_NO_QMAKE_SUPPORT_FILES)
++        return()
++    endif()
+     get_target_property(target_type ${target} TYPE)
+     if(target_type STREQUAL "INTERFACE_LIBRARY")
+         return()
