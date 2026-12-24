@@ -164,6 +164,11 @@ void registerResources()
 
 #if defined(TESTRESOURCES) || defined(TESTPIGMENT) || defined (TESTFLAKE) || defined(TESTIMAGE) || defined(TESTBRUSH) || defined(TESTUI)
 
+    // A development build keeps its resources next to the release location,
+    // in KisBuildChannel::appDataLocation(). The tests clear and fill the test
+    // mode location below, so the resource locator uses it as well.
+    KoResourcePaths::s_overrideAppDataLocation = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+
     QDir dir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
     if (dir.exists("resourcecache.sqlite")) {
         bool result = dir.removeRecursively();
