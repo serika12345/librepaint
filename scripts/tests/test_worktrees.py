@@ -292,6 +292,20 @@ class WorktreeGcTests(RepositoryCase):
         self.assertEqual(entry["category"], "needs-review")
         self.assertIn("ロックあり", entry["reasons"])
 
+    def test_a_stash_keeps_no_worktree(self):
+        # Stashes belong to the repository and stay after a worktree is
+        # removed, so a stash made elsewhere keeps no detached worktree.
+        self.commit_old(self.repo)
+        self.git(self.repo, "push", "--quiet", "origin", "main")
+        with open(os.path.join(self.repo, "README"), "a", encoding="utf-8") as handle:
+            handle.write("stashed\n")
+        self.git(self.repo, "stash", "push", "--quiet", "-m", "unrelated")
+        detached = self.create("detached", "--detach", "main")
+        self.age_state(detached, 30)
+
+        entry = self.categories()[detached]
+        self.assertEqual(entry["category"], "eligible", entry["reasons"])
+
     def test_a_linked_worktree_is_not_inside_itself(self):
         # worktree-gc.py runs from a linked worktree during a build. Compared
         # with the worktree root instead of the main worktree, every other
