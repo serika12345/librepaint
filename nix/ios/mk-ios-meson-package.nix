@@ -67,10 +67,11 @@ let
   archiveInspectionHook = import ./inspect-ios-archive.nix { inherit gawk toolchain; };
   mesonString = value: "'${lib.replaceStrings [ "\\" "'" ] [ "\\\\" "\\'" ] value}'";
   mesonArray = values: "[${lib.concatStringsSep ", " (map mesonString values)}]";
-  installTagArgs = lib.optionals (installTags != [ ]) [
-    "--tags"
-    (lib.concatStringsSep "," installTags)
-  ];
+  # Packages without install tags keep the plain install command, so their
+  # derivations stay unchanged.
+  installTagArgs = lib.optionalString (installTags != [ ]) (
+    " --tags " + lib.escapeShellArg (lib.concatStringsSep "," installTags)
+  );
   nativeToolCommand =
     tool:
     mesonArray [
@@ -426,7 +427,7 @@ stdenvNoCC.mkDerivation (
 
     installPhase = ''
       runHook preInstall
-      ${meson}/bin/meson install -C build --no-rebuild ${lib.escapeShellArgs installTagArgs}
+      ${meson}/bin/meson install -C build --no-rebuild${installTagArgs}
       runHook postInstall
     '';
 
