@@ -49,10 +49,45 @@ if [[ ! -f "$build_dir/.krita-ios-incremental-config" ]]; then
     echo "error: build tree is not owned by the incremental workflow: $build_dir" >&2
     exit 1
 fi
-app_path="$build_dir/bin/LibrePaint.app"
+
+stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/krita-altstore.XXXXXX")"
+server_pid=""
+cleanup() {
+    if [[ -n "$server_pid" ]]; then
+        kill "$server_pid" 2>/dev/null || true
+        wait "$server_pid" 2>/dev/null || true
+    fi
+    # Validation deliberately rejects symlinks and special files before it
+    # changes any modes. Make only real directories below this exact mktemp
+    # root writable so a failed preflight cannot strand a read-only stage.
+    python3 "$ipa_permissions" make-tree-removable "$stage_dir" \
+        >/dev/null 2>&1 || true
+    rm -rf "$stage_dir" || true
+}
+trap cleanup EXIT
+
+cmake_command="$(awk -F= '$1 == "CMAKE_COMMAND:INTERNAL" { print $2; exit }' "$build_dir/CMakeCache.txt")"
+if [[ -z "$cmake_command" || ! -x "$cmake_command" ]]; then
+    echo "error: could not find the CMake executable used to configure the build" >&2
+    exit 1
+fi
+
+install_prefix="$stage_dir/install"
+install_log="$stage_dir/install.log"
+# nix/ios/krita.nix installs the application with the same script, which the
+# configuration writes into the build tree. The script installs LibrePaint.app
+# with its runtime data in LibrePaint.app/share.
+if ! "$cmake_command" --build "$build_dir" --target pofiles >"$install_log" 2>&1 \
+    || ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$install_prefix" \
+        -P "$build_dir/ios-app-install.cmake" >>"$install_log" 2>&1; then
+    cat "$install_log" >&2
+    exit 1
+fi
+app_path="$install_prefix/LibrePaint.app"
 binary="$app_path/LibrePaint"
 python3 "$repo_root/packaging/ios/scripts/audit-static-dependency-resources.py" \
     --binary "$binary"
+"$scripts_dir/inspect-runtime-data.sh" "$app_path"
 
 if [[ -z "$device_id" ]]; then
     device_id="$(xcrun devicectl list devices | awk '
@@ -139,57 +174,16 @@ if [[ "$ipa_only" != 1 ]]; then
     fi
 fi
 
-stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/krita-altstore.XXXXXX")"
-server_pid=""
-cleanup() {
-    if [[ -n "$server_pid" ]]; then
-        kill "$server_pid" 2>/dev/null || true
-        wait "$server_pid" 2>/dev/null || true
-    fi
-    # Validation deliberately rejects symlinks and special files before it
-    # changes any modes. Make only real directories below this exact mktemp
-    # root writable so a failed preflight cannot strand a read-only stage.
-    python3 "$ipa_permissions" make-tree-removable "$stage_dir" \
-        >/dev/null 2>&1 || true
-    rm -rf "$stage_dir" || true
-}
-trap cleanup EXIT
-
 mkdir -p "$stage_dir/Payload"
-COPYFILE_DISABLE=1 /bin/cp -RX \
-    "$app_path" "$stage_dir/Payload/LibrePaint.app"
+# The IPA holds the installed bundle below Payload, as nix/ios/ipa.nix holds
+# the bundle of the Nix output. The install leaves the static plugin archives
+# in lib/ beside the bundle, so the prefix itself cannot be the Payload.
+mv "$app_path" "$stage_dir/Payload/LibrePaint.app"
 
-# The source may be an immutable Nix output.  Make the private staging copy
-# writable before merging runtime data; the source application is untouched.
+# Bring the modes of the installed bundle to the archive contract before the
+# bundle version is replaced.
 python3 "$ipa_permissions" \
     normalize-app "$stage_dir/Payload/LibrePaint.app"
-
-cmake_command="$(awk -F= '$1 == "CMAKE_COMMAND:INTERNAL" { print $2; exit }' "$build_dir/CMakeCache.txt")"
-if [[ -z "$cmake_command" || ! -x "$cmake_command" ]]; then
-    echo "error: could not find the CMake executable used to configure the build" >&2
-    exit 1
-fi
-
-runtime_prefix="$stage_dir/runtime"
-runtime_install_log="$stage_dir/runtime-install.log"
-# nix/ios/krita.nix installs the runtime data with the same script, which the
-# configuration writes into the build tree.
-if ! "$cmake_command" --build "$build_dir" --target pofiles >"$runtime_install_log" 2>&1 \
-    || ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
-        -P "$build_dir/ios-runtime-data.cmake" >>"$runtime_install_log" 2>&1; then
-    cat "$runtime_install_log" >&2
-    exit 1
-fi
-
-if [[ ! -d "$runtime_prefix/share" ]]; then
-    echo "error: the iPadOS runtime data install produced no share directory" >&2
-    exit 1
-fi
-mkdir -p "$stage_dir/Payload/LibrePaint.app/share"
-COPYFILE_DISABLE=1 /bin/cp -RX \
-    "$runtime_prefix/share/." "$stage_dir/Payload/LibrePaint.app/share"
-"$scripts_dir/inspect-runtime-data.sh" \
-    "$stage_dir/Payload/LibrePaint.app" "$runtime_prefix"
 
 bundle_version="${KRITA_IOS_BUNDLE_VERSION:-$(date -u +%Y%m%d%H%M%S)}"
 for info_plist in Info.plist "$thumbnail_extension/Info.plist"; do

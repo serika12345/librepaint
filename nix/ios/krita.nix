@@ -164,8 +164,9 @@ mkIOSCMakePackage {
     "krita"
     "pofiles"
   ];
+  # The script installs LibrePaint.app with its data in LibrePaint.app/share;
   # packaging/ios/scripts/deploy-altstore.sh runs the same script.
-  installScripts = [ "ios-runtime-data.cmake" ];
+  installScripts = [ "ios-app-install.cmake" ];
 
   cmakeFlags = [
     "-DLIBREPAINT_CHANNEL:STRING=release"
@@ -248,12 +249,6 @@ mkIOSCMakePackage {
     "LibrePaint.app/share/doc/librepaint/non-code-licenses/profiles/elles-icc-profiles/plain-text-README-for-elles-well-behaved-icc-profiles.txt"
     "LibrePaint.app/share/doc/librepaint/non-code-licenses/profiles/ycbcr-icc-profiles/LICENSE-PROFILES.txt"
   ];
-
-  postInstall = ''
-    cp -R bin/LibrePaint.app "$out/LibrePaint.app"
-    cp -R "$out/share" "$out/LibrePaint.app/share"
-    rm -rf "$out/share"
-  '';
 
   postInstallCheck = ''
         app="$out/LibrePaint.app"
