@@ -86,9 +86,14 @@ mkIOSAutotoolsPackage {
     ++ map (library: "lib/pkgconfig/lib${library}.pc") libraries;
   staticArchives = map (library: "lib/lib${library}.a") libraries;
 
-  postInstall = ''
-    rm -rf "$out/share"
-  '';
+  # The default install target also copies the API examples to
+  # share/ffmpeg; the library and header targets install what consumers link.
+  installTargets = [
+    [
+      "install-libs"
+      "install-headers"
+    ]
+  ];
 
   postInstallCheck = ''
     if find "$out/lib" -maxdepth 1 -type f \( -name '*.dylib' -o -name '*.so' \) -print -quit | grep -q .; then

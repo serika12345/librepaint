@@ -34,7 +34,6 @@ mkIOSAutotoolsPackage {
   staticArchives = [ "lib/libintl.a" ];
 
   postInstall = ''
-    rm -f "$out/lib/libintl.la"
     install -Dm644 ${../pkgconfig/intl.pc} "$out/lib/pkgconfig/intl.pc"
   '';
 

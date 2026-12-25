@@ -45,11 +45,6 @@ mkIOSAutotoolsPackage {
   ];
   staticArchives = [ "lib/libmypaint.a" ];
 
-  postInstall = ''
-    rm -f "$out/lib/libmypaint.la"
-    rm -rf "$out/share"
-  '';
-
   meta = {
     description = "Static libmypaint cross-compiled for the Krita iPadOS target";
     inherit (libmypaint.meta) license;

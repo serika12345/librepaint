@@ -186,7 +186,20 @@
       "name": "libffi",
       "cmake_args": [],
       "configure_args": [
-        "--with-gcc-arch=generic"
+        "--with-gcc-arch=generic",
+        "--disable-builddir",
+        "--disable-docs"
+      ],
+      "make_install_targets": [
+        [
+          "install-toolexeclibLTLIBRARIES",
+          "install-pkgconfigDATA"
+        ],
+        [
+          "-C",
+          "include",
+          "install"
+        ]
       ],
       "artifacts": [
         "lib/libffi.a"
@@ -202,9 +215,21 @@
       "configure_args": [
         "--disable-pcre2-16",
         "--disable-pcre2-32",
-        "--disable-jit",
-        "--disable-pcre2grep",
-        "--disable-pcre2test"
+        "--disable-jit"
+      ],
+      "make_targets": [
+        [
+          "libpcre2-8.la"
+        ]
+      ],
+      "make_install_targets": [
+        [
+          "install-libLTLIBRARIES",
+          "install-nodist_includeHEADERS",
+          "install-pkgconfigDATA",
+          "lib_LTLIBRARIES=libpcre2-8.la",
+          "pkgconfig_DATA=libpcre2-8.pc"
+        ]
       ],
       "artifacts": [
         "lib/libpcre2-8.a"

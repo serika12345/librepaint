@@ -1,4 +1,5 @@
 {
+  autoreconfHook,
   gsl,
   mkIOSAutotoolsPackage,
   packageSpec,
@@ -8,6 +9,12 @@ mkIOSAutotoolsPackage {
   pname = "gsl-ios";
   inherit (gsl) version;
   src = gsl.src;
+
+  # The application links the two static archives. The patch keeps the
+  # command-line programs, gsl-config, the Autoconf macro and the manuals
+  # out of the install, so Automake regenerates the build files.
+  patches = [ ../patches/gsl-library-only-install.patch ];
+  nativeBuildInputs = [ autoreconfHook ];
 
   configureFlags = packageSpec.configure_args;
 
@@ -22,13 +29,6 @@ mkIOSAutotoolsPackage {
     "lib/libgsl.a"
     "lib/libgslcblas.a"
   ];
-
-  # The application links the two static archives. The command-line programs,
-  # gsl-config, the manuals and the libtool archives stay out of the output.
-  postInstall = ''
-    rm -rf "$out/bin" "$out/share"
-    rm -f "$out/lib/libgsl.la" "$out/lib/libgslcblas.la"
-  '';
 
   meta = {
     description = "Static GNU Scientific Library cross-compiled for the LibrePaint iPadOS target";

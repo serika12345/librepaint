@@ -18,7 +18,10 @@ mkIOSCMakePackage {
     sha256 = "0rairall0w18hffphpg2ndli2i5d4sdrx1x6cmf5717h632r6naz";
   };
 
-  patches = [ ../patches/sdl2-coreaudio-uikit.patch ];
+  patches = [
+    ../patches/sdl2-coreaudio-uikit.patch
+    ../patches/sdl2-install-extras.patch
+  ];
 
   # The CoreAudio driver is Objective-C.
   enableFullAppleToolchain = true;
@@ -38,6 +41,8 @@ mkIOSCMakePackage {
     "-DSDL_POWER=OFF"
     "-DSDL_LOCALE=OFF"
     "-DSDL_FILESYSTEM=OFF"
+    # The package installs no sdl2-config, sdl2.m4 or license file.
+    "-DSDL2_DISABLE_INSTALL_EXTRAS=ON"
   ];
 
   # SDL_IsTablet calls SDL_IsIPad, which the disabled UIKit video driver
@@ -55,10 +60,6 @@ mkIOSCMakePackage {
     "lib/pkgconfig/sdl2.pc"
   ];
   inspectAllAppleObjects = true;
-
-  postInstall = ''
-    rm -rf "$out/bin" "$out/share"
-  '';
 
   postInstallCheck = ''
     grep -Fq 'LINK_LIBRARY:FRAMEWORK,UIKit' "$out/lib/cmake/SDL2/SDL2staticTargets.cmake"

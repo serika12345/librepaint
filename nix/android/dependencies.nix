@@ -194,6 +194,10 @@ let
     pname = "gsl-android-${androidAbi}";
     inherit (pkgs.gsl) version src;
     configureFlags = [ "--disable-dependency-tracking" ];
+    # The patch of the iPadOS package keeps the programs, gsl-config, the
+    # Autoconf macro and the manuals out of the install.
+    patches = [ ../ios/patches/gsl-library-only-install.patch ];
+    autoreconf = true;
     requiredPaths = [
       "include/gsl/gsl_math.h"
       "lib/libgsl.a"
@@ -262,15 +266,14 @@ let
   eigen = cmakePackage "eigen" pkgs.eigen [ ] { };
   xsimd = cmakePackage "xsimd" pkgs.xsimd [ ] { };
 
+  # The manifest shared with iPadOS names the build and install targets that
+  # select the libraries, headers and pkg-config files.
   libffi = autotoolsPackage "libffi" pkgs.libffiReal [ ] {
-    postInstall = ''
-      rm -f "$out/lib/libffi.la"
-    '';
+    installTargets = (spec "libffi").make_install_targets;
   };
   pcre2 = autotoolsPackage "pcre2" pkgs.pcre2 [ ] {
-    postInstall = ''
-      rm -f "$out/lib/libpcre2-8.la"
-    '';
+    buildTargets = (spec "pcre2").make_targets;
+    installTargets = (spec "pcre2").make_install_targets;
   };
   fribidiSpec = spec "fribidi";
   fribidi = mkMesonPackage {
@@ -316,9 +319,8 @@ let
       patch -p1 -d subprojects/proxy-libintl-0.5 \
         < ${./patches/proxy-libintl-glib-library-name.patch}
     '';
-    postInstall = ''
-      rm -rf "$out/bin" "$out/share/bash-completion" "$out/share/man"
-    '';
+    # The devel tag leaves out the programs and their shell completions.
+    installTags = [ "devel" ];
     requiredPaths = glibSpec.required_paths ++ glibSpec.artifacts;
     meta = {
       description = "GLib built from source for Android ${androidAbi}";
@@ -343,9 +345,6 @@ let
           substituteInPlace configure.ac \
             --replace-fail '  IT_PROG_INTLTOOL' 'IT_PROG_INTLTOOL'
           python3 generate.py mypaint-brush-settings-gen.h brushsettings-gen.h
-        '';
-        postInstall = ''
-          rm -f "$out/lib/libmypaint.la"
         '';
       };
 
@@ -424,8 +423,7 @@ let
     '';
     installPhase = ''
       runHook preInstall
-      install -Dm644 gif_lib.h "$out/include/gif_lib.h"
-      install -Dm644 libgif.a "$out/lib/libgif.a"
+      make install-include install-static-lib PREFIX="$out"
       runHook postInstall
     '';
     passthru = { inherit androidAbi; };

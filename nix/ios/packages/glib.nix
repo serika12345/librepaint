@@ -46,9 +46,10 @@ mkIOSMesonPackage {
     "lib/libgmodule-2.0.a"
   ];
 
-  postInstall = ''
-    rm -rf "$out/bin" "$out/share/bash-completion" "$out/share/man"
-  '';
+  # The devel tag selects the libraries, headers, pkg-config files and data
+  # for building against GLib. The bin and bin-devel tags hold the gio,
+  # gsettings and code generator programs and their shell completions.
+  installTags = [ "devel" ];
 
   meta = {
     description = "Minimal static GLib runtime cross-compiled for the Krita iPadOS target";
