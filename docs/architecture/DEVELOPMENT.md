@@ -990,7 +990,7 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | 依存 | Qt、KDE Frameworks、各種コーデックなどの外部ライブラリー派生物 | 依存のNix式と`flake.lock`のみとし、本体ソースは一切含めない |
 | 開発シェル | `nix develop`が読み込む環境 | 依存定義と検査ツールのみとし、本体ソースは一切含めない |
 
-コンパイル入力の正本は`nix/build-source.json`の許可リストであり、全プラットフォーム共通で`3rdparty_vendor`、`CMakeLists.txt`、`COPYING*`、`LICENSES`、`cmake`、`krita`、`libs`、`pch`、`pics`、`plugins`、`po`、`qmlmodules`、`sdk`だけを含め、`tests`、`autotests`、`benchmarks`という名前のディレクトリーはすべて除外している。そこへプラットフォーム別の追加ファイルとしてWindowsに`winquirks`、macOSに`packaging/macos/LibrePaint.icns`、iOSにCMakeがインストールする権利表示7ファイルだけを加える。製品コンパイルが参照する新しいトップレベルパスを追加する際は、`nix/build-source.json`と`scripts/rebuild-scope.json`の双方を更新する。
+コンパイル入力の正本は`nix/build-source.json`の許可リストであり、全プラットフォーム共通で`3rdparty_vendor`、`CMakeLists.txt`、`COPYING*`、`LICENSES`、`cmake`、`krita`、`libs`、`pics`、`plugins`、`po`、`qmlmodules`、`sdk`だけを含め、`tests`、`autotests`、`benchmarks`という名前のディレクトリーはすべて除外している。そこへプラットフォーム別の追加ファイルとしてmacOSに`packaging/macos/LibrePaint.icns`、iOSにCMakeがインストールする`packaging/ios/manifests`と`packaging/ios/notices`の権利表示と`packaging/ios/runtime-data.cmake.in`だけを加える。製品コンパイルが参照する新しいトップレベルパスを追加する際は、`nix/build-source.json`と`scripts/rebuild-scope.json`の双方を更新する。
 
 以下の表は`scripts/rebuild-scope.json`から`python3 scripts/check-rebuild-scope.py --render-table`で自動生成される再構築範囲の一覧である。検査用の`governance`派生物だけは全編集で変化するため表から除いている。
 

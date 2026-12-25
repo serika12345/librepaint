@@ -8,7 +8,6 @@
     "cmake",
     "krita",
     "libs",
-    "pch",
     "pics",
     "plugins",
     "po",
@@ -22,9 +21,7 @@
   ],
   "platformEntries": {
     "linux": [],
-    "windows": [
-      "winquirks"
-    ],
+    "windows": [],
     "macos": [
       "packaging/macos/LibrePaint.icns"
     ],
