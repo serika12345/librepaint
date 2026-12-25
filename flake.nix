@@ -627,10 +627,14 @@ endif()'
       mkGovernanceCheck =
         packageSet: policySource:
         packageSet.runCommand "librepaint-governance" {
-          nativeBuildInputs = policyTools packageSet;
+          # The worktree and Nix guard tests create Git repositories.
+          nativeBuildInputs = policyTools packageSet ++ [ packageSet.git ];
         } ''
           cp -R ${policySource} source
           chmod -R u+w source
+          # The tests run repository scripts directly; their /usr/bin/env
+          # interpreter lines do not resolve inside the build sandbox.
+          patchShebangs source
           cd source
           export LIBREPAINT_TEST_SHELL=1
           ${packageSet.bash}/bin/bash ./scripts/verify-quick
