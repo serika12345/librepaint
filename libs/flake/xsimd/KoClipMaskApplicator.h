@@ -7,8 +7,6 @@
 #ifndef KOCLIPMASKAPPLICATOR_H
 #define KOCLIPMASKAPPLICATOR_H
 
-#include <krita_xsimd_macos_workaround.h>
-
 #include <KoStreamedMath.h>
 #include <KoClipMaskApplicatorBase.h>
 #include <QDebug>
@@ -21,7 +19,7 @@ struct KoClipMaskApplicator : public KoClipMaskApplicatorBase {
     }
 };
 
-#if !defined(XSIMD_NO_SUPPORTED_ARCHITECTURE) && !defined(DISABLE_CLIP_MASK_PAINTER_ON_MACOS)
+#if !defined(XSIMD_NO_SUPPORTED_ARCHITECTURE)
 
 template<typename _impl>
 struct KoClipMaskApplicator<_impl,
@@ -69,6 +67,6 @@ struct KoClipMaskApplicator<_impl,
     }
 };
 
-#endif /* !defined(XSIMD_NO_SUPPORTED_ARCHITECTURE) && !defined(DISABLE_CLIP_MASK_PAINTER_ON_MACOS) */
+#endif /* !defined(XSIMD_NO_SUPPORTED_ARCHITECTURE) */
 
 #endif // KOCLIPMASKAPPLICATOR_H
