@@ -1,6 +1,22 @@
+diff -ruN a/MltConfig.cmake.in b/MltConfig.cmake.in
+--- a/MltConfig.cmake.in
++++ b/MltConfig.cmake.in
+@@ -9,4 +9,12 @@
+   endif()
+ endforeach()
+ 
++# The static framework and modules name these packages' targets in their
++# link interfaces.
++include(CMakeFindDependencyMacro)
++find_dependency(Threads)
++if(@MOD_SDL2@)
++  find_dependency(SDL2)
++endif()
++
+ include("${CMAKE_CURRENT_LIST_DIR}/Mlt@MLT_VERSION_MAJOR@Targets.cmake")
 diff -ruN a/src/CMakeLists.txt b/src/CMakeLists.txt
---- a/src/CMakeLists.txt	2026-12-19 22:29:53.942132033 +0900
-+++ b/src/CMakeLists.txt	2026-12-19 22:49:56.962810727 +0900
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
 @@ -1,5 +1,4 @@
  add_subdirectory(framework)
 -add_subdirectory(melt)
@@ -8,8 +24,8 @@ diff -ruN a/src/CMakeLists.txt b/src/CMakeLists.txt
  add_subdirectory(modules)
  
 diff -ruN a/src/framework/CMakeLists.txt b/src/framework/CMakeLists.txt
---- a/src/framework/CMakeLists.txt	2026-12-19 22:29:53.942728142 +0900
-+++ b/src/framework/CMakeLists.txt	2026-12-19 22:49:56.962360907 +0900
+--- a/src/framework/CMakeLists.txt
++++ b/src/framework/CMakeLists.txt
 @@ -33,7 +33,7 @@
    mlt_version.h
  )
@@ -19,19 +35,19 @@ diff -ruN a/src/framework/CMakeLists.txt b/src/framework/CMakeLists.txt
    mlt_animation.c
    mlt_audio.c
    mlt_cache.c
-@@ -130,6 +130,9 @@
+@@ -129,6 +129,9 @@
+ elseif(RELOCATABLE)
    target_compile_definitions(mlt PRIVATE RELOCATABLE)
  endif()
- 
++
 +# The modules are linked into the application and registered by name.
 +target_compile_definitions(mlt PRIVATE MLT_STATIC_MODULES)
-+
+ 
  install(TARGETS mlt
    EXPORT MltTargets
-   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 diff -ruN a/src/framework/mlt_consumer.c b/src/framework/mlt_consumer.c
---- a/src/framework/mlt_consumer.c	2026-12-19 22:29:54.273851315 +0900
-+++ b/src/framework/mlt_consumer.c	2026-12-19 22:49:56.964625810 +0900
+--- a/src/framework/mlt_consumer.c
++++ b/src/framework/mlt_consumer.c
 @@ -30,6 +30,10 @@
  #include <stdatomic.h>
  #include <stdio.h>
@@ -44,8 +60,8 @@ diff -ruN a/src/framework/mlt_consumer.c b/src/framework/mlt_consumer.c
  
  #ifdef _MSC_VER
 diff -ruN a/src/framework/mlt_factory.c b/src/framework/mlt_factory.c
---- a/src/framework/mlt_factory.c	2026-12-19 22:29:53.945150515 +0900
-+++ b/src/framework/mlt_factory.c	2026-12-19 22:49:56.964276894 +0900
+--- a/src/framework/mlt_factory.c
++++ b/src/framework/mlt_factory.c
 @@ -107,8 +107,43 @@
   * \return the repository
   */
@@ -91,8 +107,8 @@ diff -ruN a/src/framework/mlt_factory.c b/src/framework/mlt_factory.c
          global_properties = mlt_properties_new();
  
 diff -ruN a/src/framework/mlt_repository.c b/src/framework/mlt_repository.c
---- a/src/framework/mlt_repository.c	2026-12-19 22:29:53.949475450 +0900
-+++ b/src/framework/mlt_repository.c	2026-12-19 22:49:56.964005876 +0900
+--- a/src/framework/mlt_repository.c
++++ b/src/framework/mlt_repository.c
 @@ -59,6 +59,13 @@
   * \return a new repository or NULL if failed
   */
@@ -107,10 +123,11 @@ diff -ruN a/src/framework/mlt_repository.c b/src/framework/mlt_repository.c
  mlt_repository mlt_repository_init(const char *directory)
  {
      // Safety check
-@@ -80,6 +87,17 @@
+@@ -79,6 +86,17 @@
+     int count = mlt_properties_dir_list(dir, directory, NULL, 0);
      int i;
      int plugin_count = 0;
- 
++
 +#ifdef MLT_STATIC_MODULES
 +    // The modules are part of the executable, so no shared object is
 +    // opened from the directory.
@@ -121,13 +138,12 @@ diff -ruN a/src/framework/mlt_repository.c b/src/framework/mlt_repository.c
 +    mlt_register_sdl2(self);
 +    plugin_count = 4;
 +#endif
-+
+ 
  #ifdef _WIN32
      char *syspath = getenv("PATH");
-     char *exedir = mlt_environment("MLT_APPDIR");
 diff -ruN a/src/mlt++/CMakeLists.txt b/src/mlt++/CMakeLists.txt
---- a/src/mlt++/CMakeLists.txt	2026-12-19 22:29:53.952008449 +0900
-+++ b/src/mlt++/CMakeLists.txt	2026-12-19 22:49:56.962628087 +0900
+--- a/src/mlt++/CMakeLists.txt
++++ b/src/mlt++/CMakeLists.txt
 @@ -29,7 +29,7 @@
    MltTransition.h
  )
@@ -138,105 +154,151 @@ diff -ruN a/src/mlt++/CMakeLists.txt b/src/mlt++/CMakeLists.txt
    MltAudio.cpp
    MltChain.cpp
 diff -ruN a/src/modules/avformat/CMakeLists.txt b/src/modules/avformat/CMakeLists.txt
---- a/src/modules/avformat/CMakeLists.txt	2026-12-19 22:29:53.957540300 +0900
-+++ b/src/modules/avformat/CMakeLists.txt	2026-12-19 22:49:56.963214332 +0900
+--- a/src/modules/avformat/CMakeLists.txt
++++ b/src/modules/avformat/CMakeLists.txt
 @@ -1,4 +1,4 @@
 -add_library(mltavformat MODULE
 +add_library(mltavformat STATIC
    common.c common.h
    factory.c
    filter_avcolour_space.c
-@@ -28,6 +28,7 @@
+@@ -28,14 +28,43 @@
  
  include(GenerateExportHeader)
  generate_export_header(mltavformat)
 +target_compile_definitions(mltavformat PRIVATE mlt_register=mlt_register_avformat)
++# mlt_repository_init calls mlt_register_avformat, so the framework links
++# the module and its exported target carries the module to consumers.
++target_link_libraries(mlt PRIVATE mltavformat)
  target_compile_options(mltavformat PRIVATE ${MLT_COMPILE_OPTIONS})
  
  target_include_directories(mltavformat SYSTEM PRIVATE ${FFMPEG_INCLUDE_DIRS})
-@@ -57,7 +58,7 @@
+ target_include_directories(mltavformat PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
++# The static module passes FFmpeg and the libraries and frameworks that the
++# FFmpeg archives need to the consumers of the framework. The link items keep
++# the -L and -l flags from pkg-config, so the exported targets name the FFmpeg
++# prefixes and no SDK path.
++pkg_check_modules(MLT_FFMPEG REQUIRED
++  libavformat
++  libavfilter
++  libavcodec
++  libswscale
++  libswresample
++  libavutil
++)
++set(MLT_FFMPEG_LINK_ITEMS "")
++set(framework_name_follows FALSE)
++foreach(flag IN LISTS MLT_FFMPEG_STATIC_LDFLAGS)
++  if(framework_name_follows)
++    list(APPEND MLT_FFMPEG_LINK_ITEMS "-framework ${flag}")
++    set(framework_name_follows FALSE)
++  elseif(flag STREQUAL "-framework")
++    set(framework_name_follows TRUE)
++  else()
++    list(APPEND MLT_FFMPEG_LINK_ITEMS "${flag}")
++  endif()
++endforeach()
++
+ target_link_libraries(mltavformat PRIVATE
+   mlt
+   Threads::Threads
+-  ${FFMPEG_LIBRARIES}
++  ${MLT_FFMPEG_LINK_ITEMS}
+ )
+ 
+ if(MSVC)
+@@ -57,7 +86,7 @@
  
  set_target_properties(mltavformat PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${MLT_MODULE_OUTPUT_DIRECTORY}")
  
 -install(TARGETS mltavformat LIBRARY DESTINATION ${MLT_INSTALL_MODULE_DIR})
-+install(TARGETS mltavformat ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
++install(TARGETS mltavformat EXPORT MltTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
  
  install(FILES
    consumer_avformat.yml
 diff -ruN a/src/modules/core/CMakeLists.txt b/src/modules/core/CMakeLists.txt
---- a/src/modules/core/CMakeLists.txt	2026-12-19 22:29:53.962343695 +0900
-+++ b/src/modules/core/CMakeLists.txt	2026-12-19 22:49:56.963011876 +0900
+--- a/src/modules/core/CMakeLists.txt
++++ b/src/modules/core/CMakeLists.txt
 @@ -1,4 +1,4 @@
 -add_library(mltcore MODULE
 +add_library(mltcore STATIC
    consumer_multi.c
    consumer_null.c
    factory.c
-@@ -55,6 +55,7 @@
+@@ -55,6 +55,10 @@
  )
  include(GenerateExportHeader)
  generate_export_header(mltcore)
 +target_compile_definitions(mltcore PRIVATE mlt_register=mlt_register_core)
++# mlt_repository_init calls mlt_register_core, so the framework links
++# the module and its exported target carries the module to consumers.
++target_link_libraries(mlt PRIVATE mltcore)
  target_compile_options(mltcore PRIVATE ${MLT_COMPILE_OPTIONS})
  
  target_link_libraries(mltcore PRIVATE mlt Threads::Threads)
-@@ -82,7 +83,7 @@
+@@ -82,7 +86,7 @@
  
  set_target_properties(mltcore PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${MLT_MODULE_OUTPUT_DIRECTORY}")
  
 -install(TARGETS mltcore LIBRARY DESTINATION ${MLT_INSTALL_MODULE_DIR})
-+install(TARGETS mltcore ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
++install(TARGETS mltcore EXPORT MltTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
  
  install(FILES
    ${YML}
 diff -ruN a/src/modules/plus/CMakeLists.txt b/src/modules/plus/CMakeLists.txt
---- a/src/modules/plus/CMakeLists.txt	2026-12-19 22:29:54.215375742 +0900
-+++ b/src/modules/plus/CMakeLists.txt	2026-12-19 22:49:56.963418433 +0900
+--- a/src/modules/plus/CMakeLists.txt
++++ b/src/modules/plus/CMakeLists.txt
 @@ -1,4 +1,4 @@
 -add_library(mltplus MODULE
 +add_library(mltplus STATIC
    subtitles/subtitles.cpp
    consumer_blipflash.c
    factory.c
-@@ -40,6 +40,7 @@
+@@ -40,6 +40,10 @@
  )
  include(GenerateExportHeader)
  generate_export_header(mltplus)
 +target_compile_definitions(mltplus PRIVATE mlt_register=mlt_register_plus)
++# mlt_repository_init calls mlt_register_plus, so the framework links
++# the module and its exported target carries the module to consumers.
++target_link_libraries(mlt PRIVATE mltplus)
  target_compile_options(mltplus PRIVATE ${MLT_COMPILE_OPTIONS})
  target_include_directories(mltplus PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
  target_link_libraries(mltplus PRIVATE mlt Threads::Threads)
-@@ -66,7 +67,7 @@
+@@ -66,7 +70,7 @@
  
  set_target_properties(mltplus PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${MLT_MODULE_OUTPUT_DIRECTORY}")
  
 -install(TARGETS mltplus LIBRARY DESTINATION ${MLT_INSTALL_MODULE_DIR})
-+install(TARGETS mltplus ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
++install(TARGETS mltplus EXPORT MltTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
  
  install(FILES
    consumer_blipflash.yml
 diff -ruN a/src/modules/sdl2/CMakeLists.txt b/src/modules/sdl2/CMakeLists.txt
---- a/src/modules/sdl2/CMakeLists.txt	2026-12-19 22:29:54.241555044 +0900
-+++ b/src/modules/sdl2/CMakeLists.txt	2026-12-19 22:49:56.963600829 +0900
+--- a/src/modules/sdl2/CMakeLists.txt
++++ b/src/modules/sdl2/CMakeLists.txt
 @@ -1,4 +1,4 @@
 -add_library(mltsdl2 MODULE
 +add_library(mltsdl2 STATIC
    common.c
    consumer_sdl2_audio.c
    consumer_sdl2.c
-@@ -11,6 +11,7 @@
+@@ -11,6 +11,10 @@
  )
  include(GenerateExportHeader)
  generate_export_header(mltsdl2)
 +target_compile_definitions(mltsdl2 PRIVATE mlt_register=mlt_register_sdl2)
++# mlt_repository_init calls mlt_register_sdl2, so the framework links
++# the module and its exported target carries the module to consumers.
++target_link_libraries(mlt PRIVATE mltsdl2)
  target_compile_options(mltsdl2 PRIVATE ${MLT_COMPILE_OPTIONS})
  target_include_directories(mltsdl2 PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
  target_link_libraries(mltsdl2 PRIVATE mlt Threads::Threads SDL2::SDL2)
-@@ -26,6 +27,6 @@
+@@ -26,6 +30,6 @@
  
  set_target_properties(mltsdl2 PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${MLT_MODULE_OUTPUT_DIRECTORY}")
  
 -install(TARGETS mltsdl2 LIBRARY DESTINATION ${MLT_INSTALL_MODULE_DIR})
-+install(TARGETS mltsdl2 ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
++install(TARGETS mltsdl2 EXPORT MltTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
  
  install(FILES consumer_sdl2_audio.yml consumer_sdl2.yml DESTINATION ${MLT_INSTALL_DATA_DIR}/sdl2)

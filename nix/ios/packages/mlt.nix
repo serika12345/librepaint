@@ -5,7 +5,6 @@
   mkIOSCMakePackage,
   pkg-config,
   sdl2-ios,
-  toolchain,
 }:
 
 let
@@ -19,8 +18,9 @@ let
 in
 # The release, the two upstream-recipe patches and the module set follow the
 # Android build. iPadOS applications cannot load the modules as shared
-# objects, so mlt-static-modules.patch builds them as static libraries and
-# registers them by name; this derivation merges them into libmlt-7.a.
+# objects, so mlt-static-modules.patch builds them as static libraries that
+# the framework links and registers by name. MLT's install exports the
+# modules with Mlt7::mlt, so consumers link them through that target.
 mkIOSCMakePackage {
   pname = "mlt-ios";
   inherit version;
@@ -87,62 +87,8 @@ mkIOSCMakePackage {
   staticArchives = [
     "lib/libmlt-7.a"
     "lib/libmlt++-7.a"
-  ];
-
-  postInstall = ''
-    # The framework has C++ sources (subtitles), so consumers link libc++.
-    # One archive carries the framework and the modules, so the consumer
-    # links every registration function that mlt_repository_init calls.
-    module_archives=()
-    for module in ${lib.escapeShellArgs modules}; do
-      archive="$out/lib/libmlt$module.a"
-      module_archives+=("$archive")
-    done
-    ${toolchain.toolchainDir}/libtool -static -o "$NIX_BUILD_TOP/libmlt-merged.a" \
-      "$out/lib/libmlt-7.a" "''${module_archives[@]}"
-    mv "$NIX_BUILD_TOP/libmlt-merged.a" "$out/lib/libmlt-7.a"
-    rm -f "''${module_archives[@]}"
-    rm -rf "$out/lib/mlt" "$out/bin"
-
-    # The exported CMake targets describe a framework without its modules.
-    # This package file names the merged archive and the static FFmpeg and
-    # SDL2 link interface instead.
-    link_flags="$(pkg-config --static --libs \
-      libavformat libavfilter libavcodec libswscale libswresample libavutil sdl2)"
-    link_list="$(sed -E \
-      -e 's/-framework +([A-Za-z0-9_]+)/-Wl,-framework,\1/g' \
-      -e 's/ +/;/g' -e 's/^;//' -e 's/;$//' <<<"$link_flags")"
-    rm -f "$out"/lib/cmake/Mlt7/Mlt7Targets*.cmake
-    cat > "$out/lib/cmake/Mlt7/Mlt7Config.cmake" <<EOF
-    # Static MLT for iPadOS: the framework and its modules in one archive.
-    if(NOT TARGET Mlt7::mlt)
-      add_library(Mlt7::mlt STATIC IMPORTED)
-      set_target_properties(Mlt7::mlt PROPERTIES
-        IMPORTED_LOCATION "$out/lib/libmlt-7.a"
-        IMPORTED_LINK_INTERFACE_LANGUAGES "C"
-        INTERFACE_INCLUDE_DIRECTORIES "$out/include;$out/include/mlt-7"
-        INTERFACE_LINK_LIBRARIES "$link_list;c++"
-      )
-      add_library(Mlt7::mlt++ STATIC IMPORTED)
-      set_target_properties(Mlt7::mlt++ PROPERTIES
-        IMPORTED_LOCATION "$out/lib/libmlt++-7.a"
-        IMPORTED_LINK_INTERFACE_LANGUAGES "CXX"
-        INTERFACE_INCLUDE_DIRECTORIES "$out/include/mlt-7;$out/include/mlt-7/mlt++"
-        INTERFACE_LINK_LIBRARIES "Mlt7::mlt"
-      )
-    endif()
-    EOF
-  '';
-
-  postInstallCheck = ''
-    exported_symbols="$(${toolchain.nm} -gU "$out/lib/libmlt-7.a")"
-    for symbol in mlt_factory_init ${lib.concatMapStringsSep " " (module: "mlt_register_${module}") modules}; do
-      if ! grep -Eq "[[:space:]]T[[:space:]]+_$symbol$" <<<"$exported_symbols"; then
-        echo "error: libmlt-7.a omits $symbol" >&2
-        exit 1
-      fi
-    done
-  '';
+  ]
+  ++ map (module: "lib/libmlt${module}.a") modules;
 
   meta = {
     description = "Static MLT framework and modules cross-compiled for the LibrePaint iPadOS target";
