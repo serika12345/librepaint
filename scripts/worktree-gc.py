@@ -119,12 +119,9 @@ def working_tree_state(path):
 
 
 def head_contains_pushed_commit(path, entry):
-    head = entry.get("head")
-    branch = branch_name(entry)
-    if branch:
-        result = run_git(path, ["rev-parse", "--verify", "refs/remotes/origin/%s" % branch])
-        return result.returncode == 0 and result.stdout.strip() == head
-    result = run_git(path, ["branch", "-r", "--contains", head or "HEAD"])
+    # A remote branch that contains HEAD keeps every commit of the worktree,
+    # whether it is the branch of the worktree or a branch that merged it.
+    result = run_git(path, ["branch", "-r", "--contains", entry.get("head") or "HEAD"])
     return result.returncode == 0 and bool(result.stdout.strip())
 
 

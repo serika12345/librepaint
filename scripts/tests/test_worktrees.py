@@ -294,6 +294,13 @@ class WorktreeGcTests(RepositoryCase):
         self.assertEqual(entries[inside]["category"], "inside-repo")
         self.assertEqual(entries[prunable]["category"], "prunable")
 
+    def test_a_branch_merged_into_a_pushed_branch_counts_as_pushed(self):
+        merged = self.ready_worktree("merged", push=False)
+        self.git(self.repo, "merge", "--quiet", "--no-edit", "merged")
+        self.git(self.repo, "push", "--quiet", "origin", "main")
+
+        self.assertEqual(self.categories()[merged]["category"], "eligible")
+
     def test_recent_state_use_keeps_an_old_commit(self):
         used = self.ready_worktree("used")
         state = ensure_links.worktree_state_dir(used, self.env)
