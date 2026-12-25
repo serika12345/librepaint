@@ -102,6 +102,8 @@ launchctl bootout gui/$(id -u)/dev.librepaint.store-guard
 
 式の中で`builtins.getFlake`を使う場合はリモートFlake参照または`builtins.getFlake "git+file://$PWD"`を渡す。作業ツリーの属性値を取り出すだけであれば`nix eval .#<属性>`を使用する。
 
+別のホストにあるリポジトリーを`git+ssh`などのリモートFlake参照で構築するときは、`rev=`でコミットを指定する。`ref=`だけを渡すと`tarball-ttl`の期間内は前に取得したコミットが評価される。
+
 ### 衛生検査で違反が出た場合の対処
 
 - 実体の状態ディレクトリーが検出された場合：ビルドプロセスが停止している状態で`scripts/ensure-state-links.py --migrate`を実行し、既存データを外部の状態ディレクトリーへ移行する。
