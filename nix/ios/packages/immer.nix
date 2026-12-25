@@ -14,17 +14,17 @@ let
         INTERFACE_INCLUDE_DIRECTORIES "''${_IMMER_PREFIX}/include"
         INTERFACE_COMPILE_FEATURES cxx_std_14)
     endif()
-    set(Immer_VERSION "${packageSpec.version}")
+    set(Immer_VERSION "${immer.version}")
     unset(_IMMER_PREFIX)
   '';
   immerConfigVersion = mkCMakePackageVersion {
     compatibility = "SameMajorVersion";
-    version = packageSpec.version;
+    version = immer.version;
   };
 in
 mkIOSHeaderPackage {
   pname = "immer-ios";
-  inherit (packageSpec) version;
+  inherit (immer) version;
   src = immer.src;
 
   headerTrees = [

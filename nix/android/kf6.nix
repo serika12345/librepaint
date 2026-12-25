@@ -49,7 +49,7 @@ let
     in
     mkCMakePackage {
       pname = "${name}-android-${androidAbi}";
-      inherit (packageSpec) version;
+      inherit (sourcePackage) version;
       src = sourcePackage.src;
       cmakeToolchainFile = "${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake";
       dependencies = [ qtbase ] ++ frameworkDependencies;

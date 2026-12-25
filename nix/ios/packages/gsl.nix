@@ -6,7 +6,7 @@
 
 mkIOSAutotoolsPackage {
   pname = "gsl-ios";
-  inherit (packageSpec) version;
+  inherit (gsl) version;
   src = gsl.src;
 
   configureFlags = packageSpec.configure_args;

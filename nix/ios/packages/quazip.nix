@@ -27,7 +27,7 @@ let
 in
 mkIOSCMakePackage {
   pname = "quazip-ios";
-  inherit (packageSpec) version;
+  inherit (quazip) version;
   src = quazip.src;
   patches = [ ../patches/quazip-relocatable-pkgconfig.patch ];
 

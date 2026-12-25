@@ -7,7 +7,7 @@
 
 mkIOSCMakePackage {
   pname = "exiv2-ios";
-  inherit (packageSpec) version;
+  inherit (exiv2) version;
   src = exiv2.src;
 
   # The pkg-config file derives its prefix from its own location, and the

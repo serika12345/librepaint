@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "libjpeg-turbo-ios";
-  inherit (packageSpec) version;
+  inherit (libjpeg_turbo) version;
   src = libjpeg_turbo.src;
 
   cmakeFlags = packageSpec.cmake_args;
@@ -48,7 +48,7 @@ mkIOSCMakePackage {
     grep -Eq '^#define[[:space:]]+JPEG_LIB_VERSION[[:space:]]+80([[:space:]]|$)' "$config_header"
 
     for archive in "$out/lib/libjpeg.a" "$out/lib/libturbojpeg.a"; do
-      if ! grep -a -Fq 'libjpeg-turbo version ${packageSpec.version} (build 19800101)' "$archive"; then
+      if ! grep -a -Fq 'libjpeg-turbo version ${libjpeg_turbo.version} (build 19800101)' "$archive"; then
         echo "error: $archive does not contain the deterministic libjpeg-turbo build identity" >&2
         exit 1
       fi

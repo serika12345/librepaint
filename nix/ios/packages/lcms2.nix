@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "lcms2-ios";
-  inherit (packageSpec) version;
+  inherit (lcms2) version;
   src = lcms2.src;
 
   patches = [

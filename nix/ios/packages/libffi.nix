@@ -6,7 +6,7 @@
 
 mkIOSAutotoolsPackage {
   pname = "libffi-ios";
-  inherit (packageSpec) version;
+  inherit (libffiReal) version;
   src = libffiReal.src;
 
   configureFlags = packageSpec.configure_args;

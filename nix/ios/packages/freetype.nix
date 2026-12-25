@@ -8,7 +8,7 @@
 
 mkIOSCMakePackage {
   pname = "freetype-ios";
-  inherit (packageSpec) version;
+  inherit (freetype) version;
   src = freetype.src;
   patches = [ ../patches/freetype-config-find-dependencies.patch ];
 

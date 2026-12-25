@@ -9,7 +9,7 @@
 
 mkIOSCMakePackage {
   pname = "libaom-ios";
-  inherit (packageSpec) version;
+  inherit (libaom) version;
   src = libaom.src;
   cmakeFlags = packageSpec.cmake_args;
   enableFullAppleToolchain = true;
@@ -17,7 +17,7 @@ mkIOSCMakePackage {
     perl
     python3
     (writeShellScriptBin "git" ''
-      echo v${packageSpec.version}
+      echo v${libaom.version}
     '')
   ];
 

@@ -7,7 +7,7 @@
 
 mkIOSMesonPackage {
   pname = "fribidi-ios";
-  inherit (packageSpec) version;
+  inherit (fribidi) version;
   src = fribidi.src;
 
   mesonFlags = packageSpec.meson_args;

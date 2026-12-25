@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "brotli-ios";
-  inherit (packageSpec) version;
+  inherit (brotli) version;
   src = brotli.src;
   cmakeFlags = packageSpec.cmake_args;
 

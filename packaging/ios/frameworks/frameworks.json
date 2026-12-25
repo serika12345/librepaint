@@ -1,7 +1,5 @@
 {
-  "frameworks_version": "6.31.0",
   "target_defaults": {
-    "qt_version": "6.12.0",
     "sdk_lock": {
       "name": "iphoneos"
     },
@@ -48,7 +46,6 @@
   "packages": [
     {
       "name": "ecm",
-      "version": "6.31.0",
       "host_only": true,
       "required_paths": [
         "share/ECM/cmake/ECMConfig.cmake"
@@ -73,7 +70,6 @@
     },
     {
       "name": "kconfig",
-      "version": "6.31.0",
       "required_paths": [
         "include/KF6/KConfigGui/kconfigguistaticinitializer.cpp",
         "lib/cmake/KF6Config/KF6ConfigConfig.cmake",
@@ -122,7 +118,6 @@
     },
     {
       "name": "kwidgetsaddons",
-      "version": "6.31.0",
       "required_paths": [
         "lib/cmake/KF6WidgetsAddons/KF6WidgetsAddonsConfig.cmake",
         "lib/cmake/KF6WidgetsAddons/KF6WidgetsAddonsTargets.cmake",
@@ -157,7 +152,6 @@
     },
     {
       "name": "kcodecs",
-      "version": "6.31.0",
       "required_paths": [
         "lib/cmake/KF6Codecs/KF6CodecsConfig.cmake",
         "lib/cmake/KF6Codecs/KF6CodecsTargets.cmake"
@@ -188,7 +182,6 @@
     },
     {
       "name": "kcompletion",
-      "version": "6.31.0",
       "required_paths": [
         "lib/cmake/KF6Completion/KF6CompletionConfig.cmake",
         "lib/cmake/KF6Completion/KF6CompletionTargets.cmake"
@@ -221,7 +214,6 @@
     },
     {
       "name": "kcoreaddons",
-      "version": "6.31.0",
       "required_paths": [
         "lib/cmake/KF6CoreAddons/KF6CoreAddonsConfig.cmake",
         "lib/cmake/KF6CoreAddons/KF6CoreAddonsTargets.cmake",
@@ -259,7 +251,6 @@
     },
     {
       "name": "kguiaddons",
-      "version": "6.31.0",
       "required_paths": [
         "lib/cmake/KF6GuiAddons/KF6GuiAddonsConfig.cmake",
         "lib/cmake/KF6GuiAddons/KF6GuiAddonsTargets.cmake",
@@ -293,7 +284,6 @@
     },
     {
       "name": "ki18n",
-      "version": "6.31.0",
       "required_paths": [
         "lib/cmake/KF6I18n/KF6I18nConfig.cmake",
         "lib/cmake/KF6I18n/KF6I18nMacros.cmake",
@@ -343,7 +333,6 @@
     },
     {
       "name": "kitemviews",
-      "version": "6.31.0",
       "required_paths": [
         "lib/cmake/KF6ItemViews/KF6ItemViewsConfig.cmake",
         "lib/cmake/KF6ItemViews/KF6ItemViewsTargets.cmake"
@@ -375,7 +364,6 @@
     },
     {
       "name": "kcolorscheme",
-      "version": "6.31.0",
       "required_paths": [
         "lib/cmake/KF6ColorScheme/KF6ColorSchemeConfig.cmake",
         "lib/cmake/KF6ColorScheme/KF6ColorSchemeTargets.cmake",

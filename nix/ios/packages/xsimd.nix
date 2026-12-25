@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "xsimd-ios";
-  inherit (packageSpec) version;
+  inherit (xsimd) version;
   src = xsimd.src;
 
   cmakeFlags = packageSpec.cmake_args;

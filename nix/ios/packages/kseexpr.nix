@@ -17,7 +17,7 @@ let
 in
 mkIOSCMakePackage {
   pname = "kseexpr-ios";
-  inherit (packageSpec) version;
+  inherit (kseexpr) version;
   src = kseexpr.src;
   patches = (kseexpr.patches or [ ]) ++ [ ../patches/kseexpr-static-libraries.patch ];
 

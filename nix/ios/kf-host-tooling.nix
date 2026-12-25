@@ -1,13 +1,11 @@
 {
   pkgs,
-  versions,
 }:
 
 let
   lib = pkgs.lib;
 
-  kfVersion = versions.KRITA_IOS_KF_VERSION;
-  qtVersion = versions.KRITA_IOS_QT_VERSION;
+  kfVersion = hostKConfig.version;
 
   hostEcm = pkgs.kdePackages.extra-cmake-modules;
   hostKConfig = pkgs.kdePackages.kconfig;
@@ -129,18 +127,6 @@ let
         ln -s ${compilerTargets} "$out/KF6Config/KF6ConfigCompilerTargets.cmake"
       '';
 in
-assert lib.assertMsg (
-  hostEcm.version == kfVersion
-) "host ECM ${hostEcm.version} does not match pinned KF ${kfVersion}";
-assert lib.assertMsg (
-  hostKConfig.version == kfVersion
-) "host KConfig ${hostKConfig.version} does not match pinned KF ${kfVersion}";
-assert lib.assertMsg (
-  hostQt.version == qtVersion
-) "host Qt ${hostQt.version} does not match pinned Qt ${qtVersion}";
-assert lib.assertMsg (
-  hostQtTools.version == qtVersion
-) "host Qt tools ${hostQtTools.version} do not match pinned Qt ${qtVersion}";
 {
   inherit
     hostEcm

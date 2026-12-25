@@ -12,7 +12,7 @@
 
 mkIOSCMakePackage {
   pname = "opencolorio-ios";
-  inherit (packageSpec) version;
+  inherit (opencolorio) version;
   src = opencolorio.src;
   patches = (opencolorio.patches or [ ]) ++ [ ../patches/opencolorio-ios-system-monitor.patch ];
 

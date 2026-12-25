@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "eigen-ios";
-  inherit (packageSpec) version;
+  inherit (eigen) version;
   src = eigen.src;
 
   cmakeFlags = packageSpec.cmake_args;

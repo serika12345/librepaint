@@ -6,7 +6,7 @@
 
 mkIOSAutotoolsPackage {
   pname = "fftw-ios";
-  inherit (packageSpec) version;
+  inherit (fftw) version;
   src = fftw.src;
 
   configureFlags = packageSpec.configure_args;

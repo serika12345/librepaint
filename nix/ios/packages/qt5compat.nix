@@ -45,7 +45,7 @@ let
 in
 mkIOSCMakePackage {
   pname = "qt5compat-ios";
-  inherit (packageSpec) version;
+  inherit (qt5compat) version;
   src = qt5compat.src;
 
   targetDependencies = [ qtbase-ios ];
@@ -127,7 +127,7 @@ mkIOSCMakePackage {
   '';
 
   meta = {
-    description = "Static Qt ${packageSpec.version} Core5Compat module for the pinned Krita iPadOS target";
+    description = "Static Qt ${qt5compat.version} Core5Compat module for the pinned Krita iPadOS target";
     inherit (qt5compat.meta) license;
   };
 }

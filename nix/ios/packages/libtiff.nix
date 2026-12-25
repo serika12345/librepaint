@@ -9,7 +9,7 @@
 
 mkIOSCMakePackage {
   pname = "libtiff-ios";
-  inherit (packageSpec) version;
+  inherit (libtiff) version;
   src = libtiff.src;
 
   # The static package configuration resolves ZLIB::ZLIB, Deflate::Deflate and

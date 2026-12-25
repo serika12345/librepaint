@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "libdeflate-ios";
-  inherit (packageSpec) version;
+  inherit (libdeflate) version;
   src = libdeflate.src;
 
   cmakeFlags = packageSpec.cmake_args;

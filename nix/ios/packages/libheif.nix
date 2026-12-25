@@ -9,7 +9,7 @@
 
 mkIOSCMakePackage {
   pname = "libheif-ios";
-  inherit (packageSpec) version;
+  inherit (libheif) version;
   src = libheif.src;
 
   targetDependencies = [

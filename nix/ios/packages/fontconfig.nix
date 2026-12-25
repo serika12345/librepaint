@@ -13,7 +13,7 @@
 
 mkIOSAutotoolsPackage {
   pname = "fontconfig-ios";
-  inherit (packageSpec) version;
+  inherit (fontconfig) version;
   src = fontconfig.src;
 
   patches = [ ../patches/fontconfig-autotools-fixes.patch ];

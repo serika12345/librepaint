@@ -14,17 +14,17 @@ let
         INTERFACE_INCLUDE_DIRECTORIES "''${_ZUG_PREFIX}/include"
         INTERFACE_COMPILE_FEATURES cxx_std_14)
     endif()
-    set(Zug_VERSION "${packageSpec.version}")
+    set(Zug_VERSION "${zug.version}")
     unset(_ZUG_PREFIX)
   '';
   zugConfigVersion = mkCMakePackageVersion {
     compatibility = "SameMajorVersion";
-    version = packageSpec.version;
+    version = zug.version;
   };
 in
 mkIOSHeaderPackage {
   pname = "zug-ios";
-  inherit (packageSpec) version;
+  inherit (zug) version;
   src = zug.src;
 
   headerTrees = [

@@ -1,6 +1,5 @@
 {
   pkgs,
-  versions,
   frameworkManifest,
   mkIOSKFPackage,
   libintl-ios,
@@ -8,7 +7,6 @@
 
 let
   lib = pkgs.lib;
-  frameworkVersion = versions.KRITA_IOS_KF_VERSION;
 
   packageByName = builtins.listToAttrs (
     map (package: {
@@ -84,13 +82,4 @@ let
     };
   };
 in
-assert lib.assertMsg (
-  frameworkManifest.frameworks_version == frameworkVersion
-) "iOS KF6 manifest version does not match versions.env";
-assert lib.assertMsg (
-  frameworkManifest.target_defaults.qt_version == versions.KRITA_IOS_QT_VERSION
-) "iOS KF6 manifest Qt version does not match versions.env";
-assert lib.assertMsg (lib.all (package: package.version == frameworkVersion)
-  frameworkManifest.packages
-) "every iOS KF6 manifest package must use the pinned Frameworks version";
 frameworks

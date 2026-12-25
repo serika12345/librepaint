@@ -6,7 +6,7 @@
 
 mkIOSAutotoolsPackage {
   pname = "pcre2-ios";
-  inherit (packageSpec) version;
+  inherit (pcre2) version;
   src = pcre2.src;
 
   configureFlags = packageSpec.configure_args;

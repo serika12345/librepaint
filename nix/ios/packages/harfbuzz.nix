@@ -7,7 +7,7 @@
 
 mkIOSCMakePackage {
   pname = "harfbuzz-ios";
-  inherit (packageSpec) version;
+  inherit (harfbuzz) version;
   src = harfbuzz.src;
 
   # The community-maintained CMake build exports the archive path of FreeType

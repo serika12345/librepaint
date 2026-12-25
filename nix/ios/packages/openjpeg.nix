@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "openjpeg-ios";
-  inherit (packageSpec) version;
+  inherit (openjpeg) version;
   src = openjpeg.src;
 
   cmakeFlags = packageSpec.cmake_args;

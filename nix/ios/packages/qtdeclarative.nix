@@ -18,7 +18,7 @@ let
 in
 mkIOSCMakePackage {
   pname = "qtdeclarative-ios";
-  inherit (packageSpec) version;
+  inherit (qtdeclarative) version;
   inherit (qtdeclarative) src;
 
   targetDependencies = [

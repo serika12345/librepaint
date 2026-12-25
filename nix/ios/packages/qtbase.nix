@@ -50,7 +50,7 @@ assert lib.assertMsg (
 ) "Qtbase feature manifest enables and disables the same feature";
 mkIOSCMakePackage {
   pname = "qtbase-ios";
-  inherit (packageSpec) version;
+  inherit (qtbase) version;
   src = qtbase.src;
   patches = [
     ../patches/qtbase-accessibility-destroyed-objects.patch
@@ -145,7 +145,7 @@ mkIOSCMakePackage {
   '';
 
   meta = {
-    description = "Static Qt ${packageSpec.version} base modules for the pinned Krita iPadOS target";
+    description = "Static Qt ${qtbase.version} base modules for the pinned Krita iPadOS target";
     inherit (qtbase.meta) license;
   };
 }

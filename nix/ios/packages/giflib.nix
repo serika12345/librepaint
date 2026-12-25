@@ -6,7 +6,7 @@
 
 mkIOSAutotoolsPackage {
   pname = "giflib-ios";
-  inherit (packageSpec) version;
+  inherit (giflib) version;
   src = giflib.src;
 
   skipConfigure = true;

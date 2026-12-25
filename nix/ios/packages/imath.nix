@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "imath-ios";
-  inherit (packageSpec) version;
+  inherit (imath) version;
   src = imath.src;
 
   cmakeFlags = packageSpec.cmake_args;

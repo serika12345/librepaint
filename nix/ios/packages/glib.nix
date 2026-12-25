@@ -11,7 +11,7 @@
 
 mkIOSMesonPackage {
   pname = "glib-ios";
-  inherit (packageSpec) version;
+  inherit (glib) version;
   src = glib.src;
 
   targetDependencies = [

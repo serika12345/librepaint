@@ -9,7 +9,7 @@
 
 mkIOSCMakePackage {
   pname = "libjxl-ios";
-  inherit (packageSpec) version;
+  inherit (libjxl) version;
   src = libjxl.src;
 
   targetDependencies = [

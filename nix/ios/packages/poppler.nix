@@ -22,7 +22,7 @@ let
 in
 mkIOSCMakePackage {
   pname = "poppler-ios";
-  inherit (packageSpec) version;
+  inherit (poppler) version;
   src = poppler.src;
 
   targetDependencies = [

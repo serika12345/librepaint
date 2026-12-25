@@ -8,7 +8,7 @@
 
 mkIOSCMakePackage {
   pname = "libpng-ios";
-  inherit (packageSpec) version;
+  inherit (libpng) version;
   src = libpng.src;
 
   targetDependencies = [ zlib-ios ];

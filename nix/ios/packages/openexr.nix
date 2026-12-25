@@ -8,7 +8,7 @@
 
 mkIOSCMakePackage {
   pname = "openexr-ios";
-  inherit (packageSpec) version;
+  inherit (openexr) version;
   src = openexr.src;
 
   targetDependencies = [

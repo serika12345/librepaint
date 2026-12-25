@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "json-c-ios";
-  inherit (packageSpec) version;
+  inherit (json_c) version;
   src = json_c.src;
 
   cmakeFlags = packageSpec.cmake_args;

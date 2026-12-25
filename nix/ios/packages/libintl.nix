@@ -8,7 +8,7 @@
 
 mkIOSAutotoolsPackage {
   pname = "libintl-ios";
-  inherit (packageSpec) version;
+  inherit (gettext) version;
   src = gettext.src;
 
   nativeBuildInputs = [

@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "libwebp-ios";
-  inherit (packageSpec) version;
+  inherit (libwebp) version;
   src = libwebp.src;
 
   cmakeFlags = packageSpec.cmake_args;

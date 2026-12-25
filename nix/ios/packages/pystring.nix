@@ -6,7 +6,7 @@
 
 mkIOSMesonPackage {
   pname = "pystring-ios";
-  inherit (packageSpec) version;
+  inherit (pystring) version;
   src = pystring.src;
   mesonFlags = packageSpec.meson_args;
 

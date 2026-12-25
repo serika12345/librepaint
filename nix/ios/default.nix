@@ -43,9 +43,6 @@ let
       }) dependencyManifest.packages
     );
   qtModuleByName =
-    assert lib.assertMsg (
-      qtManifest.qt_version == versions.KRITA_IOS_QT_VERSION
-    ) "iOS Qt manifest version does not match versions.env";
     builtins.listToAttrs (
       map (module: {
         name = module.name;
@@ -58,7 +55,7 @@ let
   };
 
   kfHostTooling = import ./kf-host-tooling.nix {
-    inherit pkgs versions;
+    inherit pkgs;
   };
 
   host-kconfig-compiler = kfHostTooling.kconfigCompiler;
@@ -463,7 +460,6 @@ let
       libintl-ios
       mkIOSKFPackage
       pkgs
-      versions
       ;
   };
 

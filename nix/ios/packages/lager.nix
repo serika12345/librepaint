@@ -24,17 +24,17 @@ let
     if(NOT TARGET lager::lager)
       add_library(lager::lager ALIAS lager)
     endif()
-    set(Lager_VERSION "${packageSpec.version}")
+    set(Lager_VERSION "${lager.version}")
     unset(_LAGER_PREFIX)
   '';
   lagerConfigVersion = mkCMakePackageVersion {
     compatibility = "SameMajorVersion";
-    version = packageSpec.version;
+    version = lager.version;
   };
 in
 mkIOSHeaderPackage {
   pname = "lager-ios";
-  inherit (packageSpec) version;
+  inherit (lager) version;
   src = lager.src;
 
   targetDependencies = [

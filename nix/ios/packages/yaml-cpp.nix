@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "yaml-cpp-ios";
-  inherit (packageSpec) version;
+  inherit (yaml-cpp) version;
   src = yaml-cpp.src;
   patches = yaml-cpp.patches or [ ];
   cmakeFlags = packageSpec.cmake_args;

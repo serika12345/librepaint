@@ -6,16 +6,16 @@
 
 mkIOSCMakePackage {
   pname = "x265-ios";
-  inherit (packageSpec) version;
+  inherit (x265) version;
   src = x265.src;
-  sourceRoot = "x265_${packageSpec.version}/${packageSpec.source_subdir}";
+  sourceRoot = "x265_${x265.version}/${packageSpec.source_subdir}";
   patches = x265.patches or [ ];
   cmakeFlags = packageSpec.cmake_args;
 
   postPatch = ''
     substituteInPlace cmake/Version.cmake \
-      --replace-fail "unknown" "${packageSpec.version}" \
-      --replace-fail "0.0" "${packageSpec.version}"
+      --replace-fail "unknown" "${x265.version}" \
+      --replace-fail "0.0" "${x265.version}"
   '';
 
   requiredPaths = packageSpec.required_paths ++ packageSpec.artifacts;

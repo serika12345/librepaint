@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "libunibreak-ios";
-  inherit (packageSpec) version;
+  inherit (libunibreak) version;
 
   # The repository wrapper defines the minimal target build. Keep the pinned
   # upstream tree as a separate Nix input so changes to either side invalidate

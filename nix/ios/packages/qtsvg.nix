@@ -45,7 +45,7 @@ let
 in
 mkIOSCMakePackage {
   pname = "qtsvg-ios";
-  inherit (packageSpec) version;
+  inherit (qtsvg) version;
   src = qtsvg.src;
 
   targetDependencies = [
@@ -132,7 +132,7 @@ mkIOSCMakePackage {
   '';
 
   meta = {
-    description = "Static Qt ${packageSpec.version} SVG modules for the pinned Krita iPadOS target";
+    description = "Static Qt ${qtsvg.version} SVG modules for the pinned Krita iPadOS target";
     inherit (qtsvg.meta) license;
   };
 }

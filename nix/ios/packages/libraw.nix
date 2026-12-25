@@ -10,7 +10,7 @@
 
 mkIOSAutotoolsPackage {
   pname = "libraw-ios";
-  inherit (packageSpec) version;
+  inherit (libraw) version;
   src = libraw.src;
 
   targetDependencies = [ lcms2-ios ];

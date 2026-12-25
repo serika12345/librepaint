@@ -162,7 +162,7 @@ assert lib.assertMsg (
 ) "KF6 ${packageSpec.name} Qt component cannot be both required and optional";
 mkIOSCMakePackage {
   pname = "${packageSpec.name}-ios";
-  inherit (packageSpec) version;
+  inherit (sourcePackage) version;
   src = sourcePackage.src;
   inherit patches;
 

@@ -7,7 +7,7 @@
 
 mkIOSCMakePackage {
   pname = "expat-ios";
-  inherit (packageSpec) version;
+  inherit (expat) version;
   src = expat.src;
 
   cmakeFlags = packageSpec.cmake_args;

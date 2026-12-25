@@ -6,7 +6,7 @@
 
 mkIOSCMakePackage {
   pname = "libde265-ios";
-  inherit (packageSpec) version;
+  inherit (libde265) version;
   src = libde265.src;
   cmakeFlags = packageSpec.cmake_args;
 

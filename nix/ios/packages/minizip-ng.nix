@@ -7,7 +7,7 @@
 
 mkIOSCMakePackage {
   pname = "minizip-ng-ios";
-  inherit (packageSpec) version;
+  inherit (minizip-ng) version;
   src = minizip-ng.src;
 
   targetDependencies = [ zlib-ios ];

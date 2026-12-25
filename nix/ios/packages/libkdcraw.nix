@@ -14,7 +14,7 @@ let
 in
 mkIOSCMakePackage {
   pname = "libkdcraw-ios";
-  inherit (packageSpec) version;
+  inherit (libkdcraw) version;
   src = libkdcraw.src;
   patches = [
     ../patches/libkdcraw-static-libraw-config.patch

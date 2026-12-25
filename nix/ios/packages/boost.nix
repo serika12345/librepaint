@@ -8,8 +8,8 @@ let
   boostConfig = ''
     get_filename_component(_BOOST_PREFIX "''${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
     set(Boost_FOUND TRUE)
-    set(Boost_VERSION "${packageSpec.version}")
-    set(Boost_VERSION_STRING "${packageSpec.version}")
+    set(Boost_VERSION "${boost.version}")
+    set(Boost_VERSION_STRING "${boost.version}")
     if(NOT TARGET Boost::headers)
       add_library(Boost::headers INTERFACE IMPORTED)
       set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "''${_BOOST_PREFIX}/include")
@@ -25,7 +25,7 @@ let
     unset(_BOOST_PREFIX)
   '';
   boostConfigVersion = ''
-    set(PACKAGE_VERSION "${packageSpec.version}")
+    set(PACKAGE_VERSION "${boost.version}")
     if(PACKAGE_FIND_VERSION VERSION_GREATER PACKAGE_VERSION)
       set(PACKAGE_VERSION_COMPATIBLE FALSE)
     else()
@@ -38,7 +38,7 @@ let
 in
 mkIOSHeaderPackage {
   pname = "boost-ios";
-  inherit (packageSpec) version;
+  inherit (boost) version;
   src = boost.src;
 
   headerTrees = [
@@ -49,16 +49,16 @@ mkIOSHeaderPackage {
   ];
 
   generatedFiles = {
-    "lib/cmake/Boost-${packageSpec.version}/BoostConfig.cmake" = boostConfig;
-    "lib/cmake/Boost-${packageSpec.version}/BoostConfigVersion.cmake" = boostConfigVersion;
+    "lib/cmake/Boost-${boost.version}/BoostConfig.cmake" = boostConfig;
+    "lib/cmake/Boost-${boost.version}/BoostConfigVersion.cmake" = boostConfigVersion;
   };
 
   requiredPaths = [
     "include/boost/version.hpp"
     "include/boost/circular_buffer.hpp"
     "include/boost/mp11.hpp"
-    "lib/cmake/Boost-${packageSpec.version}/BoostConfig.cmake"
-    "lib/cmake/Boost-${packageSpec.version}/BoostConfigVersion.cmake"
+    "lib/cmake/Boost-${boost.version}/BoostConfig.cmake"
+    "lib/cmake/Boost-${boost.version}/BoostConfigVersion.cmake"
   ];
 
   meta = {

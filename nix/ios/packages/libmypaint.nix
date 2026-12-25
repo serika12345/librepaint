@@ -14,7 +14,7 @@
 
 mkIOSAutotoolsPackage {
   pname = "libmypaint-ios";
-  inherit (packageSpec) version;
+  inherit (libmypaint) version;
   src = libmypaint.src;
   patches = [ ../patches/libmypaint-regular-gettext.patch ];
 
