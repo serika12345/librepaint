@@ -18,10 +18,6 @@ mkIOSAutotoolsPackage {
   ];
   staticArchives = [ "lib/libpcre2-8.a" ];
 
-  postInstall = ''
-    rm -f "$out/lib/libpcre2-8.la"
-  '';
-
   meta = {
     description = "Static PCRE2 runtime cross-compiled for the Krita iPadOS target";
     inherit (pcre2.meta) license;

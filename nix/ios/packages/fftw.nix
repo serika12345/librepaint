@@ -24,14 +24,22 @@ mkIOSAutotoolsPackage {
     sed -i 's|^#define FFTW_CC .*|#define FFTW_CC "clang (iPadOS arm64)"|' config.h
   '';
 
-  # LibrePaint's FindFFTW3 reads fftw3.pc. The CMake package files of an
-  # Autotools install refer to a FFTW3LibraryDepends.cmake that this install
-  # does not write, so they are removed together with the wisdom tool, the
-  # manuals and the libtool archive.
-  postInstall = ''
-    rm -rf "$out/bin" "$out/share" "$out/lib/cmake"
-    rm -f "$out/lib/libfftw3.la"
-  '';
+  # LibrePaint's FindFFTW3 reads fftw3.pc and the headers. The CMake package
+  # of an Autotools build defines no imported target, because only the CMake
+  # build writes the FFTW3LibraryDepends.cmake that it includes. The install
+  # therefore takes the library, the pkg-config file and the headers, and
+  # leaves out the CMake package, the wisdom tools and the manuals.
+  installTargets = [
+    [
+      "install-libLTLIBRARIES"
+      "install-pkgconfigDATA"
+    ]
+    [
+      "-C"
+      "api"
+      "install"
+    ]
+  ];
 
   meta = {
     description = "Static double-precision FFTW cross-compiled for the LibrePaint iPadOS target";

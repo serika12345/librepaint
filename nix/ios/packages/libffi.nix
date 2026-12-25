@@ -18,10 +18,6 @@ mkIOSAutotoolsPackage {
   ];
   staticArchives = [ "lib/libffi.a" ];
 
-  postInstall = ''
-    rm -f "$out/lib/libffi.la"
-  '';
-
   meta = {
     description = "Static libffi cross-compiled for the Krita iPadOS target";
     inherit (libffiReal.meta) license;

@@ -43,12 +43,6 @@ mkIOSAutotoolsPackage {
 
   staticArchives = [ "lib/libfontconfig.a" ];
 
-  postInstall = ''
-    # Libtool archives are neither needed by CMake/pkg-config consumers nor
-    # desirable in a relocatable Nix target package.
-    rm -f "$out/lib/libfontconfig.la"
-  '';
-
   postInstallCheck = ''
     if test -d "$out/bin" || find "$out/lib" -maxdepth 1 -name 'libfontconfig*.dylib' -print -quit | grep -q .; then
       echo "error: the target-only Fontconfig output contains tools or a dynamic library" >&2

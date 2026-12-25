@@ -27,10 +27,6 @@ mkIOSAutotoolsPackage {
   requiredPaths = packageSpec.required_paths ++ packageSpec.artifacts;
   staticArchives = packageSpec.artifacts;
 
-  postInstall = ''
-    rm -f "$out/lib/libraw.la" "$out/lib/libraw_r.la"
-  '';
-
   meta = {
     description = "Static LibRaw cross-compiled for the Krita iPadOS target";
     inherit (libraw.meta) license;

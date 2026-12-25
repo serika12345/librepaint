@@ -262,16 +262,8 @@ let
   eigen = cmakePackage "eigen" pkgs.eigen [ ] { };
   xsimd = cmakePackage "xsimd" pkgs.xsimd [ ] { };
 
-  libffi = autotoolsPackage "libffi" pkgs.libffiReal [ ] {
-    postInstall = ''
-      rm -f "$out/lib/libffi.la"
-    '';
-  };
-  pcre2 = autotoolsPackage "pcre2" pkgs.pcre2 [ ] {
-    postInstall = ''
-      rm -f "$out/lib/libpcre2-8.la"
-    '';
-  };
+  libffi = autotoolsPackage "libffi" pkgs.libffiReal [ ] { };
+  pcre2 = autotoolsPackage "pcre2" pkgs.pcre2 [ ] { };
   fribidiSpec = spec "fribidi";
   fribidi = mkMesonPackage {
     pname = "fribidi-android-${androidAbi}";
@@ -316,9 +308,8 @@ let
       patch -p1 -d subprojects/proxy-libintl-0.5 \
         < ${./patches/proxy-libintl-glib-library-name.patch}
     '';
-    postInstall = ''
-      rm -rf "$out/bin" "$out/share/bash-completion" "$out/share/man"
-    '';
+    # The devel tag leaves out the programs and their shell completions.
+    installTags = [ "devel" ];
     requiredPaths = glibSpec.required_paths ++ glibSpec.artifacts;
     meta = {
       description = "GLib built from source for Android ${androidAbi}";
@@ -343,9 +334,6 @@ let
           substituteInPlace configure.ac \
             --replace-fail '  IT_PROG_INTLTOOL' 'IT_PROG_INTLTOOL'
           python3 generate.py mypaint-brush-settings-gen.h brushsettings-gen.h
-        '';
-        postInstall = ''
-          rm -f "$out/lib/libmypaint.la"
         '';
       };
 
@@ -423,8 +411,7 @@ let
     '';
     installPhase = ''
       runHook preInstall
-      install -Dm644 gif_lib.h "$out/include/gif_lib.h"
-      install -Dm644 libgif.a "$out/lib/libgif.a"
+      make install-include install-static-lib PREFIX="$out"
       runHook postInstall
     '';
     passthru = { inherit androidAbi; };

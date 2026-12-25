@@ -282,6 +282,14 @@ stdenvNoCC.mkDerivation (
     installPhase = ''
       runHook preInstall
       ${installCommands}
+
+      # Libtool installs a .la file next to every library and has no option
+      # to skip it. Consumers link through pkg-config and CMake package
+      # files, so this one step drops the .la files, as the packaging helpers
+      # of Fedora, Gentoo and Debian do.
+      if test -d "$out"; then
+        find "$out" -type f -name '*.la' -delete
+      fi
       runHook postInstall
     '';
 

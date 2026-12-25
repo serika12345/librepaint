@@ -20,6 +20,7 @@
   src,
   patches ? [ ],
   mesonFlags ? [ ],
+  installTags ? [ ],
   nativeBuildInputs ? [ ],
   nativeInstallCheckInputs ? [ ],
   preConfigure ? "",
@@ -66,6 +67,10 @@ let
   archiveInspectionHook = import ./inspect-ios-archive.nix { inherit gawk toolchain; };
   mesonString = value: "'${lib.replaceStrings [ "\\" "'" ] [ "\\\\" "\\'" ] value}'";
   mesonArray = values: "[${lib.concatStringsSep ", " (map mesonString values)}]";
+  installTagArgs = lib.optionals (installTags != [ ]) [
+    "--tags"
+    (lib.concatStringsSep "," installTags)
+  ];
   nativeToolCommand =
     tool:
     mesonArray [
@@ -254,6 +259,7 @@ assert lib.assertMsg (lib.all targetDependencyIsCompatible targetDependencyClosu
 assert lib.assertMsg (overriddenProtectedAttrs == [ ])
   "iOS Meson packages may not override protected derivation attributes: ${lib.concatStringsSep ", " overriddenProtectedAttrs}";
 assert lib.assertMsg (lib.all lib.isString mesonFlags) "iOS Meson mesonFlags must all be strings";
+assert lib.assertMsg (lib.all lib.isString installTags) "iOS Meson installTags must all be strings";
 assert lib.assertMsg (invalidMesonFlags == [ ])
   "iOS Meson package flags must use the -Doption=value form: ${lib.concatStringsSep ", " invalidMesonFlags}";
 assert lib.assertMsg (overriddenMesonOptions == [ ])
@@ -420,7 +426,7 @@ stdenvNoCC.mkDerivation (
 
     installPhase = ''
       runHook preInstall
-      ${meson}/bin/meson install -C build --no-rebuild
+      ${meson}/bin/meson install -C build --no-rebuild ${lib.escapeShellArgs installTagArgs}
       runHook postInstall
     '';
 
@@ -485,6 +491,7 @@ stdenvNoCC.mkDerivation (
     // meta;
   }
   // removeAttrs args [
+    "installTags"
     "mesonFlags"
     "meta"
     "nativeBuildInputs"
