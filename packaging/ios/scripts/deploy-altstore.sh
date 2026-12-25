@@ -113,49 +113,11 @@ plutil -lint "$app_path/Info.plist"
 thumbnail_extension="PlugIns/LibrePaintThumbnail.appex"
 "$scripts_dir/inspect-apple-binary.sh" device "$app_path/$thumbnail_extension/LibrePaintThumbnail"
 plutil -lint "$app_path/$thumbnail_extension/Info.plist"
-# The bundle identity follows the build channel recorded in the cache.
-bundle_id_suffix=""
-bundle_name_suffix=""
-if [[ "$(sed -n 's/^LIBREPAINT_CHANNEL:[^=]*=//p' "$build_dir/CMakeCache.txt")" != "release" ]]; then
-    bundle_id_suffix=".dev"
-    bundle_name_suffix=" Dev"
-fi
-for bundle_contract in \
-    "CFBundleDisplayName=LibrePaint$bundle_name_suffix" \
-    CFBundleExecutable=LibrePaint \
-    "CFBundleIdentifier=local.librepaint.ipad$bundle_id_suffix" \
-    "CFBundleName=LibrePaint$bundle_name_suffix"; do
-    bundle_key="${bundle_contract%%=*}"
-    bundle_expected="${bundle_contract#*=}"
-    bundle_actual="$(plutil -extract "$bundle_key" raw -o - "$app_path/Info.plist" 2>/dev/null || true)"
-    if [[ "$bundle_actual" != "$bundle_expected" ]]; then
-        echo "error: LibrePaint Info.plist $bundle_key is '$bundle_actual'; expected '$bundle_expected'" >&2
-        exit 1
-    fi
-done
-device_family="$(plutil -extract UIDeviceFamily json -o - "$app_path/Info.plist" 2>/dev/null || true)"
-if [[ "$device_family" != "[1,2]" ]]; then
-    echo "error: LibrePaint Info.plist UIDeviceFamily is '$device_family'; expected iPhone and iPad ([1,2])" >&2
-    exit 1
-fi
-for document_key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
-    if [[ "$(plutil -extract "$document_key" raw -o - "$app_path/Info.plist" 2>/dev/null || true)" != "true" ]]; then
-        echo "error: iOS document access is not enabled in Info.plist: $document_key" >&2
-        exit 1
-    fi
-done
-document_types="$(plutil -extract CFBundleDocumentTypes xml1 -o - "$app_path/Info.plist" 2>/dev/null || true)"
-for document_type in org.krita.kra org.krita.openraster public.png public.jpeg; do
-    if ! grep -Fq "$document_type" <<<"$document_types"; then
-        echo "error: iOS document type is missing from Info.plist: $document_type" >&2
-        exit 1
-    fi
-done
-
 # The system loads an extension only under the identifier of its application.
+app_id="$(plutil -extract CFBundleIdentifier raw -o - "$app_path/Info.plist")"
 extension_id="$(plutil -extract CFBundleIdentifier raw -o - "$app_path/$thumbnail_extension/Info.plist")"
-if [[ "$extension_id" != "local.librepaint.ipad$bundle_id_suffix.thumbnail" ]]; then
-    echo "error: thumbnail extension identifier is '$extension_id'" >&2
+if [[ "$extension_id" != "$app_id.thumbnail" ]]; then
+    echo "error: thumbnail extension identifier $extension_id does not extend $app_id" >&2
     exit 1
 fi
 

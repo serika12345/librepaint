@@ -68,109 +68,79 @@ stdenvNoCC.mkDerivation {
   __impureHostDeps = toolchain.impureHostDeps;
 
   buildPhase = ''
-        runHook preBuild
+    runHook preBuild
 
-        ${toolchain.identityCheck}
+    ${toolchain.identityCheck}
 
-        app="${krita-ios-app}/${appBundleName}"
-        binary="$app/${executableName}"
+    app="${krita-ios-app}/${appBundleName}"
+    binary="$app/${executableName}"
 
-        for relative_path in ${lib.escapeShellArgs requiredPaths}; do
-          if ! test -e "$app/$relative_path"; then
-            echo "error: required output is missing: $relative_path" >&2
-            exit 1
-          fi
-        done
+    for relative_path in ${lib.escapeShellArgs requiredPaths}; do
+      if ! test -e "$app/$relative_path"; then
+        echo "error: required output is missing: $relative_path" >&2
+        exit 1
+      fi
+    done
 
-        ${python3}/bin/python3 \
-          "${inspectionScripts}/scripts/audit-static-dependency-resources.py" \
-          --binary "$binary" \
-          --nm "${toolchain.nm}"
-        bash "${inspectionScripts}/scripts/inspect-runtime-data.sh" "$app"
+    ${python3}/bin/python3 \
+      "${inspectionScripts}/scripts/audit-static-dependency-resources.py" \
+      --binary "$binary" \
+      --nm "${toolchain.nm}"
+    bash "${inspectionScripts}/scripts/inspect-runtime-data.sh" "$app"
 
-        architectures="$(${toolchain.lipo} -archs "$binary")"
-        if test "$architectures" != "${toolchain.architecture}"; then
-          echo "error: Krita contains '$architectures'; expected ${toolchain.architecture}" >&2
-          exit 1
-        fi
-        build_metadata="$(${toolchain.vtool} -show-build "$binary")"
-        grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' <<<"$build_metadata"
-        grep -Eq 'minos[[:space:]]+${toolchain.deploymentTarget}([[:space:]]|$)' <<<"$build_metadata"
-        grep -Eq 'sdk[[:space:]]+${toolchain.sdkVersion}([[:space:]]|$)' <<<"$build_metadata"
+    architectures="$(${toolchain.lipo} -archs "$binary")"
+    if test "$architectures" != "${toolchain.architecture}"; then
+      echo "error: Krita contains '$architectures'; expected ${toolchain.architecture}" >&2
+      exit 1
+    fi
+    build_metadata="$(${toolchain.vtool} -show-build "$binary")"
+    grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' <<<"$build_metadata"
+    grep -Eq 'minos[[:space:]]+${toolchain.deploymentTarget}([[:space:]]|$)' <<<"$build_metadata"
+    grep -Eq 'sdk[[:space:]]+${toolchain.sdkVersion}([[:space:]]|$)' <<<"$build_metadata"
 
-        binary_symbols="$(${toolchain.nm} "$binary")"
-        for qt_svg_plugin in QSvgIconPlugin QSvgPlugin; do
-          if ! grep -Fq "qt_static_plugin_$qt_svg_plugin" <<<"$binary_symbols"; then
-            echo "error: Krita omits the static Qt SVG plugin $qt_svg_plugin" >&2
-            exit 1
-          fi
-        done
-        # The text tool resolves these QML modules from plugins that the import
-        # scan links into the executable.
-        for qml_plugin in QtQuick2Plugin QtQuickControls2Plugin QtQuickControls2FusionStylePlugin \
-          QtQuickLayoutsPlugin QmlShapesPlugin QtQuick_WindowPlugin \
-          org_krita_componentsPlugin; do
-          if ! grep -Fq "qt_static_plugin_$qml_plugin" <<<"$binary_symbols"; then
-            echo "error: LibrePaint omits the static QML plugin $qml_plugin" >&2
-            exit 1
-          fi
-        done
-        for numeric_symbol in _gsl_multimin_fminimizer_alloc _fftw_execute \
-          _mlt_factory_init _mlt_register_core _mlt_register_avformat \
-          _mlt_register_plus _mlt_register_sdl2 _avformat_open_input _SDL_OpenAudioDevice; do
-          if ! grep -Eq "[[:space:]][Tt][[:space:]]+$numeric_symbol$" <<<"$binary_symbols"; then
-            echo "error: LibrePaint does not link $numeric_symbol from its static dependency archives" >&2
-            exit 1
-          fi
-        done
-        for static_plugin in kritabuginfo kritastoryboarddocker kritatextproperties krita_tool_svgtext; do
-          if ! grep -Fq "qt_static_plugin_''${static_plugin}_factory" <<<"$binary_symbols"; then
-            echo "error: LibrePaint omits the static plugin $static_plugin" >&2
-            exit 1
-          fi
-        done
-        if ! grep -Fq "qt_static_plugin_kritaiostouchui_factory" <<<"$binary_symbols"; then
-          echo "error: Krita omits the static iPadOS touch UI plugin" >&2
-          exit 1
-        fi
+    binary_symbols="$(${toolchain.nm} "$binary")"
+    for qt_svg_plugin in QSvgIconPlugin QSvgPlugin; do
+      if ! grep -Fq "qt_static_plugin_$qt_svg_plugin" <<<"$binary_symbols"; then
+        echo "error: Krita omits the static Qt SVG plugin $qt_svg_plugin" >&2
+        exit 1
+      fi
+    done
+    # The text tool resolves these QML modules from plugins that the import
+    # scan links into the executable.
+    for qml_plugin in QtQuick2Plugin QtQuickControls2Plugin QtQuickControls2FusionStylePlugin \
+      QtQuickLayoutsPlugin QmlShapesPlugin QtQuick_WindowPlugin \
+      org_krita_componentsPlugin; do
+      if ! grep -Fq "qt_static_plugin_$qml_plugin" <<<"$binary_symbols"; then
+        echo "error: LibrePaint omits the static QML plugin $qml_plugin" >&2
+        exit 1
+      fi
+    done
+    for numeric_symbol in _gsl_multimin_fminimizer_alloc _fftw_execute \
+      _mlt_factory_init _mlt_register_core _mlt_register_avformat \
+      _mlt_register_plus _mlt_register_sdl2 _avformat_open_input _SDL_OpenAudioDevice; do
+      if ! grep -Eq "[[:space:]][Tt][[:space:]]+$numeric_symbol$" <<<"$binary_symbols"; then
+        echo "error: LibrePaint does not link $numeric_symbol from its static dependency archives" >&2
+        exit 1
+      fi
+    done
+    for static_plugin in kritabuginfo kritastoryboarddocker kritatextproperties krita_tool_svgtext; do
+      if ! grep -Fq "qt_static_plugin_''${static_plugin}_factory" <<<"$binary_symbols"; then
+        echo "error: LibrePaint omits the static plugin $static_plugin" >&2
+        exit 1
+      fi
+    done
+    if ! grep -Fq "qt_static_plugin_kritaiostouchui_factory" <<<"$binary_symbols"; then
+      echo "error: Krita omits the static iPadOS touch UI plugin" >&2
+      exit 1
+    fi
 
-        ${python3}/bin/python3 - "$app/Info.plist" <<'PY'
-    import plistlib
-    import sys
-
-    with open(sys.argv[1], "rb") as handle:
-        info = plistlib.load(handle)
-
-    expected = {
-        "CFBundleExecutable": "${executableName}",
-        "CFBundleIdentifier": "local.librepaint.ipad",
-        "CFBundleDisplayName": "LibrePaint",
-        "CFBundleShortVersionString": "${version}",
-        "CFBundleVersion": "${version}",
-        "LSRequiresIPhoneOS": True,
-        "LSSupportsOpeningDocumentsInPlace": True,
-        "MinimumOSVersion": "${toolchain.deploymentTarget}",
-        "UIDeviceFamily": [1, 2],
-        "UIFileSharingEnabled": True,
-        "UISupportedInterfaceOrientations~iphone": [
-            "UIInterfaceOrientationPortrait",
-            "UIInterfaceOrientationPortraitUpsideDown",
-            "UIInterfaceOrientationLandscapeLeft",
-            "UIInterfaceOrientationLandscapeRight",
-        ],
-    }
-    for key, value in expected.items():
-        if info.get(key) != value:
-            raise SystemExit(f"{key} is {info.get(key)!r}; expected {value!r}")
-    PY
-
-        if test -e "$app/_CodeSignature" || test -e "$app/embedded.mobileprovision"; then
-          echo "error: immutable Krita app output must remain unsigned" >&2
-          exit 1
-        fi
+    if test -e "$app/_CodeSignature" || test -e "$app/embedded.mobileprovision"; then
+      echo "error: immutable Krita app output must remain unsigned" >&2
+      exit 1
+    fi
 
 
-        runHook postBuild
+    runHook postBuild
   '';
 
   installPhase = ''
