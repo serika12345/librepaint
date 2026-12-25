@@ -19,8 +19,9 @@ let
 in
 # The Android build pins the same FFmpeg major release for MLT 7.38, which
 # reads AVCodec fields that FFmpeg 9 removed.
-assert lib.assertMsg (lib.versions.major ffmpeg.version == "8")
-  "FFmpeg for iPadOS must stay on the major release that MLT 7.38 supports";
+assert lib.assertMsg (
+  lib.versions.major ffmpeg.version == "8"
+) "FFmpeg for iPadOS must stay on the major release that MLT 7.38 supports";
 
 mkIOSAutotoolsPackage {
   pname = "ffmpeg-ios";
@@ -80,10 +81,11 @@ mkIOSAutotoolsPackage {
     sed -i 's|^#define CC_IDENT .*|#define CC_IDENT "Apple clang"|' config.h
   '';
 
-  requiredPaths =
-    [ "include/libavformat/avformat.h" ]
-    ++ map (library: "lib/lib${library}.a") libraries
-    ++ map (library: "lib/pkgconfig/lib${library}.pc") libraries;
+  requiredPaths = [
+    "include/libavformat/avformat.h"
+  ]
+  ++ map (library: "lib/lib${library}.a") libraries
+  ++ map (library: "lib/pkgconfig/lib${library}.pc") libraries;
   staticArchives = map (library: "lib/lib${library}.a") libraries;
 
   # The default install target also copies the API examples to

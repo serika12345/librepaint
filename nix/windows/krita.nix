@@ -67,7 +67,8 @@ let
   # extension itself is compiled for Windows.  Give PyQt's SIP extension the
   # target headers first; they carry the MinGW feature definitions and are
   # ABI-matched to the portable Python runtime shipped with Krita.
-  useTargetPythonHeaders = input:
+  useTargetPythonHeaders =
+    input:
     if lib.hasInfix "pyqt6-sip" (lib.toLower (lib.getName input)) then
       input.overrideAttrs (old: {
         buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.windows.pthreads ];
@@ -86,75 +87,81 @@ let
       input;
   targetPyQt6Sip = useTargetPythonHeaders targetPythonPackages."pyqt6-sip";
   drmingw = import ./drmingw.nix { inherit pkgs; };
-  qt = pkgs.qt6Packages.overrideScope (final: previous: {
-    # qtbase runs host tools while cross compiling.  Supply the lean host
-    # variant above instead of the default Linux desktop Qt build.
-    qtbase = previous.qtbase.override {
-      pkgsBuildBuild = hostQtPackageSet;
-      # MinGW links OpenGL through the Windows SDK's opengl32.dll.  nixpkgs'
-      # generic Qt expression otherwise pulls in libglvnd, which in turn
-      # requires a Unix X11 implementation that cannot be configured for
-      # this target.
-      libGL = null;
-      vulkan-loader = null;
-    };
+  qt = pkgs.qt6Packages.overrideScope (
+    final: previous: {
+      # qtbase runs host tools while cross compiling.  Supply the lean host
+      # variant above instead of the default Linux desktop Qt build.
+      qtbase = previous.qtbase.override {
+        pkgsBuildBuild = hostQtPackageSet;
+        # MinGW links OpenGL through the Windows SDK's opengl32.dll.  nixpkgs'
+        # generic Qt expression otherwise pulls in libglvnd, which in turn
+        # requires a Unix X11 implementation that cannot be configured for
+        # this target.
+        libGL = null;
+        vulkan-loader = null;
+      };
 
-    qmake = previous.qmake.override {
-      qtbase = final.qtbase;
-    };
+      qmake = previous.qmake.override {
+        qtbase = final.qtbase;
+      };
 
-    qtlanguageserver = previous.qtlanguageserver.override {
-      qtbase = final.qtbase;
-    };
+      qtlanguageserver = previous.qtlanguageserver.override {
+        qtbase = final.qtbase;
+      };
 
-    qtshadertools = previous.qtshadertools.override {
-      qtbase = final.qtbase;
-    };
+      qtshadertools = previous.qtshadertools.override {
+        qtbase = final.qtbase;
+      };
 
-    qtdeclarative = (previous.qtdeclarative.override {
-      qtbase = final.qtbase;
-      qtlanguageserver = final.qtlanguageserver;
-      qtshadertools = final.qtshadertools;
-      qtsvg = final.qtsvg;
-    }).overrideAttrs (old: {
-      # nixpkgs points this at .../Qt6ShaderTools, while the native qsb
-      # package exports its executable from .../Qt6ShaderToolsTools.  Without
-      # qsb Qt Declarative silently omits all Qt Quick modules.
-      cmakeFlags = (old.cmakeFlags or [ ]) ++ [
-        "-DQt6ShaderToolsTools_DIR=${buildPkgs.qt6Packages.qtshadertools}/lib/cmake/Qt6ShaderToolsTools"
-        "-DQt6QuickTools_DIR=${buildPkgs.qt6Packages.qtdeclarative}/lib/cmake/Qt6QuickTools"
-        "-DFEATURE_quick=ON"
-      ];
-    });
+      qtdeclarative =
+        (previous.qtdeclarative.override {
+          qtbase = final.qtbase;
+          qtlanguageserver = final.qtlanguageserver;
+          qtshadertools = final.qtshadertools;
+          qtsvg = final.qtsvg;
+        }).overrideAttrs
+          (old: {
+            # nixpkgs points this at .../Qt6ShaderTools, while the native qsb
+            # package exports its executable from .../Qt6ShaderToolsTools.  Without
+            # qsb Qt Declarative silently omits all Qt Quick modules.
+            cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+              "-DQt6ShaderToolsTools_DIR=${buildPkgs.qt6Packages.qtshadertools}/lib/cmake/Qt6ShaderToolsTools"
+              "-DQt6QuickTools_DIR=${buildPkgs.qt6Packages.qtdeclarative}/lib/cmake/Qt6QuickTools"
+              "-DFEATURE_quick=ON"
+            ];
+          });
 
-    # Core5Compat provides the Qt 5-era C++ APIs used by LibrePaint.  Preserve
-    # its Qt Declarative dependency because Krita's storyboard, SVG text and
-    # text-property interfaces are implemented with Qt Quick/QML.
-    qt5compat = (previous.qt5compat.override {
-      qtbase = final.qtbase;
-      qtdeclarative = final.qtdeclarative;
-    }).overrideAttrs (old: {
-      propagatedBuildInputs = map (
-        input:
-        if lib.hasPrefix "qtbase" (lib.getName input) then final.qtbase else input
-      ) (old.propagatedBuildInputs or [ ]);
-    });
+      # Core5Compat provides the Qt 5-era C++ APIs used by LibrePaint.  Preserve
+      # its Qt Declarative dependency because Krita's storyboard, SVG text and
+      # text-property interfaces are implemented with Qt Quick/QML.
+      qt5compat =
+        (previous.qt5compat.override {
+          qtbase = final.qtbase;
+          qtdeclarative = final.qtdeclarative;
+        }).overrideAttrs
+          (old: {
+            propagatedBuildInputs = map (
+              input: if lib.hasPrefix "qtbase" (lib.getName input) then final.qtbase else input
+            ) (old.propagatedBuildInputs or [ ]);
+          });
 
-    qtsvg = (previous.qtsvg.override {
-      qtbase = final.qtbase;
-    }).overrideAttrs (old: {
-      propagatedBuildInputs = map (
-        input:
-        if lib.hasPrefix "qtbase" (lib.getName input) then final.qtbase else input
-      ) (old.propagatedBuildInputs or [ ]);
-    });
+      qtsvg =
+        (previous.qtsvg.override {
+          qtbase = final.qtbase;
+        }).overrideAttrs
+          (old: {
+            propagatedBuildInputs = map (
+              input: if lib.hasPrefix "qtbase" (lib.getName input) then final.qtbase else input
+            ) (old.propagatedBuildInputs or [ ]);
+          });
 
-    qttools = previous.qttools.override {
-      qtbase = final.qtbase;
-      qtdeclarative = final.qtdeclarative;
-    };
+      qttools = previous.qttools.override {
+        qtbase = final.qtbase;
+        qtdeclarative = final.qtdeclarative;
+      };
 
-  });
+    }
+  );
   # qmake validates its compiler while loading the Windows mkspec, before it
   # reads assignments from a generated project file or from its command line.
   # Supply CROSS_COMPILE from a dedicated mkspec so that even that initial
@@ -196,9 +203,11 @@ let
   # `mkKdeDerivation` enables Python bindings for several frameworks by
   # default.  They are not used by LibrePaint, and disabling them keeps the
   # Windows dependency graph free of PySide and its unsupported Apple helper.
-  kde = pkgs.kdePackages.overrideScope (_: previous:
+  kde = pkgs.kdePackages.overrideScope (
+    _: previous:
     let
-      inputName = input:
+      inputName =
+        input:
         if builtins.isAttrs input then
           lib.getName input
         else
@@ -228,312 +237,366 @@ let
             # qmlcachegen helpers exported by Qt6QuickTools.
             "-DQt6QuickTools_DIR=${buildPkgs.qt6Packages.qtdeclarative}/lib/cmake/Qt6QuickTools"
           ];
-          nativeBuildInputs = map (
-            input:
-            if lib.hasPrefix "qttools" (inputName input) then hostQtTools else input
-          ) (lib.filter (
-            input:
-            let
-              name = inputName input;
-            in
-            !lib.hasPrefix "qmllint-validate-hook" name
-            && !lib.hasPrefix "wrap-qt6-apps-hook" name
-            && (!removePythonBindings || (!lib.hasPrefix "python3" name && !lib.hasPrefix "shiboken6" name))
-          ) (old.nativeBuildInputs or [ ]));
-          buildInputs = map (
-            input:
-            if lib.hasPrefix "qtbase" (inputName input) then qt.qtbase
-            else if lib.hasPrefix "qtdeclarative" (inputName input) then qt.qtdeclarative
-            else if lib.hasPrefix "qtsvg" (inputName input) then qt.qtsvg
-            else if lib.hasPrefix "qt5compat" (inputName input) then qt.qt5compat
-            else input
-          ) (lib.filter (
-            input:
-            let
-              name = inputName input;
-            in
-            !lib.hasPrefix "qtwayland" name
-            && !lib.hasPrefix "pyside6" name
-            && !lib.hasPrefix "plasma-wayland-protocols" name
-            && !lib.hasPrefix "wayland" name
-          ) (old.buildInputs or [ ]));
-          propagatedBuildInputs = map (
-            input:
-            if lib.hasPrefix "qtbase" (inputName input) then qt.qtbase
-            else if lib.hasPrefix "qtdeclarative" (inputName input) then qt.qtdeclarative
-            else if lib.hasPrefix "qtsvg" (inputName input) then qt.qtsvg
-            else if lib.hasPrefix "qt5compat" (inputName input) then qt.qt5compat
-            else input
-          ) (lib.filter (
-            input:
-            let name = inputName input;
-            in !lib.hasPrefix "qtwayland" name
-              && !lib.hasPrefix "pyside6" name
-              && !lib.hasPrefix "plasma-wayland-protocols" name
-              && !lib.hasPrefix "wayland" name
-          ) (old.propagatedBuildInputs or [ ]));
+          nativeBuildInputs =
+            map (input: if lib.hasPrefix "qttools" (inputName input) then hostQtTools else input)
+              (
+                lib.filter (
+                  input:
+                  let
+                    name = inputName input;
+                  in
+                  !lib.hasPrefix "qmllint-validate-hook" name
+                  && !lib.hasPrefix "wrap-qt6-apps-hook" name
+                  && (!removePythonBindings || (!lib.hasPrefix "python3" name && !lib.hasPrefix "shiboken6" name))
+                ) (old.nativeBuildInputs or [ ])
+              );
+          buildInputs =
+            map
+              (
+                input:
+                if lib.hasPrefix "qtbase" (inputName input) then
+                  qt.qtbase
+                else if lib.hasPrefix "qtdeclarative" (inputName input) then
+                  qt.qtdeclarative
+                else if lib.hasPrefix "qtsvg" (inputName input) then
+                  qt.qtsvg
+                else if lib.hasPrefix "qt5compat" (inputName input) then
+                  qt.qt5compat
+                else
+                  input
+              )
+              (
+                lib.filter (
+                  input:
+                  let
+                    name = inputName input;
+                  in
+                  !lib.hasPrefix "qtwayland" name
+                  && !lib.hasPrefix "pyside6" name
+                  && !lib.hasPrefix "plasma-wayland-protocols" name
+                  && !lib.hasPrefix "wayland" name
+                ) (old.buildInputs or [ ])
+              );
+          propagatedBuildInputs =
+            map
+              (
+                input:
+                if lib.hasPrefix "qtbase" (inputName input) then
+                  qt.qtbase
+                else if lib.hasPrefix "qtdeclarative" (inputName input) then
+                  qt.qtdeclarative
+                else if lib.hasPrefix "qtsvg" (inputName input) then
+                  qt.qtsvg
+                else if lib.hasPrefix "qt5compat" (inputName input) then
+                  qt.qt5compat
+                else
+                  input
+              )
+              (
+                lib.filter (
+                  input:
+                  let
+                    name = inputName input;
+                  in
+                  !lib.hasPrefix "qtwayland" name
+                  && !lib.hasPrefix "pyside6" name
+                  && !lib.hasPrefix "plasma-wayland-protocols" name
+                  && !lib.hasPrefix "wayland" name
+                ) (old.propagatedBuildInputs or [ ])
+              );
         });
     in
     {
-    # Framework package values from the original scope have already captured
-    # Qt inputs.  Replace their completed dependency lists individually, so
-    # every build uses the target Qt libraries and the Linux lrelease shim.
-    extra-cmake-modules = tuneFramework { package = previous.extra-cmake-modules; };
-    kcodecs = tuneFramework { package = previous.kcodecs; };
-    kcolorscheme = tuneFramework { package = previous.kcolorscheme; };
-    kcompletion = tuneFramework { package = previous.kcompletion; };
-    kconfig = (tuneFramework { package = previous.kconfig; }).overrideAttrs (old: {
-      # KConfig's QML types are part of the public framework on Windows too.
-      # Its generic cross expression only carries Qt Base, so add the target
-      # Qt Quick package explicitly instead of allowing CMake to fall back to
-      # the Qt Base prefix where the Quick configuration cannot exist.
-      buildInputs = (old.buildInputs or [ ]) ++ [ qt.qtdeclarative ];
-    });
-    kcoreaddons = tuneFramework {
-      package = previous.kcoreaddons;
-      removePythonBindings = true;
-    };
-    kguiaddons = (tuneFramework {
-      package = previous.kguiaddons;
-      removePythonBindings = true;
-    }).overrideAttrs (old: {
-      # KGuiAddons exports a QML companion module when Qt QML is available.
-      # Keep it in the Windows framework build just as in the desktop build.
-      buildInputs = (old.buildInputs or [ ]) ++ [ qt.qtdeclarative ];
-    });
-    ki18n = (tuneFramework { package = previous.ki18n; }).overrideAttrs (old: {
-      # The original cross expression receives Gettext as a Linux-side
-      # translation tool.  KI18n also links libintl, so expose the Windows
-      # library to CMake separately.
-      buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.gettext ];
-    });
-    kitemviews = tuneFramework { package = previous.kitemviews; };
-    kwidgetsaddons = tuneFramework { package = previous.kwidgetsaddons; removePythonBindings = true; };
-    libkdcraw = tuneFramework { package = previous.libkdcraw; };
-    # LibrePaint's animation playback uses MLT's core, its FFmpeg producer and
-    # the SDL2 audio module only.  The Qt modules and every other optional
-    # module are separate programs or effects, so leave them out of the
-    # Windows build and pass no Qt packages to the framework.
-    mlt = (previous.mlt.override {
-      qtbase = null;
-      qtsvg = null;
-      qt5compat = null;
-      wrapQtAppsHook = null;
-    }).overrideAttrs (old: {
-      buildInputs = [
-        pkgs.ffmpeg
-        pkgs.SDL2
-        pkgs.windows.dlfcn
-        pkgs.windows.pthreads
-        # MLT core converts metadata text with iconv on Windows.
-        pkgs.libiconv
-      ];
-      nativeBuildInputs = [
-        buildPkgs.cmake
-        buildPkgs.pkg-config
-        buildPkgs.which
-      ];
-      postPatch = (old.postPatch or "") + ''
-        # MLT assumes iconv and winpthreads share one installation prefix and
-        # derives the pthread import library by rewriting Iconv_LIBRARY.  Nix
-        # keeps the two libraries in separate outputs, so name it directly.
-        substituteInPlace CMakeLists.txt \
-          --replace-fail 'string(REPLACE "iconv" "pthread" MLT_PTHREAD_LIBS "''${Iconv_LIBRARY}")' \
-                         'set(MLT_PTHREAD_LIBS "${pkgs.windows.pthreads}/lib/libpthread.dll.a")'
-      '';
-      cmakeFlags = lib.filter (flag: !(lib.hasInfix "MOD_" flag)) (old.cmakeFlags or [ ]) ++ [
-        "-DMOD_AVFORMAT=ON"
-        "-DMOD_SDL2=ON"
-        "-DMOD_DECKLINK=OFF"
-        "-DMOD_FREI0R=OFF"
-        "-DMOD_GDK=OFF"
-        "-DMOD_GLAXNIMATE_QT6=OFF"
-        "-DMOD_JACKRACK=OFF"
-        "-DMOD_KDENLIVE=OFF"
-        "-DMOD_MOVIT=OFF"
-        "-DMOD_NDI=OFF"
-        "-DMOD_NORMALIZE=OFF"
-        "-DMOD_OLDFILM=OFF"
-        "-DMOD_OPENCV=OFF"
-        "-DMOD_OPENFX=OFF"
-        "-DMOD_PLUS=OFF"
-        "-DMOD_PLUSGPL=OFF"
-        "-DMOD_QT6=OFF"
-        "-DMOD_RESAMPLE=OFF"
-        "-DMOD_RNNOISE=OFF"
-        "-DMOD_RTAUDIO=OFF"
-        "-DMOD_RUBBERBAND=OFF"
-        "-DMOD_SDL1=OFF"
-        "-DMOD_SOX=OFF"
-        "-DMOD_SPATIALAUDIO=OFF"
-        "-DMOD_VIDSTAB=OFF"
-        "-DMOD_VORBIS=OFF"
-        "-DMOD_XINE=OFF"
-        "-DMOD_XML=OFF"
-      ];
-      dontWrapQtApps = true;
-      preFixup = "";
-    });
-    poppler = (previous.poppler.override { qtbase = qt.qtbase; }).overrideAttrs (old: {
-      # The portable bundle installs Poppler's CMap data beside its DLLs.
-      # Resolve that data relative to the loaded module instead of retaining
-      # the Nix store prefix used during the cross build.
-      # Krita consumes Poppler through its Qt 6 frontend to render PDF pages
-      # as images.  The Cairo and GLib frontends are separate Unix-oriented
-      # APIs, and the signature verification and URL loading backends are not
-      # part of that path.
-      cmakeFlags = (old.cmakeFlags or [ ]) ++ [
-        "-DENABLE_RELOCATABLE=ON"
-        "-DENABLE_CAIRO=OFF"
-        "-DENABLE_GLIB=OFF"
-        "-DENABLE_NSS3=OFF"
-        "-DENABLE_LIBCURL=OFF"
-        "-DENABLE_GPGME=OFF"
-      ];
-      propagatedBuildInputs = lib.filter
-        (input:
-          let name = lib.toLower (inputName input);
-          in !(lib.hasPrefix "cairo" name)
-          && !(lib.hasPrefix "nss" name)
-          && !(lib.hasPrefix "curl" name))
-        (old.propagatedBuildInputs or [ ]);
-    });
+      # Framework package values from the original scope have already captured
+      # Qt inputs.  Replace their completed dependency lists individually, so
+      # every build uses the target Qt libraries and the Linux lrelease shim.
+      extra-cmake-modules = tuneFramework { package = previous.extra-cmake-modules; };
+      kcodecs = tuneFramework { package = previous.kcodecs; };
+      kcolorscheme = tuneFramework { package = previous.kcolorscheme; };
+      kcompletion = tuneFramework { package = previous.kcompletion; };
+      kconfig = (tuneFramework { package = previous.kconfig; }).overrideAttrs (old: {
+        # KConfig's QML types are part of the public framework on Windows too.
+        # Its generic cross expression only carries Qt Base, so add the target
+        # Qt Quick package explicitly instead of allowing CMake to fall back to
+        # the Qt Base prefix where the Quick configuration cannot exist.
+        buildInputs = (old.buildInputs or [ ]) ++ [ qt.qtdeclarative ];
+      });
+      kcoreaddons = tuneFramework {
+        package = previous.kcoreaddons;
+        removePythonBindings = true;
+      };
+      kguiaddons =
+        (tuneFramework {
+          package = previous.kguiaddons;
+          removePythonBindings = true;
+        }).overrideAttrs
+          (old: {
+            # KGuiAddons exports a QML companion module when Qt QML is available.
+            # Keep it in the Windows framework build just as in the desktop build.
+            buildInputs = (old.buildInputs or [ ]) ++ [ qt.qtdeclarative ];
+          });
+      ki18n = (tuneFramework { package = previous.ki18n; }).overrideAttrs (old: {
+        # The original cross expression receives Gettext as a Linux-side
+        # translation tool.  KI18n also links libintl, so expose the Windows
+        # library to CMake separately.
+        buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.gettext ];
+      });
+      kitemviews = tuneFramework { package = previous.kitemviews; };
+      kwidgetsaddons = tuneFramework {
+        package = previous.kwidgetsaddons;
+        removePythonBindings = true;
+      };
+      libkdcraw = tuneFramework { package = previous.libkdcraw; };
+      # LibrePaint's animation playback uses MLT's core, its FFmpeg producer and
+      # the SDL2 audio module only.  The Qt modules and every other optional
+      # module are separate programs or effects, so leave them out of the
+      # Windows build and pass no Qt packages to the framework.
+      mlt =
+        (previous.mlt.override {
+          qtbase = null;
+          qtsvg = null;
+          qt5compat = null;
+          wrapQtAppsHook = null;
+        }).overrideAttrs
+          (old: {
+            buildInputs = [
+              pkgs.ffmpeg
+              pkgs.SDL2
+              pkgs.windows.dlfcn
+              pkgs.windows.pthreads
+              # MLT core converts metadata text with iconv on Windows.
+              pkgs.libiconv
+            ];
+            nativeBuildInputs = [
+              buildPkgs.cmake
+              buildPkgs.pkg-config
+              buildPkgs.which
+            ];
+            postPatch = (old.postPatch or "") + ''
+              # MLT assumes iconv and winpthreads share one installation prefix and
+              # derives the pthread import library by rewriting Iconv_LIBRARY.  Nix
+              # keeps the two libraries in separate outputs, so name it directly.
+              substituteInPlace CMakeLists.txt \
+                --replace-fail 'string(REPLACE "iconv" "pthread" MLT_PTHREAD_LIBS "''${Iconv_LIBRARY}")' \
+                               'set(MLT_PTHREAD_LIBS "${pkgs.windows.pthreads}/lib/libpthread.dll.a")'
+            '';
+            cmakeFlags = lib.filter (flag: !(lib.hasInfix "MOD_" flag)) (old.cmakeFlags or [ ]) ++ [
+              "-DMOD_AVFORMAT=ON"
+              "-DMOD_SDL2=ON"
+              "-DMOD_DECKLINK=OFF"
+              "-DMOD_FREI0R=OFF"
+              "-DMOD_GDK=OFF"
+              "-DMOD_GLAXNIMATE_QT6=OFF"
+              "-DMOD_JACKRACK=OFF"
+              "-DMOD_KDENLIVE=OFF"
+              "-DMOD_MOVIT=OFF"
+              "-DMOD_NDI=OFF"
+              "-DMOD_NORMALIZE=OFF"
+              "-DMOD_OLDFILM=OFF"
+              "-DMOD_OPENCV=OFF"
+              "-DMOD_OPENFX=OFF"
+              "-DMOD_PLUS=OFF"
+              "-DMOD_PLUSGPL=OFF"
+              "-DMOD_QT6=OFF"
+              "-DMOD_RESAMPLE=OFF"
+              "-DMOD_RNNOISE=OFF"
+              "-DMOD_RTAUDIO=OFF"
+              "-DMOD_RUBBERBAND=OFF"
+              "-DMOD_SDL1=OFF"
+              "-DMOD_SOX=OFF"
+              "-DMOD_SPATIALAUDIO=OFF"
+              "-DMOD_VIDSTAB=OFF"
+              "-DMOD_VORBIS=OFF"
+              "-DMOD_XINE=OFF"
+              "-DMOD_XML=OFF"
+            ];
+            dontWrapQtApps = true;
+            preFixup = "";
+          });
+      poppler = (previous.poppler.override { qtbase = qt.qtbase; }).overrideAttrs (old: {
+        # The portable bundle installs Poppler's CMap data beside its DLLs.
+        # Resolve that data relative to the loaded module instead of retaining
+        # the Nix store prefix used during the cross build.
+        # Krita consumes Poppler through its Qt 6 frontend to render PDF pages
+        # as images.  The Cairo and GLib frontends are separate Unix-oriented
+        # APIs, and the signature verification and URL loading backends are not
+        # part of that path.
+        cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+          "-DENABLE_RELOCATABLE=ON"
+          "-DENABLE_CAIRO=OFF"
+          "-DENABLE_GLIB=OFF"
+          "-DENABLE_NSS3=OFF"
+          "-DENABLE_LIBCURL=OFF"
+          "-DENABLE_GPGME=OFF"
+        ];
+        propagatedBuildInputs = lib.filter (
+          input:
+          let
+            name = lib.toLower (inputName input);
+          in
+          !(lib.hasPrefix "cairo" name) && !(lib.hasPrefix "nss" name) && !(lib.hasPrefix "curl" name)
+        ) (old.propagatedBuildInputs or [ ]);
+      });
 
-    # ECM supplies CMake macros and is never executed as a Qt application.
-    # The target Qt setup hook nevertheless asks it to select application
-    # wrapping behavior, which is meaningless while cross compiling.
-    quazip = previous.quazip.overrideAttrs (_: {
-      # QuaZip needs Qt Core5Compat for its public CMake configuration.
-      buildInputs = [ pkgs.bzip2 pkgs.zlib qt.qtbase ];
-      propagatedBuildInputs = [ qt.qt5compat ];
-      cmakeFlags = [ "-DQUAZIP_BZIP2=ON" ];
-    });
+      # ECM supplies CMake macros and is never executed as a Qt application.
+      # The target Qt setup hook nevertheless asks it to select application
+      # wrapping behavior, which is meaningless while cross compiling.
+      quazip = previous.quazip.overrideAttrs (_: {
+        # QuaZip needs Qt Core5Compat for its public CMake configuration.
+        buildInputs = [
+          pkgs.bzip2
+          pkgs.zlib
+          qt.qtbase
+        ];
+        propagatedBuildInputs = [ qt.qt5compat ];
+        cmakeFlags = [ "-DQUAZIP_BZIP2=ON" ];
+      });
 
-  });
+    }
+  );
 
   # Build the target bindings against the exact Qt scope used by LibrePaint.
   # Krita's scripting interface needs the core, GUI, widgets, SVG, print and
   # QML bindings; unrelated browser, positioning and speech bindings would
   # introduce separate application stacks into the portable package.
-  targetPyQt6 = (targetPythonPackages.pyqt6.override {
-    qt6Packages = qt;
-    withLocation = false;
-    withMultimedia = false;
-    withPdf = false;
-    withSerialPort = false;
-    withSpeech = false;
-    withWebSockets = false;
-  }).overrideAttrs (old: {
-    # Four PyQt feature probes are linked as target executables and normally
-    # run immediately.  A Linux builder cannot execute those PE binaries, so
-    # feed their results from the exact Qt configuration selected above.  The
-    # remaining probes are compile/link checks and continue to run normally.
-    # PyQt6 6.12.0's QtGui config test also reports PyQt_Metal and PyQt_Vulkan;
-    # neither exists for the Windows target.
-    postPatch = (old.postPatch or "") + ''
-      substituteInPlace project.py \
-        --replace-fail \
-          'from pyqtbuild import PyQtBindings, PyQtProject, QmakeTargetInstallable' \
-          'from pyqtbuild import PyQtBindings as _PyQtBindings, PyQtProject, QmakeTargetInstallable
+  targetPyQt6 =
+    (targetPythonPackages.pyqt6.override {
+      qt6Packages = qt;
+      withLocation = false;
+      withMultimedia = false;
+      withPdf = false;
+      withSerialPort = false;
+      withSpeech = false;
+      withWebSockets = false;
+    }).overrideAttrs
+      (old: {
+        # Four PyQt feature probes are linked as target executables and normally
+        # run immediately.  A Linux builder cannot execute those PE binaries, so
+        # feed their results from the exact Qt configuration selected above.  The
+        # remaining probes are compile/link checks and continue to run normally.
+        # PyQt6 6.12.0's QtGui config test also reports PyQt_Metal and PyQt_Vulkan;
+        # neither exists for the Windows target.
+        postPatch = (old.postPatch or "") + ''
+                substituteInPlace project.py \
+                  --replace-fail \
+                    'from pyqtbuild import PyQtBindings, PyQtProject, QmakeTargetInstallable' \
+                    'from pyqtbuild import PyQtBindings as _PyQtBindings, PyQtProject, QmakeTargetInstallable
 
-class PyQtBindings(_PyQtBindings):
-    _target_test_output = {
-        "QtCore": ["shared"],
-        "QtGui": ["PyQt_OpenGL_ES2", "PyQt_Metal", "PyQt_XCB", "PyQt_Wayland", "PyQt_Vulkan"],
-        "QtNetwork": [],
-        "QtPrintSupport": [],
-    }
+          class PyQtBindings(_PyQtBindings):
+              _target_test_output = {
+                  "QtCore": ["shared"],
+                  "QtGui": ["PyQt_OpenGL_ES2", "PyQt_Metal", "PyQt_XCB", "PyQt_Wayland", "PyQt_Vulkan"],
+                  "QtNetwork": [],
+                  "QtPrintSupport": [],
+              }
 
-    def is_buildable(self):
-        if self.name in self._target_test_output:
-            return self.handle_test_output(self._target_test_output[self.name])
+              def is_buildable(self):
+                  if self.name in self._target_test_output:
+                      return self.handle_test_output(self._target_test_output[self.name])
 
-        return super().is_buildable()'
-      substituteInPlace project.py \
-        --replace-fail \
-          '        if self.license_dir is None:' \
-          '        self.py_include_dir = "${targetPython}/include/python3.11"
-        self.py_pylib_dir = "${targetPython}/lib/python3.11/config-3.11"
-        self.py_pylib_lib = "python3.11"
-        self.py_pylib_shlib = "${targetPython}/bin/libpython3.11.dll"
-        self.link_full_dll = True
+                  return super().is_buildable()'
+                substituteInPlace project.py \
+                  --replace-fail \
+                    '        if self.license_dir is None:' \
+                    '        self.py_include_dir = "${targetPython}/include/python3.11"
+                  self.py_pylib_dir = "${targetPython}/lib/python3.11/config-3.11"
+                  self.py_pylib_lib = "python3.11"
+                  self.py_pylib_shlib = "${targetPython}/bin/libpython3.11.dll"
+                  self.link_full_dll = True
 
-        if self.license_dir is None:'
-    '';
-    # SIP invokes qmake directly while probing and building each binding,
-    # outside CMake's cross-toolchain setup.  Override qmake's tool commands
-    # in every generated project so those probes and the final modules use
-    # the MinGW wrappers instead of unprefixed Linux compiler names.
-    pypaBuildFlags = (old.pypaBuildFlags or [ ]) ++ [
-      "--config-setting=--qmake=${targetQmake}"
-    ] ++ map
-      (setting: "--config-setting=--qmake-setting=${setting}")
-      [
-        "QMAKE_CC=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}gcc"
-        "QMAKE_CXX=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}g++"
-        "QMAKE_LINK=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}g++"
-        "QMAKE_LINK_C=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}gcc"
-        "QMAKE_LIB=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}ar"
-        "QMAKE_RC=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}windres"
-        "QMAKE_STRIP=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}strip"
-        "QMAKE_OBJCOPY=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}objcopy"
-        "QMAKE_NM=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}nm"
-        "QMAKE_MOC=${hostQtBase}/libexec/moc"
-        "QMAKE_RCC=${hostQtBase}/libexec/rcc"
-        "QMAKE_UIC=${hostQtBase}/libexec/uic"
-        "LIBS+=${targetPython}/lib/python3.11/config-3.11/libpython3.11.dll.a"
-      ];
-    # Krita's Python plug-ins use the Qt, SVG, print and QML bindings.  The
-    # optional D-Bus binding is neither loaded nor shipped on Windows, and its
-    # Unix daemon library cannot be executed while Meson configures a MinGW
-    # cross build.
-    dependencies = map useTargetPythonHeaders (lib.filter (
-      input: !(lib.hasInfix "dbus-python" (lib.toLower (lib.getName input)))
-    ) (old.dependencies or [ ]));
-    propagatedBuildInputs = map useTargetPythonHeaders (lib.filter (
-      input: !(lib.hasInfix "dbus-python" (lib.toLower (lib.getName input)))
-    ) (old.propagatedBuildInputs or [ ]));
-    buildInputs = (map useTargetPythonHeaders (lib.filter (
-      input:
-      let name = lib.toLower (lib.getName input);
-      in !(lib.hasInfix "dbus" name)
-        && !lib.hasPrefix "qtquick3d" name
-        && !lib.hasPrefix "qtquicktimeline" name
-        && !lib.hasPrefix "qtwebchannel" name
-        && !lib.hasPrefix "qtwebsockets" name
-    ) (old.buildInputs or [ ]))) ++ [ qt.qttools ];
-    nativeBuildInputs = map useTargetPythonHeaders (lib.filter (
-      input:
-      let name = lib.toLower (lib.getName input);
-      in !lib.hasPrefix "qtquick3d" name
-        && !lib.hasPrefix "qtquicktimeline" name
-        && !lib.hasPrefix "qtwebchannel" name
-        && !lib.hasPrefix "qtwebsockets" name
-    ) (old.nativeBuildInputs or [ ]));
-  });
-  targetKSeExpr = (pkgs.kseexpr.override {
-    qt6 = qt;
-    kdePackages = kde;
-  }).overrideAttrs (old: {
-    cmakeFlags = (old.cmakeFlags or [ ]) ++ [
-      "-DQt6LinguistTools_DIR=${hostQtToolsPackage}/lib/cmake/Qt6LinguistTools"
-    ];
-    nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
-      buildPkgs.bison
-      buildPkgs.flex
-      # Only lrelease executes on the build machine.  The complete host
-      # QtTools package propagates host QtBase into the target Qt setup hook,
-      # which correctly rejects the resulting mixed Qt dependency set.
-      hostQtTools
-    ];
-    buildInputs = lib.filter (
-      input:
-      let name = lib.toLower (lib.getName input);
-      in !lib.hasPrefix "bison" name
-        && !lib.hasPrefix "flex" name
-        && !lib.hasPrefix "qttools" name
-    ) (old.buildInputs or [ ]);
-  });
+                  if self.license_dir is None:'
+        '';
+        # SIP invokes qmake directly while probing and building each binding,
+        # outside CMake's cross-toolchain setup.  Override qmake's tool commands
+        # in every generated project so those probes and the final modules use
+        # the MinGW wrappers instead of unprefixed Linux compiler names.
+        pypaBuildFlags =
+          (old.pypaBuildFlags or [ ])
+          ++ [
+            "--config-setting=--qmake=${targetQmake}"
+          ]
+          ++ map (setting: "--config-setting=--qmake-setting=${setting}") [
+            "QMAKE_CC=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}gcc"
+            "QMAKE_CXX=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}g++"
+            "QMAKE_LINK=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}g++"
+            "QMAKE_LINK_C=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}gcc"
+            "QMAKE_LIB=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}ar"
+            "QMAKE_RC=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}windres"
+            "QMAKE_STRIP=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}strip"
+            "QMAKE_OBJCOPY=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}objcopy"
+            "QMAKE_NM=${pkgs.stdenv.cc}/bin/${pkgs.stdenv.cc.targetPrefix}nm"
+            "QMAKE_MOC=${hostQtBase}/libexec/moc"
+            "QMAKE_RCC=${hostQtBase}/libexec/rcc"
+            "QMAKE_UIC=${hostQtBase}/libexec/uic"
+            "LIBS+=${targetPython}/lib/python3.11/config-3.11/libpython3.11.dll.a"
+          ];
+        # Krita's Python plug-ins use the Qt, SVG, print and QML bindings.  The
+        # optional D-Bus binding is neither loaded nor shipped on Windows, and its
+        # Unix daemon library cannot be executed while Meson configures a MinGW
+        # cross build.
+        dependencies = map useTargetPythonHeaders (
+          lib.filter (input: !(lib.hasInfix "dbus-python" (lib.toLower (lib.getName input)))) (
+            old.dependencies or [ ]
+          )
+        );
+        propagatedBuildInputs = map useTargetPythonHeaders (
+          lib.filter (input: !(lib.hasInfix "dbus-python" (lib.toLower (lib.getName input)))) (
+            old.propagatedBuildInputs or [ ]
+          )
+        );
+        buildInputs =
+          (map useTargetPythonHeaders (
+            lib.filter (
+              input:
+              let
+                name = lib.toLower (lib.getName input);
+              in
+              !(lib.hasInfix "dbus" name)
+              && !lib.hasPrefix "qtquick3d" name
+              && !lib.hasPrefix "qtquicktimeline" name
+              && !lib.hasPrefix "qtwebchannel" name
+              && !lib.hasPrefix "qtwebsockets" name
+            ) (old.buildInputs or [ ])
+          ))
+          ++ [ qt.qttools ];
+        nativeBuildInputs = map useTargetPythonHeaders (
+          lib.filter (
+            input:
+            let
+              name = lib.toLower (lib.getName input);
+            in
+            !lib.hasPrefix "qtquick3d" name
+            && !lib.hasPrefix "qtquicktimeline" name
+            && !lib.hasPrefix "qtwebchannel" name
+            && !lib.hasPrefix "qtwebsockets" name
+          ) (old.nativeBuildInputs or [ ])
+        );
+      });
+  targetKSeExpr =
+    (pkgs.kseexpr.override {
+      qt6 = qt;
+      kdePackages = kde;
+    }).overrideAttrs
+      (old: {
+        cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+          "-DQt6LinguistTools_DIR=${hostQtToolsPackage}/lib/cmake/Qt6LinguistTools"
+        ];
+        nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
+          buildPkgs.bison
+          buildPkgs.flex
+          # Only lrelease executes on the build machine.  The complete host
+          # QtTools package propagates host QtBase into the target Qt setup hook,
+          # which correctly rejects the resulting mixed Qt dependency set.
+          hostQtTools
+        ];
+        buildInputs = lib.filter (
+          input:
+          let
+            name = lib.toLower (lib.getName input);
+          in
+          !lib.hasPrefix "bison" name && !lib.hasPrefix "flex" name && !lib.hasPrefix "qttools" name
+        ) (old.buildInputs or [ ]);
+      });
 
   # These tools execute while building, so they must be built for the Linux
   # build machine rather than for the Windows target.

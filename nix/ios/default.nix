@@ -35,20 +35,18 @@ let
   dependencyManifest = builtins.fromJSON (builtins.readFile dependencyManifestFile);
   qtManifest = builtins.fromJSON (builtins.readFile qtManifestFile);
   frameworkManifest = builtins.fromJSON (builtins.readFile frameworkManifestFile);
-  dependencyByName =
-    builtins.listToAttrs (
-      map (package: {
-        name = package.name;
-        value = package;
-      }) dependencyManifest.packages
-    );
-  qtModuleByName =
-    builtins.listToAttrs (
-      map (module: {
-        name = module.name;
-        value = module;
-      }) qtManifest.modules
-    );
+  dependencyByName = builtins.listToAttrs (
+    map (package: {
+      name = package.name;
+      value = package;
+    }) dependencyManifest.packages
+  );
+  qtModuleByName = builtins.listToAttrs (
+    map (module: {
+      name = module.name;
+      value = module;
+    }) qtManifest.modules
+  );
 
   toolchain = import ./toolchain.nix {
     inherit lib versions;
@@ -657,7 +655,9 @@ let
       patches = [ ];
       nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.ccache ];
       # The incremental tree builds the default development channel.
-      cmakeFlags = lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") (old.cmakeFlags or [ ]);
+      cmakeFlags = lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") (
+        old.cmakeFlags or [ ]
+      );
       dontUnpack = true;
       phases = [ "installPhase" ];
       installPhase = ''

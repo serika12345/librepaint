@@ -13,8 +13,7 @@ let
   inherit (qt6Packages) qtdeclarative qtshadertools;
   hostQt = qt6Packages.qtbase;
 
-  featureFlags =
-    value: features: map (feature: "-DFEATURE_${feature}=${value}") features;
+  featureFlags = value: features: map (feature: "-DFEATURE_${feature}=${value}") features;
 in
 mkIOSCMakePackage {
   pname = "qtdeclarative-ios";

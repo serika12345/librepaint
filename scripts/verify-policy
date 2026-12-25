@@ -19,5 +19,8 @@ python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 python3 scripts/architecture/check_package_boundaries.py
 python3 scripts/architecture/check_public_contracts.py
 python3 scripts/check-test-gating.py
+# nix fmt formats with the formatter of the flake, the same nixfmt that the
+# test shell provides.
+find . -path ./.git -prune -o -name "*.nix" -print0 | xargs -0 nixfmt --check
 
 echo "verify-policy: OK"
