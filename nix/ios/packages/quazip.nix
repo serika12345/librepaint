@@ -23,7 +23,6 @@ let
   ++ staticArchives
   ++ [
     "lib/pkgconfig/quazip1-qt6.pc"
-    "nix-support/propagated-build-inputs"
   ];
 in
 mkIOSCMakePackage {
@@ -117,10 +116,6 @@ mkIOSCMakePackage {
       fi
     done
   '';
-
-  passthru = {
-    iosQtAdditionalPackages = [ qt5compat-ios ];
-  };
 
   meta = {
     description = "Static QuaZip built against the pinned Qt for Krita on iPadOS";

@@ -47,9 +47,6 @@ let
     "qtbase"
     "qttools"
   ];
-  selectedExplicitPathNativeToolNames = builtins.filter (
-    name: builtins.elem name explicitPathNativeToolNames
-  ) nativeToolNames;
   selectedNativeSetupToolNames = builtins.filter (
     name: !builtins.elem name explicitPathNativeToolNames
   ) nativeToolNames;
@@ -284,15 +281,6 @@ mkIOSCMakePackage {
       fi
     done < "$store_references"
   '';
-
-  passthru = {
-    iosFrameworkSpec = packageSpec;
-    iosFrameworkDependencies = frameworkDependencies;
-    iosExplicitPathNativeToolNames = selectedExplicitPathNativeToolNames;
-    iosNativeSetupToolNames = selectedNativeSetupToolNames;
-    iosSourceArchiveName = packageSpec.source.archive_name;
-    iosSourceArchiveSha256 = packageSpec.source.archive_sha256;
-  };
 
   meta = {
     description = "Static ${packageSpec.name} from KDE Frameworks for Krita on iPadOS";

@@ -1,13 +1,8 @@
 {
-  lib,
   eigen,
   mkIOSCMakePackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "Eigen iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "eigen-ios";

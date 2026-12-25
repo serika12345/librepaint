@@ -1,16 +1,8 @@
 {
   gsl,
-  lib,
   mkIOSAutotoolsPackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  packageSpec.build_system == "autotools"
-) "GSL iOS manifest build system must be Autotools";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "GSL iOS manifest unexpectedly gained target dependencies";
 
 mkIOSAutotoolsPackage {
   pname = "gsl-ios";

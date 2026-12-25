@@ -4,7 +4,6 @@
   glib-ios,
   intltool,
   json-c-ios,
-  lib,
   libmypaint,
   libtool,
   mkIOSAutotoolsPackage,
@@ -12,16 +11,6 @@
   pkg-config,
   python3,
 }:
-
-assert lib.assertMsg (
-  packageSpec.build_system == "autotools"
-) "libmypaint iOS manifest build system must be Autotools";
-assert lib.assertMsg (
-  packageSpec.dependencies == [
-    "glib"
-    "json-c"
-  ]
-) "libmypaint iOS manifest target dependencies changed";
 
 mkIOSAutotoolsPackage {
   pname = "libmypaint-ios";

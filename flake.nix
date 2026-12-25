@@ -535,7 +535,6 @@ endif()'
         dependencyManifestFile = ./packaging/ios/deps/dependencies.json;
         qtManifestFile = ./packaging/ios/qt/modules.json;
         frameworkManifestFile = ./packaging/ios/frameworks/frameworks.json;
-        pluginProfileFile = ./packaging/ios/manifests/initial-plugin-profile.json;
         kritaSource = iosBuildSource;
       };
       macosPackages = import ./nix/macos {

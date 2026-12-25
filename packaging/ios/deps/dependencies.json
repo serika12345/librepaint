@@ -1,11 +1,8 @@
 {
-  "schema": 1,
   "packages": [
     {
       "name": "zlib",
       "version": "1.3.2",
-      "source_flake_attr": "source-zlib",
-      "dependencies": [],
       "cmake_args": [
         "-DZLIB_BUILD_TESTING=OFF",
         "-DZLIB_BUILD_SHARED=OFF",
@@ -18,8 +15,6 @@
     {
       "name": "libdeflate",
       "version": "1.26",
-      "source_flake_attr": "source-libdeflate",
-      "dependencies": [],
       "cmake_args": [
         "-DLIBDEFLATE_BUILD_SHARED_LIB=OFF",
         "-DLIBDEFLATE_BUILD_GZIP=OFF",
@@ -35,8 +30,6 @@
     {
       "name": "expat",
       "version": "2.9.0",
-      "source_flake_attr": "source-expat",
-      "dependencies": [],
       "cmake_args": [
         "-DEXPAT_SHARED_LIBS=OFF",
         "-DEXPAT_BUILD_TOOLS=OFF",
@@ -54,10 +47,6 @@
     {
       "name": "libpng",
       "version": "1.6.59",
-      "source_flake_attr": "source-libpng",
-      "dependencies": [
-        "zlib"
-      ],
       "cmake_args": [
         "-DPNG_SHARED=OFF",
         "-DPNG_STATIC=ON",
@@ -73,8 +62,6 @@
     {
       "name": "libjpeg-turbo",
       "version": "3.2.0",
-      "source_flake_attr": "source-libjpeg-turbo",
-      "dependencies": [],
       "cmake_args": [
         "-DENABLE_SHARED=OFF",
         "-DENABLE_STATIC=ON",
@@ -99,8 +86,6 @@
     {
       "name": "libwebp",
       "version": "1.6.0",
-      "source_flake_attr": "source-libwebp",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DWEBP_USE_THREAD=ON",
@@ -129,12 +114,6 @@
     {
       "name": "libtiff",
       "version": "4.7.2",
-      "source_flake_attr": "source-libtiff",
-      "dependencies": [
-        "zlib",
-        "libjpeg-turbo",
-        "libdeflate"
-      ],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-Dtiff-framework=OFF",
@@ -163,8 +142,6 @@
     {
       "name": "openjpeg",
       "version": "2.5.4",
-      "source_flake_attr": "source-openjpeg",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DBUILD_CODEC=OFF",
@@ -185,8 +162,6 @@
     {
       "name": "imath",
       "version": "3.2.3",
-      "source_flake_attr": "source-imath",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DIMATH_BUILD_TESTING=OFF",
@@ -203,11 +178,6 @@
     {
       "name": "openexr",
       "version": "3.5.1",
-      "source_flake_attr": "source-openexr",
-      "dependencies": [
-        "imath",
-        "libdeflate"
-      ],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DOPENEXR_BUILD_TOOLS=OFF",
@@ -225,9 +195,6 @@
     {
       "name": "libffi",
       "version": "3.8.0",
-      "source_flake_attr": "source-libffi",
-      "build_system": "autotools",
-      "dependencies": [],
       "cmake_args": [],
       "configure_args": [
         "--with-gcc-arch=generic"
@@ -243,9 +210,6 @@
     {
       "name": "pcre2",
       "version": "10.49",
-      "source_flake_attr": "source-pcre2",
-      "build_system": "autotools",
-      "dependencies": [],
       "cmake_args": [],
       "configure_args": [
         "--disable-pcre2-16",
@@ -265,14 +229,6 @@
     {
       "name": "glib",
       "version": "2.88.3",
-      "source_flake_attr": "source-glib",
-      "build_system": "meson",
-      "dependencies": [
-        "zlib",
-        "libffi",
-        "pcre2",
-        "libintl"
-      ],
       "cmake_args": [],
       "meson_args": [
         "-Ddocumentation=false",
@@ -301,8 +257,6 @@
     {
       "name": "json-c",
       "version": "0.18",
-      "source_flake_attr": "source-json-c",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DBUILD_APPS=OFF",
@@ -320,12 +274,6 @@
     {
       "name": "libmypaint",
       "version": "1.6.1",
-      "source_flake_attr": "source-libmypaint",
-      "build_system": "autotools",
-      "dependencies": [
-        "glib",
-        "json-c"
-      ],
       "cmake_args": [],
       "configure_args": [
         "--disable-i18n"
@@ -341,9 +289,6 @@
     {
       "name": "boost",
       "version": "1.91.0",
-      "source_flake_attr": "source-boost",
-      "build_system": "boost_headers",
-      "dependencies": [],
       "cmake_args": [],
       "required_paths": [
         "include/boost/version.hpp",
@@ -353,8 +298,6 @@
     {
       "name": "immer",
       "version": "0.9.1",
-      "source_flake_attr": "source-immer",
-      "dependencies": [],
       "cmake_args": [
         "-Dimmer_BUILD_TESTS=OFF",
         "-Dimmer_BUILD_EXAMPLES=OFF",
@@ -369,8 +312,6 @@
     {
       "name": "zug",
       "version": "0.1.2",
-      "source_flake_attr": "source-zug",
-      "dependencies": [],
       "cmake_args": [
         "-Dzug_BUILD_TESTS=OFF",
         "-Dzug_BUILD_EXAMPLES=OFF",
@@ -384,11 +325,6 @@
     {
       "name": "lager",
       "version": "0.1.3",
-      "source_flake_attr": "source-lager",
-      "dependencies": [
-        "boost",
-        "zug"
-      ],
       "cmake_args": [
         "-Dlager_BUILD_TESTS=OFF",
         "-Dlager_BUILD_FAILURE_TESTS=OFF",
@@ -405,8 +341,6 @@
     {
       "name": "eigen",
       "version": "3.4.1",
-      "source_flake_attr": "source-eigen",
-      "dependencies": [],
       "cmake_args": [
         "-DCMAKE_EXPORT_PACKAGE_REGISTRY=OFF",
         "-DEIGEN_BUILD_TESTING=OFF",
@@ -423,8 +357,6 @@
     {
       "name": "xsimd",
       "version": "14.3.0",
-      "source_flake_attr": "source-xsimd",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_TESTS=OFF",
         "-DBUILD_EXAMPLES=OFF"
@@ -437,8 +369,6 @@
     {
       "name": "lcms2",
       "version": "2.19.1",
-      "source_flake_attr": "source-lcms2",
-      "dependencies": [],
       "cmake_args": [
         "-DLCMS2_BUILD_SHARED=OFF",
         "-DLCMS2_BUILD_STATIC=ON",
@@ -458,10 +388,6 @@
     {
       "name": "exiv2",
       "version": "0.28.9",
-      "source_flake_attr": "source-exiv2",
-      "dependencies": [
-        "zlib"
-      ],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DBUILD_TESTING=OFF",
@@ -495,11 +421,6 @@
     {
       "name": "freetype",
       "version": "2.14.3",
-      "source_flake_attr": "source-freetype",
-      "dependencies": [
-        "zlib",
-        "libpng"
-      ],
       "cmake_args": [
         "-DFT_REQUIRE_ZLIB=TRUE",
         "-DFT_REQUIRE_PNG=TRUE",
@@ -518,10 +439,6 @@
     {
       "name": "harfbuzz",
       "version": "14.5.1",
-      "source_flake_attr": "source-harfbuzz",
-      "dependencies": [
-        "freetype"
-      ],
       "cmake_args": [
         "-DHB_IOS=ON",
         "-DHB_HAVE_FREETYPE=ON",
@@ -547,12 +464,6 @@
     {
       "name": "libunibreak",
       "version": "7.0",
-      "source_flake_attr": "source-libunibreak",
-      "cmake_source_dir": "packaging/ios/deps/libunibreak",
-      "dependencies": [],
-      "cmake_args": [
-        "-DLIBUNIBREAK_SOURCE_DIR={source_dir}"
-      ],
       "artifacts": [
         "lib/libunibreak.a"
       ],
@@ -564,12 +475,6 @@
     {
       "name": "fontconfig",
       "version": "2.18.3",
-      "source_flake_attr": "source-fontconfig",
-      "build_system": "autotools",
-      "dependencies": [
-        "expat",
-        "freetype"
-      ],
       "cmake_args": [],
       "configure_cache": {
         "ac_cv_func_snprintf": "yes",
@@ -630,10 +535,7 @@
     {
       "name": "libintl",
       "version": "1.0",
-      "source_flake_attr": "source-gettext",
-      "build_system": "autotools",
       "source_subdir": "gettext-runtime",
-      "dependencies": [],
       "cmake_args": [],
       "configure_args": [
         "--disable-java",
@@ -672,9 +574,6 @@
     {
       "name": "fribidi",
       "version": "1.0.17",
-      "source_flake_attr": "source-fribidi",
-      "build_system": "meson",
-      "dependencies": [],
       "cmake_args": [],
       "meson_args": [
         "-Ddeprecated=true",
@@ -693,9 +592,6 @@
     {
       "name": "giflib",
       "version": "6.1.3",
-      "source_flake_attr": "source-giflib",
-      "build_system": "make",
-      "dependencies": [],
       "cmake_args": [],
       "make_targets": [
         [
@@ -712,9 +608,6 @@
     {
       "name": "gsl",
       "version": "2.8",
-      "source_flake_attr": "source-gsl",
-      "build_system": "autotools",
-      "dependencies": [],
       "cmake_args": [],
       "configure_args": [
         "--disable-dependency-tracking"
@@ -731,9 +624,6 @@
     {
       "name": "fftw",
       "version": "3.3.11",
-      "source_flake_attr": "source-fftw",
-      "build_system": "autotools",
-      "dependencies": [],
       "cmake_args": [],
       "configure_args": [
         "--disable-dependency-tracking",
@@ -751,8 +641,6 @@
     {
       "name": "brotli",
       "version": "1.2.0",
-      "source_flake_attr": "source-brotli",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DBROTLI_BUILD_TOOLS=OFF",
@@ -774,8 +662,6 @@
     {
       "name": "libhwy",
       "version": "1.4.0",
-      "source_flake_attr": "source-libhwy",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DHWY_ENABLE_TESTS=OFF",
@@ -795,8 +681,6 @@
     {
       "name": "libde265",
       "version": "1.1.2",
-      "source_flake_attr": "source-libde265",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DENABLE_DEC265=OFF",
@@ -813,9 +697,7 @@
     {
       "name": "x265",
       "version": "4.2",
-      "source_flake_attr": "source-x265",
       "source_subdir": "source",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DENABLE_SHARED=OFF",
@@ -835,8 +717,6 @@
     {
       "name": "libaom",
       "version": "3.15.1",
-      "source_flake_attr": "source-libaom",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DENABLE_TESTS=OFF",
@@ -856,12 +736,6 @@
     {
       "name": "libheif",
       "version": "1.23.6",
-      "source_flake_attr": "source-libheif",
-      "dependencies": [
-        "libde265",
-        "x265",
-        "libaom"
-      ],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DBUILD_TESTING=OFF",
@@ -886,12 +760,6 @@
     {
       "name": "libjxl",
       "version": "0.12.0",
-      "source_flake_attr": "source-libjxl",
-      "dependencies": [
-        "brotli",
-        "libhwy",
-        "lcms2"
-      ],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DBUILD_TESTING=OFF",
@@ -927,11 +795,6 @@
     {
       "name": "libraw",
       "version": "0.22.3",
-      "source_flake_attr": "source-libraw",
-      "build_system": "autotools",
-      "dependencies": [
-        "lcms2"
-      ],
       "cmake_args": [],
       "configure_args": [
         "--disable-examples",
@@ -951,8 +814,6 @@
     {
       "name": "yaml-cpp",
       "version": "0.9.0",
-      "source_flake_attr": "source-yaml-cpp",
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DYAML_BUILD_SHARED_LIBS=OFF",
@@ -972,9 +833,6 @@
     {
       "name": "pystring",
       "version": "1.1.4-unstable-2025-10-07",
-      "source_flake_attr": "source-pystring",
-      "build_system": "meson",
-      "dependencies": [],
       "cmake_args": [],
       "meson_args": [],
       "artifacts": [
@@ -988,10 +846,6 @@
     {
       "name": "minizip-ng",
       "version": "4.2.2",
-      "source_flake_attr": "source-minizip-ng",
-      "dependencies": [
-        "zlib"
-      ],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DMZ_COMPAT=OFF",
@@ -1025,15 +879,6 @@
     {
       "name": "opencolorio",
       "version": "2.5.2",
-      "source_flake_attr": "source-opencolorio",
-      "dependencies": [
-        "expat",
-        "imath",
-        "yaml-cpp",
-        "pystring",
-        "minizip-ng",
-        "zlib"
-      ],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DOCIO_BUILD_APPS=OFF",
@@ -1059,18 +904,6 @@
     {
       "name": "poppler",
       "version": "26.10.0",
-      "source_flake_attr": "source-poppler",
-      "requires_qt": true,
-      "dependencies": [
-        "boost",
-        "fontconfig",
-        "freetype",
-        "lcms2",
-        "libintl",
-        "libjpeg-turbo",
-        "openjpeg",
-        "zlib"
-      ],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DBUILD_GTK_TESTS=OFF",
@@ -1109,11 +942,6 @@
     {
       "name": "libkdcraw",
       "version": "26.08.3",
-      "source_flake_attr": "source-libkdcraw",
-      "requires_qt": true,
-      "dependencies": [
-        "libraw"
-      ],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DBUILD_TESTING=OFF"
@@ -1129,9 +957,6 @@
     {
       "name": "kseexpr",
       "version": "6.0.0.0",
-      "source_flake_attr": "source-kseexpr",
-      "requires_qt": true,
-      "dependencies": [],
       "cmake_args": [
         "-DBUILD_SHARED_LIBS=OFF",
         "-DENABLE_LLVM_BACKEND=OFF",
@@ -1154,11 +979,6 @@
     {
       "name": "quazip",
       "version": "1.5",
-      "source_flake_attr": "source-quazip",
-      "requires_qt": true,
-      "dependencies": [
-        "zlib"
-      ],
       "cmake_args": [
         "-DQUAZIP_QT_MAJOR_VERSION=6",
         "-DQUAZIP_BZIP2=OFF",

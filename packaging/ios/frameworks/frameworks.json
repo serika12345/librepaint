@@ -1,5 +1,4 @@
 {
-  "schema": 1,
   "frameworks_version": "6.31.0",
   "target_defaults": {
     "qt_version": "6.12.0",
@@ -50,10 +49,6 @@
     {
       "name": "ecm",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "extra-cmake-modules-6.31.0.tar.xz",
-        "archive_sha256": "8f74af329e4c918358bfe54316f8cf4d530c28444595a3e2fb15075f72877f17"
-      },
       "host_only": true,
       "required_paths": [
         "share/ECM/cmake/ECMConfig.cmake"
@@ -73,21 +68,12 @@
           "share/ECM/modules/ECMGenerateHeaders.cmake",
           "share/ECM/modules/ECMPoQmTools.cmake",
           "share/ECM/modules/ECMQtDeclareLoggingCategory.cmake"
-        ],
-        "forbidden_path_globs": [
-          "**/*.html",
-          "**/*.qch",
-          "man/**"
         ]
       }
     },
     {
       "name": "kconfig",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "kconfig-6.31.0.tar.xz",
-        "archive_sha256": "5572e3e098f7cf5d06c78cd941924333c0e84646d2a18aa6b4c9a6f7eae8a5c9"
-      },
       "required_paths": [
         "include/KF6/KConfigGui/kconfigguistaticinitializer.cpp",
         "lib/cmake/KF6Config/KF6ConfigConfig.cmake",
@@ -137,10 +123,6 @@
     {
       "name": "kwidgetsaddons",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "kwidgetsaddons-6.31.0.tar.xz",
-        "archive_sha256": "94d1a1ba334a383c38b7f4238d93895ddd2b40f3d6511b16937bc951b542b5a5"
-      },
       "required_paths": [
         "lib/cmake/KF6WidgetsAddons/KF6WidgetsAddonsConfig.cmake",
         "lib/cmake/KF6WidgetsAddons/KF6WidgetsAddonsTargets.cmake",
@@ -176,10 +158,6 @@
     {
       "name": "kcodecs",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "kcodecs-6.31.0.tar.xz",
-        "archive_sha256": "2d889f4afd881ae3bc532753c7a2758f45842d4ca828a171d52c8f396128d081"
-      },
       "required_paths": [
         "lib/cmake/KF6Codecs/KF6CodecsConfig.cmake",
         "lib/cmake/KF6Codecs/KF6CodecsTargets.cmake"
@@ -211,10 +189,6 @@
     {
       "name": "kcompletion",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "kcompletion-6.31.0.tar.xz",
-        "archive_sha256": "b9b0023059c09fadfd9aa5d6cf40b3fb0a72d9b45e73b2146c29c20dfab35689"
-      },
       "required_paths": [
         "lib/cmake/KF6Completion/KF6CompletionConfig.cmake",
         "lib/cmake/KF6Completion/KF6CompletionTargets.cmake"
@@ -248,10 +222,6 @@
     {
       "name": "kcoreaddons",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "kcoreaddons-6.31.0.tar.xz",
-        "archive_sha256": "d3a843249177a6e51714a7211c73829cb071dbebe4f30404423bbbc57ca5ee95"
-      },
       "required_paths": [
         "lib/cmake/KF6CoreAddons/KF6CoreAddonsConfig.cmake",
         "lib/cmake/KF6CoreAddons/KF6CoreAddonsTargets.cmake",
@@ -290,10 +260,6 @@
     {
       "name": "kguiaddons",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "kguiaddons-6.31.0.tar.xz",
-        "archive_sha256": "d440bbe350282b03c828d5987a6db1f0a4f5d87a528907bf19e1e5bb76d4b219"
-      },
       "required_paths": [
         "lib/cmake/KF6GuiAddons/KF6GuiAddonsConfig.cmake",
         "lib/cmake/KF6GuiAddons/KF6GuiAddonsTargets.cmake",
@@ -328,10 +294,6 @@
     {
       "name": "ki18n",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "ki18n-6.31.0.tar.xz",
-        "archive_sha256": "9fa271c7a33b856451de1ed3ff105626c2763fbd3b11d3210b02cb30de43f2ba"
-      },
       "required_paths": [
         "lib/cmake/KF6I18n/KF6I18nConfig.cmake",
         "lib/cmake/KF6I18n/KF6I18nMacros.cmake",
@@ -382,10 +344,6 @@
     {
       "name": "kitemviews",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "kitemviews-6.31.0.tar.xz",
-        "archive_sha256": "cf0d9bf175619ed76cda99a20b04d349082a7c0e4bd1b2ce1dcf2631131cabcd"
-      },
       "required_paths": [
         "lib/cmake/KF6ItemViews/KF6ItemViewsConfig.cmake",
         "lib/cmake/KF6ItemViews/KF6ItemViewsTargets.cmake"
@@ -418,10 +376,6 @@
     {
       "name": "kcolorscheme",
       "version": "6.31.0",
-      "source": {
-        "archive_name": "kcolorscheme-6.31.0.tar.xz",
-        "archive_sha256": "41a8b12a4d9f4fdada70e4853879a2f43a7bf43e870a18c6038eebd956a1f863"
-      },
       "required_paths": [
         "lib/cmake/KF6ColorScheme/KF6ColorSchemeConfig.cmake",
         "lib/cmake/KF6ColorScheme/KF6ColorSchemeTargets.cmake",

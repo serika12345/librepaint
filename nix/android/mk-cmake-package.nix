@@ -23,8 +23,6 @@
 
 let
   inherit (pkgs) lib;
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
   dependencyPrefixPath = lib.concatStringsSep ";" (map toString dependencies);
   dependencyPkgConfigPath = lib.concatMapStringsSep ":" (
     dependency: "${dependency}/lib/pkgconfig:${dependency}/share/pkgconfig"
@@ -107,7 +105,6 @@ pkgs.stdenv.mkDerivation (
 
     passthru = {
       inherit androidAbi;
-      androidTargetTriple = androidTriple;
     };
 
     meta = meta // {

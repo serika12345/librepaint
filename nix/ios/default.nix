@@ -4,7 +4,6 @@
   dependencyManifestFile,
   qtManifestFile,
   frameworkManifestFile,
-  pluginProfileFile,
   kritaSource,
 }:
 
@@ -151,7 +150,7 @@ let
   };
 
   libunibreak-ios = pkgs.callPackage ./packages/libunibreak.nix {
-    inherit mkIOSCMakePackage toolchain;
+    inherit mkIOSCMakePackage;
     packageSpec = dependencyByName.libunibreak;
   };
 
@@ -589,7 +588,6 @@ let
       ki18n-ios
       kitemviews-ios
       kritaSource
-      pluginProfileFile
       kwidgetsaddons-ios
       lager-ios
       lcms2-ios

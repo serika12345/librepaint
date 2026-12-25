@@ -1,16 +1,8 @@
 {
   fftw,
-  lib,
   mkIOSAutotoolsPackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  packageSpec.build_system == "autotools"
-) "FFTW iOS manifest build system must be Autotools";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "FFTW iOS manifest unexpectedly gained target dependencies";
 
 mkIOSAutotoolsPackage {
   pname = "fftw-ios";

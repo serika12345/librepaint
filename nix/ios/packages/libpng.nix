@@ -6,10 +6,6 @@
   zlib-ios,
 }:
 
-assert lib.assertMsg (
-  packageSpec.dependencies == [ "zlib" ]
-) "libpng iOS manifest target dependencies must be exactly [ zlib ]";
-
 mkIOSCMakePackage {
   pname = "libpng-ios";
   inherit (packageSpec) version;
@@ -30,7 +26,6 @@ mkIOSCMakePackage {
     "lib/cmake/PNG/PNGTargets.cmake"
     "lib/pkgconfig/libpng.pc"
     "lib/pkgconfig/libpng16.pc"
-    "nix-support/propagated-build-inputs"
   ];
 
   # libpng.a is a relative compatibility symlink; inspect its real archive.

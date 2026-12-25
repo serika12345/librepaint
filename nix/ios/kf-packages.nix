@@ -84,7 +84,6 @@ let
     };
   };
 in
-assert lib.assertMsg (frameworkManifest.schema == 1) "unsupported iOS KF6 manifest schema";
 assert lib.assertMsg (
   frameworkManifest.frameworks_version == frameworkVersion
 ) "iOS KF6 manifest version does not match versions.env";

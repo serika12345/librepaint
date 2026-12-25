@@ -5,10 +5,6 @@
   packageSpec,
 }:
 
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "Expat iOS manifest must not have target dependencies";
-
 mkIOSCMakePackage {
   pname = "expat-ios";
   inherit (packageSpec) version;

@@ -29,7 +29,7 @@ let
       {
         nativeBuildInputs = [ pkgs.darwin.cctools ];
         passthru = {
-          inherit runtimePyQt runtimePython;
+          inherit runtimePyQt;
         };
       }
       ''

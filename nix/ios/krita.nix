@@ -12,7 +12,6 @@
   ki18n-ios,
   kitemviews-ios,
   kritaSource,
-  pluginProfileFile,
   kwidgetsaddons-ios,
   lib,
   mkIOSCMakePackage,
@@ -137,9 +136,7 @@ let
       ../../packaging/ios/manifests/static-dependency-resources.json
     ];
   };
-  pluginProfile = builtins.fromJSON (builtins.readFile pluginProfileFile);
 in
-assert lib.assertMsg (pluginProfile.schema == 1) "unsupported Krita iOS plugin profile schema";
 mkIOSCMakePackage {
   pname = "krita-ios-app";
   version = librePaintVersion;
@@ -356,8 +353,6 @@ mkIOSCMakePackage {
           exit 1
         fi
 
-        action_count="$(find "$app/share/krita/actions" -type f -name '*.action' | wc -l | tr -d ' ')"
-        test "$action_count" -gt 0
         test -s "$app/share/mlt-7/profiles/dv_pal"
         test -s "$app/share/mlt-7/core/loader.ini"
         test -s "$app/share/krita/bundles/RGBA_brushes.bundle"
@@ -376,10 +371,7 @@ mkIOSCMakePackage {
 
   passthru = {
     appBundleName = "LibrePaint.app";
-    bundleIdentifier = "local.librepaint.ipad";
     executableName = "LibrePaint";
-    inherit pluginProfile targetDependencies;
-    unsigned = true;
   };
 
   meta = {

@@ -129,11 +129,8 @@ pkgs.stdenv.mkDerivation {
   passthru = {
     inherit
       androidAbi
-      androidNdkRoot
-      androidSdkRoot
       hostQt
       ;
-    androidQtModule = "qtbase";
   };
 
   meta = {

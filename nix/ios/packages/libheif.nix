@@ -1,5 +1,4 @@
 {
-  lib,
   libaom-ios,
   libde265-ios,
   libheif,
@@ -7,14 +6,6 @@
   packageSpec,
   x265-ios,
 }:
-
-assert lib.assertMsg (
-  packageSpec.dependencies == [
-    "libde265"
-    "x265"
-    "libaom"
-  ]
-) "libheif iOS manifest target dependencies changed";
 
 mkIOSCMakePackage {
   pname = "libheif-ios";

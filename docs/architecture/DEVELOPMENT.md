@@ -946,11 +946,7 @@ iOSビルドに組み込む全依存ライブラリーの構築には次のコ�
 nix build .#ios-dependencies --no-link
 ```
 
-採用する静的プラグインの正本は[initial-plugin-profile.json](../../packaging/ios/manifests/initial-plugin-profile.json)である。プラグインを追加または削除した際は次のスクリプトで`packaging/ios/manifests/plugins.json`と`dependencies.json`の目録を再生成し、[iOS非コード資産の境界文書](../ios/non-code-assets.md)およびライセンス目録との整合を保つ。
-
-```sh
-python3 packaging/ios/scripts/inventory-plugins.py
-```
+iOSに組み込む静的プラグインは、iOSの構成でCMakeに登録される全`MODULE`ターゲットである。プラグインを追加または削除した際は、[iOS非コード資産の境界文書](../ios/non-code-assets.md)とライセンス目録を同じ変更で更新する。
 
 iPadOS固有の実行環境制約に合わせて次の実装構成を採っている。
 

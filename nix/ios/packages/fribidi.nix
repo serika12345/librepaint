@@ -5,21 +5,6 @@
   packageSpec,
 }:
 
-assert lib.assertMsg (
-  packageSpec.build_system == "meson"
-) "FriBidi iOS manifest build system must be Meson";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "FriBidi must remain independent of other target packages";
-assert lib.assertMsg (
-  packageSpec.meson_args == [
-    "-Ddeprecated=true"
-    "-Ddocs=false"
-    "-Dbin=false"
-    "-Dtests=false"
-  ]
-) "FriBidi iOS Meson feature contract changed";
-
 mkIOSMesonPackage {
   pname = "fribidi-ios";
   inherit (packageSpec) version;

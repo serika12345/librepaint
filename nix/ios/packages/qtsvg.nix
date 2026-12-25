@@ -131,11 +131,6 @@ mkIOSCMakePackage {
     fi
   '';
 
-  passthru = {
-    iosQtModule = packageSpec.name;
-    iosQtStandaloneObjects = standaloneObjects;
-  };
-
   meta = {
     description = "Static Qt ${packageSpec.version} SVG modules for the pinned Krita iPadOS target";
     inherit (qtsvg.meta) license;

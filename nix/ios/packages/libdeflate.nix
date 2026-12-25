@@ -1,13 +1,8 @@
 {
-  lib,
   libdeflate,
   mkIOSCMakePackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "libdeflate iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "libdeflate-ios";

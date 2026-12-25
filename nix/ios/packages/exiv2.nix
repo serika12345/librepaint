@@ -44,7 +44,6 @@ mkIOSCMakePackage {
     "lib/cmake/exiv2/exiv2Targets.cmake"
     "lib/cmake/exiv2/exiv2Targets-release.cmake"
     "lib/pkgconfig/exiv2.pc"
-    "nix-support/propagated-build-inputs"
   ];
 
   staticArchives = [ "lib/libexiv2.a" ];

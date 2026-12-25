@@ -1,5 +1,4 @@
 {
-  lib,
   libdeflate-ios,
   libjpeg-turbo-ios,
   libtiff,
@@ -7,14 +6,6 @@
   packageSpec,
   zlib-ios,
 }:
-
-assert lib.assertMsg (
-  packageSpec.dependencies == [
-    "zlib"
-    "libjpeg-turbo"
-    "libdeflate"
-  ]
-) "libtiff iOS manifest target dependencies changed";
 
 mkIOSCMakePackage {
   pname = "libtiff-ios";

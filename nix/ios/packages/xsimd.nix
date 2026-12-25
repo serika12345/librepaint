@@ -1,13 +1,8 @@
 {
-  lib,
   mkIOSCMakePackage,
   packageSpec,
   xsimd,
 }:
-
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "xsimd iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "xsimd-ios";

@@ -1,20 +1,8 @@
 {
-  lib,
   libunibreak,
   mkIOSCMakePackage,
   packageSpec,
-  toolchain,
 }:
-
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "libunibreak iOS manifest unexpectedly gained target dependencies";
-assert lib.assertMsg (
-  packageSpec.cmake_source_dir == "packaging/ios/deps/libunibreak"
-) "libunibreak iOS manifest must use the repository CMake wrapper";
-assert lib.assertMsg (
-  packageSpec.cmake_args == [ "-DLIBUNIBREAK_SOURCE_DIR={source_dir}" ]
-) "libunibreak iOS manifest source argument contract changed";
 
 mkIOSCMakePackage {
   pname = "libunibreak-ios";

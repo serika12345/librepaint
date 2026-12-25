@@ -695,7 +695,6 @@ pkgs.stdenv.mkDerivation {
   passthru = {
     inherit
       buildPreparer
-      hostPythonPath
       windowsRuntimeDependencies
       ;
     windowsGmicKdePackages = {
@@ -710,7 +709,6 @@ pkgs.stdenv.mkDerivation {
       qtbase = qt.qtbase;
     };
     windowsPython = targetPython;
-    windowsDrMingw = drmingw;
     windowsPythonPackages = [
       targetPyQt6
       targetPyQt6Sip

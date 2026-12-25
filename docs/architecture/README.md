@@ -217,7 +217,7 @@ Androidでも同じ`iostouchui`プラグインを組み込む。Androidではネ
 
 プラグインは同梱JSONメタデータのサービス種別、ID、対応MIME型によって識別され、プラグインのコンストラクターから対応するレジストリーへファクトリーを登録する。[KoJsonTrader.cpp](../../libs/koplugin/KoJsonTrader.cpp)で候補プラグインを列挙し、[KoPluginLoader.cpp](../../libs/koplugin/KoPluginLoader.cpp)で重複バージョンの排除と無効化設定を適用する。
 
-デスクトップ環境とAndroidでは`lib/kritaplugins`などから共有モジュールを動的に読み込む。iOSでは`kis_add_library`マクロによって`MODULE`ターゲットを静的ライブラリーへ変換し、`krita_ios_target_static_plugins`で最終実行ファイルへリンクする。iOSに組み込むプラグインの正本は[initial-plugin-profile.json](../../packaging/ios/manifests/initial-plugin-profile.json)である。CMake構成時にファクトリーシンボル名をターゲットごとに一意化し、生成された登録コードから各ファクトリーとQtリソース初期化関数を直接参照し、リンカーのデッドコード除去後も登録処理とメタデータJSONが保持されるようにしている。最終バイナリーに含まれるリソース初期化・解放シンボルの一覧は`audit-static-dependency-resources.py`によって静的リソースマニフェストの`final_binary`と照合し、除外対象モジュールのシンボル混入がないことも合わせて検査する。
+デスクトップ環境とAndroidでは`lib/kritaplugins`などから共有モジュールを動的に読み込む。iOSでは`kis_add_library`マクロによって`MODULE`ターゲットを静的ライブラリーへ変換し、`krita_ios_target_static_plugins`で最終実行ファイルへリンクする。iOSに組み込むプラグインは、iOSの構成でCMakeに登録される全`MODULE`ターゲットである。iOSで使えない機能は、各`CMakeLists.txt`の`IOS`の条件で構成から外している。CMake構成時にファクトリーシンボル名をターゲットごとに一意化し、生成された登録コードから各ファクトリーとQtリソース初期化関数を直接参照し、リンカーのデッドコード除去後も登録処理とメタデータJSONが保持されるようにしている。最終バイナリーに含まれるリソース初期化・解放シンボルの一覧は`audit-static-dependency-resources.py`によって静的リソースマニフェストの`final_binary`と照合し、除外対象モジュールのシンボル混入がないことも合わせて検査する。
 
 プラグインやアクションを追加する際は、C++実装クラスとあわせて次の識別子を一組で確認する。
 
@@ -225,7 +225,7 @@ Androidでも同じ`iostouchui`プラグインを組み込む。Androidではネ
 - `K_PLUGIN_FACTORY_WITH_JSON`から参照するJSONファイル名
 - JSON内の`Id`、`X-KDE-ServiceTypes`、対応MIME型
 - アクションIDおよび`*.action`・`krita5.xmlgui`の定義
-- iOSビルドへ含める場合の[initial-plugin-profile.json](../../packaging/ios/manifests/initial-plugin-profile.json)への登録
+- iOSビルドから外す場合の`CMakeLists.txt`の`IOS`の条件
 
 ### Qtリソースとインストール資産
 
@@ -407,7 +407,7 @@ iOS向けビルドでは公開ソースアーカイブ、パッチ、ホスト�
 
 コンパイル済みの全依存ライブラリー間でXcode、SDK、Clangのバージョンとビルド番号、最小対応OS、arm64アーキテクチャを一致させる。ビルド中に走るコード生成ツールはNixのホストコンパイラーで構築し、対象ライブラリーはApple Clangで構築する。CMakeと`pkg-config`の探索対象は宣言済みのiOS向け依存だけに限定し、ヘッダーのみのパッケージは`iosTargetIndependent = true`としてXcodeへの依存を持たせない。
 
-生成された静的アーカイブはタイムスタンプを正規化し、全オブジェクトのアーキテクチャ、プラットフォーム種別、最小OSバージョン、SDKバージョン、シンボル重複、およびXcodeや一時ディレクトリーの絶対パス混入を検査する。各ライブラリーは`ios-dependencies`で採用依存一式に集約し、QtとKDE Frameworksを含む最終リンクは`krita-ios-app`の構築で検証する。
+生成された静的アーカイブはタイムスタンプを正規化し、全オブジェクトのアーキテクチャ、プラットフォーム種別、最小OSバージョン、SDKバージョン、およびXcodeや一時ディレクトリーの絶対パス混入を検査する。各ライブラリーは`ios-dependencies`で採用依存一式に集約し、QtとKDE Frameworksを含む最終リンクは`krita-ios-app`の構築で検証する。
 
 | 依存ライブラリー | 利用側へ公開するリンク契約 |
 | --- | --- |

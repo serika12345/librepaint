@@ -1,14 +1,9 @@
 {
-  lib,
   freetype-ios,
   harfbuzz,
   mkIOSCMakePackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  packageSpec.dependencies == [ "freetype" ]
-) "HarfBuzz iOS manifest target dependencies must be exactly [ freetype ]";
 
 mkIOSCMakePackage {
   pname = "harfbuzz-ios";
@@ -45,7 +40,6 @@ mkIOSCMakePackage {
     "lib/cmake/harfbuzz/harfbuzzTargets.cmake"
     "lib/cmake/harfbuzz/harfbuzzTargets-release.cmake"
     "lib/pkgconfig/harfbuzz.pc"
-    "nix-support/propagated-build-inputs"
   ];
 
   staticArchives = [ "lib/libharfbuzz.a" ];

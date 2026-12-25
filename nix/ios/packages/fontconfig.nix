@@ -39,7 +39,6 @@ mkIOSAutotoolsPackage {
     "include/fontconfig/fcprivate.h"
     "lib/libfontconfig.a"
     "lib/pkgconfig/fontconfig.pc"
-    "nix-support/propagated-build-inputs"
   ];
 
   staticArchives = [ "lib/libfontconfig.a" ];

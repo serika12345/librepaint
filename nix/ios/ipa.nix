@@ -124,12 +124,6 @@ stdenvNoCC.mkDerivation {
         runHook postInstallCheck
   '';
 
-  passthru = {
-    app = krita-ios-app;
-    bundleIdentifier = krita-ios-app.bundleIdentifier;
-    unsigned = true;
-  };
-
   meta = {
     description = "Deterministic unsigned LibrePaint IPA for arm64 iOS and iPadOS";
     license = lib.licenses.gpl3Plus;

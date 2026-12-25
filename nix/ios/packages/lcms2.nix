@@ -1,13 +1,8 @@
 {
-  lib,
   lcms2,
   mkIOSCMakePackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "Little CMS iOS manifest unexpectedly gained target dependencies";
 
 mkIOSCMakePackage {
   pname = "lcms2-ios";

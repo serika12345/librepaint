@@ -1,19 +1,8 @@
 {
-  lib,
   libffiReal,
   mkIOSAutotoolsPackage,
   packageSpec,
 }:
-
-assert lib.assertMsg (
-  packageSpec.build_system == "autotools"
-) "libffi iOS manifest build system must be Autotools";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "libffi iOS manifest unexpectedly gained target dependencies";
-assert lib.assertMsg (
-  packageSpec.configure_args == [ "--with-gcc-arch=generic" ]
-) "libffi iOS configure feature contract changed";
 
 mkIOSAutotoolsPackage {
   pname = "libffi-ios";

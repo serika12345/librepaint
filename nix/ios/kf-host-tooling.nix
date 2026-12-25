@@ -123,16 +123,6 @@ let
     pkgs.runCommand "krita-kf6-host-tooling-${kfVersion}"
       {
         version = kfVersion;
-        passthru = {
-          inherit
-            hostEcm
-            hostQt
-            hostQtTools
-            kconfigCompiler
-            ;
-          ecmDir = "${hostEcm}/share/ECM/cmake";
-          linguistToolsDir = "${hostQtTools}/lib/cmake/Qt6LinguistTools";
-        };
       }
       ''
         mkdir -p "$out/KF6Config"

@@ -1,18 +1,10 @@
 {
-  lib,
   freetype,
   mkIOSCMakePackage,
   packageSpec,
   zlib-ios,
   libpng-ios,
 }:
-
-assert lib.assertMsg (
-  packageSpec.dependencies == [
-    "zlib"
-    "libpng"
-  ]
-) "FreeType iOS manifest target dependencies must be exactly [ zlib libpng ]";
 
 mkIOSCMakePackage {
   pname = "freetype-ios";
@@ -37,7 +29,6 @@ mkIOSCMakePackage {
     "lib/cmake/freetype/freetype-targets-release.cmake"
     "lib/cmake/freetype/freetype-config-version.cmake"
     "lib/pkgconfig/freetype2.pc"
-    "nix-support/propagated-build-inputs"
   ];
 
   staticArchives = [ "lib/libfreetype.a" ];

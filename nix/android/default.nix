@@ -770,9 +770,6 @@ let
     passthru = {
       gradleDepsUpdate = androidGradleCache.updateScript;
       inherit
-        androidSdk
-        dependencyPrefix
-        depsManagement
         gradle
         nativeBuild
         ;

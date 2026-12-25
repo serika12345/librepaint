@@ -126,11 +126,6 @@ mkIOSCMakePackage {
     done
   '';
 
-  passthru = {
-    iosQtModule = packageSpec.name;
-    iosQtStandaloneObjects = standaloneObjects;
-  };
-
   meta = {
     description = "Static Qt ${packageSpec.version} Core5Compat module for the pinned Krita iPadOS target";
     inherit (qt5compat.meta) license;
