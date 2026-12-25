@@ -571,6 +571,9 @@ endif()'
       policyTools =
         packageSet: with packageSet; [
           bash
+          # scripts/nix-guard/nix reads the parent commands with ps where
+          # /proc is missing.
+          ps
           (python3.withPackages (packages: [ packages.pefile ]))
         ];
       mkDocsShell =
