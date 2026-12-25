@@ -76,6 +76,9 @@ class RepositoryCase(unittest.TestCase):
             "store-guard.py",
         ):
             shutil.copy2(os.path.join(SCRIPTS, name), destination)
+        os.makedirs(os.path.join(destination, "platform"))
+        for name in ("incremental-profile.py", "nix-input-files.py"):
+            shutil.copy2(os.path.join(SCRIPTS, "platform", name), os.path.join(destination, "platform"))
 
     def git(self, cwd, *arguments, env=None, check=True):
         environment = dict(self.env)
@@ -241,6 +244,24 @@ class NewWorktreeTests(RepositoryCase):
         record = self.ledger()[os.path.realpath(path)]
         self.assertEqual(record["name"], "adopted")
         self.assertEqual(record["purpose"], "adopted")
+
+    def test_default_root_is_next_to_the_main_worktree(self):
+        # A worktree that creates another one names the root after the main
+        # worktree, not after itself.
+        linked = self.create("linked")
+        environment = dict(self.env)
+        del environment["LIBREPAINT_WORKTREE_ROOT"]
+        result = subprocess.run(
+            [sys.executable, os.path.join(linked, "scripts", "new-worktree.py"), "second", "--purpose", "test"],
+            cwd=linked,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), os.path.join(self.tmp, "repo-wt", "second"))
 
     def test_adopt_rejects_a_path_outside_the_worktree_list(self):
         directory = os.path.join(self.tmp, "plain")

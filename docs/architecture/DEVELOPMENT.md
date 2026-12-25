@@ -66,11 +66,13 @@ LibrePaintでは次の4層の仕組みで巨大複製の発生を防ぎ、万一
 
 ### Linuxでのstore-guard常駐化
 
-systemdのユーザータイマーとして登録すると定期的に自動走査される。
+systemdのユーザータイマーとして登録すると定期的に自動走査される。`scripts/systemd/librepaint-store-guard.service`内の`@REPO@`をリポジトリの主作業ツリーの絶対パスに置換して`~/.config/systemd/user/`へ配置する。追加の作業ツリーは`scripts/worktree-gc.py`で削除されるため、次のコマンドは主作業ツリーのルートで実行する。
 
 ```sh
 mkdir -p ~/.config/systemd/user
-cp scripts/systemd/* ~/.config/systemd/user/
+sed "s|@REPO@|$PWD|g" scripts/systemd/librepaint-store-guard.service \
+  > ~/.config/systemd/user/librepaint-store-guard.service
+cp scripts/systemd/librepaint-store-guard.timer ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now librepaint-store-guard.timer
 loginctl enable-linger "$USER"
@@ -80,7 +82,7 @@ loginctl enable-linger "$USER"
 
 ### macOSでのstore-guard常駐化
 
-macOSではプライバシー保護機構のTCCによってバックグラウンドジョブからの`~/Documents`読み取りが制限される。launchdエージェントとして動かす場合は、システムのプライバシー設定から`python3`へフルディスクアクセスを付与する必要がある。付与しない環境ではdirenv読み込み時の1時間ごとのバックグラウンド実行で代替される。
+macOSではプライバシー保護機構のTCCによってバックグラウンドジョブから`~/Documents`などの保護されたフォルダーを読み取る操作が制限される。保護されたフォルダーに置いたリポジトリでlaunchdエージェントとして動かす場合は、システムのプライバシー設定から`python3`へフルディスクアクセスを付与する必要がある。付与しない環境ではdirenv読み込み時の1時間ごとのバックグラウンド実行で代替される。
 
 launchdへ登録する際は、`scripts/launchd/dev.librepaint.store-guard.plist`内の`@REPO@`をリポジトリの絶対パスに、`@HOME@`をホームディレクトリーに置換して`~/Library/LaunchAgents/`へ配置する。
 
@@ -132,9 +134,9 @@ nix.settings.max-free = "300GiB";
 
 ## 作業ツリーの作成と片付け
 
-作業ツリーを増やすたびに`.direnv`と`build/nix-profiles`がNixのGCルートを生成して依存閉包を保持するため、使い終わった作業ツリーを放置すると状態ディレクトリーとストア閉包が蓄積する。またリポジトリ内部に作業ツリーを作ると万一のソース複製時に二重に取り込まれる。
+作業ツリーを増やすたびに`.direnv`がNixのGCルートを生成して依存閉包を保持し、状態ディレクトリーに構築木が作られるため、使い終わった作業ツリーを放置すると状態ディレクトリーとストア閉包が蓄積する。またリポジトリ内部に作業ツリーを作ると万一のソース複製時に二重に取り込まれる。
 
-新しい作業ツリーは必ず`scripts/new-worktree.py`で作成する。作成先は環境変数`LIBREPAINT_WORKTREE_ROOT`配下のリポジトリ外ディレクトリーであり、既定値は`~/Documents/librepaint-wt`である。
+新しい作業ツリーは必ず`scripts/new-worktree.py`で作成する。作成先は環境変数`LIBREPAINT_WORKTREE_ROOT`配下のリポジトリ外ディレクトリーである。既定値は主作業ツリーと同じ階層のディレクトリーであり、その名前は主作業ツリーの名前の末尾に`-wt`を付けたものである。たとえば主作業ツリーが`~/src/librepaint`であれば、既定値は`~/src/librepaint-wt`である。
 
 ```sh
 scripts/new-worktree.py NAME --purpose "作業の目的" --new-branch NAME
@@ -170,6 +172,8 @@ scripts/worktree-gc.py --apply
 
 `--apply`を指定すると`prunable`と`eligible`だけが処理され、作業ツリー本体、台帳エントリ、対応する状態ディレクトリーが一括で削除される。`unregistered`と`inside-repo`は自動削除されず、`scripts/check-store-hygiene.py`において`prunable`、`inside-repo`、`unregistered`がエラーとして検出され、`eligible`の残存と台帳登録4件超が警告として表示される。`scripts/store-guard.py`でも1日1回この分類を確認し、削除可能な作業ツリーがある場合はログへ記録する。自動運用用の`build/agent-loop/oc.sh`が配置されている環境では同スクリプトへのイベント通知も送られる。
 
+`--apply`では作業ツリーの削除の後に、構築で使われなくなり最終使用から`--days`日を超えた構築状態も削除される。対象は2種類ある。1つは存在する作業ツリーのどれからもリンクされていない共有の開発プロファイルである。もう1つは存在する作業ツリーの状態ディレクトリーにあるiOS、Android、Windowsの構成ごとの構築木のうちプラットフォームごとに最後に使われた構築木を除いたものである。構築の処理がロックを保持している構築木は残される。構築木の最終使用時刻は、構築木とその直下の項目とロックファイルの更新時刻のうち最も新しいものである。ロックファイルの更新時刻は、`scripts/platform/hold-build-lock.py`でロックを取得するたびに更新される。引数なしで実行すると削除の候補が`unused-profile`と`superseded-tree`の行で表示される。
+
 ## 編集と検証
 
 ### 増分構築
@@ -202,7 +206,7 @@ build-incremental <platform> <operation> [target]
 
 コンパイラーキャッシュは全作業ツリーで共有する。作業ツリーの状態ディレクトリーには作業ツリーを指すシンボリックリンク`source`が置かれ、増分構築ではCMakeのソースディレクトリーにこのリンクを、構築ディレクトリーに状態ディレクトリー内の実パスを渡す。`CCACHE_BASEDIR`は状態ルートであり、ccacheではコンパイラーの引数の絶対パスが構築ディレクトリーからの相対パスに書き換えられる。構築ディレクトリーから`source`までの相対パスはどの作業ツリーでも同じため、ある作業ツリーでコンパイルした結果が別の作業ツリーで再利用される。これらの値は`scripts/ensure-state-links.py --print-environment <プラットフォーム>`で求められ、開発シェルと各構築スクリプトで同じ値が設定される。テストのデータと出力先の絶対パスは、ターゲットごとに生成される`<ターゲット>_test_paths.cpp`と`kritatestsdk_paths.cpp`に書かれる。テストのソースでは`FILES_DATA_DIR`などのマクロが`sdk/tests/KisTestPaths.h`で宣言された記号名に展開されるため、テストのコンパイル結果も作業ツリーをまたいで再利用される。`AOSP_MODEL_PATH`などの絶対パスをマクロで受け取る一部のテストは、作業ツリーごとにコンパイルされる。共有の置き場を作るときには、ネイティブでは40GB、そのほかでは20GBの上限が`ccache.conf`へ書き込まれる。既にある`ccache.conf`の上限はそのまま使われ、`ccache -M`で変更できる。Androidの増分構築では、Gradleのユーザーホーム、Androidのツールのユーザーホーム、試験用のAPKに署名する鍵も`$LIBREPAINT_STATE_ROOT/android/`の下に置かれ、全作業ツリーで共有される。Gradleとそのツールではユーザーホームがロックで守られるため、複数の作業ツリーから同時に構築できる。
 
-iOS、Android、Windowsでは、Nix式が読むリポジトリー内のファイルのハッシュごとに開発プロファイルを`build-ios/nix-profiles/`または`build/nix-profiles/`へ固定する。対象のファイルは`flake.nix`と`flake.lock`から相対パスをたどって`scripts/platform/nix-input-files.py`で列挙され、direnvでも同じファイルが監視される。製品ソースの編集では同じプロファイル、Ninja構築木、ccacheが再利用され、依存定義を変更したときだけ新しい構成指紋の構築木へ切り替わる。各プラットフォームの構成では毎回`--fresh`でCMakeのキャッシュを作り直し、現在の環境で見つかるパッケージのパスだけを記録する。プラットフォームの開発シェルに入る際は、作業ツリーの開発シェルが設定した`CMAKE_PREFIX_PATH`などの探索パスが外される。
+iOS、Android、Windowsでは、Nix式が読むリポジトリー内のファイルのハッシュごとに開発プロファイルを`$LIBREPAINT_STATE_ROOT/nix-profiles/<プラットフォーム>/<入力指紋>/`へ固定し、全作業ツリーで共有する。対象のファイルは`flake.nix`と`flake.lock`から相対パスをたどって`scripts/platform/nix-input-files.py`で列挙され、direnvでも同じファイルが監視される。入力指紋は開発シェルの名前と、各ファイルの作業ツリーからの相対パスと内容のハッシュから求められる。このため、入力が同じ作業ツリーでは`nix develop`の評価なしに既存のプロファイルが使われる。プロファイルの作成中は`<入力指紋>.lock`が排他ロックされ、同じプロファイルを求める別のプロセスは作成の完了を待つ。プロファイルを使うたびにプロファイルの`last-use`が更新され、作業ツリーの状態ディレクトリーの`nix-profiles/<プラットフォーム>`から使用中のプロファイルへリンクが張られる。現在の入力に対応するプロファイルのパスは`scripts/platform/incremental-profile.py <プラットフォーム> <開発シェル>`で表示され、プロファイルがまだ作られていなければ作成される。製品ソースの編集では同じプロファイル、Ninja構築木、ccacheが再利用され、依存定義を変更したときだけ新しい構成指紋の構築木へ切り替わる。切り替え前の構築木とプロファイルは`scripts/worktree-gc.py --apply`で削除される。各プラットフォームの構成では毎回`--fresh`でCMakeのキャッシュを作り直し、現在の環境で見つかるパッケージのパスだけを記録する。プラットフォームの開発シェルに入る際は、作業ツリーの開発シェルが設定した`CMAKE_PREFIX_PATH`などの探索パスが外される。
 
 #### 増分構築したアプリの起動
 
@@ -812,12 +816,12 @@ keytool -list -v -keystore <リポジトリ外の保管先>/librepaint-release.p
 
 公開証明書のSHA-256指紋をGitHubの`android-release`環境変数`ANDROID_RELEASE_CERT_SHA256`に登録し、base64化した鍵本体を`ANDROID_RELEASE_KEYSTORE_BASE64`、パスワードを`ANDROID_RELEASE_STORE_PASSWORD`および`ANDROID_RELEASE_KEY_PASSWORD`の環境シークレットへ登録する。`android-release`環境には所有者承認と`develop`ブランチ制限を設定する。秘密鍵、パスワード、実際の保管場所や運用状態は公開文書、Issue、ログ、リポジトリ、Nixストアのどこにも書き込まない。
 
-リリース作成時は対象タグのコミットを固定し、x86_64 Linux構築ホストで両ABIの公開用未署名APKと、上書き更新テスト用の先行版未署名APKをビルドする。ネイティブコンパイル出力を両者で共有できるよう一時的に`build/nix-profiles/`へリンクを置き、受け渡し完了後に一時リンクを削除する。
+リリース作成時は対象タグのコミットを固定し、x86_64 Linux構築ホストで両ABIの公開用未署名APKと、上書き更新テスト用の先行版未署名APKをビルドする。ネイティブコンパイル出力を両者で共有できるよう一時的に`build/release-out-links/`へリンクを置き、受け渡し完了後に一時リンクを削除する。
 
 ```sh
-mkdir -p build/nix-profiles
-nix build .#librepaint-android-native --out-link build/nix-profiles/android-native-arm64
-nix build .#librepaint-android-x86_64-native --out-link build/nix-profiles/android-native-x86_64
+mkdir -p build/release-out-links
+nix build .#librepaint-android-native --out-link build/release-out-links/android-native-arm64
+nix build .#librepaint-android-x86_64-native --out-link build/release-out-links/android-native-x86_64
 nix build .#librepaint-android --out-link result-android-arm64
 nix build .#librepaint-android-x86_64 --out-link result-android-x86_64
 nix build .#librepaint-android-update-baseline --out-link result-android-arm64-update-baseline

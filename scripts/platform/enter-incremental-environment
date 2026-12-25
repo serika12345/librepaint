@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-if (( $# < 5 )); then
+if (( $# < 4 )); then
     echo "usage: enter-incremental-environment <platform> <flake-shell> <marker> <command> [arguments]" >&2
     exit 2
 fi
@@ -33,41 +33,10 @@ esac
     exit 1
 }
 
-# The profile is evaluated again when a file that the Nix expressions read
-# changes, also one outside the platform directory.
-configuration_fingerprint="$({
-    printf 'schema=2\n'
-    printf 'shell=%s\n' "$flake_shell"
-    cd "$repo_root"
-    python3 "$script_dir/nix-input-files.py" --root "$repo_root" --null \
-        | xargs -0 sha256sum --
-} | sha256sum | awk '{print $1}')"
-
-profile_root="$repo_root/build/nix-profiles/$platform-incremental"
-profile="$profile_root/profile"
-fingerprint_path="$profile_root/fingerprint"
-recorded_fingerprint=""
-if [[ -f "$fingerprint_path" ]]; then
-    recorded_fingerprint="$(<"$fingerprint_path")"
-fi
-
-if [[ ! -e "$profile" || "$recorded_fingerprint" != "$configuration_fingerprint" ]]; then
-    mkdir -p "$profile_root"
-    echo "creating pinned $platform incremental environment: $profile" >&2
-    nix develop ".#$flake_shell" --profile "$profile" --command true
-    nix profile wipe-history --profile "$profile" >/dev/null
-    printf '%s\n' "$configuration_fingerprint" >"$fingerprint_path.tmp"
-    mv "$fingerprint_path.tmp" "$fingerprint_path"
-fi
-
-while IFS= read -r reference; do
-    case "${reference##*/}" in
-        *-librepaint-source | *-librepaint-policy-source)
-            echo "incremental environment retains repository source: $reference" >&2
-            exit 1
-            ;;
-    esac
-done < <(nix-store --query --requisites "$profile")
+# All worktrees share one profile per platform and fingerprint of the files
+# that the Nix expressions read; the profile is evaluated again only when one
+# of those files changes, also one outside the platform directory.
+profile="$(python3 "$script_dir/incremental-profile.py" "$platform" "$flake_shell")"
 
 # The development shell of the work tree exports the search paths of the
 # native build. The platform environment sets its own and must not inherit

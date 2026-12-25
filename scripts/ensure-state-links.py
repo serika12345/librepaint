@@ -316,6 +316,23 @@ def ensure_source_link(root, quiet=False, environ=None):
         return
 
 
+def existing_state_dirs(environ=None):
+    """The state directories whose source link points to an existing
+    worktree."""
+    try:
+        entries = sorted(os.scandir(os.path.realpath(state_root(environ))), key=lambda entry: entry.name)
+    except FileNotFoundError:
+        return []
+    found = []
+    for entry in entries:
+        if not entry.is_dir(follow_symlinks=False):
+            continue
+        source = os.path.join(entry.path, SOURCE_LINK_NAME)
+        if os.path.islink(source) and os.path.isdir(source):
+            found.append(entry.path)
+    return found
+
+
 def build_environment(root, platform_name, environ=None):
     """The shell assignments that let worktrees share their caches."""
     if not PLATFORM_NAME.match(platform_name):

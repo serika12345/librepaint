@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Create git worktrees under one root and record them in a ledger.
 
-Worktrees are created below ``LIBREPAINT_WORKTREE_ROOT`` (default
-``~/Documents/librepaint-wt``), outside the repository, so a ``path:`` flake
-cannot copy them.  Each new worktree gets the ``build``, ``.cache`` and
+Worktrees are created below ``LIBREPAINT_WORKTREE_ROOT``, outside the
+repository, so a ``path:`` flake cannot copy them.  The default is the
+directory next to the main worktree with the name of the main worktree
+followed by ``-wt``.  Each new worktree gets the ``build``, ``.cache`` and
 ``logs`` symbolic links from ``ensure-state-links.py`` and one ledger entry
 under ``$LIBREPAINT_STATE_ROOT/worktrees.json``.  ``--adopt`` records an
 existing worktree without moving it.
@@ -20,7 +21,7 @@ import subprocess
 import sys
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
-DEFAULT_WORKTREE_ROOT = "~/Documents/librepaint-wt"
+WORKTREE_ROOT_SUFFIX = "-wt"
 DEFAULT_STATE_ROOT = "~/.local/state/librepaint"
 LEDGER_FILE = "worktrees.json"
 OWNERS = ("claude", "opencode", "user")
@@ -44,9 +45,20 @@ def state_root(environ=None):
     return os.path.normpath(expanded)
 
 
+def main_worktree(repository):
+    """The main worktree, which git lists first for every worktree."""
+    for path in git_worktree_paths(repository):
+        return path
+    return repository
+
+
 def worktree_root(environ=None):
     environ = os.environ if environ is None else environ
-    expanded = os.path.expanduser(environ.get("LIBREPAINT_WORKTREE_ROOT", DEFAULT_WORKTREE_ROOT))
+    configured = environ.get("LIBREPAINT_WORKTREE_ROOT")
+    if configured is None:
+        main = main_worktree(repository_root())
+        return os.path.join(os.path.dirname(main), os.path.basename(main) + WORKTREE_ROOT_SUFFIX)
+    expanded = os.path.expanduser(configured)
     if not os.path.isabs(expanded):
         raise ConfigurationError(
             "LIBREPAINT_WORKTREE_ROOT must be an absolute path: %s" % expanded
