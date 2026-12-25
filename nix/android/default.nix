@@ -750,18 +750,16 @@ let
 
     installPhase = ''
       runHook preInstall
-      # GNU readelf completes the short ELF header output before the auditor's
-      # machine-field check closes its pipe; the NDK reader can exit with 74.
       ${androidHost.bash}/bin/bash ${packageAudit}/scripts/platform/audit-android-package \
         "$out/LibrePaint-${androidAbi}.apk" \
         ${androidAbi} \
-        ${androidHost.binutils}/bin/readelf \
+        ${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf \
         ${androidSdkRoot}/build-tools/35.0.0/aapt2 \
         product
       ${androidHost.bash}/bin/bash ${packageAudit}/scripts/platform/audit-android-package \
         "$out/LibrePaint-${androidAbi}.aab" \
         ${androidAbi} \
-        ${androidHost.binutils}/bin/readelf \
+        ${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf \
         ${androidSdkRoot}/build-tools/35.0.0/aapt2 \
         product
       runHook postInstall
