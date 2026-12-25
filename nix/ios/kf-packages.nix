@@ -33,6 +33,7 @@ let
     kwidgetsaddons-ios = mkIOSKFPackage {
       packageSpec = targetSpec "kwidgetsaddons";
       sourcePackage = pkgs.kdePackages.kwidgetsaddons;
+      patches = [ ../../packaging/ios/frameworks/patches/kwidgetsaddons-ios-no-kcharselect-data.patch ];
     };
 
     kcodecs-ios = mkIOSKFPackage {
@@ -64,6 +65,9 @@ let
       packageSpec = targetSpec "ki18n";
       sourcePackage = pkgs.kdePackages.ki18n;
       targetPackageDependencies = [ libintl-ios ];
+      # The static libintl calls iconv from the SDK, as its intl.pc records.
+      # KF6I18n exports the libraries given here as its link interface.
+      extraCmakeFlags = [ "-DLibIntl_LIBRARIES:STRING=${libintl-ios}/lib/libintl.a;iconv" ];
     };
 
     kitemviews-ios = mkIOSKFPackage {

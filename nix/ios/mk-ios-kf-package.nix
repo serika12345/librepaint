@@ -17,6 +17,7 @@
   targetPackageDependencies ? [ ],
   frameworkDependencies ? [ ],
   patches ? [ ],
+  extraCmakeFlags ? [ ],
   meta ? { },
 }:
 
@@ -205,7 +206,8 @@ mkIOSCMakePackage {
   ++ lib.optional (builtins.elem "qttools" nativeToolNames) "-DQt6LinguistTools_DIR:PATH=${hostQtTools}/lib/cmake/Qt6LinguistTools"
   ++ qtComponentFlags
   ++ cacheStringFlags
-  ++ cacheBooleanFlags;
+  ++ cacheBooleanFlags
+  ++ extraCmakeFlags;
 
   inherit requiredPaths;
   staticArchives = [ ];

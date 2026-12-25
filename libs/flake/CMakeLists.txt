@@ -1892,17 +1892,6 @@ target_link_libraries(kritaflake
         libunibreak::libunibreak
 )
 
-if (IOS)
-    # Static Fontconfig does not expose its private Expat dependency through
-    # CMake, and static libintl uses the iconv shim provided by the iOS SDK.
-    find_library(KRITA_IOS_EXPAT_LIBRARY NAMES expat REQUIRED)
-    find_library(KRITA_IOS_ICONV_LIBRARY NAMES iconv REQUIRED)
-    target_link_libraries(kritaflake PRIVATE
-        ${KRITA_IOS_EXPAT_LIBRARY}
-        ${KRITA_IOS_ICONV_LIBRARY}
-    )
-endif()
-
 if (QT_MAJOR_VERSION STREQUAL "6")
 target_link_libraries(kritaflake
     PRIVATE

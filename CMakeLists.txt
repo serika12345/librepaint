@@ -245,6 +245,7 @@ set(GENERIC_KRITA_LIB_SOVERSION "${GENERIC_KRITA_LIB_VERSION_MAJOR}")
 
 LIST (APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/modules")
 LIST (APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/kde_macro")
+include(StaticPkgConfigDependencies)
 
 # The builds embed no git commit. The Nix source has no .git, and passing the
 # commit to Nix would rebuild the application for every commit, including
@@ -658,41 +659,6 @@ if (QT_MAJOR_VERSION STREQUAL "6")
         # in separate directories. So we'll just shove them into the variable we expect for now.
         list(APPEND Qt6Gui_PRIVATE_INCLUDE_DIRS ${Qt6Core_PRIVATE_INCLUDE_DIRS})
     endif()
-endif()
-
-if(IOS AND BUILD_WITH_QT6)
-    function(librepaint_ios_remove_imported_resource target resource)
-        set(_properties_removed 0)
-        foreach(_property
-                INTERFACE_LINK_LIBRARIES
-                INTERFACE_LINK_OPTIONS
-                INTERFACE_SOURCES)
-            get_target_property(_value "${target}" "${_property}")
-            if(_value AND NOT _value STREQUAL "_value-NOTFOUND")
-                set(_filtered_value ${_value})
-                list(FILTER _filtered_value EXCLUDE REGEX "${resource}")
-                if(NOT "${_filtered_value}" STREQUAL "${_value}")
-                    set_property(TARGET "${target}"
-                        PROPERTY "${_property}" "${_filtered_value}")
-                    math(EXPR _properties_removed "${_properties_removed} + 1")
-                endif()
-            endif()
-        endforeach()
-        if(NOT _properties_removed EQUAL 3)
-            message(FATAL_ERROR
-                "The imported ${target} resource export for ${resource} changed; "
-                "review the iOS non-code resource boundary")
-        endif()
-    endfunction()
-
-    # KF6WidgetsAddons exports its generated kcharselect-data object as a
-    # transitive static resource. LibrePaint does not link any KCharSelect
-    # implementation on iOS, while the generated Unicode-derived payload has
-    # no self-contained source/license mapping in the pinned KF6 release.
-    # Remove only that unused resource object from the imported target instead
-    # of patching the materialized dependency output.
-    librepaint_ios_remove_imported_resource(
-        KF6::WidgetsAddons KF6WidgetsAddons_resources_1)
 endif()
 
 set(HAVE_WAYLAND FALSE)
@@ -1530,30 +1496,8 @@ test_big_endian(CMAKE_WORDS_BIGENDIAN)
 ## Test for qt-poppler
 ##
 find_package(Poppler COMPONENTS Qt${QT_MAJOR_VERSION})
-if(IOS AND QT_MAJOR_VERSION STREQUAL "6" AND Poppler_Qt6_FOUND)
-    # ECM's imported Poppler targets only retain the regular pkg-config link
-    # set.  A static iOS build also needs the private codec, font, and color
-    # dependencies recorded by pkg-config.
-    if(TARGET Poppler::Core)
-        set(_poppler_core_static_links ${PKG_Poppler_Core_STATIC_LINK_LIBRARIES})
-        list(REMOVE_ITEM _poppler_core_static_links "${Poppler_Core_LIBRARY}" poppler)
-        set_property(TARGET Poppler::Core APPEND PROPERTY
-            INTERFACE_LINK_LIBRARIES "${_poppler_core_static_links}")
-        set_property(TARGET Poppler::Core APPEND PROPERTY
-            INTERFACE_LINK_OPTIONS "${PKG_Poppler_Core_STATIC_LDFLAGS_OTHER}")
-        unset(_poppler_core_static_links)
-    endif()
-    if(TARGET Poppler::Qt6)
-        set(_poppler_qt6_static_links ${PKG_Poppler_Qt6_STATIC_LINK_LIBRARIES})
-        list(REMOVE_ITEM _poppler_qt6_static_links
-            "${Poppler_Qt6_LIBRARY}" "${Poppler_Core_LIBRARY}" poppler-qt6 poppler)
-        set_property(TARGET Poppler::Qt6 APPEND PROPERTY
-            INTERFACE_LINK_LIBRARIES "Poppler::Core;${_poppler_qt6_static_links}")
-        set_property(TARGET Poppler::Qt6 APPEND PROPERTY
-            INTERFACE_LINK_OPTIONS "${PKG_Poppler_Qt6_STATIC_LDFLAGS_OTHER}")
-        unset(_poppler_qt6_static_links)
-    endif()
-endif()
+link_static_pkg_config_dependencies(Poppler::Core poppler)
+link_static_pkg_config_dependencies(Poppler::Qt${QT_MAJOR_VERSION} poppler-qt${QT_MAJOR_VERSION})
 set_package_properties(Poppler PROPERTIES
     DESCRIPTION "A PDF rendering library"
     URL "https://poppler.freedesktop.org/"
@@ -1642,6 +1586,7 @@ endif()
 ## Check for freetype
 ##
 find_package(Freetype 2.11.0 REQUIRED)
+link_static_pkg_config_dependencies(Freetype::Freetype freetype2)
 set_package_properties(Freetype PROPERTIES
     DESCRIPTION "A library for rendering glyphs"
     URL "https://download.savannah.gnu.org/releases/freetype"
@@ -1657,6 +1602,7 @@ if (QT_MAJOR_VERSION STREQUAL "6")
 else()
     find_package(HarfBuzz 4.0 REQUIRED)
 endif()
+link_static_pkg_config_dependencies(HarfBuzz::HarfBuzz harfbuzz)
 set_package_properties(HarfBuzz PROPERTIES
     DESCRIPTION "OpenType text shaping engine"
     URL "https://harfbuzz.github.io"
@@ -1669,20 +1615,11 @@ set_package_properties(HarfBuzz PROPERTIES
 ## Check for fontconfig
 ##
 find_package(Fontconfig 2.13.1 REQUIRED)
+link_static_pkg_config_dependencies(Fontconfig::Fontconfig fontconfig)
 set_package_properties(Fontconfig PROPERTIES
     TYPE REQUIRED
     PURPOSE "Needed for getting font file information."
 )
-if(ANDROID)
-    # These libraries are static in the reproducible Android dependency
-    # prefix. CMake's find modules do not expose their private link
-    # dependencies, so attach the complete target graph explicitly.
-    find_package(EXPAT REQUIRED)
-    target_link_libraries(Freetype::Freetype INTERFACE PNG::PNG ZLIB::ZLIB)
-    target_link_libraries(HarfBuzz::HarfBuzz INTERFACE Freetype::Freetype)
-    target_link_libraries(Fontconfig::Fontconfig INTERFACE Freetype::Freetype EXPAT::EXPAT)
-endif()
-
 ##
 ## Check for libunibreak
 ##
