@@ -43,8 +43,11 @@ log_call() {
             cmd="$(ps -o args= -p "$pid" 2>/dev/null)"
         fi
         # A shell started with a multi-line command keeps the line breaks in its
-        # arguments; one call stays one line in the log.
+        # arguments; one call stays one line in the log. The macOS ps prints
+        # them as the octal escapes \012 and \015.
         cmd="${cmd//[$'\n\r']/ }"
+        cmd="${cmd//\\012/ }"
+        cmd="${cmd//\\015/ }"
         cmd="${cmd% }"
         parent_line+="${parent_line:+ <- }$pid:$cmd"
         ppid=""
