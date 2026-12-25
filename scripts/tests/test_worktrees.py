@@ -123,7 +123,9 @@ class RepositoryCase(unittest.TestCase):
             "--quiet",
             "--allow-empty",
             "-m",
-            "old",
+            # The name keeps the commits of two worktrees apart; equal commits
+            # would let a pushed worktree carry an unpushed one.
+            "old " + os.path.basename(path),
             env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
         )
 
