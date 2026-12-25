@@ -637,7 +637,7 @@ endif()'
           patchShebangs source
           cd source
           export LIBREPAINT_TEST_SHELL=1
-          ${packageSet.bash}/bin/bash ./scripts/verify-quick
+          ${packageSet.bash}/bin/bash ./scripts/verify-policy
           mkdir -p "$out"
           touch "$out/passed"
         '';
