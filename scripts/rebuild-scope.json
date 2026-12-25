@@ -332,7 +332,6 @@
         "append": "# rebuild-scope probe\n"
       },
       "changes": [
-        "ios/compile",
         "ios/package"
       ]
     },

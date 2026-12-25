@@ -887,7 +887,7 @@ build-incremental ios plan
 build-incremental ios build
 ```
 
-クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。ビルド完了時の検査では、GSL、FFTW3、MLT 7、FFmpeg、SDL2の有効化マクロと静的リンクシンボル、MLTの4モジュール登録関数、`share/mlt-7`のプロファイル、および`installed-asset-licenses.json`と完全一致する同梱資産が自動検証される。
+クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査は、このアプリを入力に取る派生物`krita-ios-app-inspection`で実行される。IPAの派生物は検査の派生物に依存するので、`librepaint-ios-ipa`を構築すると静的リソースの境界、アーキテクチャと最小OSとSDKのバージョン、QtとQMLとLibrePaintの静的プラグイン、GSL、FFTW3、MLT 7、FFmpeg、SDL2の静的リンクシンボル、`Info.plist`の値、`share`の必須ファイルが検査される。続いて、IPAの派生物において同梱資産が`installed-asset-licenses.json`と照合される。検査スクリプトを編集した場合は、検査の派生物とIPAだけが構築し直される。
 
 ```sh
 nix build .#librepaint-ios-app --out-link build-ios/nix-results/librepaint-ios-app
@@ -1018,7 +1018,7 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | Android の APK と AAB を組み立てるスクリプト | `packaging/android/package-product` | Androidのパッケージ化 |
 | Windows のインストーラーの定義 | `packaging/windows/installer/installer_krita.nsi` | なし |
 | iOS が同梱する権利表示 | `packaging/ios/manifests/non-code-licenses.md` | iOSのコンパイル、iOSのパッケージ化 |
-| iOS の静的資源の検査 | `packaging/ios/scripts/audit-static-dependency-resources.py` | iOSのコンパイル、iOSのパッケージ化 |
+| iOS の静的資源の検査 | `packaging/ios/scripts/audit-static-dependency-resources.py` | iOSのパッケージ化 |
 | AppImage の検査 | `scripts/platform/audit-linux-appimage.py` | Linuxのパッケージ化 |
 | AppImage の RPATH 整理 | `scripts/platform/clean-appimage-rpaths.py` | Linuxのパッケージ化 |
 | Windows の配布物の検査 | `scripts/platform/audit-windows-package.py` | Windowsのパッケージ化 |
@@ -1036,7 +1036,7 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | 内容の変わらないコミット（コミットの識別子と日時だけが違う） | なし | なし |
 <!-- rebuild-scope:end -->
 
-`packaging/ios/scripts/audit-static-dependency-resources.py`がiOSコンパイル派生物の`postInstallCheck`で実行される点と、`libs/macosutils`や`krita/data`・`po`・`pics`の変更が全プラットフォームのコンパイル入力に含まれる点は現在の派生物境界によるものであり、後者のさらなる分離は[Issue #119](https://github.com/serika12345/librepaint/issues/119)で扱う。
+`libs/macosutils`や`krita/data`・`po`・`pics`の変更が全プラットフォームのコンパイル入力に含まれる点は現在の派生物境界によるものであり、さらなる分離は[Issue #119](https://github.com/serika12345/librepaint/issues/119)で扱う。
 
 増分ビルドとNixビルドの入力・構成の乖離を防ぐため、次の5つの検査スクリプトを整備している。
 
