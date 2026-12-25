@@ -438,7 +438,6 @@ let
       ffmpeg-ios
       mkIOSCMakePackage
       sdl2-ios
-      toolchain
       ;
   };
 
