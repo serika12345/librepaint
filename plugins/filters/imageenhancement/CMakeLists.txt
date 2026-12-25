@@ -5,4 +5,4 @@ set(kritaimageenhancement_SOURCES
     )
 kis_add_library(kritaimageenhancement MODULE ${kritaimageenhancement_SOURCES})
 target_link_libraries(kritaimageenhancement kritaapplicationui)
-install(TARGETS kritaimageenhancement  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaimageenhancement  ${KRITA_PLUGIN_INSTALL_ARGS})

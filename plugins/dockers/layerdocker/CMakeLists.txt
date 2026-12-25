@@ -46,4 +46,4 @@ set(kritalayerdocker_SOURCES
 kis_add_library(kritalayerdocker MODULE ${kritalayerdocker_SOURCES})
 
 target_link_libraries(kritalayerdocker kritaapplicationui kritalayerdocker_static)
-install(TARGETS kritalayerdocker  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritalayerdocker  ${KRITA_PLUGIN_INSTALL_ARGS})

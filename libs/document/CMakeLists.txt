@@ -25,7 +25,7 @@ set_target_properties(kritadocument PROPERTIES
     SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritadocument ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritadocument ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 add_subdirectory(files)
 add_subdirectory(ui)

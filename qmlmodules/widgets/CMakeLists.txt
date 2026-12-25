@@ -26,7 +26,7 @@ set_target_properties(kritaqmlwidgets PROPERTIES
     SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritaqmlwidgets ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritaqmlwidgets ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

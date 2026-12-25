@@ -23,7 +23,7 @@ target_include_directories(kritaxmlserialization
 set_target_properties(kritaxmlserialization PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritaxmlserialization ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritaxmlserialization ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

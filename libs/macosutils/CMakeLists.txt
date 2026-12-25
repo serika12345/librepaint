@@ -30,7 +30,7 @@ target_link_libraries(kritamacosutils PRIVATE kritaversion)
 set_target_properties(kritamacosutils PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritamacosutils ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritamacosutils ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

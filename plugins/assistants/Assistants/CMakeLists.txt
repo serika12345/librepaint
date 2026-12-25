@@ -63,6 +63,6 @@ target_link_libraries(kritaassistanttool_static kritaapplicationui kritaflake)
 kis_add_library(kritaassistanttool MODULE assistant_tool.cc)
 target_link_libraries(kritaassistanttool kritaassistanttool_static)
 
-install(TARGETS kritaassistanttool  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaassistanttool  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 install( FILES krita_tool_assistant.png dark_krita_tool_assistant.png light_krita_tool_assistant.png DESTINATION ${KDE_INSTALL_DATADIR}/krita/pics)

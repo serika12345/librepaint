@@ -72,7 +72,9 @@ if [[ -z "$cmake_command" || ! -x "$cmake_command" ]]; then
     exit 1
 fi
 
-install_prefix="$stage_dir/install"
+# The IPA holds the installed bundle below Payload, as nix/ios/ipa.nix holds
+# the bundle of the Nix output.
+install_prefix="$stage_dir/Payload"
 install_log="$stage_dir/install.log"
 # nix/ios/krita.nix installs the application with the same script, which the
 # configuration writes into the build tree. The script installs LibrePaint.app
@@ -173,12 +175,6 @@ if [[ "$ipa_only" != 1 ]]; then
         exit 1
     fi
 fi
-
-mkdir -p "$stage_dir/Payload"
-# The IPA holds the installed bundle below Payload, as nix/ios/ipa.nix holds
-# the bundle of the Nix output. The install leaves the static plugin archives
-# in lib/ beside the bundle, so the prefix itself cannot be the Payload.
-mv "$app_path" "$stage_dir/Payload/LibrePaint.app"
 
 # Bring the modes of the installed bundle to the archive contract before the
 # bundle version is replaced.

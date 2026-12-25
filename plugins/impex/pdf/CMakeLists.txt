@@ -10,6 +10,6 @@ kis_add_library(kritapdfimport MODULE ${kritapdfimport_SOURCES})
 
 target_link_libraries(kritapdfimport kritaapplicationui Poppler::Qt${QT_MAJOR_VERSION})
 
-install(TARGETS kritapdfimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritapdfimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_pdf.desktop)

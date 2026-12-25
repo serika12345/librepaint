@@ -30,5 +30,5 @@ kis_add_library(kritawgcolorselector MODULE ${KRITA_WGCOLORSELECTOR_SOURCES})
 
 target_link_libraries(kritawgcolorselector kritaapplicationui)
 
-install(TARGETS kritawgcolorselector DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritawgcolorselector ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES  WGColorSelector.action  DESTINATION ${KDE_INSTALL_DATADIR}/krita/actions)

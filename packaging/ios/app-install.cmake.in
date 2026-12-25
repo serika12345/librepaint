@@ -11,16 +11,17 @@ endif()
 # script installs the translations and the MLT data. CMAKE_INSTALL_LOCAL_ONLY
 # leaves out the other subdirectories of krita and of the top level; they
 # install the static libraries and QML modules that the executable links, the
-# freedesktop.org icon theme and the DTDs. The plugins subtree also installs
-# its static archives to lib/ beside the bundle, and the packages take only
-# LibrePaint.app.
+# freedesktop.org icon theme and the DTDs. The default component leaves out
+# the static archives of the plugins, which belong to the component Devel, so
+# the prefix receives LibrePaint.app alone.
 foreach(install_dir krita krita/data plugins libs/flake/styles .)
     set(local_only "")
     if(install_dir STREQUAL "krita" OR install_dir STREQUAL ".")
         set(local_only "-DCMAKE_INSTALL_LOCAL_ONLY=TRUE")
     endif()
     execute_process(
-        COMMAND "@CMAKE_COMMAND@" "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}" ${local_only}
+        COMMAND "@CMAKE_COMMAND@" "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
+            "-DCMAKE_INSTALL_COMPONENT=@CMAKE_INSTALL_DEFAULT_COMPONENT_NAME@" ${local_only}
             -P "@CMAKE_BINARY_DIR@/${install_dir}/cmake_install.cmake"
         COMMAND_ERROR_IS_FATAL ANY)
 endforeach()

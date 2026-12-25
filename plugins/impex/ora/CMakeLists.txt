@@ -28,7 +28,7 @@ kis_add_library(kritaoraimport MODULE ${kritaoraimport_SOURCES})
 
 target_link_libraries(kritaoraimport kritaapplicationui kritaresourcestorage ${kritaoracommon_TARGET})
 
-install(TARGETS kritaoraimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaoraimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritaoraexport_SOURCES
     ora_export.cc
@@ -39,6 +39,6 @@ kis_add_library(kritaoraexport MODULE ${kritaoraexport_SOURCES})
 
 target_link_libraries(kritaoraexport kritaapplicationui kritaimpex kritaresourcestorage ${kritaoracommon_TARGET})
 
-install(TARGETS kritaoraexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaoraexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_ora.desktop)

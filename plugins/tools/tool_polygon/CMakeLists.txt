@@ -9,7 +9,7 @@ kis_add_library(kritatoolpolygon MODULE ${kritatoolpolygon_SOURCES})
 
 target_link_libraries(kritatoolpolygon kritaapplicationui kritapainting)
 
-install(TARGETS kritatoolpolygon  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatoolpolygon  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 install( FILES
     KisToolPolygon.action

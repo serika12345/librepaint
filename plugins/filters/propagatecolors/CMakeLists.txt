@@ -12,8 +12,7 @@ target_link_libraries(kritapropagatecolors kritaapplicationui)
 install(
     TARGETS
     kritapropagatecolors
-    DESTINATION 
-    ${KRITA_PLUGIN_INSTALL_DIR}
+    ${KRITA_PLUGIN_INSTALL_ARGS}
 )
 
 install(

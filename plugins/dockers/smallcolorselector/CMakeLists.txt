@@ -21,4 +21,4 @@ else()
     target_link_libraries(kritasmallcolorselector kritaapplication kritaapplicationui)
 endif()
 
-install(TARGETS kritasmallcolorselector  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritasmallcolorselector  ${KRITA_PLUGIN_INSTALL_ARGS})

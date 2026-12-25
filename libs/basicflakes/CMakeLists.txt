@@ -34,7 +34,7 @@ set_target_properties(kritabasicflakes PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritabasicflakes  ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritabasicflakes  ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
 endif()

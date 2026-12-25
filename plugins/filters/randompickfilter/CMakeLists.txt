@@ -12,4 +12,4 @@ kis_add_library(kritarandompickfilter MODULE ${kritarandompickfilter_SOURCES})
 
 target_link_libraries(kritarandompickfilter kritaapplicationui)
 
-install(TARGETS kritarandompickfilter  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritarandompickfilter  ${KRITA_PLUGIN_INSTALL_ARGS})

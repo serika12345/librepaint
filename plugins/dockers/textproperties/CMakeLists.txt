@@ -25,5 +25,5 @@ target_link_libraries(kritatextproperties
     Qt${QT_MAJOR_VERSION}::QuickControls2
     Qt${QT_MAJOR_VERSION}::Qml
 )
-install(TARGETS kritatextproperties  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatextproperties  ${KRITA_PLUGIN_INSTALL_ARGS})
  

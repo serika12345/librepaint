@@ -27,7 +27,7 @@ set_target_properties(kritaqmicinterface PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritaqmicinterface ${INSTALL_TARGETS_DEFAULT_ARGS}
+install(TARGETS kritaqmicinterface ${KDE_INSTALL_TARGETS_DEFAULT_ARGS}
     PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
@@ -42,7 +42,7 @@ ki18n_wrap_ui (
 kis_add_library(kritaqmic MODULE ${kritaqmic_SOURCES})
 target_link_libraries(kritaqmic kritaqmicinterface)
 
-install(TARGETS kritaqmic LIBRARY DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaqmic LIBRARY ${KRITA_PLUGIN_INSTALL_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

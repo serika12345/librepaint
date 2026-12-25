@@ -26,7 +26,7 @@ target_include_directories(kritamultiarch
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/>
 )
 
-install(TARGETS kritamultiarch ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritamultiarch ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

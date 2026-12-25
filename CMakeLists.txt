@@ -1130,6 +1130,14 @@ if (ANDROID)
 else()
     set (KRITA_PLUGIN_INSTALL_DIR ${KDE_INSTALL_LIBDIR}/kritaplugins)
 endif()
+# The plugins follow KDE_INSTALL_TARGETS_DEFAULT_ARGS: static and import
+# libraries belong to the component Devel. The iPadOS application install takes
+# the default component, so it leaves out the archives that the executable
+# links.
+set(KRITA_PLUGIN_INSTALL_ARGS
+    RUNTIME DESTINATION ${KRITA_PLUGIN_INSTALL_DIR}
+    LIBRARY DESTINATION ${KRITA_PLUGIN_INSTALL_DIR}
+    ARCHIVE DESTINATION ${KRITA_PLUGIN_INSTALL_DIR} COMPONENT Devel)
 
 
  ###########################

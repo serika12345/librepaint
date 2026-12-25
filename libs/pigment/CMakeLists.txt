@@ -525,7 +525,7 @@ set_target_properties(kritapigment PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritapigment  ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritapigment  ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     file(GLOB_RECURSE kritapigment_header_self_containment_headers

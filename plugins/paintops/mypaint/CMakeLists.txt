@@ -31,7 +31,7 @@ kis_add_library(kritamypaintop MODULE MyPaintPaintOpPlugin.cpp)
 
 target_link_libraries(kritamypaintop kritamypaintop_static)
 
-install(TARGETS kritamypaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritamypaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 
 ########### install files ###############

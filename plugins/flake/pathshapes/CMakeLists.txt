@@ -32,4 +32,4 @@ kis_add_library(krita_shape_paths MODULE ${pathshapes_SOURCES})
 
 target_link_libraries(krita_shape_paths kritaflake kritawidgets kritaapplicationui kritaxmlserialization)
 
-install(TARGETS krita_shape_paths  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS krita_shape_paths  ${KRITA_PLUGIN_INSTALL_ARGS})

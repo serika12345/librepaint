@@ -18,5 +18,5 @@ kis_add_library(kritadeformpaintop MODULE ${kritadeformpaintop_SOURCES})
 
 target_link_libraries(kritadeformpaintop kritaapplicationui kritalibpaintop)
 
-install(TARGETS kritadeformpaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritadeformpaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES  krita-deform.png DESTINATION ${KDE_INSTALL_DATADIR}/krita/images )

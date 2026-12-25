@@ -125,7 +125,7 @@ set_target_properties(kritapainting PROPERTIES
     SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritapainting ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritapainting ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

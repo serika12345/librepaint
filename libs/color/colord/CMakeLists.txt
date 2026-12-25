@@ -50,4 +50,4 @@ target_include_directories(kritacolord
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
 )
 
-install(TARGETS kritacolord DESTINATION ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritacolord DESTINATION ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

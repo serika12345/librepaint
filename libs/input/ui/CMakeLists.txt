@@ -158,7 +158,7 @@ if (QT_MAJOR_VERSION STREQUAL "6")
     )
 endif()
 
-install(TARGETS kritainputui ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritainputui ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if (QT_MAJOR_VERSION STREQUAL "6")
     target_link_libraries(kritainputui PRIVATE Qt6::OpenGLWidgets)

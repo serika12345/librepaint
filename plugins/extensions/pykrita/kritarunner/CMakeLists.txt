@@ -53,7 +53,7 @@ endif (MINGW)
 
 # The Linux package ships the application without development tools.
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    install(TARGETS kritarunner ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS kritarunner ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 endif()
 
 if (WIN32)
@@ -84,5 +84,5 @@ if (WIN32)
         target_link_options(kritarunner_com PRIVATE "/DEBUG:NONE")
     endif()
 
-    install(TARGETS kritarunner_com ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS kritarunner_com ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 endif (WIN32)
