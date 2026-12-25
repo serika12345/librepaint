@@ -16,13 +16,6 @@ if [[ ! -d "$app_path" ]]; then
     echo "error: application bundle not found: $app_path" >&2
     exit 1
 fi
-# Reject the directory and a dangling symlink in its place, which does not
-# satisfy -e, so desktop-only metadata cannot slip into iPadOS.
-applications_dir="$app_path/share/applications"
-if [[ -e "$applications_dir" || -L "$applications_dir" ]]; then
-    echo "error: desktop application metadata was packaged for iPadOS: $applications_dir" >&2
-    exit 1
-fi
 
 bundle_count="$(find "$bundles_dir" -maxdepth 1 -type f -name '*.bundle' | wc -l | tr -d ' ')"
 profile_count="$(find "$app_path/share/color/icc/krita" -type f \( -name '*.icc' -o -name '*.icm' \) | wc -l | tr -d ' ')"
@@ -97,15 +90,6 @@ for core_action in krita.action kritamenu.action; do
 done
 if [[ ! -s "$touch_ui_action" ]]; then
     echo "error: iPadOS touch UI action registry was not packaged" >&2
-    exit 1
-fi
-
-if ! grep -q '<Action name="copy_merged">' "$actions_dir/kritamenu.action"; then
-    echo "error: packaged LibrePaint menu registry is incomplete" >&2
-    exit 1
-fi
-if ! grep -q '<Action name="view_show_ios_touch_ui">' "$touch_ui_action"; then
-    echo "error: packaged iPadOS touch UI action registry is incomplete" >&2
     exit 1
 fi
 

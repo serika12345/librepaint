@@ -893,14 +893,14 @@ build-incremental ios plan
 build-incremental ios build
 ```
 
-クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査は、このアプリを入力に取る派生物`krita-ios-app-inspection`で実行される。IPAの派生物は検査の派生物に依存するので、`librepaint-ios-ipa`を構築すると静的リソースの境界、アーキテクチャと最小OSとSDKのバージョン、QtとQMLとLibrePaintの静的プラグイン、GSL、FFTW3、MLT 7、FFmpeg、SDL2の静的リンクシンボル、`Info.plist`の値、`share`の必須ファイルが検査される。続いて、IPAの派生物において同梱資産が`installed-asset-licenses.json`と照合される。検査スクリプトを編集した場合は、検査の派生物とIPAだけが構築し直される。
+クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査は、このアプリを入力に取る派生物`krita-ios-app-inspection`で実行される。IPAの派生物は検査の派生物に依存するので、`librepaint-ios-ipa`を構築すると静的リソースの境界、アーキテクチャと最小OSとSDKのバージョン、QtとQMLとLibrePaintの静的プラグイン、GSL、FFTW3、MLT 7、FFmpeg、SDL2の静的リンクシンボル、`Info.plist`の値、`share`の必須ファイルが検査される。実行時データの検査には、増分構築の配備スクリプト`deploy-altstore.sh`と同じ`inspect-runtime-data.sh`が使われる。続いて、IPAの派生物において同梱資産が`installed-asset-licenses.json`と照合される。検査スクリプトを編集した場合は、検査の派生物とIPAだけが構築し直される。
 
 ```sh
 nix build .#librepaint-ios-app --out-link build-ios/nix-results/librepaint-ios-app
 nix build .#librepaint-ios-ipa --out-link build-ios/nix-results/librepaint-ios-ipa
 ```
 
-アプリは、構成の段階で構築木に書き出される`ios-app-install.cmake`でインストールされる。このスクリプトは`packaging/ios/app-install.cmake.in`から作られ、インストール先の直下に`LibrePaint.app`を置き、実行時データをバンドル内の`LibrePaint.app/share`へ置く。最上位の`CMakeLists.txt`において、ECMの`KDE_INSTALL_BUNDLEDIR`をインストール先の直下に向け、`KDE_INSTALL_DATADIR`と`KDE_INSTALL_LOCALEDIR`をバンドル内の`share`に向けている。Nixのパッケージと`build-incremental ios deploy`の両方がこのスクリプトを実行するので、2つのIPAは同じバンドルを含む。
+アプリは、構成の段階で構築木に書き出される`ios-app-install.cmake`でインストールされる。このスクリプトは`packaging/ios/app-install.cmake.in`から作られ、インストール先の直下に`LibrePaint.app`を置き、実行時データをバンドル内の`LibrePaint.app/share`へ置く。最上位の`CMakeLists.txt`において、ECMの`KDE_INSTALL_BUNDLEDIR`をインストール先の直下に向け、`KDE_INSTALL_DATADIR`と`KDE_INSTALL_LOCALEDIR`をバンドル内の`share`に向けている。インストールでは既定の部品だけが入る。プラグインと本体のライブラリーの静的アーカイブは、ECMの`KDE_INSTALL_TARGETS_DEFAULT_ARGS`と同じく部品`Devel`に属するので、実行ファイルにリンクされたアーカイブはインストール先に置かれない。Nixのパッケージと`build-incremental ios deploy`の両方がこのスクリプトを実行するので、2つのIPAは同じバンドルを含む。
 
 ### AltStore経由の実機配備
 
@@ -996,47 +996,47 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | 依存 | Qt、KDE Frameworks、各種コーデックなどの外部ライブラリー派生物 | 依存のNix式と`flake.lock`のみとし、本体ソースは一切含めない |
 | 開発シェル | `nix develop`が読み込む環境 | 依存定義と検査ツールのみとし、本体ソースは一切含めない |
 
-コンパイル入力の正本は`nix/build-source.json`の許可リストであり、全プラットフォーム共通で`3rdparty_vendor`、`CMakeLists.txt`、`COPYING*`、`LICENSES`、`cmake`、`krita`、`libs`、`pics`、`plugins`、`po`、`qmlmodules`、`sdk`だけを含め、`tests`、`autotests`、`benchmarks`という名前のディレクトリーはすべて除外している。そこへプラットフォーム別の追加ファイルとしてmacOSに`packaging/macos/LibrePaint.icns`、iOSにCMakeがインストールする`packaging/ios/manifests`と`packaging/ios/notices`の権利表示と`packaging/ios/runtime-data.cmake.in`だけを加える。製品コンパイルが参照する新しいトップレベルパスを追加する際は、`nix/build-source.json`と`scripts/rebuild-scope.json`の双方を更新する。
+コンパイル入力の正本は`nix/build-source.json`の許可リストであり、全プラットフォーム共通で`3rdparty_vendor`、`CMakeLists.txt`、`COPYING*`、`LICENSES`、`cmake`、`krita`、`libs`、`pics`、`plugins`、`po`、`qmlmodules`、`sdk`だけを含め、`tests`、`autotests`、`benchmarks`という名前のディレクトリーはすべて除外している。そこへプラットフォーム別の追加ファイルとしてmacOSに`packaging/macos/LibrePaint.icns`、iOSにCMakeがインストールする`packaging/ios/manifests`と`packaging/ios/notices`の権利表示と`packaging/ios/app-install.cmake.in`だけを加える。製品コンパイルが参照する新しいトップレベルパスを追加する際は、`nix/build-source.json`と`scripts/rebuild-scope.json`の双方を更新する。
 
 以下の表は`scripts/rebuild-scope.json`から`python3 scripts/check-rebuild-scope.py --render-table`で自動生成される再構築範囲の一覧である。検査用の`governance`派生物だけは全編集で変化するため表から除いている。
 
 <!-- rebuild-scope:begin -->
 | 編集の種類 | 代表の編集 | 再構築される派生物 |
 | --- | --- | --- |
-| Krita 本体のソース | `libs/image/kis_image.cc` | 全プラットフォームのコンパイル、全プラットフォームのパッケージ化 |
+| Krita本体のソース | `libs/image/kis_image.cc` | 全プラットフォームのコンパイル、全プラットフォームのパッケージ化 |
 | テストのヘッダー | `sdk/tests/simpletest.h` | なし |
 | テストのコード | `libs/resources/ui/tests/TestResourceUiContract.cpp` | なし |
-| テストの CMake 定義 | `libs/image/tests/CMakeLists.txt` | なし |
+| テストのCMake定義 | `libs/image/tests/CMakeLists.txt` | なし |
 | ベンチマーク | `benchmarks/kis_stroke_benchmark.cpp` | なし |
 | 文書 | `docs/architecture/DEVELOPMENT.md` | なし |
 | README | `README.md` | なし |
 | リポジトリー管理の道具 | `scripts/verify-quick` | なし |
-| scripts/ の新しいファイル | `scripts/rebuild-scope-probe.sh` | なし |
+| scripts/の新しいファイル | `scripts/rebuild-scope-probe.sh` | なし |
 | リポジトリー直下の新しいファイル | `rebuild-scope-probe.txt` | なし |
-| CMake のプリセット | `CMakePresets.json` | なし |
+| CMakeのプリセット | `CMakePresets.json` | なし |
 | 整形の設定 | `.clang-format` | なし |
-| flake.nix のコメント | `flake.nix` | なし |
-| macOS の配備の道具 | `packaging/macos/macos-deploy.py` | macOSのパッケージ化 |
-| Android の試験実行器 | `packaging/android/testrunner/CMakeLists.txt` | なし |
-| iOS の構築と配備の道具 | `packaging/ios/scripts/build-smoke.sh` | なし |
-| iOS のアプリのインストールスクリプト | `packaging/ios/app-install.cmake.in` | iOSのコンパイル、iOSのパッケージ化 |
-| Android の APK の定義 | `packaging/android/apk/build.gradle` | Androidのパッケージ化 |
-| Android の APK と AAB を組み立てるスクリプト | `packaging/android/package-product` | Androidのパッケージ化 |
-| Windows のインストーラーの定義 | `packaging/windows/installer/installer_krita.nsi` | なし |
-| iOS が同梱する権利表示 | `packaging/ios/manifests/non-code-licenses.md` | iOSのコンパイル、iOSのパッケージ化 |
-| iOS の静的資源の検査 | `packaging/ios/scripts/audit-static-dependency-resources.py` | iOSのパッケージ化 |
-| AppImage の検査 | `scripts/platform/audit-linux-appimage.py` | Linuxのパッケージ化 |
-| AppImage の RPATH 整理 | `scripts/platform/clean-appimage-rpaths.py` | Linuxのパッケージ化 |
-| Windows の配布物の検査 | `scripts/platform/audit-windows-package.py` | Windowsのパッケージ化 |
-| Android の配布物の検査 | `scripts/platform/audit-android-package` | Androidのパッケージ化 |
-| AppImage の組み立ての定義 | `nix/linux/appimage.nix` | Linuxのパッケージ化 |
-| Windows の ZIP の組み立ての定義 | `nix/windows/default.nix` | Windowsのパッケージ化 |
-| Android の APK の組み立ての定義 | `nix/android/default.nix` | Androidのパッケージ化 |
-| iOS の IPA の組み立ての定義 | `nix/ios/ipa.nix` | iOSのパッケージ化 |
-| macOS のバンドルの組み立ての定義 | `nix/macos/bundle-tools.nix` | macOSのパッケージ化、macOSの開発シェル |
-| Linux のコンパイルの定義 | `nix/linux/krita.nix` | Linuxのコンパイル、Linuxのパッケージ化 |
-| macOS のコンパイルの定義 | `nix/macos/krita.nix` | macOSのコンパイル、macOSのパッケージ化 |
-| Linux の開発シェルの定義 | `nix/linux/default.nix` | Linuxの開発シェル |
+| flake.nixのコメント | `flake.nix` | なし |
+| macOSの配備の道具 | `packaging/macos/macos-deploy.py` | macOSのパッケージ化 |
+| Androidの試験実行器 | `packaging/android/testrunner/CMakeLists.txt` | なし |
+| iOSの構築と配備の道具 | `packaging/ios/scripts/build-smoke.sh` | なし |
+| iOSのアプリのインストールスクリプト | `packaging/ios/app-install.cmake.in` | iOSのコンパイル、iOSのパッケージ化 |
+| AndroidのAPKの定義 | `packaging/android/apk/build.gradle` | Androidのパッケージ化 |
+| AndroidのAPKとAABを組み立てるスクリプト | `packaging/android/package-product` | Androidのパッケージ化 |
+| Windowsのインストーラーの定義 | `packaging/windows/installer/installer_krita.nsi` | なし |
+| iOSが同梱する権利表示 | `packaging/ios/manifests/non-code-licenses.md` | iOSのコンパイル、iOSのパッケージ化 |
+| iOSのアプリの検査スクリプト | `packaging/ios/scripts/audit-static-dependency-resources.py` | iOSのパッケージ化 |
+| AppImageの検査 | `scripts/platform/audit-linux-appimage.py` | Linuxのパッケージ化 |
+| AppImageのRPATH整理 | `scripts/platform/clean-appimage-rpaths.py` | Linuxのパッケージ化 |
+| Windowsの配布物の検査 | `scripts/platform/audit-windows-package.py` | Windowsのパッケージ化 |
+| Androidの配布物の検査 | `scripts/platform/audit-android-package` | Androidのパッケージ化 |
+| AppImageの組み立ての定義 | `nix/linux/appimage.nix` | Linuxのパッケージ化 |
+| WindowsのZIPの組み立ての定義 | `nix/windows/default.nix` | Windowsのパッケージ化 |
+| AndroidのAPKの組み立ての定義 | `nix/android/default.nix` | Androidのパッケージ化 |
+| iOSのIPAの組み立ての定義 | `nix/ios/ipa.nix` | iOSのパッケージ化 |
+| macOSのバンドルの組み立ての定義 | `nix/macos/bundle-tools.nix` | macOSのパッケージ化、macOSの開発シェル |
+| Linuxのコンパイルの定義 | `nix/linux/krita.nix` | Linuxのコンパイル、Linuxのパッケージ化 |
+| macOSのコンパイルの定義 | `nix/macos/krita.nix` | macOSのコンパイル、macOSのパッケージ化 |
+| Linuxの開発シェルの定義 | `nix/linux/default.nix` | Linuxの開発シェル |
 | テストのディレクトリーの新しいファイル | `libs/image/tests/rebuild_scope_probe.cpp` | なし |
 | リポジトリー直下の新しいディレクトリー | `rebuild-scope-probe/probe.txt` | なし |
 | 内容の変わらないコミット（コミットの識別子と日時だけが違う） | なし | なし |
