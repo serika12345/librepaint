@@ -297,45 +297,7 @@ stdenvNoCC.mkDerivation (
     __impureHostDeps = toolchain.impureHostDeps;
 
     preConfigure = ''
-      check_toolchain_value() {
-        name="$1"
-        actual="$2"
-        expected="$3"
-        if test "$actual" != "$expected"; then
-          echo "error: $name is '$actual'; expected '$expected'" >&2
-          exit 1
-        fi
-      }
-
-      read_plist_string() {
-        key="$1"
-        plist="$2"
-        awk -v key="$key" '
-          index($0, "<key>" key "</key>") { found = 1; next }
-          found && match($0, /<string>([^<]*)<\/string>/, value) {
-            print value[1]
-            exit
-          }
-        ' "$plist"
-      }
-
-      # xcodebuild starts IDE frameworks and crashes inside a Nix Darwin
-      # sandbox. These two canonical XML plists contain the same immutable
-      # build identities without invoking an IDE/XPC process.
-      actual_xcode_version="$(read_plist_string CFBundleShortVersionString ${toolchain.xcodeVersionPlist})"
-      actual_xcode_build="$(read_plist_string ProductBuildVersion ${toolchain.xcodeVersionPlist})"
-      actual_sdk_version="$(read_plist_string CFBundleShortVersionString ${toolchain.sdkVersionPlist})"
-      actual_sdk_build="$(read_plist_string ProductBuildVersion ${toolchain.sdkVersionPlist})"
-      clang_output="$(${toolchain.cc} --version | head -n 1)"
-      actual_clang_version="$(sed -E 's/^Apple clang version ([^ ]+).*/\1/' <<<"$clang_output")"
-      actual_clang_build="$(sed -E 's/^.*\(clang-([^\)]+)\).*$/\1/' <<<"$clang_output")"
-
-      check_toolchain_value "Xcode" "$actual_xcode_version" "${toolchain.xcodeVersion}"
-      check_toolchain_value "Xcode build" "$actual_xcode_build" "${toolchain.xcodeBuildVersion}"
-      check_toolchain_value "iPhoneOS SDK" "$actual_sdk_version" "${toolchain.sdkVersion}"
-      check_toolchain_value "iPhoneOS SDK build" "$actual_sdk_build" "${toolchain.sdkBuildVersion}"
-      check_toolchain_value "Apple Clang" "$actual_clang_version" "${toolchain.clangVersion}"
-      check_toolchain_value "Apple Clang build" "$actual_clang_build" "${toolchain.clangBuildVersion}"
+      ${toolchain.identityCheck}
 
       export SOURCE_DATE_EPOCH=1
       export CFLAGS="-ffile-prefix-map=$NIX_BUILD_TOP=/build -fdebug-prefix-map=$NIX_BUILD_TOP=/build"
