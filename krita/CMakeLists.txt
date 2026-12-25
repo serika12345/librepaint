@@ -289,6 +289,9 @@ if(IOS)
         MACOSX_BUNDLE_BUNDLE_VERSION ${LIBREPAINT_VERSION_STRING}
         XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+        # The build tree links the installed runtime path, which is empty,
+        # so the install copies the bundle without changing the executable.
+        BUILD_WITH_INSTALL_RPATH TRUE
     )
 endif()
 

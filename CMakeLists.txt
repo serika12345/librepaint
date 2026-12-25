@@ -536,8 +536,7 @@ if(IOS)
     # the OUTPUT_NAME of the krita target. These directories take precedence
     # over the CMAKE_INSTALL_* directories that the Nix builder passes to
     # every iOS package. The executable links its libraries statically and
-    # needs no runtime path to the installation, so the install copies the
-    # bundle of the build tree without changing it.
+    # needs no runtime path to the installation.
     set(KDE_INSTALL_BUNDLEDIR ".")
     set(KDE_INSTALL_DATAROOTDIR "LibrePaint.app/share")
     set(KDE_INSTALL_DATADIR "${KDE_INSTALL_DATAROOTDIR}")
