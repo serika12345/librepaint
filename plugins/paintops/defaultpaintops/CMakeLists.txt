@@ -92,7 +92,7 @@ if (TARGET FreehandStrokeContractTest)
     )
 endif()
 
-install(TARGETS kritadefaultpaintops  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritadefaultpaintops  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES
     krita-paintbrush.png
     krita-eraser.png

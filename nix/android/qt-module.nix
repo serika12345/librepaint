@@ -125,7 +125,7 @@ pkgs.stdenv.mkDerivation {
   propagatedBuildInputs = [ qtbase ] ++ dependencies;
 
   passthru = {
-    inherit androidAbi moduleName qtbase;
+    inherit androidAbi qtbase;
     hostQtModule = hostModule;
   };
 

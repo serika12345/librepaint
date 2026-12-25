@@ -8,7 +8,7 @@ let
   xcodeVersionPlist = "${xcodeApp}/Contents/version.plist";
   sdkVersionPlist = "${developerDir}/Platforms/iPhoneOS.platform/version.plist";
 in
-{
+rec {
   inherit
     developerDir
     sdkRoot
@@ -55,4 +55,47 @@ in
     "deployment=${versions.KRITA_IOS_DEPLOYMENT_TARGET}"
     "architecture=${versions.KRITA_IOS_ARCHITECTURE}"
   ];
+
+  # Shell commands that stop a build when the host Xcode, iPhoneOS SDK or Apple
+  # Clang differs from the pinned identity. xcodebuild starts IDE frameworks and
+  # crashes inside a Nix Darwin sandbox, so the commands read the XML version
+  # plists instead.
+  identityCheck = ''
+    check_toolchain_value() {
+      name="$1"
+      actual="$2"
+      expected="$3"
+      if test "$actual" != "$expected"; then
+        echo "error: $name is '$actual'; expected '$expected'" >&2
+        exit 1
+      fi
+    }
+
+    read_plist_string() {
+      key="$1"
+      plist="$2"
+      awk -v key="$key" '
+        index($0, "<key>" key "</key>") { found = 1; next }
+        found && match($0, /<string>([^<]*)<\/string>/, value) {
+          print value[1]
+          exit
+        }
+      ' "$plist"
+    }
+
+    actual_xcode_version="$(read_plist_string CFBundleShortVersionString ${xcodeVersionPlist})"
+    actual_xcode_build="$(read_plist_string ProductBuildVersion ${xcodeVersionPlist})"
+    actual_sdk_version="$(read_plist_string CFBundleShortVersionString ${sdkVersionPlist})"
+    actual_sdk_build="$(read_plist_string ProductBuildVersion ${sdkVersionPlist})"
+    clang_output="$(${cc} --version | head -n 1)"
+    actual_clang_version="$(sed -E 's/^Apple clang version ([^ ]+).*/\1/' <<<"$clang_output")"
+    actual_clang_build="$(sed -E 's/^.*\(clang-([^\)]+)\).*$/\1/' <<<"$clang_output")"
+
+    check_toolchain_value "Xcode" "$actual_xcode_version" "${xcodeVersion}"
+    check_toolchain_value "Xcode build" "$actual_xcode_build" "${xcodeBuildVersion}"
+    check_toolchain_value "iPhoneOS SDK" "$actual_sdk_version" "${sdkVersion}"
+    check_toolchain_value "iPhoneOS SDK build" "$actual_sdk_build" "${sdkBuildVersion}"
+    check_toolchain_value "Apple Clang" "$actual_clang_version" "${clangVersion}"
+    check_toolchain_value "Apple Clang build" "$actual_clang_build" "${clangBuildVersion}"
+  '';
 }

@@ -1,6 +1,5 @@
 {
   glib,
-  lib,
   libffi-ios,
   libintl-ios,
   mkIOSMesonPackage,
@@ -10,24 +9,9 @@
   zlib-ios,
 }:
 
-assert lib.assertMsg (
-  glib.version == packageSpec.version
-) "GLib source version ${glib.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.build_system == "meson"
-) "GLib iOS manifest build system must be Meson";
-assert lib.assertMsg (
-  packageSpec.dependencies == [
-    "zlib"
-    "libffi"
-    "pcre2"
-    "libintl"
-  ]
-) "GLib iOS manifest target dependencies changed";
-
 mkIOSMesonPackage {
   pname = "glib-ios";
-  inherit (packageSpec) version;
+  inherit (glib) version;
   src = glib.src;
 
   targetDependencies = [
@@ -62,9 +46,10 @@ mkIOSMesonPackage {
     "lib/libgmodule-2.0.a"
   ];
 
-  postInstall = ''
-    rm -rf "$out/bin" "$out/share/bash-completion" "$out/share/man"
-  '';
+  # The devel tag selects the libraries, headers, pkg-config files and data
+  # for building against GLib. The bin and bin-devel tags hold the gio,
+  # gsettings and code generator programs and their shell completions.
+  installTags = [ "devel" ];
 
   meta = {
     description = "Minimal static GLib runtime cross-compiled for the Krita iPadOS target";

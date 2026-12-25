@@ -76,6 +76,9 @@ class RepositoryCase(unittest.TestCase):
             "store-guard.py",
         ):
             shutil.copy2(os.path.join(SCRIPTS, name), destination)
+        os.makedirs(os.path.join(destination, "platform"))
+        for name in ("incremental-profile.py", "nix-input-files.py"):
+            shutil.copy2(os.path.join(SCRIPTS, "platform", name), os.path.join(destination, "platform"))
 
     def git(self, cwd, *arguments, env=None, check=True):
         environment = dict(self.env)
@@ -120,7 +123,9 @@ class RepositoryCase(unittest.TestCase):
             "--quiet",
             "--allow-empty",
             "-m",
-            "old",
+            # The name keeps the commits of two worktrees apart; equal commits
+            # would let a pushed worktree carry an unpushed one.
+            "old " + os.path.basename(path),
             env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
         )
 
@@ -242,6 +247,24 @@ class NewWorktreeTests(RepositoryCase):
         self.assertEqual(record["name"], "adopted")
         self.assertEqual(record["purpose"], "adopted")
 
+    def test_default_root_is_next_to_the_main_worktree(self):
+        # A worktree that creates another one names the root after the main
+        # worktree, not after itself.
+        linked = self.create("linked")
+        environment = dict(self.env)
+        del environment["LIBREPAINT_WORKTREE_ROOT"]
+        result = subprocess.run(
+            [sys.executable, os.path.join(linked, "scripts", "new-worktree.py"), "second", "--purpose", "test"],
+            cwd=linked,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), os.path.join(self.tmp, "repo-wt", "second"))
+
     def test_adopt_rejects_a_path_outside_the_worktree_list(self):
         directory = os.path.join(self.tmp, "plain")
         os.makedirs(directory)
@@ -272,6 +295,13 @@ class WorktreeGcTests(RepositoryCase):
         self.assertIn("--adopt", entries[unregistered]["hint"])
         self.assertEqual(entries[inside]["category"], "inside-repo")
         self.assertEqual(entries[prunable]["category"], "prunable")
+
+    def test_a_branch_merged_into_a_pushed_branch_counts_as_pushed(self):
+        merged = self.ready_worktree("merged", push=False)
+        self.git(self.repo, "merge", "--quiet", "--no-edit", "merged")
+        self.git(self.repo, "push", "--quiet", "origin", "main")
+
+        self.assertEqual(self.categories()[merged]["category"], "eligible")
 
     def test_recent_state_use_keeps_an_old_commit(self):
         used = self.ready_worktree("used")

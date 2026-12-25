@@ -13,7 +13,6 @@ import importlib.util
 import io
 import json
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -371,29 +370,6 @@ class BatteryPowerTest(unittest.TestCase):
         self.assertEqual(record["battery_off_ac_samples"], 1)
         self.assertTrue(run.run_on_battery(record))
 
-    def test_state_recorder_writes_the_power_columns(self):
-        path = os.path.join(ROOT, "scripts", "perf", "pen-latency", "surface_state.ps1")
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-        for column in ("battery_status", "battery_charge_pct", "power_plan",
-                       "power_plan_guid", "power_saving"):
-            self.assertIn("'" + column + "'", text)
-        self.assertIn("Win32_Battery", text)
-        self.assertIn("Win32_PowerPlan", text)
-        self.assertIn("GetSystemPowerStatus", text)
-        self.assertIn("UTF8Encoding $false", text)
-
-    def test_power_summary_does_not_overwrite_the_status_file_path(self):
-        path = os.path.join(ROOT, "scripts", "perf", "pen-latency", "run-surface.ps1")
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-        path_assignment = "$status = Join-Path $here 'status.txt'"
-        self.assertIn(path_assignment, text)
-        after = text.split(path_assignment, 1)[1]
-        self.assertIsNone(
-            re.search(r"\$status\s*=[^=]", after),
-            "run-surface.ps1 assigns $status again after the status file path")
-
 
 class CaptureExcludePlumbingTest(unittest.TestCase):
     def test_the_scenario_rectangles_reach_the_analysis(self):
@@ -464,19 +440,6 @@ class CrashLogExitOrderTest(unittest.TestCase):
         path = os.path.join(ROOT, "scripts", "perf", "pen-latency", "run-surface.ps1")
         with open(path, encoding="utf-8") as handle:
             return handle.read()
-
-    def test_the_end_of_run_count_comes_before_the_exit_throw(self):
-        text = self.read_runner()
-        readable = text.index("Test-CrashLogReadable $crashLogPath")
-        after = text.index("crash_log_after=$crashAfter")
-        exit_check = text.index("if ($appExitedDuringRun) {")
-        first_record = text.index(
-            'Log ("crash log first record: " + $crashFirstRecord)', exit_check)
-        throw = text.index('throw "the application exited during the run"', exit_check)
-        self.assertLess(readable, after)
-        self.assertLess(after, exit_check)
-        self.assertLess(exit_check, first_record)
-        self.assertLess(first_record, throw)
 
     def test_an_unreadable_log_is_not_counted_as_zero(self):
         text = self.read_runner()

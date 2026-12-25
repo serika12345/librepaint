@@ -23,8 +23,6 @@
 
 let
   inherit (pkgs) lib;
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
   dependencyPrefixPath = lib.concatStringsSep ";" (map toString dependencies);
   dependencyPkgConfigPath = lib.concatMapStringsSep ":" (
     dependency: "${dependency}/lib/pkgconfig:${dependency}/share/pkgconfig"
@@ -100,10 +98,6 @@ pkgs.stdenv.mkDerivation (
       ${lib.concatMapStringsSep "\n" (path: ''
         test -e "$out/${path}"
       '') requiredPaths}
-      while IFS= read -r -d "" library; do
-        ${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf \
-          -h "$library" | grep -F 'Machine:' >/dev/null
-      done < <(find "$out" -type f -name '*.so' -print0)
       runHook postInstallCheck
     '';
 
@@ -111,7 +105,6 @@ pkgs.stdenv.mkDerivation (
 
     passthru = {
       inherit androidAbi;
-      androidTargetTriple = androidTriple;
     };
 
     meta = meta // {

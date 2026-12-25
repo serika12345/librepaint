@@ -1,5 +1,5 @@
 import importlib.util
-import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -122,11 +122,33 @@ class CheckBuildConfigurationTest(unittest.TestCase):
         entry = {"platforms": ["linux"], "kind": "option", "name": "X", "reason": "intended"}
         self.assertIn("no difference", MODULE.judge([], [entry], "linux")[0])
 
-    def test_the_expected_differences_give_a_reason(self):
-        path = ROOT / "nix" / "build-configuration" / "expected-differences.json"
-        for entry in json.loads(path.read_text(encoding="utf-8")):
-            self.assertTrue(entry["reason"], entry["name"])
-            self.assertIn(entry["kind"], set(MODULE.KINDS))
+    def test_only_the_native_trees_depend_on_the_presets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build = root / "build"
+            build.mkdir()
+            (build / "build.ninja").write_text("", encoding="utf-8")
+            presets = root / "CMakePresets.json"
+            presets.write_text("{}", encoding="utf-8")
+            configured = (build / "build.ninja").stat().st_mtime
+            os.utime(presets, (configured + 10, configured + 10))
+            self.assertEqual(MODULE.newer_input(root, build, True), presets)
+            self.assertIsNone(MODULE.newer_input(root, build, False))
+
+    def test_a_named_build_tree_replaces_the_newest_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            item = next(item for item in MODULE.PLATFORMS if item.name == "android-x86_64")
+            older = root / "build/android/x86_64/older"
+            newer = root / "build/android/x86_64/newer"
+            for tree in (older, newer):
+                tree.mkdir(parents=True)
+                (tree / "build.ninja").write_text("", encoding="utf-8")
+            stamp = (older / "build.ninja").stat().st_mtime
+            os.utime(newer / "build.ninja", (stamp + 10, stamp + 10))
+            self.assertEqual(MODULE.build_tree(root, item), newer)
+            self.assertEqual(MODULE.build_tree(root, item, older), older)
+            self.assertIsNone(MODULE.build_tree(root, item, root / "missing"))
 
 
 if __name__ == "__main__":

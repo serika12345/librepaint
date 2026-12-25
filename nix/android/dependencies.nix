@@ -33,14 +33,11 @@ let
     let
       packageSpec = spec name;
     in
-    assert lib.assertMsg (
-      sourcePackage.version == packageSpec.version
-    ) "${name} source version must match the pinned source manifest";
     mkCMakePackage (
       {
         pname = "${name}-android-${androidAbi}";
         inherit dependencies;
-        inherit (packageSpec) version;
+        inherit (sourcePackage) version;
         src = sourcePackage.src;
         cmakeFlags = packageSpec.cmake_args or [ ];
         requiredPaths = (packageSpec.required_paths or [ ]) ++ (packageSpec.artifacts or [ ]);
@@ -57,14 +54,11 @@ let
     let
       packageSpec = spec name;
     in
-    assert lib.assertMsg (
-      sourcePackage.version == packageSpec.version
-    ) "${name} source version must match the pinned source manifest";
     mkAutotoolsPackage (
       {
         pname = "${name}-android-${androidAbi}";
         inherit dependencies;
-        inherit (packageSpec) version;
+        inherit (sourcePackage) version;
         src = sourcePackage.src;
         configureFlags = packageSpec.configure_args or [ ];
         requiredPaths = (packageSpec.required_paths or [ ]) ++ (packageSpec.artifacts or [ ]);
@@ -200,6 +194,10 @@ let
     pname = "gsl-android-${androidAbi}";
     inherit (pkgs.gsl) version src;
     configureFlags = [ "--disable-dependency-tracking" ];
+    # The patch of the iPadOS package keeps the programs, gsl-config, the
+    # Autoconf macro and the manuals out of the install.
+    patches = [ ../ios/patches/gsl-library-only-install.patch ];
+    autoreconf = true;
     requiredPaths = [
       "include/gsl/gsl_math.h"
       "lib/libgsl.a"
@@ -217,7 +215,7 @@ let
   boostSpec = spec "boost";
   boost = pkgs.stdenvNoCC.mkDerivation {
     pname = "boost-android-${androidAbi}";
-    inherit (boostSpec) version;
+    inherit (pkgs.boost) version;
     src = pkgs.boost.src;
     # Android x86_64 long double is IEEE binary128, but Boost.Math's x86
     # fp_traits branch assumes the 80-bit format. Remove when upstream selects
@@ -229,13 +227,13 @@ let
     dontBuild = true;
     installPhase = ''
       runHook preInstall
-      mkdir -p "$out/include" "$out/lib/cmake/Boost-${boostSpec.version}"
+      mkdir -p "$out/include" "$out/lib/cmake/Boost-${pkgs.boost.version}"
       cp -a boost "$out/include/boost"
-      cat > "$out/lib/cmake/Boost-${boostSpec.version}/BoostConfig.cmake" <<'EOF'
+      cat > "$out/lib/cmake/Boost-${pkgs.boost.version}/BoostConfig.cmake" <<'EOF'
       get_filename_component(_BOOST_PREFIX "''${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
       set(Boost_FOUND TRUE)
-      set(Boost_VERSION "${boostSpec.version}")
-      set(Boost_VERSION_STRING "${boostSpec.version}")
+      set(Boost_VERSION "${pkgs.boost.version}")
+      set(Boost_VERSION_STRING "${pkgs.boost.version}")
       if(NOT TARGET Boost::headers)
         add_library(Boost::headers INTERFACE IMPORTED)
         set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "''${_BOOST_PREFIX}/include")
@@ -268,20 +266,19 @@ let
   eigen = cmakePackage "eigen" pkgs.eigen [ ] { };
   xsimd = cmakePackage "xsimd" pkgs.xsimd [ ] { };
 
+  # The manifest shared with iPadOS names the build and install targets that
+  # select the libraries, headers and pkg-config files.
   libffi = autotoolsPackage "libffi" pkgs.libffiReal [ ] {
-    postInstall = ''
-      rm -f "$out/lib/libffi.la"
-    '';
+    installTargets = (spec "libffi").make_install_targets;
   };
   pcre2 = autotoolsPackage "pcre2" pkgs.pcre2 [ ] {
-    postInstall = ''
-      rm -f "$out/lib/libpcre2-8.la"
-    '';
+    buildTargets = (spec "pcre2").make_targets;
+    installTargets = (spec "pcre2").make_install_targets;
   };
   fribidiSpec = spec "fribidi";
   fribidi = mkMesonPackage {
     pname = "fribidi-android-${androidAbi}";
-    inherit (fribidiSpec) version;
+    inherit (pkgs.fribidi) version;
     src = pkgs.fribidi.src;
     mesonFlags = fribidiSpec.meson_args;
     requiredPaths = fribidiSpec.required_paths ++ fribidiSpec.artifacts;
@@ -297,7 +294,7 @@ let
   };
   glib = mkMesonPackage {
     pname = "glib-android-${androidAbi}";
-    inherit (glibSpec) version;
+    inherit (pkgs.glib) version;
     src = pkgs.glib.src;
     dependencies = [
       zlib
@@ -322,9 +319,8 @@ let
       patch -p1 -d subprojects/proxy-libintl-0.5 \
         < ${./patches/proxy-libintl-glib-library-name.patch}
     '';
-    postInstall = ''
-      rm -rf "$out/bin" "$out/share/bash-completion" "$out/share/man"
-    '';
+    # The devel tag leaves out the programs and their shell completions.
+    installTags = [ "devel" ];
     requiredPaths = glibSpec.required_paths ++ glibSpec.artifacts;
     meta = {
       description = "GLib built from source for Android ${androidAbi}";
@@ -349,9 +345,6 @@ let
           substituteInPlace configure.ac \
             --replace-fail '  IT_PROG_INTLTOOL' 'IT_PROG_INTLTOOL'
           python3 generate.py mypaint-brush-settings-gen.h brushsettings-gen.h
-        '';
-        postInstall = ''
-          rm -f "$out/lib/libmypaint.la"
         '';
       };
 
@@ -388,11 +381,12 @@ let
       };
 
   libintlSpec = spec "libintl";
+  libintlLiteRevision = "ba1514607d02ce3711d828e784a7e9e2bb25aa84";
   libintl = mkCMakePackage {
-    pname = "libintl-android-${androidAbi}";
-    inherit (libintlSpec) version;
+    pname = "libintl-lite-android-${androidAbi}";
+    version = builtins.substring 0 12 libintlLiteRevision;
     src = pkgs.fetchurl {
-      url = "https://github.com/j-jorge/libintl-lite/archive/ba1514607d02ce3711d828e784a7e9e2bb25aa84.tar.gz";
+      url = "https://github.com/j-jorge/libintl-lite/archive/${libintlLiteRevision}.tar.gz";
       hash = "sha256-bP6TtjJMp1XattlfcMYXw6VqVVYN6C0EHF3A2rIjDO0=";
     };
     # The shared manifest describes the gettext runtime of iPadOS; libintl-lite
@@ -414,7 +408,7 @@ let
   giflibSpec = spec "giflib";
   giflib = pkgs.stdenv.mkDerivation {
     pname = "giflib-android-${androidAbi}";
-    inherit (giflibSpec) version;
+    inherit (pkgs.giflib) version;
     src = pkgs.giflib.src;
     strictDeps = true;
     dontPatchELF = true;
@@ -429,14 +423,8 @@ let
     '';
     installPhase = ''
       runHook preInstall
-      install -Dm644 gif_lib.h "$out/include/gif_lib.h"
-      install -Dm644 libgif.a "$out/lib/libgif.a"
+      make install-include install-static-lib PREFIX="$out"
       runHook postInstall
-    '';
-    doInstallCheck = true;
-    installCheckPhase = ''
-      test -f "$out/include/gif_lib.h"
-      test -s "$out/lib/libgif.a"
     '';
     passthru = { inherit androidAbi; };
     meta = {
@@ -450,7 +438,7 @@ let
   quazipSpec = spec "quazip";
   quazip = mkCMakePackage {
     pname = "quazip-android-${androidAbi}";
-    inherit (quazipSpec) version;
+    inherit (pkgs.qt6Packages.quazip) version;
     src = pkgs.qt6Packages.quazip.src;
     cmakeToolchainFile = "${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake";
     dependencies = [

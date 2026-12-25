@@ -10,7 +10,7 @@ kis_add_library(kritatoolpolyline MODULE ${kritatoolpolyline_SOURCES})
 
 target_link_libraries(kritatoolpolyline kritaapplicationui kritapainting)
 
-install(TARGETS kritatoolpolyline  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatoolpolyline  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 install( FILES
     KisToolPolyline.action

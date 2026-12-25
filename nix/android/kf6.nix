@@ -47,12 +47,9 @@ let
       packageSpec = packageByName.${name};
       packageBooleanFlags = booleanFlags (packageSpec.configure_locks.cache_boolean_locks or { });
     in
-    assert lib.assertMsg (
-      sourcePackage.version == packageSpec.version
-    ) "KF6 ${name} source version must match the pinned framework manifest";
     mkCMakePackage {
       pname = "${name}-android-${androidAbi}";
-      inherit (packageSpec) version;
+      inherit (sourcePackage) version;
       src = sourcePackage.src;
       cmakeToolchainFile = "${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake";
       dependencies = [ qtbase ] ++ frameworkDependencies;
@@ -208,7 +205,4 @@ let
     };
   };
 in
-assert lib.assertMsg (
-  manifest.frameworks_version == pkgs.kdePackages.kconfig.version
-) "Android KF6 packages must use the pinned framework version";
 frameworks

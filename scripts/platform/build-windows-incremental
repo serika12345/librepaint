@@ -77,6 +77,13 @@ prepare_environment() {
     source "$LIBREPAINT_WINDOWS_BUILD_PREPARER"
 }
 
+# The tree must resolve the configuration of the Nix package; the comparison
+# reads files of the tree and takes under a second.
+check_configuration() {
+    python3 "$repo_root/scripts/check-build-configuration.py" \
+        --platform windows --build-tree "$build_dir" --require windows
+}
+
 configure_prepared_tree() {
     mkdir -p "$build_dir"
     if [[ -f "$marker_path" ]] \
@@ -102,6 +109,7 @@ configure_prepared_tree() {
         --platform windows \
         --build-profile windows-x86_64-incremental \
         --configuration Release
+    check_configuration
     {
         printf 'schema=2\n'
         printf 'platform=windows-x86_64\n'
@@ -150,10 +158,12 @@ case "$operation" in
     build)
         ensure_tree
         cmake --build "$build_dir" --target "$target" --parallel
+        check_configuration
         ;;
     bootstrap)
         configure_tree
         cmake --build "$build_dir" --target "$target" --parallel
+        check_configuration
         ;;
     cache-stats)
         (( $# == 0 )) || usage

@@ -31,7 +31,7 @@
 #include <mlt++/MltConsumer.h>
 #include <mlt++/MltFrame.h>
 #include <mlt++/MltFilter.h>
-#include <mlt-7/framework/mlt_service.h>
+#include <framework/mlt_service.h>
 #include <qfileinfo.h>
 #include <QDebug>
 #include <qlogging.h>

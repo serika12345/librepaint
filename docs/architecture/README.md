@@ -217,7 +217,7 @@ Androidでも同じ`iostouchui`プラグインを組み込む。Androidではネ
 
 プラグインは同梱JSONメタデータのサービス種別、ID、対応MIME型によって識別され、プラグインのコンストラクターから対応するレジストリーへファクトリーを登録する。[KoJsonTrader.cpp](../../libs/koplugin/KoJsonTrader.cpp)で候補プラグインを列挙し、[KoPluginLoader.cpp](../../libs/koplugin/KoPluginLoader.cpp)で重複バージョンの排除と無効化設定を適用する。
 
-デスクトップ環境とAndroidでは`lib/kritaplugins`などから共有モジュールを動的に読み込む。iOSでは`kis_add_library`マクロによって`MODULE`ターゲットを静的ライブラリーへ変換し、`krita_ios_target_static_plugins`で最終実行ファイルへリンクする。iOSに組み込むプラグインの正本は[initial-plugin-profile.json](../../packaging/ios/manifests/initial-plugin-profile.json)である。CMake構成時にファクトリーシンボル名をターゲットごとに一意化し、生成された登録コードから各ファクトリーとQtリソース初期化関数を直接参照し、リンカーのデッドコード除去後も登録処理とメタデータJSONが保持されるようにしている。最終バイナリーに含まれるリソース初期化・解放シンボルの一覧は`audit-static-dependency-resources.py`によって静的リソースマニフェストの`final_binary`と照合し、除外対象モジュールのシンボル混入がないことも合わせて検査する。
+デスクトップ環境とAndroidでは`lib/kritaplugins`などから共有モジュールを動的に読み込む。iOSでは`kis_add_library`マクロによって`MODULE`ターゲットを静的ライブラリーへ変換し、`krita_ios_target_static_plugins`で最終実行ファイルへリンクする。iOSに組み込むプラグインは、iOSの構成でCMakeに登録される全`MODULE`ターゲットである。iOSで使えない機能は、各`CMakeLists.txt`の`IOS`の条件で構成から外している。CMake構成時にファクトリーシンボル名をターゲットごとに一意化し、生成された登録コードから各ファクトリーとQtリソース初期化関数を直接参照し、リンカーのデッドコード除去後も登録処理とメタデータJSONが保持されるようにしている。最終バイナリーに含まれるリソース初期化・解放シンボルの一覧は`audit-static-dependency-resources.py`によって静的リソースマニフェストの`final_binary`と照合し、除外対象モジュールのシンボル混入がないことも合わせて検査する。
 
 プラグインやアクションを追加する際は、C++実装クラスとあわせて次の識別子を一組で確認する。
 
@@ -225,7 +225,7 @@ Androidでも同じ`iostouchui`プラグインを組み込む。Androidではネ
 - `K_PLUGIN_FACTORY_WITH_JSON`から参照するJSONファイル名
 - JSON内の`Id`、`X-KDE-ServiceTypes`、対応MIME型
 - アクションIDおよび`*.action`・`krita5.xmlgui`の定義
-- iOSビルドへ含める場合の[initial-plugin-profile.json](../../packaging/ios/manifests/initial-plugin-profile.json)への登録
+- iOSビルドから外す場合の`CMakeLists.txt`の`IOS`の条件
 
 ### Qtリソースとインストール資産
 
@@ -407,9 +407,9 @@ iOS向けビルドでは公開ソースアーカイブ、パッチ、ホスト�
 
 コンパイル済みの全依存ライブラリー間でXcode、SDK、Clangのバージョンとビルド番号、最小対応OS、arm64アーキテクチャを一致させる。ビルド中に走るコード生成ツールはNixのホストコンパイラーで構築し、対象ライブラリーはApple Clangで構築する。CMakeと`pkg-config`の探索対象は宣言済みのiOS向け依存だけに限定し、ヘッダーのみのパッケージは`iosTargetIndependent = true`としてXcodeへの依存を持たせない。
 
-生成された静的アーカイブはタイムスタンプを正規化し、全オブジェクトのアーキテクチャ、プラットフォーム種別、最小OSバージョン、SDKバージョン、シンボル重複、およびXcodeや一時ディレクトリーの絶対パス混入を検査する。さらに各ライブラリーの公開CMakeターゲットから推移的リンクが通ることを単体検査し、`ios-dependencies`で採用依存一式を集約した後に`kf6-consumer-check`でQtとKDE Frameworksを含む最終リンクを検証する。
+生成された静的アーカイブはタイムスタンプを正規化し、全オブジェクトのアーキテクチャ、プラットフォーム種別、最小OSバージョン、SDKバージョン、およびXcodeや一時ディレクトリーの絶対パス混入を検査する。各ライブラリーは`ios-dependencies`で採用依存一式に集約し、QtとKDE Frameworksを含む最終リンクは`krita-ios-app`の構築で検証する。
 
-| 依存ライブラリー | 検証して維持するリンク契約 |
+| 依存ライブラリー | 利用側へ公開するリンク契約 |
 | --- | --- |
 | libpng | `PNG::PNG`の指定でzlibを含むリンクが完結する |
 | FreeType | `Freetype::Freetype`の指定だけでzlibとlibpngが推移的に解決される |
@@ -419,13 +419,13 @@ iOS向けビルドでは公開ソースアーカイブ、パッチ、ホスト�
 | libunibreak | リポジトリ内の`Findlibunibreak.cmake`からUTF-8改行判定APIをリンクできる |
 | libjpeg-turbo | JPEGとTurboJPEGの静的ターゲットを個別にリンクでき、arm64 NEONオブジェクトを含む |
 | Exiv2 | 監査済みのメタデータ機能、JPEG／Exifおよび文字コード変換、zlib依存、SDKパスに依存しない`-liconv`指定を維持する |
-| Boost | Xcodeに依存しないヘッダー派生物と、Appleツールチェーンによる利用側コンパイル検査を分離する |
+| Boost | Xcodeに依存しないヘッダー派生物として公開する |
 | Immer、Zug | 再配置可能なCMake設定、同一メジャーバージョンの適合判定、C++14／C++17要件を公開する |
 | Lager | `lager`ターゲットからBoostおよびZugヘッダーとC++17要件を伝播し、デバッガー用のImmer／Cereal参照は任意ヘッダーへ分離する |
 | libintl | `gettext-runtime/intl`のヘッダーと静的アーカイブを対象出力とし、`Intl::Intl`からgettext関数群とiconvおよびCoreFoundationをリンクする |
-| FriBidi | Mesonのホスト・ターゲット定義を分離して7個のテーブル生成器をmacOS上で実行し、`libfribidi.a`と`fribidi.pc`を公開する |
+| FriBidi | Mesonのホスト・ターゲット定義を分離してテーブル生成器をmacOS上で実行し、`libfribidi.a`と`fribidi.pc`を公開する |
 
-IPA作成派生物はビルド済みの`LibrePaint.app`だけを入力に取る。エントリ順序、タイムスタンプ、Unix権限を正規化し、シンボリックリンク、特殊ファイル、不正・重複パス、余分なZIP属性、DOS読み取り専用属性、ステージングツリーとの差分を検査する。Nix出力のIPAは未署名とし、開発端末への署名と転送は配備用コピーに対して実行する。詳細な手順は[開発マニュアル](DEVELOPMENT.md#iosipados)で定める。
+アプリの検査は本体コンパイルと別の派生物`krita-ios-app-inspection`で実行し、検査スクリプトを編集した場合は検査の派生物とIPA作成派生物だけを構築し直す。IPA作成派生物はビルド済みの`LibrePaint.app`とこの検査の派生物を入力に取る。エントリ順序、タイムスタンプ、Unix権限を正規化し、シンボリックリンク、特殊ファイル、不正・重複パス、余分なZIP属性、DOS読み取り専用属性、ステージングツリーとの差分を検査する。Nix出力のIPAは未署名とし、開発端末への署名と転送は配備用コピーに対して実行する。詳細な手順は[開発マニュアル](DEVELOPMENT.md#iosipados)で定める。
 
 ### Windowsのクロスビルドと依存供給
 

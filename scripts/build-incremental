@@ -145,6 +145,13 @@ check_native_boundaries() {
         --build-profile "$preset"
 }
 
+# The tree must resolve the configuration of the Nix package; the comparison
+# reads files of the tree and takes under a second.
+check_native_configuration() {
+    python3 "$repo_root/scripts/check-build-configuration.py" \
+        --platform "$platform" --build-tree "$build_dir" --require "$platform"
+}
+
 configure_native() {
     if [[ "${LIBREPAINT_TEST_SHELL:-}" != "1" ]]; then
         echo "native configuration uses the direnv or nix develop .#test environment" >&2
@@ -168,6 +175,7 @@ configure_native() {
         "${product_flags[@]}" \
         -B "$(realpath -m -- "$build_dir")"
     check_native_boundaries
+    check_native_configuration
     mkdir -p "$(dirname -- "$marker_path")"
     {
         printf 'schema=1\n'
@@ -195,6 +203,7 @@ plan_native() {
     prepare_boundary_query
     ninja -C "$build_dir" build.ninja
     check_native_boundaries
+    check_native_configuration
 
     native_plan_manifest="$(mktemp "$build_dir/.librepaint-plan.XXXXXX")"
     plan_manifest_name="${native_plan_manifest##*/}"
@@ -243,6 +252,7 @@ case "$operation" in
             cmake --build --preset "$preset"
         fi
         check_native_boundaries
+        check_native_configuration
         ;;
     bootstrap)
         (( $# <= 1 )) || usage
@@ -253,6 +263,7 @@ case "$operation" in
             cmake --build --preset "$preset"
         fi
         check_native_boundaries
+        check_native_configuration
         ;;
     verify)
         (( $# == 0 )) || usage

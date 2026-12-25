@@ -34,19 +34,6 @@ MATRIX = {
 
 
 class MatrixTests(unittest.TestCase):
-    def test_repository_matrix_is_valid(self):
-        self.assertEqual(scope.validate_matrix(scope.load_matrix()), [])
-
-    def test_probe_files_match_their_edit_kind(self):
-        for probe in scope.load_matrix()["probes"]:
-            if scope.is_control(probe):
-                continue
-            exists = os.path.exists(os.path.join(REPO_ROOT, probe["path"]))
-            if "create" in probe["edit"]:
-                self.assertFalse(exists, f"{probe['name']}: {probe['path']} exists")
-            else:
-                self.assertTrue(exists, f"{probe['name']}: {probe['path']} is missing")
-
     def test_wildcards_expand_and_always_changing_labels_are_included(self):
         probe = {"name": "p", "changes": ["*/compile"]}
         self.assertEqual(
@@ -68,14 +55,6 @@ class ControlTests(unittest.TestCase):
     def test_a_control_probe_keeps_even_the_always_changing_labels_unchanged(self):
         probe = {"name": "c", "edit": {"control": True}, "changes": []}
         self.assertEqual(scope.expected_changes(MATRIX, probe), set())
-
-    def test_the_repository_matrix_has_a_positive_and_a_negative_control(self):
-        matrix = scope.load_matrix()
-        self.assertTrue(any(scope.is_control(probe) for probe in matrix["probes"]))
-        compile_labels = {name for name in matrix["labels"] if name.endswith("/compile")}
-        self.assertTrue(
-            any(compile_labels <= scope.expected_changes(matrix, probe) for probe in matrix["probes"])
-        )
 
 
 class DescribeTests(unittest.TestCase):

@@ -12,4 +12,4 @@ kis_add_library(kritamultigridpatterngenerator MODULE ${kritamultigridpatterngen
 
 target_link_libraries(kritamultigridpatterngenerator kritaapplicationui)
 
-install(TARGETS kritamultigridpatterngenerator  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritamultigridpatterngenerator  ${KRITA_PLUGIN_INSTALL_ARGS})

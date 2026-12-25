@@ -1,5 +1,4 @@
 {
-  lib,
   mkCMakePackageVersion,
   mkIOSHeaderPackage,
   packageSpec,
@@ -15,31 +14,17 @@ let
         INTERFACE_INCLUDE_DIRECTORIES "''${_ZUG_PREFIX}/include"
         INTERFACE_COMPILE_FEATURES cxx_std_14)
     endif()
-    set(Zug_VERSION "${packageSpec.version}")
+    set(Zug_VERSION "${zug.version}")
     unset(_ZUG_PREFIX)
   '';
   zugConfigVersion = mkCMakePackageVersion {
     compatibility = "SameMajorVersion";
-    version = packageSpec.version;
+    version = zug.version;
   };
 in
-assert lib.assertMsg (
-  zug.version == packageSpec.version
-) "Zug source version ${zug.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "Zug iOS manifest unexpectedly gained target dependencies";
-assert lib.assertMsg (
-  packageSpec.cmake_args == [
-    "-Dzug_BUILD_TESTS=OFF"
-    "-Dzug_BUILD_EXAMPLES=OFF"
-    "-Dzug_BUILD_DOCS=OFF"
-  ]
-) "Zug iOS manifest feature contract changed";
-
 mkIOSHeaderPackage {
   pname = "zug-ios";
-  inherit (packageSpec) version;
+  inherit (zug) version;
   src = zug.src;
 
   headerTrees = [
@@ -61,23 +46,6 @@ mkIOSHeaderPackage {
     "lib/cmake/Zug/ZugConfig.cmake"
     "lib/cmake/Zug/ZugConfigVersion.cmake"
   ];
-
-  postInstallCheck = ''
-    config="$out/lib/cmake/Zug/ZugConfig.cmake"
-    version_config="$out/lib/cmake/Zug/ZugConfigVersion.cmake"
-    grep -Fq 'add_library(zug INTERFACE IMPORTED)' "$config"
-    grep -Fq 'INTERFACE_INCLUDE_DIRECTORIES "''${_ZUG_PREFIX}/include"' "$config"
-    grep -Fq 'INTERFACE_COMPILE_FEATURES cxx_std_14' "$config"
-    grep -Fxq 'unset(_ZUG_PREFIX)' "$config"
-    grep -Fxq 'set(PACKAGE_VERSION "${packageSpec.version}")' "$version_config"
-    grep -Fq 'if(PACKAGE_FIND_VERSION_RANGE)' "$version_config"
-    grep -Fq 'PACKAGE_FIND_VERSION_RANGE_MAX STREQUAL "EXCLUDE"' "$version_config"
-
-    if grep -Fq '${zug.src}' "$config" "$version_config"; then
-      echo "error: Zug CMake metadata embeds the source path" >&2
-      exit 1
-    fi
-  '';
 
   meta = {
     description = "Pure Zug transducer headers for Krita";

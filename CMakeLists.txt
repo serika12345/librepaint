@@ -245,6 +245,7 @@ set(GENERIC_KRITA_LIB_SOVERSION "${GENERIC_KRITA_LIB_VERSION_MAJOR}")
 
 LIST (APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/modules")
 LIST (APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/kde_macro")
+include(StaticPkgConfigDependencies)
 
 # The builds embed no git commit. The Nix source has no .git, and passing the
 # commit to Nix would rebuild the application for every commit, including
@@ -529,6 +530,21 @@ set (KDE_SKIP_NULLPTR_WARNINGS_SETTINGS TRUE)
 
 include(KDECompilerSettings)
 
+if(IOS)
+    # The installation of the iPadOS application is its bundle, which sits at
+    # the root of the prefix. KoResourcePaths reads the data from share inside
+    # the bundle, so the data directories point there; the bundle name follows
+    # the OUTPUT_NAME of the krita target. These directories take precedence
+    # over the CMAKE_INSTALL_* directories that the Nix builder passes to
+    # every iOS package. The executable links its libraries statically and
+    # needs no runtime path to the installation.
+    set(KDE_INSTALL_BUNDLEDIR ".")
+    set(KDE_INSTALL_DATAROOTDIR "LibrePaint.app/share")
+    set(KDE_INSTALL_DATADIR "${KDE_INSTALL_DATAROOTDIR}")
+    set(KDE_INSTALL_LOCALEDIR "${KDE_INSTALL_DATAROOTDIR}/locale")
+    set(KDE_SKIP_RPATH_SETTINGS TRUE)
+endif()
+
 include(KDEInstallDirs)
 
 # The development installation on Linux and Windows holds a marker beside its
@@ -658,41 +674,6 @@ if (QT_MAJOR_VERSION STREQUAL "6")
         # in separate directories. So we'll just shove them into the variable we expect for now.
         list(APPEND Qt6Gui_PRIVATE_INCLUDE_DIRS ${Qt6Core_PRIVATE_INCLUDE_DIRS})
     endif()
-endif()
-
-if(IOS AND BUILD_WITH_QT6)
-    function(librepaint_ios_remove_imported_resource target resource)
-        set(_properties_removed 0)
-        foreach(_property
-                INTERFACE_LINK_LIBRARIES
-                INTERFACE_LINK_OPTIONS
-                INTERFACE_SOURCES)
-            get_target_property(_value "${target}" "${_property}")
-            if(_value AND NOT _value STREQUAL "_value-NOTFOUND")
-                set(_filtered_value ${_value})
-                list(FILTER _filtered_value EXCLUDE REGEX "${resource}")
-                if(NOT "${_filtered_value}" STREQUAL "${_value}")
-                    set_property(TARGET "${target}"
-                        PROPERTY "${_property}" "${_filtered_value}")
-                    math(EXPR _properties_removed "${_properties_removed} + 1")
-                endif()
-            endif()
-        endforeach()
-        if(NOT _properties_removed EQUAL 3)
-            message(FATAL_ERROR
-                "The imported ${target} resource export for ${resource} changed; "
-                "review the iOS non-code resource boundary")
-        endif()
-    endfunction()
-
-    # KF6WidgetsAddons exports its generated kcharselect-data object as a
-    # transitive static resource. LibrePaint does not link any KCharSelect
-    # implementation on iOS, while the generated Unicode-derived payload has
-    # no self-contained source/license mapping in the pinned KF6 release.
-    # Remove only that unused resource object from the imported target instead
-    # of patching the materialized dependency output.
-    librepaint_ios_remove_imported_resource(
-        KF6::WidgetsAddons KF6WidgetsAddons_resources_1)
 endif()
 
 set(HAVE_WAYLAND FALSE)
@@ -1149,6 +1130,23 @@ if (ANDROID)
 else()
     set (KRITA_PLUGIN_INSTALL_DIR ${KDE_INSTALL_LIBDIR}/kritaplugins)
 endif()
+# The install arguments of the libraries and of the plugins put static and
+# import libraries in the component Devel. ECM's KDE_INSTALL_TARGETS_DEFAULT_ARGS
+# uses the same destinations, but its COMPONENT Devel follows OBJECTS and leaves
+# the archives in the default component. The iPadOS application install takes
+# the default component, so it leaves out the archives that the executable
+# links.
+set(KRITA_INSTALL_TARGETS_DEFAULT_ARGS
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Devel)
+if(APPLE)
+    list(APPEND KRITA_INSTALL_TARGETS_DEFAULT_ARGS BUNDLE DESTINATION ${KDE_INSTALL_BUNDLEDIR})
+endif()
+set(KRITA_PLUGIN_INSTALL_ARGS
+    RUNTIME DESTINATION ${KRITA_PLUGIN_INSTALL_DIR}
+    LIBRARY DESTINATION ${KRITA_PLUGIN_INSTALL_DIR}
+    ARCHIVE DESTINATION ${KRITA_PLUGIN_INSTALL_DIR} COMPONENT Devel)
 
 
  ###########################
@@ -1530,30 +1528,8 @@ test_big_endian(CMAKE_WORDS_BIGENDIAN)
 ## Test for qt-poppler
 ##
 find_package(Poppler COMPONENTS Qt${QT_MAJOR_VERSION})
-if(IOS AND QT_MAJOR_VERSION STREQUAL "6" AND Poppler_Qt6_FOUND)
-    # ECM's imported Poppler targets only retain the regular pkg-config link
-    # set.  A static iOS build also needs the private codec, font, and color
-    # dependencies recorded by pkg-config.
-    if(TARGET Poppler::Core)
-        set(_poppler_core_static_links ${PKG_Poppler_Core_STATIC_LINK_LIBRARIES})
-        list(REMOVE_ITEM _poppler_core_static_links "${Poppler_Core_LIBRARY}" poppler)
-        set_property(TARGET Poppler::Core APPEND PROPERTY
-            INTERFACE_LINK_LIBRARIES "${_poppler_core_static_links}")
-        set_property(TARGET Poppler::Core APPEND PROPERTY
-            INTERFACE_LINK_OPTIONS "${PKG_Poppler_Core_STATIC_LDFLAGS_OTHER}")
-        unset(_poppler_core_static_links)
-    endif()
-    if(TARGET Poppler::Qt6)
-        set(_poppler_qt6_static_links ${PKG_Poppler_Qt6_STATIC_LINK_LIBRARIES})
-        list(REMOVE_ITEM _poppler_qt6_static_links
-            "${Poppler_Qt6_LIBRARY}" "${Poppler_Core_LIBRARY}" poppler-qt6 poppler)
-        set_property(TARGET Poppler::Qt6 APPEND PROPERTY
-            INTERFACE_LINK_LIBRARIES "Poppler::Core;${_poppler_qt6_static_links}")
-        set_property(TARGET Poppler::Qt6 APPEND PROPERTY
-            INTERFACE_LINK_OPTIONS "${PKG_Poppler_Qt6_STATIC_LDFLAGS_OTHER}")
-        unset(_poppler_qt6_static_links)
-    endif()
-endif()
+link_static_pkg_config_dependencies(Poppler::Core poppler)
+link_static_pkg_config_dependencies(Poppler::Qt${QT_MAJOR_VERSION} poppler-qt${QT_MAJOR_VERSION})
 set_package_properties(Poppler PROPERTIES
     DESCRIPTION "A PDF rendering library"
     URL "https://poppler.freedesktop.org/"
@@ -1642,6 +1618,7 @@ endif()
 ## Check for freetype
 ##
 find_package(Freetype 2.11.0 REQUIRED)
+link_static_pkg_config_dependencies(Freetype::Freetype freetype2)
 set_package_properties(Freetype PROPERTIES
     DESCRIPTION "A library for rendering glyphs"
     URL "https://download.savannah.gnu.org/releases/freetype"
@@ -1657,6 +1634,7 @@ if (QT_MAJOR_VERSION STREQUAL "6")
 else()
     find_package(HarfBuzz 4.0 REQUIRED)
 endif()
+link_static_pkg_config_dependencies(HarfBuzz::HarfBuzz harfbuzz)
 set_package_properties(HarfBuzz PROPERTIES
     DESCRIPTION "OpenType text shaping engine"
     URL "https://harfbuzz.github.io"
@@ -1669,20 +1647,11 @@ set_package_properties(HarfBuzz PROPERTIES
 ## Check for fontconfig
 ##
 find_package(Fontconfig 2.13.1 REQUIRED)
+link_static_pkg_config_dependencies(Fontconfig::Fontconfig fontconfig)
 set_package_properties(Fontconfig PROPERTIES
     TYPE REQUIRED
     PURPOSE "Needed for getting font file information."
 )
-if(ANDROID)
-    # These libraries are static in the reproducible Android dependency
-    # prefix. CMake's find modules do not expose their private link
-    # dependencies, so attach the complete target graph explicitly.
-    find_package(EXPAT REQUIRED)
-    target_link_libraries(Freetype::Freetype INTERFACE PNG::PNG ZLIB::ZLIB)
-    target_link_libraries(HarfBuzz::HarfBuzz INTERFACE Freetype::Freetype)
-    target_link_libraries(Fontconfig::Fontconfig INTERFACE Freetype::Freetype EXPAT::EXPAT)
-endif()
-
 ##
 ## Check for libunibreak
 ##
@@ -1768,16 +1737,18 @@ endif()
 add_subdirectory(krita)
 
 if(IOS)
-    # The packages of the iPadOS application install their runtime data with
-    # this script.
-    set(LIBREPAINT_IOS_MLT_DATA_DIR "")
     if(Mlt7_FOUND)
+        # MLT reads its profiles, presets and module descriptions from the
+        # application bundle; the static MLT sets the paths to this place.
         get_filename_component(LIBREPAINT_IOS_MLT_DATA_DIR "${Mlt7_DIR}/../../../share/mlt" ABSOLUTE)
         if(NOT IS_DIRECTORY "${LIBREPAINT_IOS_MLT_DATA_DIR}")
             message(FATAL_ERROR "The MLT package omits its data: ${LIBREPAINT_IOS_MLT_DATA_DIR}")
         endif()
+        install(DIRECTORY "${LIBREPAINT_IOS_MLT_DATA_DIR}/" DESTINATION "${KDE_INSTALL_DATADIR}/mlt-7")
     endif()
-    configure_file(packaging/ios/runtime-data.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/ios-runtime-data.cmake @ONLY)
+    # The packages of the iPadOS application install the application with
+    # this script.
+    configure_file(packaging/ios/app-install.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/ios-app-install.cmake @ONLY)
 endif()
 
 configure_file(cmake/config/KoConfig.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/KoConfig.h )

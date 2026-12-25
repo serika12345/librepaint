@@ -248,8 +248,6 @@ kis_add_test(
     TEST_NAME KisCanvasSurfaceWindowContractTest
     LINK_LIBRARIES kritaapplicationui Qt${QT_MAJOR_VERSION}::Test
     )
-target_compile_definitions(KisCanvasSurfaceWindowContractTest PRIVATE
-    LIBREPAINT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 if(APPLE AND NOT IOS)
     # The display timing of iOS and macOS reads a real CADisplayLink, so the
@@ -1348,7 +1346,7 @@ krita_add_broken_unit_test( kis_action_manager_test.cpp
     )
 
 if (${INSTALL_BENCHMARKS})
-    install(TARGETS FreehandStrokeBenchmark  ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS FreehandStrokeBenchmark  ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
     install(FILES data/testing_200px_colorsmudge_default_dulling_old_sa.kpp
         data/testing_200px_colorsmudge_default_dulling_new_nsa.kpp

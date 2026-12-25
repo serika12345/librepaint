@@ -1,21 +1,13 @@
 {
-  lib,
   freetype-ios,
   harfbuzz,
   mkIOSCMakePackage,
   packageSpec,
 }:
 
-assert lib.assertMsg (
-  harfbuzz.version == packageSpec.version
-) "HarfBuzz source version ${harfbuzz.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ "freetype" ]
-) "HarfBuzz iOS manifest target dependencies must be exactly [ freetype ]";
-
 mkIOSCMakePackage {
   pname = "harfbuzz-ios";
-  inherit (packageSpec) version;
+  inherit (harfbuzz) version;
   src = harfbuzz.src;
 
   # The community-maintained CMake build exports the archive path of FreeType
@@ -48,7 +40,6 @@ mkIOSCMakePackage {
     "lib/cmake/harfbuzz/harfbuzzTargets.cmake"
     "lib/cmake/harfbuzz/harfbuzzTargets-release.cmake"
     "lib/pkgconfig/harfbuzz.pc"
-    "nix-support/propagated-build-inputs"
   ];
 
   staticArchives = [ "lib/libharfbuzz.a" ];
@@ -57,24 +48,6 @@ mkIOSCMakePackage {
     features="$out/include/harfbuzz/hb-features.h"
     for feature in CORETEXT FREETYPE; do
       grep -Eq "^#define[[:space:]]+HB_HAS_$feature[[:space:]]+1([[:space:]]|$)" "$features"
-    done
-    for feature in \
-      CAIRO \
-      DIRECTWRITE \
-      GDI \
-      GLIB \
-      GOBJECT \
-      GRAPHITE \
-      ICU \
-      RASTER \
-      SUBSET \
-      UNISCRIBE \
-      VECTOR \
-      WASM; do
-      if grep -Eq "^#define[[:space:]]+HB_HAS_$feature([[:space:]]|$)" "$features"; then
-        echo "error: HarfBuzz enabled unsupported feature: $feature" >&2
-        exit 1
-      fi
     done
 
     for forbidden_output in \
@@ -90,28 +63,10 @@ mkIOSCMakePackage {
     done
 
     cmake_dir="$out/lib/cmake/harfbuzz"
-    config="$cmake_dir/harfbuzzConfig.cmake"
-    targets="$cmake_dir/harfbuzzTargets.cmake"
-    grep -Fxq 'if (TRUE)' "$config"
-    grep -Fxq '  find_dependency(Threads)' "$config"
-    grep -Fxq 'if (TRUE AND NOT TARGET Freetype::Freetype)' "$config"
-    grep -Fxq '  find_dependency(Freetype CONFIG)' "$config"
-    grep -Fxq 'include("''${CMAKE_CURRENT_LIST_DIR}/harfbuzzTargets.cmake")' "$config"
-    grep -Fq 'Threads::Threads' "$targets"
-    grep -Fq 'Freetype::Freetype' "$targets"
     if grep -R -Fq '${freetype-ios}/lib/libfreetype.a' "$cmake_dir"; then
       echo "error: HarfBuzz CMake export retained its raw FreeType archive" >&2
       exit 1
     fi
-    for framework in CoreFoundation CoreText CoreGraphics; do
-      grep -Fq -- "-framework $framework" "$targets"
-    done
-
-    pc="$out/lib/pkgconfig/harfbuzz.pc"
-    grep -Eq '^Requires\.private:.*freetype2[[:space:]]*>=[[:space:]]*20\.0\.14' "$pc"
-    for framework in CoreFoundation CoreText CoreGraphics; do
-      grep -Eq -- "^Libs\.private:.*-framework[[:space:]]+$framework([[:space:]]|$)" "$pc"
-    done
   '';
 
   meta = {

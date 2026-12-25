@@ -27,56 +27,11 @@ script_path="$script_dir/build-librepaint-incremental.sh"
 if [[ "${KRITA_IOS_INCREMENTAL_ENV:-0}" != "1" ]]; then
     cd "$repo_root"
 
-    # The profile is evaluated again when a file that the Nix expressions read
-    # changes.
-    environment_fingerprint="$({
-        printf 'schema=3\n'
-        python3 "$repo_root/scripts/platform/nix-input-files.py" --root "$repo_root" --null \
-            | xargs -0 shasum -a 256 --
-    } | shasum -a 256 | awk '{ print $1 }')"
-
-    environment_profile_root="$repo_root/build-ios/nix-profiles/krita-ios-incremental"
-    environment_profile="$environment_profile_root/profile"
-    environment_fingerprint_path="$environment_profile_root/fingerprint"
-    environment_profile_refreshed=0
-
-    validate_incremental_environment_profile() {
-        local reference references
-        if ! references="$(nix-store --query --requisites "$environment_profile")"; then
-            echo "error: failed to inspect incremental environment closure" >&2
-            return 1
-        fi
-        while IFS= read -r reference; do
-            case "${reference##*/}" in
-                *-krita-ios-source)
-                    echo "error: incremental environment retains repository source: $reference" >&2
-                    return 1
-                    ;;
-            esac
-        done <<<"$references"
-    }
-
-    recorded_environment_fingerprint=""
-    if [[ -f "$environment_fingerprint_path" ]]; then
-        recorded_environment_fingerprint="$(<"$environment_fingerprint_path")"
-    fi
-    if [[ ! -e "$environment_profile" ]] \
-        || [[ "$recorded_environment_fingerprint" != "$environment_fingerprint" ]]; then
-        mkdir -p "$environment_profile_root"
-        echo "creating pinned incremental environment: $environment_profile" >&2
-        nix develop .#librepaint-ios-incremental \
-            --profile "$environment_profile" \
-            --command true
-        nix profile wipe-history --profile "$environment_profile" >/dev/null
-        environment_profile_refreshed=1
-    fi
-
-    validate_incremental_environment_profile
-    if [[ "$environment_profile_refreshed" == "1" ]]; then
-        printf '%s\n' "$environment_fingerprint" \
-            >"$environment_fingerprint_path.tmp"
-        mv "$environment_fingerprint_path.tmp" "$environment_fingerprint_path"
-    fi
+    # All worktrees share one profile per fingerprint of the files that the
+    # Nix expressions read; the profile is evaluated again only when one of
+    # those files changes.
+    environment_profile="$(python3 "$repo_root/scripts/platform/incremental-profile.py" \
+        ios librepaint-ios-incremental)"
 
     exec nix develop "$environment_profile" --command env \
         KRITA_IOS_INCREMENTAL_ENV=1 \
@@ -223,7 +178,6 @@ validate_configure_contract() {
         KRITA_IOS_BUILD_PLUGINS
         KRITA_IOS_BUILD_QML_MODULES
         KF6_HOST_TOOLING
-        KRITA_BUILD_DIR
         Qt6LinguistTools_DIR
     )
     for name in "${cache_names[@]}"; do
@@ -331,6 +285,10 @@ configure_tree() {
         --platform ios \
         --build-profile ios-device-incremental \
         --configuration Release
+    # refresh_tree configures again whenever a CMake input changed, so every
+    # configuration of the tree is compared with the one of the Nix package.
+    python3 "$repo_root/scripts/check-build-configuration.py" \
+        --platform ios --build-tree "$build_dir" --require ios
     write_marker
 }
 

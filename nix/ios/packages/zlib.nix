@@ -5,16 +5,9 @@
   packageSpec,
 }:
 
-assert lib.assertMsg (
-  zlib.version == packageSpec.version
-) "zlib source version ${zlib.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "zlib iOS manifest unexpectedly gained target dependencies";
-
 mkIOSCMakePackage {
   pname = "zlib-ios";
-  inherit (packageSpec) version;
+  inherit (zlib) version;
   src = zlib.src;
 
   patches = [ ../patches/zlib-static-cmake-config.patch ];

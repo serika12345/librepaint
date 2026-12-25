@@ -4,14 +4,6 @@ add_subdirectory( data )
 add_subdirectory( "pics/branding/${BRANDING}" )
 
 set(krita_SRCS main.cc KisOverlayDiag.cpp)
-# main.cc refuses to start an executable below this directory. The definition
-# reaches main.cc alone: a generated header would give every file that
-# includes it the build path of its worktree, and the compiler cache of one
-# worktree would then miss in another.
-set(KRITA_BUILD_DIR "${CMAKE_BINARY_DIR}" CACHE STRING
-    "Directory from which the krita executable refuses to start")
-set_property(SOURCE main.cc APPEND PROPERTY
-    COMPILE_DEFINITIONS "KRITA_BUILD_DIR=\"${KRITA_BUILD_DIR}\"")
 set(KRITA_MACOS_BUNDLE_ICON_FILE "LibrePaint")
 
 if (IOS)
@@ -119,18 +111,21 @@ elseif(NOT IOS)
     ecm_add_app_icon(krita_SRCS ICONS ${ICON_SRCS})
 endif()
 
-# Install the mimetype icons
-ecm_install_icons(ICONS
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/16-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/22-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/32-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/48-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/64-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/128-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/256-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/512-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/1024-mimetypes-application-x-krita.png"
-    DESTINATION ${KDE_INSTALL_ICONDIR} THEME hicolor)
+# Install the mimetype icons of the freedesktop.org icon theme. The iPadOS
+# installation is the application bundle, which no icon theme reads.
+if(NOT IOS)
+    ecm_install_icons(ICONS
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/16-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/22-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/32-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/48-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/64-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/128-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/256-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/512-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/1024-mimetypes-application-x-krita.png"
+        DESTINATION ${KDE_INSTALL_ICONDIR} THEME hicolor)
+endif()
 
 # Android has a different splash screen.
 if(ANDROID)
@@ -294,6 +289,9 @@ if(IOS)
         MACOSX_BUNDLE_BUNDLE_VERSION ${LIBREPAINT_VERSION_STRING}
         XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+        # The build tree links the installed runtime path, which is empty,
+        # so the install copies the bundle without changing the executable.
+        BUILD_WITH_INSTALL_RPATH TRUE
     )
 endif()
 
@@ -333,13 +331,15 @@ if(APPLE AND NOT IOS)
     endif()
     target_sources(krita PRIVATE ${KRITA_ASSET_KRZ_ICNS})
 
-    install(TARGETS krita ${INSTALL_TARGETS_DEFAULT_ARGS} BUNDLE DESTINATION bin)
+    install(TARGETS krita BUNDLE DESTINATION bin)
 elseif(IOS)
-    install(TARGETS krita ${INSTALL_TARGETS_DEFAULT_ARGS} BUNDLE DESTINATION bin)
+    # The data directories of the top-level CMakeLists.txt point into this
+    # bundle.
+    install(TARGETS krita BUNDLE DESTINATION ${KDE_INSTALL_BUNDLEDIR})
 elseif(ANDROID)
     install(TARGETS krita LIBRARY DESTINATION ${KDE_INSTALL_LIBDIR})
 else()
-    install(TARGETS krita ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS krita ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 endif()
 kis_install_desktop_entries(io.github.serika12345.librepaint.desktop)
 
@@ -393,7 +393,7 @@ if (WIN32)
     if (MSVC)
         target_link_options(krita_windows_stub_exe PRIVATE "/DEBUG:NONE")
     endif()
-    install(TARGETS krita_windows_stub_exe ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS krita_windows_stub_exe ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
     add_executable(krita_windows_stub_com
         windows_stub_main.cpp
@@ -414,7 +414,7 @@ if (WIN32)
         # for LibrePaint.exe with the one for LibrePaint.com.
         add_dependencies(krita_windows_stub_com krita_windows_stub_exe)
     endif()
-    install(TARGETS krita_windows_stub_com ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS krita_windows_stub_com ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 endif (WIN32)
 
 if (BUILD_TESTING)

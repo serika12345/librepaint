@@ -4,4 +4,4 @@ ki18n_wrap_ui(kritadodgeburn_SOURCES
     )
 kis_add_library(kritadodgeburn MODULE ${kritadodgeburn_SOURCES})
 target_link_libraries(kritadodgeburn kritaapplicationui)
-install(TARGETS kritadodgeburn  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritadodgeburn  ${KRITA_PLUGIN_INSTALL_ARGS})

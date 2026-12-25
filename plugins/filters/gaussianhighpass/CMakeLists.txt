@@ -12,7 +12,7 @@ kis_add_library(kritagaussianhighpassfilter MODULE ${kritahighpassfilter_SOURCES
 
 target_link_libraries(kritagaussianhighpassfilter kritaapplicationui)
 
-install(TARGETS kritagaussianhighpassfilter  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritagaussianhighpassfilter  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES
     gaussianhighpass.action
 DESTINATION  ${KDE_INSTALL_DATADIR}/krita/actions)

@@ -24,7 +24,7 @@ kis_add_library(kritapsdimport MODULE ${kritapsdimport_SOURCES})
 
 target_link_libraries(kritapsdimport kritapsd_static kritaglobal kritaapplicationui KF${KF_MAJOR}::I18n)
 
-install(TARGETS kritapsdimport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritapsdimport ${KRITA_PLUGIN_INSTALL_ARGS})
 
 #
 # export
@@ -39,6 +39,6 @@ kis_add_library(kritapsdexport MODULE ${kritapsdexport_SOURCES})
 
 target_link_libraries(kritapsdexport kritapsd_static kritaapplicationui kritapsd kritaimpex)
 
-install(TARGETS kritapsdexport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritapsdexport ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_psd.desktop)

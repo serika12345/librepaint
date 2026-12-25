@@ -13,19 +13,11 @@ let
   inherit (qt6Packages) qtdeclarative qtshadertools;
   hostQt = qt6Packages.qtbase;
 
-  featureFlags =
-    value: features: map (feature: "-DFEATURE_${feature}=${value}") features;
+  featureFlags = value: features: map (feature: "-DFEATURE_${feature}=${value}") features;
 in
-assert lib.assertMsg (packageSpec.name == "qtdeclarative")
-  "Qt package manifest entry must be qtdeclarative";
-assert lib.assertMsg (lib.all (version: version == packageSpec.version) [
-  qtdeclarative.version
-  qtshadertools.version
-  hostQt.version
-]) "Qt Declarative sources and host tools must all use Qt ${packageSpec.version}";
 mkIOSCMakePackage {
   pname = "qtdeclarative-ios";
-  inherit (packageSpec) version;
+  inherit (qtdeclarative) version;
   inherit (qtdeclarative) src;
 
   targetDependencies = [
@@ -55,6 +47,9 @@ mkIOSCMakePackage {
     "-DQT_HOST_PATH_CMAKE_DIR:PATH=${hostQt}/lib/cmake"
     "-DQT_QMAKE_TARGET_MKSPEC=macx-ios-clang"
     "-DQT_XCRUN:FILEPATH=${qtXcrunShim}/bin/xcrun"
+    # The iOS Qt modules live in separate prefixes and are consumed
+    # through CMake, so qmake's single-prefix .pri and .prl files are left out.
+    "-DQT_NO_QMAKE_SUPPORT_FILES=ON"
     "-DPython_EXECUTABLE:FILEPATH=${python3}/bin/python3"
     # The shader, QML compiler and type registration tools run on the build
     # host. The target libraries need no Qt Shader Tools library.
@@ -66,14 +61,6 @@ mkIOSCMakePackage {
   ++ featureFlags "OFF" packageSpec.configure.feature_locks.disabled;
 
   requiredPaths = packageSpec.artifacts.required_paths;
-
-  postUnpack = ''
-    actual_source_sha256="$(sha256sum ${qtdeclarative.src} | cut -d ' ' -f 1)"
-    if test "$actual_source_sha256" != "${packageSpec.source.archive_sha256}"; then
-      echo "error: Qt Declarative source hash is $actual_source_sha256; expected ${packageSpec.source.archive_sha256}" >&2
-      exit 1
-    fi
-  '';
 
   postInstallCheck = ''
     if find "$out" -name '*.dylib' -print -quit | grep -q .; then

@@ -87,7 +87,7 @@ endif ()
 
 target_link_libraries(kritatooltransform PRIVATE kritatooltransform_static)
 
-install(TARGETS kritatooltransform  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatooltransform  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 
 install( FILES

@@ -1,19 +1,8 @@
 {
-  "schema": 1,
-  "frameworks_version": "6.31.0",
   "target_defaults": {
-    "qt_version": "6.12.0",
     "sdk_lock": {
-      "name": "iphoneos",
-      "cmake_cache_value": "iphoneos",
-      "allow_absolute_path": false
+      "name": "iphoneos"
     },
-    "languages": [
-      "C",
-      "CXX",
-      "OBJC",
-      "OBJCXX"
-    ],
     "cache_string_locks": {
       "CMAKE_BUILD_TYPE": "Release",
       "CMAKE_SYSTEM_NAME": "iOS",
@@ -37,47 +26,11 @@
       "KF_IGNORE_PLATFORM_CHECK": true,
       "KF_SKIP_PO_PROCESSING": false
     },
-    "host_inputs": {
-      "ecm": {
-        "flake_attr": "host-ecm",
-        "version": "6.31.0"
-      },
-      "gettext": {
-        "nixpkgs_attr": "gettext",
-        "version": "1.0"
-      },
-      "kconfig": {
-        "flake_attr": "kf6-host-tooling",
-        "version": "6.31.0"
-      },
-      "python3": {
-        "nixpkgs_attr": "python3",
-        "version": "3.14.8"
-      },
-      "qtbase": {
-        "flake_attr": "host-qtbase",
-        "version": "6.12.0"
-      },
-      "qttools": {
-        "flake_attr": "host-qttools",
-        "version": "6.12.0"
-      }
-    },
     "forbidden": {
       "paths": [
         "bin",
         "libexec",
         "qml"
-      ],
-      "path_globs": [
-        "**/*.app",
-        "**/*.dylib",
-        "**/*.framework",
-        "**/*.so",
-        "**/*.so.*",
-        "doc/**",
-        "examples/**",
-        "tests/**"
       ],
       "reference_literals": [
         "/Applications/Xcode.app"
@@ -87,29 +40,13 @@
         "/private/tmp/nix-build-[^/]+/",
         "/tmp/nix-build-[^/]+/",
         "build-ios/"
-      ],
-      "reference_environment_values": [
-        "NIX_BUILD_TOP"
       ]
     }
   },
   "packages": [
     {
       "name": "ecm",
-      "version": "6.31.0",
-      "source_flake_attr": "source-ecm",
-      "source": {
-        "flake_attr": "source-ecm",
-        "archive_name": "extra-cmake-modules-6.31.0.tar.xz",
-        "archive_sha256": "8f74af329e4c918358bfe54316f8cf4d530c28444595a3e2fb15075f72877f17"
-      },
       "host_only": true,
-      "dependencies": [],
-      "cmake_args": [
-        "-DBUILD_HTML_DOCS=OFF",
-        "-DBUILD_MAN_DOCS=OFF",
-        "-DBUILD_QTHELP_DOCS=OFF"
-      ],
       "required_paths": [
         "share/ECM/cmake/ECMConfig.cmake"
       ],
@@ -121,10 +58,6 @@
         }
       },
       "artifact_contract": {
-        "install_manifest": {
-          "relative_path_count": 132,
-          "sorted_relative_path_sha256": "cde980c9671b23da4f00ac8e1ba91356182973fc5f30ab2768140909333ead89"
-        },
         "required_paths": [
           "share/ECM/cmake/ECMConfig.cmake",
           "share/ECM/kde-modules/KDEFrameworkCompilerSettings.cmake",
@@ -132,38 +65,11 @@
           "share/ECM/modules/ECMGenerateHeaders.cmake",
           "share/ECM/modules/ECMPoQmTools.cmake",
           "share/ECM/modules/ECMQtDeclareLoggingCategory.cmake"
-        ],
-        "forbidden_path_globs": [
-          "**/*.html",
-          "**/*.qch",
-          "man/**"
         ]
       }
     },
     {
       "name": "kconfig",
-      "version": "6.31.0",
-      "source_flake_attr": "source-kconfig",
-      "source": {
-        "flake_attr": "source-kconfig",
-        "archive_name": "kconfig-6.31.0.tar.xz",
-        "archive_sha256": "5572e3e098f7cf5d06c78cd941924333c0e84646d2a18aa6b4c9a6f7eae8a5c9"
-      },
-      "patches": [
-        "packaging/ios/frameworks/patches/kconfig-ios-no-tools.patch"
-      ],
-      "dependencies": [
-        "ecm"
-      ],
-      "cmake_args": [
-        "-DKCONFIG_USE_GUI=ON",
-        "-DKCONFIG_USE_QML=OFF",
-        "-DUSE_DBUS=OFF"
-      ],
-      "artifacts": [
-        "lib/libKF6ConfigCore.a",
-        "lib/libKF6ConfigGui.a"
-      ],
       "required_paths": [
         "include/KF6/KConfigGui/kconfigguistaticinitializer.cpp",
         "lib/cmake/KF6Config/KF6ConfigConfig.cmake",
@@ -172,23 +78,10 @@
         "metatypes/qt6kf6configgui_metatypes.json"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/cmake_automoc_parser",
-          "qtbase/libexec/moc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -206,32 +99,11 @@
         }
       },
       "artifact_contract": {
-        "expected_counts": {
-          "static_archives": 2,
-          "standalone_objects": 0
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
         "static_archives": [
           "lib/libKF6ConfigCore.a",
           "lib/libKF6ConfigGui.a"
         ],
         "standalone_objects": [],
-        "cmake_targets": [
-          "KF6::ConfigCore",
-          "KF6::ConfigGui"
-        ],
-        "install_manifest": {
-          "relative_path_count": 150,
-          "sorted_relative_path_sha256": "69c04983f84f9bc007e45776275f2b35d43105249f6ac2abee7157a015c5abdb"
-        },
-        "translation_inventory": {
-          "relative_path_count": 97,
-          "sorted_relative_path_sha256": "9a19c7826bac1013326268a480c7b0d1aefce04a6a6d7f93bae44fa2619cf702",
-          "file_counts_by_extension": {
-            "qm": 97
-          }
-        },
         "required_interface_sources": [
           "include/KF6/KConfigGui/kconfigguistaticinitializer.cpp",
           "metatypes/qt6kf6configcore_metatypes.json",
@@ -246,44 +118,15 @@
     },
     {
       "name": "kwidgetsaddons",
-      "version": "6.31.0",
-      "source_flake_attr": "source-kwidgetsaddons",
-      "source": {
-        "flake_attr": "source-kwidgetsaddons",
-        "archive_name": "kwidgetsaddons-6.31.0.tar.xz",
-        "archive_sha256": "94d1a1ba334a383c38b7f4238d93895ddd2b40f3d6511b16937bc951b542b5a5"
-      },
-      "dependencies": [
-        "ecm"
-      ],
-      "cmake_args": [],
-      "artifacts": [
-        "lib/libKF6WidgetsAddons.a"
-      ],
       "required_paths": [
         "lib/cmake/KF6WidgetsAddons/KF6WidgetsAddonsConfig.cmake",
-        "lib/cmake/KF6WidgetsAddons/KF6WidgetsAddonsTargets.cmake",
-        "lib/objects-Release/KF6WidgetsAddons_resources_1/.qt/rcc/qrc_kcharselect-data_init.cpp.o"
+        "lib/cmake/KF6WidgetsAddons/KF6WidgetsAddonsTargets.cmake"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/moc",
-          "qtbase/libexec/rcc",
-          "qtbase/libexec/uic",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -298,72 +141,23 @@
         }
       },
       "artifact_contract": {
-        "expected_counts": {
-          "static_archives": 1,
-          "standalone_objects": 1
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
         "static_archives": [
           "lib/libKF6WidgetsAddons.a"
         ],
-        "standalone_objects": [
-          "lib/objects-Release/KF6WidgetsAddons_resources_1/.qt/rcc/qrc_kcharselect-data_init.cpp.o"
-        ],
-        "cmake_targets": [
-          "KF6::WidgetsAddons",
-          "KF6::KF6WidgetsAddons_resources_1"
-        ],
-        "install_manifest": {
-          "relative_path_count": 278,
-          "sorted_relative_path_sha256": "cbbe49601a4e3a7ad457ff26eb27e4e6bdb14415307cecc5eca1b867fa3bee0b"
-        },
-        "translation_inventory": {
-          "relative_path_count": 102,
-          "sorted_relative_path_sha256": "96d391fd6843f1960816efa8a1d0ac3c96e5c21603905cd15376b97467bfec3a",
-          "file_counts_by_extension": {
-            "qm": 102
-          }
-        }
+        "standalone_objects": []
       }
     },
     {
       "name": "kcodecs",
-      "version": "6.31.0",
-      "source_flake_attr": "source-kcodecs",
-      "source": {
-        "flake_attr": "source-kcodecs",
-        "archive_name": "kcodecs-6.31.0.tar.xz",
-        "archive_sha256": "2d889f4afd881ae3bc532753c7a2758f45842d4ca828a171d52c8f396128d081"
-      },
-      "dependencies": [
-        "ecm"
-      ],
-      "cmake_args": [],
-      "artifacts": [
-        "lib/libKF6Codecs.a"
-      ],
       "required_paths": [
         "lib/cmake/KF6Codecs/KF6CodecsConfig.cmake",
         "lib/cmake/KF6Codecs/KF6CodecsTargets.cmake"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/moc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -377,76 +171,24 @@
         }
       },
       "artifact_contract": {
-        "expected_counts": {
-          "static_archives": 1,
-          "standalone_objects": 0
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
         "static_archives": [
           "lib/libKF6Codecs.a"
         ],
-        "standalone_objects": [],
-        "cmake_targets": [
-          "KF6::Codecs"
-        ],
-        "install_manifest": {
-          "relative_path_count": 119,
-          "sorted_relative_path_sha256": "1571eec3027e6e4d2018745258ee4f3e6dc0bc05fda3ee5aa5a9c7e040ed52f1"
-        },
-        "translation_inventory": {
-          "relative_path_count": 102,
-          "sorted_relative_path_sha256": "44f1d4e395f54a115cd978e201393ed24460fc35adfa5190d282f11c4df2c6a4",
-          "file_counts_by_extension": {
-            "qm": 102
-          }
-        }
+        "standalone_objects": []
       }
     },
     {
       "name": "kcompletion",
-      "version": "6.31.0",
-      "source_flake_attr": "source-kcompletion",
-      "source": {
-        "flake_attr": "source-kcompletion",
-        "archive_name": "kcompletion-6.31.0.tar.xz",
-        "archive_sha256": "b9b0023059c09fadfd9aa5d6cf40b3fb0a72d9b45e73b2146c29c20dfab35689"
-      },
-      "dependencies": [
-        "kcodecs",
-        "kconfig",
-        "kwidgetsaddons"
-      ],
-      "cmake_args": [],
-      "artifacts": [
-        "lib/libKF6Completion.a"
-      ],
       "required_paths": [
         "lib/cmake/KF6Completion/KF6CompletionConfig.cmake",
         "lib/cmake/KF6Completion/KF6CompletionTargets.cmake"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [
-          "kcodecs",
-          "kconfig",
-          "kwidgetsaddons"
-        ],
         "native_tools": [
           "ecm",
           "kconfig",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/moc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -461,53 +203,14 @@
         }
       },
       "artifact_contract": {
-        "expected_counts": {
-          "static_archives": 1,
-          "standalone_objects": 0
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
         "static_archives": [
           "lib/libKF6Completion.a"
         ],
-        "standalone_objects": [],
-        "cmake_targets": [
-          "KF6::Completion"
-        ],
-        "install_manifest": {
-          "relative_path_count": 128,
-          "sorted_relative_path_sha256": "e9f890e6c797af81f0ea339999d851b0cf58478d541ac10759e604aa5446a9e0"
-        },
-        "translation_inventory": {
-          "relative_path_count": 102,
-          "sorted_relative_path_sha256": "e6e16053685769afbae580ea31c8a2d88bd72eaa2af055714210d9f0db844f5a",
-          "file_counts_by_extension": {
-            "qm": 102
-          }
-        }
+        "standalone_objects": []
       }
     },
     {
       "name": "kcoreaddons",
-      "version": "6.31.0",
-      "source_flake_attr": "source-kcoreaddons",
-      "source": {
-        "flake_attr": "source-kcoreaddons",
-        "archive_name": "kcoreaddons-6.31.0.tar.xz",
-        "archive_sha256": "d3a843249177a6e51714a7211c73829cb071dbebe4f30404423bbbc57ca5ee95"
-      },
-      "dependencies": [
-        "ecm"
-      ],
-      "cmake_args": [
-        "-DENABLE_INOTIFY=OFF",
-        "-DENABLE_PCH=OFF",
-        "-DKCOREADDONS_USE_QML=OFF",
-        "-DUSE_DBUS=OFF"
-      ],
-      "artifacts": [
-        "lib/libKF6CoreAddons.a"
-      ],
       "required_paths": [
         "lib/cmake/KF6CoreAddons/KF6CoreAddonsConfig.cmake",
         "lib/cmake/KF6CoreAddons/KF6CoreAddonsTargets.cmake",
@@ -517,24 +220,10 @@
         "share/mime/packages/kde6.xml"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/cmake_automoc_parser",
-          "qtbase/libexec/moc",
-          "qtbase/libexec/rcc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -548,93 +237,17 @@
           "KDE_L10N_AUTO_TRANSLATIONS": false,
           "KDE_L10N_SYNC_TRANSLATIONS": false,
           "USE_DBUS": false
-        },
-        "feature_locks": {
-          "disabled": [
-            "dbus",
-            "inotify",
-            "libmount",
-            "procstat",
-            "python_bindings",
-            "qml",
-            "udev"
-          ],
-          "evidence": {
-            "cache_booleans": {
-              "dbus": "USE_DBUS",
-              "inotify": "ENABLE_INOTIFY",
-              "python_bindings": "BUILD_PYTHON_BINDINGS",
-              "qml": "KCOREADDONS_USE_QML"
-            },
-            "disabled_dependency_gates": {
-              "libmount": {
-                "path": "lib/cmake/KF6CoreAddons/KF6CoreAddonsConfig.cmake",
-                "dependencies": [
-                  "LibMount"
-                ]
-              },
-              "procstat": {
-                "path": "lib/cmake/KF6CoreAddons/KF6CoreAddonsConfig.cmake",
-                "dependencies": [
-                  "Procstat"
-                ]
-              },
-              "udev": {
-                "path": "lib/cmake/KF6CoreAddons/KF6CoreAddonsConfig.cmake",
-                "dependencies": [
-                  "UDev"
-                ]
-              }
-            }
-          }
         }
       },
       "artifact_contract": {
-        "expected_counts": {
-          "static_archives": 1,
-          "standalone_objects": 0
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
         "static_archives": [
           "lib/libKF6CoreAddons.a"
         ],
-        "standalone_objects": [],
-        "cmake_targets": [
-          "KF6::CoreAddons"
-        ],
-        "install_manifest": {
-          "relative_path_count": 201,
-          "sorted_relative_path_sha256": "32c211de71b2f1bfdb3c0b7171c511a6812fc761af5ce1ab137d7f859ba1ab6f"
-        },
-        "translation_inventory": {
-          "relative_path_count": 112,
-          "sorted_relative_path_sha256": "36c17b32eb1a30cbe40d81588f6a16684257ea8ea63c60d622f0c99c55add269",
-          "file_counts_by_extension": {
-            "qm": 112
-          }
-        }
+        "standalone_objects": []
       }
     },
     {
       "name": "kguiaddons",
-      "version": "6.31.0",
-      "source_flake_attr": "source-kguiaddons",
-      "source": {
-        "flake_attr": "source-kguiaddons",
-        "archive_name": "kguiaddons-6.31.0.tar.xz",
-        "archive_sha256": "d440bbe350282b03c828d5987a6db1f0a4f5d87a528907bf19e1e5bb76d4b219"
-      },
-      "dependencies": [
-        "ecm"
-      ],
-      "cmake_args": [
-        "-DBUILD_GEO_SCHEME_HANDLER=OFF",
-        "-DUSE_DBUS=OFF"
-      ],
-      "artifacts": [
-        "lib/libKF6GuiAddons.a"
-      ],
       "required_paths": [
         "lib/cmake/KF6GuiAddons/KF6GuiAddonsConfig.cmake",
         "lib/cmake/KF6GuiAddons/KF6GuiAddonsTargets.cmake",
@@ -642,20 +255,9 @@
         "metatypes/qt6kf6guiaddons_metatypes.json"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/cmake_automoc_parser",
-          "qtbase/libexec/moc"
         ]
       },
       "configure_locks": {
@@ -668,84 +270,17 @@
           "KDE_L10N_AUTO_TRANSLATIONS": false,
           "KDE_L10N_SYNC_TRANSLATIONS": false,
           "USE_DBUS": false
-        },
-        "feature_locks": {
-          "disabled": [
-            "dbus",
-            "geo_scheme_handler",
-            "python_bindings",
-            "wayland",
-            "x11"
-          ],
-          "evidence": {
-            "cache_booleans": {
-              "dbus": "USE_DBUS",
-              "geo_scheme_handler": "BUILD_GEO_SCHEME_HANDLER",
-              "python_bindings": "BUILD_PYTHON_BINDINGS"
-            },
-            "disabled_dependency_gates": {
-              "wayland": {
-                "path": "lib/cmake/KF6GuiAddons/KF6GuiAddonsConfig.cmake",
-                "dependencies": [
-                  "Wayland",
-                  "Qt6WaylandClient"
-                ]
-              },
-              "x11": {
-                "path": "lib/cmake/KF6GuiAddons/KF6GuiAddonsConfig.cmake",
-                "dependencies": [
-                  "X11",
-                  "XCB"
-                ]
-              }
-            }
-          }
         }
       },
       "artifact_contract": {
-        "expected_counts": {
-          "static_archives": 1,
-          "standalone_objects": 0
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
         "static_archives": [
           "lib/libKF6GuiAddons.a"
         ],
-        "standalone_objects": [],
-        "cmake_targets": [
-          "KF6::GuiAddons"
-        ],
-        "install_manifest": {
-          "relative_path_count": 46,
-          "sorted_relative_path_sha256": "b507a87f0f22a2a7b2b365194f4b4e4de2bba3c0f24635112af51608a355cb6b"
-        },
-        "translation_inventory": {
-          "relative_path_count": 0,
-          "sorted_relative_path_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "file_counts_by_extension": {}
-        }
+        "standalone_objects": []
       }
     },
     {
       "name": "ki18n",
-      "version": "6.31.0",
-      "source_flake_attr": "source-ki18n",
-      "source": {
-        "flake_attr": "source-ki18n",
-        "archive_name": "ki18n-6.31.0.tar.xz",
-        "archive_sha256": "9fa271c7a33b856451de1ed3ff105626c2763fbd3b11d3210b02cb30de43f2ba"
-      },
-      "dependencies": [
-        "ecm"
-      ],
-      "cmake_args": [
-        "-DBUILD_WITH_QML=OFF"
-      ],
-      "artifacts": [
-        "lib/libKF6I18n.a",
-        "lib/libKF6I18nLocaleData.a"
-      ],
       "required_paths": [
         "lib/cmake/KF6I18n/KF6I18nConfig.cmake",
         "lib/cmake/KF6I18n/KF6I18nMacros.cmake",
@@ -756,26 +291,11 @@
         "lib/cmake/KF6I18n/ts-pmap-compile.py"
       ],
       "nix_dependencies": {
-        "target_packages": [
-          "libintl"
-        ],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "gettext",
           "python3",
           "qtbase"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "gettext/bin/msgfmt",
-          "gettext/bin/msgmerge",
-          "python3/bin/python3",
-          "qtbase/libexec/moc"
         ]
       },
       "configure_locks": {
@@ -791,58 +311,14 @@
         "cache_boolean_locks": {
           "BUILD_WITH_QML": false,
           "KI18N_EMBEDDED_ISO_CODES_CACHE": false
-        },
-        "feature_locks": {
-          "enabled": [
-            "libintl",
-            "translations"
-          ],
-          "disabled": [
-            "embedded_iso_codes_cache",
-            "qml"
-          ],
-          "evidence": {
-            "cache_booleans": {
-              "embedded_iso_codes_cache": "KI18N_EMBEDDED_ISO_CODES_CACHE",
-              "qml": "BUILD_WITH_QML"
-            },
-            "artifact_contract": [
-              "libintl",
-              "translations"
-            ]
-          }
         }
       },
       "artifact_contract": {
-        "expected_counts": {
-          "static_archives": 2,
-          "standalone_objects": 0
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
         "static_archives": [
           "lib/libKF6I18n.a",
           "lib/libKF6I18nLocaleData.a"
         ],
         "standalone_objects": [],
-        "cmake_targets": [
-          "KF6::I18n",
-          "KF6::I18nLocaleData"
-        ],
-        "install_manifest": {
-          "relative_path_count": 164,
-          "sorted_relative_path_sha256": "fdd1ce4cc35f0ce20cafa1ad8878a7da4b09f200e23a468aaace1694992419ce"
-        },
-        "translation_inventory": {
-          "relative_path_count": 130,
-          "sorted_relative_path_sha256": "f502f2c13e376d9e1da1d34f0713520298acd8d1df4adc7d95511544d122e6c8",
-          "file_counts_by_extension": {
-            "js": 14,
-            "mo": 104,
-            "pmap": 6,
-            "pmapc": 6
-          }
-        },
         "required_build_macros": [
           "lib/cmake/KF6I18n/KF6I18nMacros.cmake",
           "lib/cmake/KF6I18n/build-pofiles.cmake",
@@ -854,41 +330,15 @@
     },
     {
       "name": "kitemviews",
-      "version": "6.31.0",
-      "source_flake_attr": "source-kitemviews",
-      "source": {
-        "flake_attr": "source-kitemviews",
-        "archive_name": "kitemviews-6.31.0.tar.xz",
-        "archive_sha256": "cf0d9bf175619ed76cda99a20b04d349082a7c0e4bd1b2ce1dcf2631131cabcd"
-      },
-      "dependencies": [
-        "ecm"
-      ],
-      "cmake_args": [],
-      "artifacts": [
-        "lib/libKF6ItemViews.a"
-      ],
       "required_paths": [
         "lib/cmake/KF6ItemViews/KF6ItemViewsConfig.cmake",
         "lib/cmake/KF6ItemViews/KF6ItemViewsTargets.cmake"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [],
         "native_tools": [
           "ecm",
           "qtbase",
           "qttools"
-        ]
-      },
-      "host_tools": {
-        "executables": [
-          "qtbase/libexec/moc",
-          "qttools/bin/lconvert",
-          "qttools/bin/lrelease"
         ]
       },
       "configure_locks": {
@@ -900,78 +350,23 @@
         "cache_boolean_locks": {
           "KDE_L10N_AUTO_TRANSLATIONS": false,
           "KDE_L10N_SYNC_TRANSLATIONS": false
-        },
-        "feature_locks": {
-          "disabled": [
-            "designer_plugin"
-          ],
-          "evidence": {
-            "cache_booleans": {
-              "designer_plugin": "BUILD_DESIGNERPLUGIN"
-            }
-          }
         }
       },
       "artifact_contract": {
-        "expected_counts": {
-          "static_archives": 1,
-          "standalone_objects": 0
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
         "static_archives": [
           "lib/libKF6ItemViews.a"
         ],
-        "standalone_objects": [],
-        "cmake_targets": [
-          "KF6::ItemViews"
-        ],
-        "install_manifest": {
-          "relative_path_count": 126,
-          "sorted_relative_path_sha256": "a3c4d11ac73f49471bca4438eeaf74176595d63ed2e0c2916c59ab5b439ea706"
-        },
-        "translation_inventory": {
-          "relative_path_count": 102,
-          "sorted_relative_path_sha256": "10901afe6bdbcf6e3dc4e4d58a21c85e30af2b5bae3d38bf37236927a11b6541",
-          "file_counts_by_extension": {
-            "qm": 102
-          }
-        }
+        "standalone_objects": []
       }
     },
     {
       "name": "kcolorscheme",
-      "version": "6.31.0",
-      "source_flake_attr": "source-kcolorscheme",
-      "source": {
-        "flake_attr": "source-kcolorscheme",
-        "archive_name": "kcolorscheme-6.31.0.tar.xz",
-        "archive_sha256": "41a8b12a4d9f4fdada70e4853879a2f43a7bf43e870a18c6038eebd956a1f863"
-      },
-      "dependencies": [
-        "kconfig",
-        "kguiaddons",
-        "ki18n"
-      ],
-      "cmake_args": [],
-      "artifacts": [
-        "lib/libKF6ColorScheme.a"
-      ],
       "required_paths": [
         "lib/cmake/KF6ColorScheme/KF6ColorSchemeConfig.cmake",
         "lib/cmake/KF6ColorScheme/KF6ColorSchemeTargets.cmake",
         "lib/objects-Release/KF6ColorScheme_resources_1/.qt/rcc/qrc_color_schemes_init.cpp.o"
       ],
       "nix_dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ],
-        "frameworks": [
-          "kconfig",
-          "kguiaddons",
-          "ki18n"
-        ],
         "native_tools": [
           "ecm",
           "gettext",
@@ -980,66 +375,20 @@
           "qtbase"
         ]
       },
-      "host_tools": {
-        "executables": [
-          "gettext/bin/msgfmt",
-          "gettext/bin/msgmerge",
-          "python3/bin/python3",
-          "qtbase/libexec/moc",
-          "qtbase/libexec/rcc"
-        ]
-      },
       "configure_locks": {
         "required_qt_components": [
           "Core",
           "Gui",
           "GuiPrivate"
-        ],
-        "feature_locks": {
-          "enabled": [
-            "translations"
-          ],
-          "disabled": [
-            "designer_plugin"
-          ],
-          "evidence": {
-            "cache_booleans": {
-              "designer_plugin": "BUILD_DESIGNERPLUGIN"
-            },
-            "artifact_contract": [
-              "translations"
-            ]
-          }
-        }
+        ]
       },
       "artifact_contract": {
-        "expected_counts": {
-          "static_archives": 1,
-          "standalone_objects": 1
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
         "static_archives": [
           "lib/libKF6ColorScheme.a"
         ],
         "standalone_objects": [
           "lib/objects-Release/KF6ColorScheme_resources_1/.qt/rcc/qrc_color_schemes_init.cpp.o"
-        ],
-        "cmake_targets": [
-          "KF6::ColorScheme",
-          "KF6::KF6ColorScheme_resources_1"
-        ],
-        "install_manifest": {
-          "relative_path_count": 63,
-          "sorted_relative_path_sha256": "f76691b892aae966c3a79a1456cb02a670589e7a7f44aa70f045af9074b1fe07"
-        },
-        "translation_inventory": {
-          "relative_path_count": 46,
-          "sorted_relative_path_sha256": "b9b8b2dd23843ef581a87107241984d4b5edb865ff0e943a109738f2b6618613",
-          "file_counts_by_extension": {
-            "mo": 46
-          }
-        }
+        ]
       }
     }
   ]

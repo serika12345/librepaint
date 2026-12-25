@@ -13,7 +13,7 @@ kis_add_library(kritaqimageioexport MODULE ${kritaqimageioexport_SOURCES})
 
 target_link_libraries(kritaqimageioexport kritaapplicationui kritaimpex)
 
-install(TARGETS kritaqimageioexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaqimageioexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritaqimageioimport_SOURCES
     kis_qimageio_import.cpp
@@ -24,6 +24,6 @@ kis_add_library(kritaqimageioimport MODULE ${kritaqimageioimport_SOURCES})
 
 target_link_libraries(kritaqimageioimport kritaapplicationui)
 
-install(TARGETS kritaqimageioimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaqimageioimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_qimageio.desktop)

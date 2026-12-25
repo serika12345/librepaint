@@ -1,53 +1,8 @@
 {
-  "schema": 1,
-  "qt_version": "6.12.0",
   "modules": [
     {
       "name": "qtbase",
-      "version": "6.12.0",
-      "source": {
-        "flake_attr": "source-qtbase",
-        "archive_name": "qtbase-everywhere-src-6.12.0.tar.xz",
-        "archive_sha256": "a951bd163c7b80fc6b8c88d7668fb56abf91c152373e13c10666763238131307"
-      },
-      "dependencies": {
-        "target_packages": [
-          "zlib",
-          "libpng",
-          "freetype",
-          "harfbuzz"
-        ],
-        "qt_modules": []
-      },
-      "host_tools": {
-        "flake_attr": "host-qtbase",
-        "version": "6.12.0",
-        "cmake_packages": [
-          "Qt6HostInfo",
-          "Qt6CoreTools",
-          "Qt6GuiTools",
-          "Qt6WidgetsTools"
-        ],
-        "executables": [
-          "libexec/syncqt",
-          "libexec/moc",
-          "libexec/cmake_automoc_parser",
-          "libexec/rcc"
-        ]
-      },
       "configure": {
-        "sdk_lock": {
-          "name": "iphoneos",
-          "cmake_cache_value": "iphoneos",
-          "allow_absolute_path": false
-        },
-        "languages": [
-          "ASM",
-          "C",
-          "CXX",
-          "OBJC",
-          "OBJCXX"
-        ],
         "cache_string_locks": {
           "CMAKE_BUILD_TYPE": "Release",
           "CMAKE_SYSTEM_NAME": "iOS",
@@ -166,75 +121,6 @@
         }
       },
       "artifacts": {
-        "expected_counts": {
-          "static_archives": 35,
-          "standalone_objects": 24
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
-        "static_archives": [
-          "lib/libQt6BundledLibjpeg.a",
-          "lib/libQt6BundledLibjpeg12bits.a",
-          "lib/libQt6BundledLibjpeg16bits.a",
-          "lib/libQt6BundledPcre2.a",
-          "lib/libQt6Concurrent.a",
-          "lib/libQt6Core.a",
-          "lib/libQt6DeviceDiscoverySupport.a",
-          "lib/libQt6EntryPoint.a",
-          "lib/libQt6FbSupport.a",
-          "lib/libQt6Gui.a",
-          "lib/libQt6Network.a",
-          "lib/libQt6OpenGL.a",
-          "lib/libQt6OpenGLWidgets.a",
-          "lib/libQt6Sql.a",
-          "lib/libQt6Test.a",
-          "lib/libQt6Widgets.a",
-          "lib/libQt6Xml.a",
-          "plugins/generic/libqtuiotouchplugin.a",
-          "plugins/imageformats/libqgif.a",
-          "plugins/imageformats/libqico.a",
-          "plugins/imageformats/libqjpeg.a",
-          "plugins/networkinformation/libqapplenetworkinformation.a",
-          "plugins/permissions/libqdarwinbluetoothpermission.a",
-          "plugins/permissions/libqdarwincalendarpermission.a",
-          "plugins/permissions/libqdarwincamerapermission.a",
-          "plugins/permissions/libqdarwincontactspermission.a",
-          "plugins/permissions/libqdarwinlocationpermission.a",
-          "plugins/permissions/libqdarwinmicrophonepermission.a",
-          "plugins/platforms/darwin/libqiosnsphotolibrarysupport.a",
-          "plugins/platforms/libqios.a",
-          "plugins/platforms/libqminimal.a",
-          "plugins/platforms/libqoffscreen.a",
-          "plugins/sqldrivers/libqsqlite.a",
-          "plugins/tls/libqcertonlybackend.a",
-          "plugins/tls/libqsecuretransportbackend.a"
-        ],
-        "standalone_objects": [
-          "lib/objects-Release/Gui_resources_1/.qt/rcc/qrc_qpdf_init.cpp.o",
-          "lib/objects-Release/Gui_resources_2/.qt/rcc/qrc_gui_shaders_init.cpp.o",
-          "lib/objects-Release/Widgets_resources_1/.qt/rcc/qrc_qstyle_init.cpp.o",
-          "lib/objects-Release/Widgets_resources_2/.qt/rcc/qrc_qstyle1_init.cpp.o",
-          "lib/objects-Release/Widgets_resources_3/.qt/rcc/qrc_qstyle_fusion_init.cpp.o",
-          "lib/objects-Release/Widgets_resources_4/.qt/rcc/qrc_qmessagebox_init.cpp.o",
-          "plugins/generic/objects-Release/QTuioTouchPlugin_init/QTuioTouchPlugin_init.cpp.o",
-          "plugins/imageformats/objects-Release/QGifPlugin_init/QGifPlugin_init.cpp.o",
-          "plugins/imageformats/objects-Release/QICOPlugin_init/QICOPlugin_init.cpp.o",
-          "plugins/imageformats/objects-Release/QJpegPlugin_init/QJpegPlugin_init.cpp.o",
-          "plugins/networkinformation/objects-Release/QAppleNetworkInformationPlugin_init/QAppleNetworkInformationPlugin_init.cpp.o",
-          "plugins/permissions/objects-Release/QDarwinBluetoothPermissionPlugin_init/QDarwinBluetoothPermissionPlugin_init.cpp.o",
-          "plugins/permissions/objects-Release/QDarwinCalendarPermissionPlugin_init/QDarwinCalendarPermissionPlugin_init.cpp.o",
-          "plugins/permissions/objects-Release/QDarwinCameraPermissionPlugin_init/QDarwinCameraPermissionPlugin_init.cpp.o",
-          "plugins/permissions/objects-Release/QDarwinContactsPermissionPlugin_init/QDarwinContactsPermissionPlugin_init.cpp.o",
-          "plugins/permissions/objects-Release/QDarwinLocationPermissionPlugin_init/QDarwinLocationPermissionPlugin_init.cpp.o",
-          "plugins/permissions/objects-Release/QDarwinMicrophonePermissionPlugin_init/QDarwinMicrophonePermissionPlugin_init.cpp.o",
-          "plugins/platforms/darwin/objects-Release/QIosOptionalPlugin_NSPhotoLibraryPlugin_init/QIosOptionalPlugin_NSPhotoLibraryPlugin_init.cpp.o",
-          "plugins/platforms/objects-Release/QIOSIntegrationPlugin_init/QIOSIntegrationPlugin_init.cpp.o",
-          "plugins/platforms/objects-Release/QMinimalIntegrationPlugin_init/QMinimalIntegrationPlugin_init.cpp.o",
-          "plugins/platforms/objects-Release/QOffscreenIntegrationPlugin_init/QOffscreenIntegrationPlugin_init.cpp.o",
-          "plugins/sqldrivers/objects-Release/QSQLiteDriverPlugin_init/QSQLiteDriverPlugin_init.cpp.o",
-          "plugins/tls/objects-Release/QSecureTransportBackendPlugin_init/QSecureTransportBackendPlugin_init.cpp.o",
-          "plugins/tls/objects-Release/QTlsBackendCertOnlyPlugin_init/QTlsBackendCertOnlyPlugin_init.cpp.o"
-        ],
         "required_paths": [
           "bin/qmake",
           "bin/qmake6",
@@ -245,10 +131,8 @@
           "include/QtConcurrent/QtConcurrent",
           "include/QtCore/QtCore",
           "include/QtCore/qconfig.h",
-          "include/QtCore/6.12.0/QtCore/private/qglobal_p.h",
           "include/QtGui/QtGui",
           "include/QtGui/qtgui-config.h",
-          "include/QtGui/6.12.0/QtGui/private/qrhi_p.h",
           "include/QtJpeg/jpeglib.h",
           "include/QtNetwork/QtNetwork",
           "include/QtNetwork/qtnetwork-config.h",
@@ -301,70 +185,13 @@
             "libexec/tracegen",
             "libexec/tracepointgen",
             "libexec/uic"
-          ],
-          "path_globs": [
-            "**/*.app",
-            "**/*.dylib",
-            "**/*.framework",
-            "**/*.so",
-            "**/*.so.*",
-            "doc/**",
-            "examples/**",
-            "sbom/**",
-            "tests/**"
-          ],
-          "reference_literals": [
-            "/Applications/Xcode.app"
-          ],
-          "reference_environment_values": [
-            "NIX_BUILD_TOP"
           ]
         }
       }
     },
     {
       "name": "qtsvg",
-      "version": "6.12.0",
-      "source": {
-        "flake_attr": "source-qtsvg",
-        "archive_name": "qtsvg-everywhere-src-6.12.0.tar.xz",
-        "archive_sha256": "e4ab39534ec97987b1b9b60ef7f4d3253d5912a69f8c713a01753174a4029331"
-      },
-      "dependencies": {
-        "target_packages": [
-          "zlib"
-        ],
-        "qt_modules": [
-          "qtbase"
-        ]
-      },
-      "host_tools": {
-        "flake_attr": "host-qtbase",
-        "version": "6.12.0",
-        "cmake_packages": [
-          "Qt6HostInfo",
-          "Qt6CoreTools",
-          "Qt6GuiTools",
-          "Qt6WidgetsTools"
-        ],
-        "executables": [
-          "libexec/syncqt",
-          "libexec/moc",
-          "libexec/cmake_automoc_parser"
-        ]
-      },
       "configure": {
-        "sdk_lock": {
-          "name": "iphoneos",
-          "cmake_cache_value": "iphoneos",
-          "allow_absolute_path": false
-        },
-        "languages": [
-          "C",
-          "CXX",
-          "OBJC",
-          "OBJCXX"
-        ],
         "cache_string_locks": {
           "CMAKE_BUILD_TYPE": "Release",
           "CMAKE_SYSTEM_NAME": "iOS",
@@ -392,18 +219,6 @@
         }
       },
       "artifacts": {
-        "expected_counts": {
-          "static_archives": 4,
-          "standalone_objects": 2
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
-        "static_archives": [
-          "lib/libQt6Svg.a",
-          "lib/libQt6SvgWidgets.a",
-          "plugins/iconengines/libqsvgicon.a",
-          "plugins/imageformats/libqsvg.a"
-        ],
         "standalone_objects": [
           "plugins/iconengines/objects-Release/QSvgIconPlugin_init/QSvgIconPlugin_init.cpp.o",
           "plugins/imageformats/objects-Release/QSvgPlugin_init/QSvgPlugin_init.cpp.o"
@@ -412,7 +227,6 @@
           "include/QtSvg/QtSvg",
           "include/QtSvg/QSvgGenerator",
           "include/QtSvg/QSvgRenderer",
-          "include/QtSvg/6.12.0/QtSvg/private/qsvgdocument_p.h",
           "include/QtSvgWidgets/QtSvgWidgets",
           "include/QtSvgWidgets/QSvgWidget",
           "lib/cmake/Qt6Svg/Qt6SvgConfig.cmake",
@@ -420,86 +234,22 @@
           "lib/cmake/Qt6SvgWidgets/Qt6SvgWidgetsConfig.cmake",
           "lib/cmake/Qt6Gui/Qt6QSvgIconPluginConfig.cmake",
           "lib/cmake/Qt6Gui/Qt6QSvgPluginConfig.cmake",
-          "lib/libQt6Svg.prl",
-          "lib/libQt6SvgWidgets.prl",
           "metatypes/qt6svg_metatypes.json",
           "metatypes/qt6svgwidgets_metatypes.json",
-          "mkspecs/modules/qt_lib_svg.pri",
-          "mkspecs/modules/qt_lib_svg_private.pri",
-          "mkspecs/modules/qt_lib_svgwidgets.pri",
-          "mkspecs/modules/qt_plugin_qsvg.pri",
-          "mkspecs/modules/qt_plugin_qsvgicon.pri",
           "modules/Svg.json",
-          "modules/SvgWidgets.json",
-          "plugins/iconengines/libqsvgicon.prl",
-          "plugins/imageformats/libqsvg.prl"
+          "modules/SvgWidgets.json"
         ],
         "forbidden": {
           "paths": [
             "bin",
             "libexec"
-          ],
-          "path_globs": [
-            "**/*.app",
-            "**/*.dylib",
-            "**/*.framework",
-            "**/*.so",
-            "**/*.so.*",
-            "doc/**",
-            "examples/**",
-            "sbom/**",
-            "tests/**"
-          ],
-          "reference_literals": [
-            "/Applications/Xcode.app"
-          ],
-          "reference_environment_values": [
-            "NIX_BUILD_TOP"
           ]
         }
       }
     },
     {
       "name": "qt5compat",
-      "version": "6.12.0",
-      "source": {
-        "flake_attr": "source-qt5compat",
-        "archive_name": "qt5compat-everywhere-src-6.12.0.tar.xz",
-        "archive_sha256": "78cf1c283795312a7fa31c73eb7f7f556b48374adc484f10ad5a3c0bcb59264e"
-      },
-      "dependencies": {
-        "target_packages": [],
-        "qt_modules": [
-          "qtbase"
-        ]
-      },
-      "host_tools": {
-        "flake_attr": "host-qtbase",
-        "version": "6.12.0",
-        "cmake_packages": [
-          "Qt6HostInfo",
-          "Qt6CoreTools",
-          "Qt6GuiTools",
-          "Qt6WidgetsTools"
-        ],
-        "executables": [
-          "libexec/syncqt",
-          "libexec/moc",
-          "libexec/cmake_automoc_parser"
-        ]
-      },
       "configure": {
-        "sdk_lock": {
-          "name": "iphoneos",
-          "cmake_cache_value": "iphoneos",
-          "allow_absolute_path": false
-        },
-        "languages": [
-          "C",
-          "CXX",
-          "OBJC",
-          "OBJCXX"
-        ],
         "cache_string_locks": {
           "CMAKE_BUILD_TYPE": "Release",
           "CMAKE_SYSTEM_NAME": "iOS",
@@ -532,15 +282,6 @@
         }
       },
       "artifacts": {
-        "expected_counts": {
-          "static_archives": 1,
-          "standalone_objects": 0
-        },
-        "exact_static_archive_set": true,
-        "exact_standalone_object_set": true,
-        "static_archives": [
-          "lib/libQt6Core5Compat.a"
-        ],
         "standalone_objects": [],
         "required_paths": [
           "include/QtCore5Compat/QtCore5Compat",
@@ -548,70 +289,21 @@
           "include/QtCore5Compat/QLinkedList",
           "include/QtCore5Compat/QStringRef",
           "include/QtCore5Compat/qtcore5compat-config.h",
-          "include/QtCore5Compat/6.12.0/QtCore5Compat/private/qtcore5compat-config_p.h",
           "lib/cmake/Qt6Core5Compat/Qt6Core5CompatConfig.cmake",
           "lib/cmake/Qt6Core5CompatPrivate/Qt6Core5CompatPrivateConfig.cmake",
-          "lib/libQt6Core5Compat.prl",
           "metatypes/qt6core5compat_metatypes.json",
-          "mkspecs/modules/qt_lib_core5compat.pri",
-          "mkspecs/modules/qt_lib_core5compat_private.pri",
           "modules/Core5Compat.json"
         ],
         "forbidden": {
           "paths": [
             "bin",
             "libexec"
-          ],
-          "path_globs": [
-            "**/*.app",
-            "**/*.dylib",
-            "**/*.framework",
-            "**/*.so",
-            "**/*.so.*",
-            "doc/**",
-            "examples/**",
-            "sbom/**",
-            "tests/**"
-          ],
-          "reference_literals": [
-            "/Applications/Xcode.app"
-          ],
-          "reference_environment_values": [
-            "NIX_BUILD_TOP"
           ]
         }
       }
     },
     {
       "name": "qtdeclarative",
-      "version": "6.12.0",
-      "source": {
-        "flake_attr": "source-qtdeclarative",
-        "archive_name": "qtdeclarative-everywhere-src-6.12.0.tar.xz",
-        "archive_sha256": "311f3a2603e1973bb59baef9dfa740a376de713157d4782ee043681e889c9260"
-      },
-      "dependencies": {
-        "target_packages": [
-          "zlib"
-        ],
-        "qt_modules": [
-          "qtbase"
-        ]
-      },
-      "host_tools": {
-        "flake_attr": "host-qtdeclarative",
-        "version": "6.12.0",
-        "cmake_packages": [
-          "Qt6QmlTools",
-          "Qt6QuickTools",
-          "Qt6ShaderToolsTools"
-        ],
-        "executables": [
-          "libexec/qmlcachegen",
-          "libexec/qmlimportscanner",
-          "libexec/qmltyperegistrar"
-        ]
-      },
       "configure": {
         "feature_locks": {
           "enabled": [

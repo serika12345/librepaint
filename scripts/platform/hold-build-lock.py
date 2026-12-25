@@ -5,11 +5,13 @@ usage: hold-build-lock.py <lock-file> <owner-pid>
 
 The script takes an exclusive flock(2) lock on <lock-file> and keeps it until
 the owner process has exited.  It reports on standard output: "waiting" when
-another holder owns the lock, then "locked", or "error <message>".  Only this
-process opens the lock file, so a daemon that a build starts, such as the adb
-server, does not inherit the lock.  The owner counts as exited as soon as it
-terminates, before its parent collects it: a parent that reads the owner's
-output to the end before it waits would otherwise wait forever.
+another holder owns the lock, then "locked", or "error <message>".  Taking the
+lock updates the modification time of <lock-file>, which worktree-gc.py reads
+as the last use of the build tree.  Only this process opens the lock file, so
+a daemon that a build starts, such as the adb server, does not inherit the
+lock.  The owner counts as exited as soon as it terminates, before its parent
+collects it: a parent that reads the owner's output to the end before it
+waits would otherwise wait forever.
 """
 
 import fcntl
@@ -101,6 +103,10 @@ def main(argv):
             while not try_lock(handle):
                 if owner.exited(POLL_SECONDS):
                     return 1
+        try:
+            os.utime(path, None)
+        except OSError:
+            pass
         report("locked")
         while not owner.exited(POLL_SECONDS):
             pass

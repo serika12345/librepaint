@@ -12,4 +12,4 @@ kis_add_library(kritacolorgenerator MODULE ${kritacolorgenerator_SOURCES})
 
 target_link_libraries(kritacolorgenerator kritaapplicationui)
 
-install(TARGETS kritacolorgenerator  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritacolorgenerator  ${KRITA_PLUGIN_INSTALL_ARGS})

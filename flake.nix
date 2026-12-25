@@ -11,7 +11,9 @@
 
   outputs =
     inputs@{ nixpkgs, ... }:
-    assert (!(builtins.pathExists ./.git || builtins.pathExists ./build)) || throw "LibrePaint must be evaluated as a Git tree (.#… in a worktree, or git+file://…), not as a path: flake or a getFlake of a plain path: that copies .git, build/ and .cache/ into the Nix store. Use builtins.getFlake \"git+file://$PWD\" or nix eval .#attr.";
+    assert
+      (!(builtins.pathExists ./.git || builtins.pathExists ./build))
+      || throw "LibrePaint must be evaluated as a Git tree (.#… in a worktree, or git+file://…), not as a path: flake or a getFlake of a plain path: that copies .git, build/ and .cache/ into the Nix store. Use builtins.getFlake \"git+file://$PWD\" or nix eval .#attr.";
     let
       system = "aarch64-darwin";
       # The KDE Frameworks are built without their unused Python bindings.
@@ -30,7 +32,9 @@
       # package outputs retain their normal platform checks.
       windowsPkgs = import nixpkgs {
         system = linuxSystem;
-        crossSystem = { config = "x86_64-w64-mingw32"; };
+        crossSystem = {
+          config = "x86_64-w64-mingw32";
+        };
         config = {
           allowBroken = true;
           allowUnsupportedSystem = true;
@@ -39,413 +43,447 @@
           # Every entry below adjusts a MinGW target package.  The guard keeps
           # the Linux build tools of the cross build identical to stock
           # nixpkgs, so they come from the binary cache.
-          (final: previous: previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
-            # nixpkgs' MinGW patch series currently targets CPython 3.11.
-            # Keep the target package-set aliases on that supported series so
-            # indirect consumers such as OpenColorIO and PyQt do not fall
-            # back to the default, unbuildable CPython 3.14 cross package.
-            # Native generators continue to use buildPackages.python3.
-            # PyQt6 6.12.0 is used on the target side too, to match the Qt 6.12.0 the plugins link.
-            python311 = previous.python311.override {
-              packageOverrides = previous.lib.composeExtensions
-                (import ./nix/pyqt6-overrides.nix { lib = previous.lib; })
-                (_: pythonPrevious: {
-                  # pybind11's default cross policy builds its internal test
-                  # extension modules when host and build CPUs have equal word
-                  # sizes.  Those tests use the native interpreter headers and
-                  # cannot be linked into Windows modules.  The installed
-                  # headers, CMake metadata and setup hook used by OpenColorIO
-                  # are independent of these test-only modules.
-                  pybind11 = pythonPrevious.pybind11.override { buildTests = false; };
-                });
-            };
-            python311Packages = final.python311.pkgs;
-            python3 =
-              if previous.stdenv.hostPlatform.isMinGW then
-                final.python311
-              else
-                previous.python3;
-            python3Packages =
-              if previous.stdenv.hostPlatform.isMinGW then
-                final.python311Packages
-              else
-                previous.python3Packages;
+          (
+            final: previous:
+            previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
+              # nixpkgs' MinGW patch series currently targets CPython 3.11.
+              # Keep the target package-set aliases on that supported series so
+              # indirect consumers such as OpenColorIO and PyQt do not fall
+              # back to the default, unbuildable CPython 3.14 cross package.
+              # Native generators continue to use buildPackages.python3.
+              # PyQt6 6.12.0 is used on the target side too, to match the Qt 6.12.0 the plugins link.
+              python311 = previous.python311.override {
+                packageOverrides =
+                  previous.lib.composeExtensions (import ./nix/pyqt6-overrides.nix { lib = previous.lib; })
+                    (
+                      _: pythonPrevious: {
+                        # pybind11's default cross policy builds its internal test
+                        # extension modules when host and build CPUs have equal word
+                        # sizes.  Those tests use the native interpreter headers and
+                        # cannot be linked into Windows modules.  The installed
+                        # headers, CMake metadata and setup hook used by OpenColorIO
+                        # are independent of these test-only modules.
+                        pybind11 = pythonPrevious.pybind11.override { buildTests = false; };
+                      }
+                    );
+              };
+              python311Packages = final.python311.pkgs;
+              python3 = if previous.stdenv.hostPlatform.isMinGW then final.python311 else previous.python3;
+              python3Packages =
+                if previous.stdenv.hostPlatform.isMinGW then final.python311Packages else previous.python3Packages;
 
-            # The Fedora-derived MinGW CPython uses winpthreads internally,
-            # so every consumer of its public headers needs pthread.h as
-            # well.  Boost.Python is built as part of the complete Boost
-            # package and does not inherit that dependency from Python.
-            boost = previous.boost.overrideAttrs (old:
-              previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
-                buildInputs = (old.buildInputs or [ ]) ++ [ previous.windows.pthreads ];
-              }
-            );
+              # The Fedora-derived MinGW CPython uses winpthreads internally,
+              # so every consumer of its public headers needs pthread.h as
+              # well.  Boost.Python is built as part of the complete Boost
+              # package and does not inherit that dependency from Python.
+              boost = previous.boost.overrideAttrs (
+                old:
+                previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
+                  buildInputs = (old.buildInputs or [ ]) ++ [ previous.windows.pthreads ];
+                }
+              );
 
-            # OpenColorIO deliberately converts LUT paths to UTF-16 on
-            # Windows.  MSVC accepts std::wstring directly in ifstream while
-            # MinGW's libstdc++ exposes the equivalent wchar_t pointer
-            # overload.  Preserve Unicode path handling and pass that overload
-            # the string storage explicitly.
-            opencolorio = (previous.opencolorio.override {
-              pythonBindings = false;
-              buildApps = false;
-            }).overrideAttrs (old:
-              previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
-                # OpenColorIO's own MinGW headers are built with winpthreads.
-                buildInputs = (old.buildInputs or [ ]) ++ [ previous.windows.pthreads ];
+              # OpenColorIO deliberately converts LUT paths to UTF-16 on
+              # Windows.  MSVC accepts std::wstring directly in ifstream while
+              # MinGW's libstdc++ exposes the equivalent wchar_t pointer
+              # overload.  Preserve Unicode path handling and pass that overload
+              # the string storage explicitly.
+              opencolorio =
+                (previous.opencolorio.override {
+                  pythonBindings = false;
+                  buildApps = false;
+                }).overrideAttrs
+                  (
+                    old:
+                    previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
+                      # OpenColorIO's own MinGW headers are built with winpthreads.
+                      buildInputs = (old.buildInputs or [ ]) ++ [ previous.windows.pthreads ];
+                      postPatch = (old.postPatch or "") + ''
+                        substituteInPlace src/OpenColorIO/transforms/FileTransform.cpp \
+                          --replace-fail \
+                            'Platform::filenameToUTF(filepath), mode' \
+                            'Platform::filenameToUTF(filepath).c_str(), mode'
+                      '';
+                    }
+                  );
+
+              # Cross-package setup hooks need a shell executable on the Linux
+              # build machine.  nixpkgs' MinGW splice selects bashNonInteractive
+              # for the target instead, although GNU Bash does not support a
+              # plain Win32 target.  Preserve the expected multi-output package
+              # shape and expose the native shell only to those build-time
+              # wrappers; no shell is copied into the portable application.
+              bashNonInteractive =
+                if previous.stdenv.hostPlatform.isMinGW then
+                  previous.bashNonInteractive.overrideAttrs (_: {
+                    phases = [ "installPhase" ];
+                    dontUnpack = true;
+                    dontConfigure = true;
+                    dontBuild = true;
+                    patches = [ ];
+                    prePatch = "";
+                    postPatch = "";
+                    preInstall = "";
+                    postInstall = "";
+                    installPhase = ''
+                      mkdir -p "$out/bin" "$dev" "$man" "$doc" "$info"
+                      ln -s ${linuxPkgs.bashNonInteractive}/bin/bash "$out/bin/bash"
+                      ln -s bash "$out/bin/sh"
+                    '';
+                  })
+                else
+                  previous.bashNonInteractive;
+
+              # libaom's optional VMAF tuning support is an encoder quality
+              # analysis aid, not part of AV1 encode/decode.  libvmaf requires
+              # POSIX pthread headers and cannot be built for a plain MinGW
+              # target, so retain the complete AV1 codec without that aid.
+              libaom = previous.libaom.override { enableVmaf = false; };
+
+              # Krita consumes FFTW through its C API.  The default package also
+              # builds Fortran bindings, which pulls a complete MinGW Fortran
+              # compiler into this cross graph without adding an application
+              # capability.  Keep the threaded and SIMD-enabled C library while
+              # leaving that language binding and its compiler-only OpenMP path
+              # out.
+              fftw = (previous.fftw.override { withDoc = false; }).overrideAttrs (old: {
+                nativeBuildInputs = previous.lib.filter (
+                  input: !(previous.lib.hasInfix "gfortran" (previous.lib.getName input))
+                ) (old.nativeBuildInputs or [ ]);
+                configureFlags =
+                  previous.lib.filter (flag: flag != "--enable-openmp") (old.configureFlags or [ ])
+                  ++ [
+                    "--disable-fortran"
+                    "--disable-openmp"
+                    "--with-our-malloc"
+                    "--with-combined-threads"
+                  ];
                 postPatch = (old.postPatch or "") + ''
-                  substituteInPlace src/OpenColorIO/transforms/FileTransform.cpp \
+                  substituteInPlace threads/Makefile.am threads/Makefile.in \
                     --replace-fail \
-                      'Platform::filenameToUTF(filepath), mode' \
-                      'Platform::filenameToUTF(filepath).c_str(), mode'
+                      '-version-info @SHARED_VERSION_INFO@' \
+                      '-version-info @SHARED_VERSION_INFO@ -no-undefined'
                 '';
-              }
-            );
+              });
 
-            # Cross-package setup hooks need a shell executable on the Linux
-            # build machine.  nixpkgs' MinGW splice selects bashNonInteractive
-            # for the target instead, although GNU Bash does not support a
-            # plain Win32 target.  Preserve the expected multi-output package
-            # shape and expose the native shell only to those build-time
-            # wrappers; no shell is copied into the portable application.
-            bashNonInteractive =
-              if previous.stdenv.hostPlatform.isMinGW then
-                previous.bashNonInteractive.overrideAttrs (_: {
-                  phases = [ "installPhase" ];
-                  dontUnpack = true;
-                  dontConfigure = true;
-                  dontBuild = true;
-                  patches = [ ];
-                  prePatch = "";
-                  postPatch = "";
-                  preInstall = "";
-                  postInstall = "";
-                  installPhase = ''
-                    mkdir -p "$out/bin" "$dev" "$man" "$doc" "$info"
-                    ln -s ${linuxPkgs.bashNonInteractive}/bin/bash "$out/bin/bash"
-                    ln -s bash "$out/bin/sh"
-                  '';
-                })
-              else
-                previous.bashNonInteractive;
-
-            # libaom's optional VMAF tuning support is an encoder quality
-            # analysis aid, not part of AV1 encode/decode.  libvmaf requires
-            # POSIX pthread headers and cannot be built for a plain MinGW
-            # target, so retain the complete AV1 codec without that aid.
-            libaom = previous.libaom.override { enableVmaf = false; };
-
-            # Krita consumes FFTW through its C API.  The default package also
-            # builds Fortran bindings, which pulls a complete MinGW Fortran
-            # compiler into this cross graph without adding an application
-            # capability.  Keep the threaded and SIMD-enabled C library while
-            # leaving that language binding and its compiler-only OpenMP path
-            # out.
-            fftw = (previous.fftw.override { withDoc = false; }).overrideAttrs (old: {
-              nativeBuildInputs = previous.lib.filter
-                (input: !(previous.lib.hasInfix "gfortran" (previous.lib.getName input)))
-                (old.nativeBuildInputs or [ ]);
-              configureFlags = previous.lib.filter
-                (flag: flag != "--enable-openmp")
-                (old.configureFlags or [ ]) ++ [
-                "--disable-fortran"
-                "--disable-openmp"
-                "--with-our-malloc"
-                "--with-combined-threads"
-              ];
-              postPatch = (old.postPatch or "") + ''
-                substituteInPlace threads/Makefile.am threads/Makefile.in \
-                  --replace-fail \
-                    '-version-info @SHARED_VERSION_INFO@' \
-                    '-version-info @SHARED_VERSION_INFO@ -no-undefined'
-              '';
-            });
-
-            # LibrePaint loads JPEG XL through the library only.  The command
-            # line tools, benchmarks, examples, tests and the gdk-pixbuf
-            # loader are separate optional programs, so build none of them.
-            libjxl = (previous.libjxl.override { enablePlugins = false; }).overrideAttrs (old:
-              previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
-                # MinGW's wide-SIMD decoder paths fail on Windows, including
-                # an AVX-512 aligned stack store. Highway orders AVX targets
-                # below AVX2's bit, so this mask keeps every consumer on SSE.
-                # Remove this Issue #79 workaround when the supplied codec's
-                # AVX2 and AVX-512 paths pass Windows decoding and round trips,
-                # including the regression tracked by Issue #68.
-                NIX_CFLAGS_COMPILE = previous.lib.concatStringsSep " " [
-                  (old.NIX_CFLAGS_COMPILE or "")
-                  "-DHWY_DISABLED_TARGETS=(HWY_AVX2|(HWY_AVX2-1))"
-                ];
-                cmakeFlags = (old.cmakeFlags or [ ]) ++ [
-                  "-DJPEGXL_ENABLE_TOOLS=OFF"
-                  "-DJPEGXL_ENABLE_BENCHMARK=OFF"
-                  "-DJPEGXL_ENABLE_EXAMPLES=OFF"
-                  "-DBUILD_TESTING=OFF"
-                ];
-                doCheck = false;
-                # Without the loader plugin libjxl has no use for gdk-pixbuf,
-                # which would otherwise pull GLib into the Windows graph.
-                nativeBuildInputs = previous.lib.filter
-                  (input: !(previous.lib.hasPrefix "gdk-pixbuf" (previous.lib.getName input)))
-                  (old.nativeBuildInputs or [ ]);
-                # LibrePaint needs only the headers/library, not the test or
-                # profiling inputs (see docs/architecture/DEPENDENCIES.md).
-                buildInputs = previous.lib.filter
-                  (input:
-                    let name = previous.lib.getName input;
+              # LibrePaint loads JPEG XL through the library only.  The command
+              # line tools, benchmarks, examples, tests and the gdk-pixbuf
+              # loader are separate optional programs, so build none of them.
+              libjxl = (previous.libjxl.override { enablePlugins = false; }).overrideAttrs (
+                old:
+                previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
+                  # MinGW's wide-SIMD decoder paths fail on Windows, including
+                  # an AVX-512 aligned stack store. Highway orders AVX targets
+                  # below AVX2's bit, so this mask keeps every consumer on SSE.
+                  # Remove this Issue #79 workaround when the supplied codec's
+                  # AVX2 and AVX-512 paths pass Windows decoding and round trips,
+                  # including the regression tracked by Issue #68.
+                  NIX_CFLAGS_COMPILE = previous.lib.concatStringsSep " " [
+                    (old.NIX_CFLAGS_COMPILE or "")
+                    "-DHWY_DISABLED_TARGETS=(HWY_AVX2|(HWY_AVX2-1))"
+                  ];
+                  cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+                    "-DJPEGXL_ENABLE_TOOLS=OFF"
+                    "-DJPEGXL_ENABLE_BENCHMARK=OFF"
+                    "-DJPEGXL_ENABLE_EXAMPLES=OFF"
+                    "-DBUILD_TESTING=OFF"
+                  ];
+                  doCheck = false;
+                  # Without the loader plugin libjxl has no use for gdk-pixbuf,
+                  # which would otherwise pull GLib into the Windows graph.
+                  nativeBuildInputs = previous.lib.filter (
+                    input: !(previous.lib.hasPrefix "gdk-pixbuf" (previous.lib.getName input))
+                  ) (old.nativeBuildInputs or [ ]);
+                  # LibrePaint needs only the headers/library, not the test or
+                  # profiling inputs (see docs/architecture/DEPENDENCIES.md).
+                  buildInputs = previous.lib.filter (
+                    input:
+                    let
+                      name = previous.lib.getName input;
                     in
                     !(previous.lib.hasPrefix "gdk-pixbuf" name)
                     && !(previous.lib.hasPrefix "gperftools" name)
-                    && !(previous.lib.hasPrefix "gtest" name))
-                  (old.buildInputs or [ ]);
-                postInstall = (old.postInstall or "") + ''
-                  moveToOutput "bin/benchmark_xl.exe" "$benchmark"
-                  mkdir -p "$benchmark"
-                '';
-              }
-            );
+                    && !(previous.lib.hasPrefix "gtest" name)
+                  ) (old.buildInputs or [ ]);
+                  postInstall = (old.postInstall or "") + ''
+                    moveToOutput "bin/benchmark_xl.exe" "$benchmark"
+                    mkdir -p "$benchmark"
+                  '';
+                }
+              );
 
-            # nixpkgs removes every x265 archive after installation, which
-            # also removes MinGW's DLL import library.  Preserve that import
-            # library so libheif can link its HEVC encoder while continuing
-            # to omit the redundant static codec archive.
-            x265 = previous.x265.overrideAttrs (old:
-              previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
-                postPatch = (old.postPatch or "") + ''
-                  substituteInPlace CMakeLists.txt \
-                    --replace-fail \
-                      'set_target_properties(cli PROPERTIES OUTPUT_NAME x265)' \
-                      'set_target_properties(cli PROPERTIES OUTPUT_NAME x265 ARCHIVE_OUTPUT_NAME x265-cli)'
-                '';
-                postInstall = ''
-                  rm -f "$out/lib/libx265.a"
-                  ln -s "$out"/bin/*.dll "$out/lib"
-                '';
-              }
-            );
+              # nixpkgs removes every x265 archive after installation, which
+              # also removes MinGW's DLL import library.  The build installs the
+              # import library, which libheif links for its HEVC encoder, and
+              # leaves out the static codec archive: the CLI writes its import
+              # library under another name, and the static library is installed
+              # only when the shared one is not built.  The Windows package
+              # collects the DLL from bin.
+              x265 = previous.x265.overrideAttrs (
+                old:
+                previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
+                  postPatch = (old.postPatch or "") + ''
+                                      substituteInPlace CMakeLists.txt \
+                                        --replace-fail \
+                                          'set_target_properties(cli PROPERTIES OUTPUT_NAME x265)' \
+                                          'set_target_properties(cli PROPERTIES OUTPUT_NAME x265 ARCHIVE_OUTPUT_NAME x265-cli)' \
+                                        --replace-fail \
+                                          'install(TARGETS x265-static
+                        LIBRARY DESTINATION ''${LIB_INSTALL_DIR}
+                        ARCHIVE DESTINATION ''${LIB_INSTALL_DIR})' \
+                                          'if(NOT ENABLE_SHARED)
+                    install(TARGETS x265-static
+                        LIBRARY DESTINATION ''${LIB_INSTALL_DIR}
+                        ARCHIVE DESTINATION ''${LIB_INSTALL_DIR})
+                    endif()'
+                  '';
+                  postInstall = "";
+                }
+              );
 
-            # Krita consumes libheif itself for HEIF and AVIF, whose encoding
-            # uses libaom and decoding uses libaom and dav1d.  The example
-            # programs and the gdk-pixbuf loader are outside that path.
-            libheif = previous.libheif.overrideAttrs (old:
-              previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
-                buildInputs = previous.lib.filter
-                  (input:
-                    let name = previous.lib.getName input;
-                    in name != "rav1e" && !(previous.lib.hasPrefix "gdk-pixbuf" name))
-                  (old.buildInputs or [ ]);
-                cmakeFlags = (old.cmakeFlags or [ ]) ++ [
-                  "-DWITH_RAV1E=OFF"
-                  "-DWITH_GDK_PIXBUF=OFF"
-                  "-DWITH_EXAMPLES=OFF"
+              # Krita consumes libheif itself for HEIF and AVIF, whose encoding
+              # uses libaom and decoding uses libaom and dav1d.  The example
+              # programs and the gdk-pixbuf loader are outside that path.
+              libheif = previous.libheif.overrideAttrs (
+                old:
+                previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
+                  buildInputs = previous.lib.filter (
+                    input:
+                    let
+                      name = previous.lib.getName input;
+                    in
+                    name != "rav1e" && !(previous.lib.hasPrefix "gdk-pixbuf" name)
+                  ) (old.buildInputs or [ ]);
+                  cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+                    "-DWITH_RAV1E=OFF"
+                    "-DWITH_GDK_PIXBUF=OFF"
+                    "-DWITH_EXAMPLES=OFF"
+                  ];
+                  postInstall = ''
+                    mkdir -p "$bin" "$man"
+                  '';
+                }
+              );
+
+              # Keep this Windows-only allowance for nixpkgs' broken MinGW target.
+              # Animation export needs libx264, libx265, libtheora, libwebp and
+              # built-in APNG/GIF with only scale/palette filters; drop the rest.
+              # nixpkgs' MLT pins ffmpeg_8, so unify the portable application on
+              # that series and ship one FFmpeg instead of two.
+              ffmpeg_8 =
+                (previous.ffmpeg_8.override {
+                  # OpenAPV's current MinGW build unconditionally links POSIX
+                  # pthreads.  Krita's animation import/export uses FFmpeg's
+                  # established image and video codecs, not APV encoding.
+                  withOpenapv = false;
+                  # ZVBI implements broadcast teletext and has no Win32 thread
+                  # backend.  It is outside Krita's animation media paths.
+                  withZvbi = false;
+                  # LibrePaint reads no Blu-ray, encrypted or streamed media, no
+                  # tracked music modules and no GPU compute, and its text paths
+                  # use Qt rather than FFmpeg's drawtext and subtitle filters.
+                  withBluray = false;
+                  withGnutls = false;
+                  withGmp = false;
+                  withOpenmpt = false;
+                  withRist = false;
+                  withSrt = false;
+                  withSsh = false;
+                  withOpencl = false;
+                  withVulkan = false;
+                  withZimg = false;
+                  withSoxr = false;
+                  withSpeex = false;
+                  withVidStab = false;
+                  withXvid = false;
+                  withXml2 = false;
+                  withOpenjpeg = false;
+                  withMp3lame = false;
+                  withFontconfig = false;
+                  withFreetype = false;
+                  withFribidi = false;
+                  withHarfbuzz = false;
+                  withSdl2 = false;
+                  withNetwork = false;
+                  buildFfplay = false;
+                }).overrideAttrs
+                  (old: {
+                    meta = (old.meta or { }) // {
+                      broken = false;
+                    };
+                  });
+              ffmpeg = final.ffmpeg_8;
+
+              # giflib 6.1.3 has adopted a new Makefile, so the bundled MinGW
+              # patch (written for 5.2) no longer applies.  Replace it only for
+              # the Windows target; native build tools retain nixpkgs defaults.
+              giflib = previous.giflib.overrideAttrs (
+                _:
+                previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
+                  patches = [ ./nix/windows/giflib-mingw.patch ];
+                }
+              );
+
+              # The upstream exiv2 package enables its API documentation and
+              # executable test suite.  Neither is part of LibrePaint's Windows
+              # runtime, and both select target-side Graphviz and Python tools.
+              # Keep just the Linux tools that configure the target library.
+              exiv2 = previous.exiv2.overrideAttrs (old: {
+                outputs = previous.lib.filter (output: output != "doc") (old.outputs or [ ]);
+                nativeBuildInputs = [
+                  previous.buildPackages.cmake
+                  previous.buildPackages.gettext
+                  previous.buildPackages.removeReferencesTo
                 ];
-                postInstall = ''
-                  mkdir -p "$bin" "$man"
-                '';
-              }
-            );
+                buildInputs = (old.buildInputs or [ ]) ++ [ previous.gettext ];
+                nativeCheckInputs = [ ];
+                buildFlags = [ "all" ];
+                # CMake writes an import library for every MinGW executable, and
+                # the one of the exiv2 program, libexiv2.dll.a, replaces the
+                # import library of the exiv2 library; build the library without
+                # that program.
+                cmakeFlags = previous.lib.filter (flag: flag != "-DEXIV2_BUILD_DOC=ON") (old.cmakeFlags or [ ]) ++ [
+                  "-DEXIV2_BUILD_DOC=OFF"
+                  "-DEXIV2_BUILD_EXIV2_COMMAND=OFF"
+                ];
+                # nixpkgs removes compiler references from ELF library names.
+                # MinGW installs DLLs instead, so the original glob has no
+                # matches and causes the generic fixup phase to fail.
+                preFixup = "";
+                doCheck = false;
+              });
 
-            # Keep this Windows-only allowance for nixpkgs' broken MinGW target.
-            # Animation export needs libx264, libx265, libtheora, libwebp and
-            # built-in APNG/GIF with only scale/palette filters; drop the rest.
-            # nixpkgs' MLT pins ffmpeg_8, so unify the portable application on
-            # that series and ship one FFmpeg instead of two.
-            ffmpeg_8 = (previous.ffmpeg_8.override {
-              # OpenAPV's current MinGW build unconditionally links POSIX
-              # pthreads.  Krita's animation import/export uses FFmpeg's
-              # established image and video codecs, not APV encoding.
-              withOpenapv = false;
-              # ZVBI implements broadcast teletext and has no Win32 thread
-              # backend.  It is outside Krita's animation media paths.
-              withZvbi = false;
-              # LibrePaint reads no Blu-ray, encrypted or streamed media, no
-              # tracked music modules and no GPU compute, and its text paths
-              # use Qt rather than FFmpeg's drawtext and subtitle filters.
-              withBluray = false;
-              withGnutls = false;
-              withGmp = false;
-              withOpenmpt = false;
-              withRist = false;
-              withSrt = false;
-              withSsh = false;
-              withOpencl = false;
-              withVulkan = false;
-              withZimg = false;
-              withSoxr = false;
-              withSpeex = false;
-              withVidStab = false;
-              withXvid = false;
-              withXml2 = false;
-              withOpenjpeg = false;
-              withMp3lame = false;
-              withFontconfig = false;
-              withFreetype = false;
-              withFribidi = false;
-              withHarfbuzz = false;
-              withSdl2 = false;
-              withNetwork = false;
-              buildFfplay = false;
-            }).overrideAttrs (old: {
-              meta = (old.meta or { }) // { broken = false; };
-            });
-            ffmpeg = final.ffmpeg_8;
+              # LibrePaint consumes Eigen headers only.  Documentation generation
+              # selects a target Graphviz executable, which cannot run while
+              # cross compiling and is not needed in the packaged application.
+              eigen_5 = previous.eigen_5.override { withDoc = false; };
 
-            # giflib 6.1.3 has adopted a new Makefile, so the bundled MinGW
-            # patch (written for 5.2) no longer applies.  Replace it only for
-            # the Windows target; native build tools retain nixpkgs defaults.
-            giflib = previous.giflib.overrideAttrs (_:
-              previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
-                patches = [ ./nix/windows/giflib-mingw.patch ];
-              }
-            );
-
-            # The upstream exiv2 package enables its API documentation and
-            # executable test suite.  Neither is part of LibrePaint's Windows
-            # runtime, and both select target-side Graphviz and Python tools.
-            # Keep just the Linux tools that configure the target library.
-            exiv2 = previous.exiv2.overrideAttrs (old: {
-              outputs = previous.lib.filter (output: output != "doc") (old.outputs or [ ]);
-              nativeBuildInputs = [
-                previous.buildPackages.cmake
-                previous.buildPackages.gettext
-                previous.buildPackages.removeReferencesTo
-              ];
-              buildInputs = (old.buildInputs or [ ]) ++ [ previous.gettext ];
-              nativeCheckInputs = [ ];
-              buildFlags = [ "all" ];
+              # The MinGW build of libwebp's optional img2webp command fails to
+              # link.  Qt only needs the core decoder library; leave image
+              # conversion programs out of the Windows dependency closure.
               # CMake writes an import library for every MinGW executable, and
-              # the one of the exiv2 program, libexiv2.dll.a, replaces the
-              # import library of the exiv2 library; build the library without
-              # that program.
-              cmakeFlags = previous.lib.filter (flag: flag != "-DEXIV2_BUILD_DOC=ON") (old.cmakeFlags or [ ]) ++ [
-                "-DEXIV2_BUILD_DOC=OFF"
-                "-DEXIV2_BUILD_EXIV2_COMMAND=OFF"
-              ];
-              # nixpkgs removes compiler references from ELF library names.
-              # MinGW installs DLLs instead, so the original glob has no
-              # matches and causes the generic fixup phase to fail.
-              preFixup = "";
-              doCheck = false;
-            });
+              # the one of the webpmux program, libwebpmux.dll.a, replaces the
+              # import library of the libwebpmux library; build the library
+              # without that program.
+              libwebp =
+                (previous.libwebp.override {
+                  gifSupport = false;
+                  jpegSupport = false;
+                  pngSupport = false;
+                  tiffSupport = false;
+                }).overrideAttrs
+                  (old: {
+                    cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-DWEBP_BUILD_WEBPMUX=OFF" ];
+                  });
 
-            # LibrePaint consumes Eigen headers only.  Documentation generation
-            # selects a target Graphviz executable, which cannot run while
-            # cross compiling and is not needed in the packaged application.
-            eigen_5 = previous.eigen_5.override { withDoc = false; };
+              # LibRaw's bundled examples include a POSIX pthread sample.  They
+              # are not needed by LibrePaint and cannot compile for MinGW.
+              libraw = previous.libraw.overrideAttrs (old: {
+                configureFlags = (old.configureFlags or [ ]) ++ [
+                  "--disable-examples"
+                ];
+                doCheck = false;
+              });
 
-            # The MinGW build of libwebp's optional img2webp command fails to
-            # link.  Qt only needs the core decoder library; leave image
-            # conversion programs out of the Windows dependency closure.
-            # CMake writes an import library for every MinGW executable, and
-            # the one of the webpmux program, libwebpmux.dll.a, replaces the
-            # import library of the libwebpmux library; build the library
-            # without that program.
-            libwebp = (previous.libwebp.override {
-              gifSupport = false;
-              jpegSupport = false;
-              pngSupport = false;
-              tiffSupport = false;
-            }).overrideAttrs (old: {
-              cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-DWEBP_BUILD_WEBPMUX=OFF" ];
-            });
-
-            # LibRaw's bundled examples include a POSIX pthread sample.  They
-            # are not needed by LibrePaint and cannot compile for MinGW.
-            libraw = previous.libraw.overrideAttrs (old: {
-              configureFlags = (old.configureFlags or [ ]) ++ [
-                "--disable-examples"
-              ];
-              doCheck = false;
-            });
-
-            # LibrePaint needs only the headers/library, not the test or
-            # profiling inputs (see docs/architecture/DEPENDENCIES.md).
-            zug = previous.zug.overrideAttrs (old: {
-              # Building the tests makes configure look for catch2.
-              cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-Dzug_BUILD_TESTS=OFF" ];
-              doCheck = false;
-              buildInputs = previous.lib.filter
-                (input: !(previous.lib.hasPrefix "catch2" (previous.lib.getName input)))
-                (old.buildInputs or [ ]);
-            });
-
-            # LibrePaint needs only the headers/library, not the test or
-            # profiling inputs (see docs/architecture/DEPENDENCIES.md).
-            lager = previous.lager.overrideAttrs (old: {
-              doCheck = false;
-              buildInputs = previous.lib.filter
-                (input:
-                  let name = previous.lib.getName input;
-                  in !(previous.lib.hasPrefix "catch2" name) && !(previous.lib.hasPrefix "cereal" name))
-                (old.buildInputs or [ ]);
-            });
-
-            # xsimd is a header-only dependency in LibrePaint.  Its package
-            # normally compiles an extensive test suite even though MinGW
-            # tests cannot run on the Linux builder.
-            xsimd = previous.xsimd.overrideAttrs (old: {
-              cmakeFlags = previous.lib.filter (flag: flag != "-DBUILD_TESTS=ON") (old.cmakeFlags or [ ]) ++ [ "-DBUILD_TESTS=OFF" ];
-              doCheck = false;
               # LibrePaint needs only the headers/library, not the test or
               # profiling inputs (see docs/architecture/DEPENDENCIES.md).
-              buildInputs = previous.lib.filter
-                (input: !(previous.lib.hasPrefix "doctest" (previous.lib.getName input)))
-                (old.buildInputs or [ ]);
-            });
-
-            # SQLite's Tcl extension is not needed by Qt.  Disabling it avoids
-            # building a target Tcl interpreter solely for that optional module.
-            sqlite = previous.sqlite.overrideAttrs (old:
-              previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
-                nativeBuildInputs = previous.lib.filter (input: previous.lib.getName input != "tcl") (old.nativeBuildInputs or [ ]);
-                configureFlags = previous.lib.filter (flag: !(previous.lib.hasPrefix "--with-tcl=" flag)) (old.configureFlags or [ ]) ++ [ "--disable-tcl" ];
+              zug = previous.zug.overrideAttrs (old: {
+                # Building the tests makes configure look for catch2.
+                cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-Dzug_BUILD_TESTS=OFF" ];
                 doCheck = false;
-              }
-            );
+                buildInputs = previous.lib.filter (
+                  input: !(previous.lib.hasPrefix "catch2" (previous.lib.getName input))
+                ) (old.buildInputs or [ ]);
+              });
 
-            graphite2 = previous.graphite2.override {
-              cmake = previous.buildPackages.cmake;
-              pkg-config = previous.buildPackages.pkg-config;
-              python3 = previous.buildPackages.python3;
-            };
+              # LibrePaint needs only the headers/library, not the test or
+              # profiling inputs (see docs/architecture/DEPENDENCIES.md).
+              lager = previous.lager.overrideAttrs (old: {
+                doCheck = false;
+                buildInputs = previous.lib.filter (
+                  input:
+                  let
+                    name = previous.lib.getName input;
+                  in
+                  !(previous.lib.hasPrefix "catch2" name) && !(previous.lib.hasPrefix "cereal" name)
+                ) (old.buildInputs or [ ]);
+              });
 
-            # LibrePaint uses HarfBuzz only for shaping and layout.  The
-            # GLib and GObject APIs are separate convenience bindings that
-            # nixpkgs enables on Windows, and nothing in the Windows graph
-            # selects them.
-            harfbuzz = previous.harfbuzz.overrideAttrs (old: {
-              buildInputs = previous.lib.filter
-                (input: previous.lib.getName input != "glib")
-                (old.buildInputs or [ ]);
-              mesonFlags = (old.mesonFlags or [ ]) ++ [
-                "-Dglib=disabled"
-                "-Dgobject=disabled"
-                "-Dintrospection=disabled"
-              ];
-            });
+              # xsimd is a header-only dependency in LibrePaint.  Its package
+              # normally compiles an extensive test suite even though MinGW
+              # tests cannot run on the Linux builder.
+              xsimd = previous.xsimd.overrideAttrs (old: {
+                cmakeFlags = previous.lib.filter (flag: flag != "-DBUILD_TESTS=ON") (old.cmakeFlags or [ ]) ++ [
+                  "-DBUILD_TESTS=OFF"
+                ];
+                doCheck = false;
+                # LibrePaint needs only the headers/library, not the test or
+                # profiling inputs (see docs/architecture/DEPENDENCIES.md).
+                buildInputs = previous.lib.filter (
+                  input: !(previous.lib.hasPrefix "doctest" (previous.lib.getName input))
+                ) (old.buildInputs or [ ]);
+              });
 
-            # libmypaint selects GLib support only for its introspection data
-            # or --with-glib.  LibrePaint uses the brush engine directly, so
-            # keep the plain C library without that optional dependency.
-            # GLib previously supplied libintl transitively; the translated
-            # brush setting names still need gettext's dgettext.
-            libmypaint = previous.libmypaint.overrideAttrs (old: {
-              buildInputs = previous.lib.filter
-                (input: previous.lib.getName input != "glib")
-                (old.buildInputs or [ ]) ++ [ previous.gettext ];
-            });
+              # SQLite's Tcl extension is not needed by Qt.  Disabling it avoids
+              # building a target Tcl interpreter solely for that optional module.
+              sqlite = previous.sqlite.overrideAttrs (
+                old:
+                previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
+                  nativeBuildInputs = previous.lib.filter (input: previous.lib.getName input != "tcl") (
+                    old.nativeBuildInputs or [ ]
+                  );
+                  configureFlags =
+                    previous.lib.filter (flag: !(previous.lib.hasPrefix "--with-tcl=" flag)) (old.configureFlags or [ ])
+                    ++ [ "--disable-tcl" ];
+                  doCheck = false;
+                }
+              );
 
-            # Fontconfig's configure probes select the Unix locale switcher
-            # when cross compiling with MinGW, although that API is absent on
-            # Windows.  The small upstream-compatible fallback preserves the
-            # formatting path without requiring an external Windows package.
-            fontconfig = previous.fontconfig.overrideAttrs (old:
-              previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
-                patches = (old.patches or [ ]) ++ [ ./nix/windows/fontconfig-mingw.patch ];
-                doInstallCheck = false;
-              }
-            );
-          })
+              graphite2 = previous.graphite2.override {
+                cmake = previous.buildPackages.cmake;
+                pkg-config = previous.buildPackages.pkg-config;
+                python3 = previous.buildPackages.python3;
+              };
+
+              # LibrePaint uses HarfBuzz only for shaping and layout.  The
+              # GLib and GObject APIs are separate convenience bindings that
+              # nixpkgs enables on Windows, and nothing in the Windows graph
+              # selects them.
+              harfbuzz = previous.harfbuzz.overrideAttrs (old: {
+                buildInputs = previous.lib.filter (input: previous.lib.getName input != "glib") (
+                  old.buildInputs or [ ]
+                );
+                mesonFlags = (old.mesonFlags or [ ]) ++ [
+                  "-Dglib=disabled"
+                  "-Dgobject=disabled"
+                  "-Dintrospection=disabled"
+                ];
+              });
+
+              # libmypaint selects GLib support only for its introspection data
+              # or --with-glib.  LibrePaint uses the brush engine directly, so
+              # keep the plain C library without that optional dependency.
+              # GLib previously supplied libintl transitively; the translated
+              # brush setting names still need gettext's dgettext.
+              libmypaint = previous.libmypaint.overrideAttrs (old: {
+                buildInputs =
+                  previous.lib.filter (input: previous.lib.getName input != "glib") (old.buildInputs or [ ])
+                  ++ [ previous.gettext ];
+              });
+
+              # Fontconfig's configure probes select the Unix locale switcher
+              # when cross compiling with MinGW, although that API is absent on
+              # Windows.  The small upstream-compatible fallback preserves the
+              # formatting path without requiring an external Windows package.
+              fontconfig = previous.fontconfig.overrideAttrs (
+                old:
+                previous.lib.optionalAttrs previous.stdenv.hostPlatform.isMinGW {
+                  patches = (old.patches or [ ]) ++ [ ./nix/windows/fontconfig-mingw.patch ];
+                  doInstallCheck = false;
+                }
+              );
+            }
+          )
         ];
       };
       # The Krita compilation of every platform reads only the listed entries, so
@@ -479,9 +517,9 @@
                 || lib.hasPrefix "${entry}/" relativePath
                 || lib.hasPrefix "${relativePath}/" entry
               ) entries;
-              inTestDirectory = lib.any (
-                component: lib.elem component buildSource.testDirectories
-              ) (lib.splitString "/" relativePath);
+              inTestDirectory = lib.any (component: lib.elem component buildSource.testDirectories) (
+                lib.splitString "/" relativePath
+              );
             in
             toString path == toString ./. || (onEntry && !inTestDirectory);
         };
@@ -526,7 +564,6 @@
         dependencyManifestFile = ./packaging/ios/deps/dependencies.json;
         qtManifestFile = ./packaging/ios/qt/modules.json;
         frameworkManifestFile = ./packaging/ios/frameworks/frameworks.json;
-        pluginProfileFile = ./packaging/ios/manifests/initial-plugin-profile.json;
         kritaSource = iosBuildSource;
       };
       macosPackages = import ./nix/macos {
@@ -536,7 +573,8 @@
       linuxPackages = import ./nix/linux {
         pkgs = linuxPkgs;
         source = linuxBuildSource;
-        appImageRuntime = inputs.nix-appimage.packages.${linuxSystem}.appimage-runtimes.appimage-type2-runtime;
+        appImageRuntime =
+          inputs.nix-appimage.packages.${linuxSystem}.appimage-runtimes.appimage-type2-runtime;
         appImageAppRun = linuxAppImageAppRun;
         appImageExtraFiles = "${inputs.nix-appimage}/extra-files.sh";
         auditLinuxAppImage = ./scripts/platform/audit-linux-appimage.py;
@@ -563,12 +601,21 @@
       policyTools =
         packageSet: with packageSet; [
           bash
+          # scripts/verify-policy checks the format of the Nix files.
+          nixfmt
+          # scripts/nix-guard/nix reads the parent commands with ps where
+          # /proc is missing.
+          ps
           (python3.withPackages (packages: [ packages.pefile ]))
         ];
       mkDocsShell =
         packageSet:
         packageSet.mkShellNoCC {
-          packages = with packageSet; [ bash coreutils d2 ];
+          packages = with packageSet; [
+            bash
+            coreutils
+            d2
+          ];
 
           shellHook = ''
             echo "LibrePaint documentation development shell"
@@ -581,55 +628,65 @@
       };
       mkTestShell =
         packageSet: application: environment:
-        packageSet.mkShell (environment // {
-          inputsFrom = [ application ];
-          # build-incremental configures with the product flags of the package.
-          LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE = packageSet.writeText "librepaint-native-cmake-flags" (
-            packageSet.lib.concatStringsSep "\n" application.productCmakeFlags + "\n"
-          );
-          packages = policyTools packageSet ++ (with packageSet; [
-            ccache
-            clang-tools
-            cmake
-            ninja
-            git
-            ripgrep
-          ]);
+        packageSet.mkShell (
+          environment
+          // {
+            inputsFrom = [ application ];
+            # build-incremental configures with the product flags of the package.
+            LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE = packageSet.writeText "librepaint-native-cmake-flags" (
+              packageSet.lib.concatStringsSep "\n" application.productCmakeFlags + "\n"
+            );
+            packages =
+              policyTools packageSet
+              ++ (with packageSet; [
+                ccache
+                clang-tools
+                cmake
+                ninja
+                git
+                ripgrep
+              ]);
 
-          shellHook = ''
-            export LIBREPAINT_TEST_SHELL=1
-            export LIBREPAINT_REPO_ROOT="$PWD"
-            export LIBREPAINT_BUILD_ROOT="$PWD/build"
-            export LIBREPAINT_CACHE_ROOT="$PWD/.cache/librepaint"
-            # The compiler cache that every worktree shares; build-incremental
-            # sets the same values before it builds.
-            if librepaint_build_environment="$(python3 "$PWD/scripts/ensure-state-links.py" \
-                --quiet --print-environment native)"; then
-              eval "$librepaint_build_environment"
-              mkdir -p "$CCACHE_DIR"
-            fi
-            unset librepaint_build_environment
-            export NINJA_STATUS='[%f/%t] '
-            echo "LibrePaint native test and policy shell"
-            echo "  build:  build-incremental native build [target]"
-            echo "  quick:  ./scripts/verify-quick"
-            echo "  target: ./scripts/run-test <target> [ctest-regex]"
-            echo "  full:   ./scripts/verify"
-          '';
-        });
+            shellHook = ''
+              export LIBREPAINT_TEST_SHELL=1
+              export LIBREPAINT_REPO_ROOT="$PWD"
+              export LIBREPAINT_BUILD_ROOT="$PWD/build"
+              # The compiler cache that every worktree shares; build-incremental
+              # sets the same values before it builds.
+              if librepaint_build_environment="$(python3 "$PWD/scripts/ensure-state-links.py" \
+                  --quiet --print-environment native)"; then
+                eval "$librepaint_build_environment"
+                mkdir -p "$CCACHE_DIR"
+              fi
+              unset librepaint_build_environment
+              export NINJA_STATUS='[%f/%t] '
+              echo "LibrePaint native test and policy shell"
+              echo "  build:  build-incremental native build [target]"
+              echo "  quick:  ./scripts/verify-quick"
+              echo "  target: ./scripts/run-test <target> [ctest-regex]"
+              echo "  full:   ./scripts/verify"
+            '';
+          }
+        );
       mkGovernanceCheck =
         packageSet: policySource:
-        packageSet.runCommand "librepaint-governance" {
-          nativeBuildInputs = policyTools packageSet;
-        } ''
-          cp -R ${policySource} source
-          chmod -R u+w source
-          cd source
-          export LIBREPAINT_TEST_SHELL=1
-          ${packageSet.bash}/bin/bash ./scripts/verify-quick
-          mkdir -p "$out"
-          touch "$out/passed"
-        '';
+        packageSet.runCommand "librepaint-governance"
+          {
+            # The worktree and Nix guard tests create Git repositories.
+            nativeBuildInputs = policyTools packageSet ++ [ packageSet.git ];
+          }
+          ''
+            cp -R ${policySource} source
+            chmod -R u+w source
+            # The tests run repository scripts directly; their /usr/bin/env
+            # interpreter lines do not resolve inside the build sandbox.
+            patchShebangs source
+            cd source
+            export LIBREPAINT_TEST_SHELL=1
+            ${packageSet.bash}/bin/bash ./scripts/verify-policy
+            mkdir -p "$out"
+            touch "$out/passed"
+          '';
     in
     {
       # macOS is the native default package. iOS package outputs cross-compile
@@ -745,12 +802,12 @@
           kcompletion-ios
           kconfig-ios
           kcoreaddons-ios
-          kf6-consumer-check
           kf6-ios-dependencies
           kguiaddons-ios
           ki18n-ios
           kitemviews-ios
           krita-ios-app
+          krita-ios-app-inspection
           krita-ios-incremental-env
           krita-ios-ipa
           lager-ios
@@ -774,7 +831,6 @@
           qtbase-ios
           qtsvg-ios
           qt-xcrun-shim
-          qttools-host-contract-check
           quazip-ios
           kseexpr-ios
           ffmpeg-ios
@@ -839,31 +895,39 @@
         windows-dependencies = windowsPackages.dependencyInputs;
         pyqt6-612-check =
           let
-            py = (import ./nix/pyqt6.nix {
-              inherit (linuxPkgs) lib;
-              python = linuxPkgs.python3;
-            }).withPackages (p: [ p.pyqt6 p.pyqt6-sip p.sip ]);
+            py =
+              (import ./nix/pyqt6.nix {
+                inherit (linuxPkgs) lib;
+                python = linuxPkgs.python3;
+              }).withPackages
+                (p: [
+                  p.pyqt6
+                  p.pyqt6-sip
+                  p.sip
+                ]);
           in
-          linuxPkgs.runCommand "pyqt6-612-check" {
-            nativeBuildInputs = [ py ];
-            QT_QPA_PLATFORM = "offscreen";
-          } ''
-            set -e
-            python -c '
-            from PyQt6 import QtCore, QtGui, QtWidgets, QtXml, QtQml, QtSvg
-            assert QtCore.PYQT_VERSION_STR == "6.12.0", QtCore.PYQT_VERSION_STR
-            assert QtCore.QT_VERSION_STR == "6.12.0", QtCore.QT_VERSION_STR
-            print("PyQt6", QtCore.PYQT_VERSION_STR)
-            print("Qt", QtCore.QT_VERSION_STR)
-            ' > versions.txt
-            python ${./cmake/modules/FindPyQt6.py} > find-pyqt6.out
-            grep -q 'pyqt_version_str:6.12.0' find-pyqt6.out
-            python -c "import sipbuild; print(sipbuild.__file__)" > sipbuild.out
-            python ${./cmake/modules/FindSIP.py} > find-sip.out
-            grep -q 'sip_version_str:6.17.3' find-sip.out
-            mkdir -p "$out"
-            cp versions.txt find-pyqt6.out sipbuild.out find-sip.out "$out/"
-          '';
+          linuxPkgs.runCommand "pyqt6-612-check"
+            {
+              nativeBuildInputs = [ py ];
+              QT_QPA_PLATFORM = "offscreen";
+            }
+            ''
+              set -e
+              python -c '
+              from PyQt6 import QtCore, QtGui, QtWidgets, QtXml, QtQml, QtSvg
+              assert QtCore.PYQT_VERSION_STR == "6.12.0", QtCore.PYQT_VERSION_STR
+              assert QtCore.QT_VERSION_STR == "6.12.0", QtCore.QT_VERSION_STR
+              print("PyQt6", QtCore.PYQT_VERSION_STR)
+              print("Qt", QtCore.QT_VERSION_STR)
+              ' > versions.txt
+              python ${./cmake/modules/FindPyQt6.py} > find-pyqt6.out
+              grep -q 'pyqt_version_str:6.12.0' find-pyqt6.out
+              python -c "import sipbuild; print(sipbuild.__file__)" > sipbuild.out
+              python ${./cmake/modules/FindSIP.py} > find-sip.out
+              grep -q 'sip_version_str:6.17.3' find-sip.out
+              mkdir -p "$out"
+              cp versions.txt find-pyqt6.out sipbuild.out find-sip.out "$out/"
+            '';
       };
 
       checks.${system} = {
@@ -888,22 +952,15 @@
           libraw-ios
           libmypaint-ios
           pcre2-ios
-          boost-consumer-check
           boost-ios
           eigen-ios
-          exiv2-consumer-check
           exiv2-ios
           expat-ios
-          fribidi-consumer-check
           fribidi-ios
-          fontconfig-consumer-check
           fontconfig-ios
-          freetype-consumer-check
           freetype-ios
-          harfbuzz-consumer-check
           harfbuzz-ios
           host-kconfig-compiler
-          immer-consumer-check
           immer-ios
           imath-ios
           ios-base-dependencies
@@ -914,22 +971,17 @@
           kcompletion-ios
           kconfig-ios
           kcoreaddons-ios
-          kf6-consumer-check
           kf6-ios-dependencies
           kguiaddons-ios
           ki18n-ios
           kitemviews-ios
-          lager-consumer-check
           lager-ios
           lcms2-ios
           kf6-host-tooling
-          libintl-consumer-check
           libintl-ios
           libdeflate-ios
-          libjpeg-turbo-consumer-check
           libjpeg-turbo-ios
           libtiff-ios
-          libunibreak-consumer-check
           libunibreak-ios
           libwebp-ios
           openexr-ios
@@ -943,19 +995,16 @@
           qt-ios-dependencies
           qtbase-ios
           qtsvg-ios
-          qttools-host-contract-check
           quazip-ios
           kseexpr-ios
           ffmpeg-ios
           sdl2-ios
           mlt-ios
           minizip-ng-ios
-          xsimd-consumer-check
           xsimd-ios
           x265-ios
           yaml-cpp-ios
           zlib-ios
-          zug-consumer-check
           zug-ios
           kwidgetsaddons-ios
           ;
@@ -1047,6 +1096,9 @@
         };
         buildConfigurations.android = import ./nix/build-configuration.nix {
           application = linuxAndroidPackages.nativeBuild;
+        };
+        buildConfigurations.android-x86_64 = import ./nix/build-configuration.nix {
+          application = linuxAndroidX86_64Packages.nativeBuild;
         };
         buildSources = {
           linux = linuxBuildSource;

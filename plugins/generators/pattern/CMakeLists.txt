@@ -12,4 +12,4 @@ kis_add_library(kritapatterngenerator MODULE ${kritapatterngenerator_SOURCES})
 
 target_link_libraries(kritapatterngenerator kritaapplicationui)
 
-install(TARGETS kritapatterngenerator  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritapatterngenerator  ${KRITA_PLUGIN_INSTALL_ARGS})

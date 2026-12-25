@@ -268,7 +268,7 @@ set_target_properties(kritaimpex
     PROPERTIES VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritaimpex  ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritaimpex  ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 add_library(kritaimpexuserfeedbackobjects OBJECT
     ui/KisImportUserFeedbackInterface.cpp

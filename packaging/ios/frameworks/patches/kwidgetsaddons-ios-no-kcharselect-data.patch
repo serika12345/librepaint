@@ -1,0 +1,21 @@
+The iPadOS build leaves out the generated Unicode database of KCharSelect.
+LibrePaint uses no KCharSelect widget, and the pinned release has no
+file-to-license mapping for the generated data. KCharSelectData reports the
+missing resource as unavailable data.
+
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -340,13 +340,6 @@
+   DESTINATION ${KDE_INSTALL_INCLUDEDIR_KF}/KWidgetsAddons COMPONENT Devel
+ )
+ 
+-qt6_add_resources(KF6WidgetsAddons "kcharselect-data"
+-    PREFIX "/kf6/kcharselect/"
+-    FILES kcharselect-data
+-    OUTPUT_TARGETS _rcc_target
+-)
+-install(TARGETS ${_rcc_target} EXPORT KF6WidgetsAddonsTargets ${KF_INSTALL_TARGETS_DEFAULT_ARGS})
+-
+ if(BUILD_DESIGNERPLUGIN)
+     add_subdirectory(designer)
+ endif()

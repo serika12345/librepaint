@@ -6,11 +6,21 @@ by ``new-worktree.py`` and classifies every worktree except the main one.  The
 default is a listing only.  ``--apply`` prunes missing worktrees and removes
 the worktrees that are safe to delete, together with their ledger entry and
 their state directory.
+
+``--apply`` then removes two kinds of build state that no build uses any more
+and that were not used for the same number of days: the shared Nix profiles of
+the incremental builds that no existing worktree links to, and in the state
+directory of every existing worktree the per-configuration build trees of
+iOS, Android and Windows other than the most recently used one of each
+platform.  A tree whose build holds its lock stays.  The listing shows them as
+``unused-profile`` and ``superseded-tree``.
 """
 
 import argparse
+import glob
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +31,15 @@ STATE_SCAN_DEPTH = 3
 CATEGORIES = ("prunable", "unregistered", "inside-repo", "eligible", "needs-review")
 ACTIONABLE = ("prunable", "unregistered", "eligible")
 DAY_SECONDS = 24 * 60 * 60
+# The parents of the per-configuration build trees in a worktree state
+# directory, and how the build locks a tree: an flock(2) on the file
+# <tree>.lock, or on iOS the creation of the directory <tree>.lock.
+CONFIGURATION_TREE_PARENTS = (
+    (os.path.join("build", "android", "*"), "file"),
+    (os.path.join("build", "windows", "x86_64"), "file"),
+    (os.path.join("build-ios", "krita", "device-incremental"), "directory"),
+)
+CONFIGURATION_NAME = re.compile(r"^[0-9a-f]{16}$")
 
 
 def load_module(module_name, filename):
@@ -33,6 +52,7 @@ def load_module(module_name, filename):
 
 new_worktree = load_module("new_worktree", "new-worktree.py")
 ensure_links = load_module("ensure_state_links", "ensure-state-links.py")
+profiles = load_module("incremental_profile", os.path.join("platform", "incremental-profile.py"))
 
 
 def repository_root():
@@ -99,12 +119,9 @@ def working_tree_state(path):
 
 
 def head_contains_pushed_commit(path, entry):
-    head = entry.get("head")
-    branch = branch_name(entry)
-    if branch:
-        result = run_git(path, ["rev-parse", "--verify", "refs/remotes/origin/%s" % branch])
-        return result.returncode == 0 and result.stdout.strip() == head
-    result = run_git(path, ["branch", "-r", "--contains", head or "HEAD"])
+    # A remote branch that contains HEAD keeps every commit of the worktree,
+    # whether it is the branch of the worktree or a branch that merged it.
+    result = run_git(path, ["branch", "-r", "--contains", entry.get("head") or "HEAD"])
     return result.returncode == 0 and bool(result.stdout.strip())
 
 
@@ -325,6 +342,83 @@ def apply_report(report, environ=None):
     return lines, failures
 
 
+def tree_last_use(tree, include_lock=True):
+    """The newest of the tree, its top-level entries and its lock; the build
+    updates the lock file whenever it takes the lock."""
+    used = newest_mtime(tree, 1)
+    for path in (tree, tree + ".lock") if include_lock else (tree,):
+        try:
+            used = max(used, os.stat(path).st_mtime)
+        except OSError:
+            continue
+    return used
+
+
+def superseded_trees(days, now=None, environ=None):
+    """(tree, last use, lock kind) of every configuration tree of an existing
+    worktree that is not the most recently used tree of its platform and that
+    was not used for more than days."""
+    now = time.time() if now is None else now
+    found = []
+    for state_dir in ensure_links.existing_state_dirs(environ):
+        for pattern, lock_kind in CONFIGURATION_TREE_PARENTS:
+            for parent in sorted(glob.glob(os.path.join(glob.escape(state_dir), pattern))):
+                if os.path.islink(parent) or not os.path.isdir(parent):
+                    continue
+                trees = []
+                for name in os.listdir(parent):
+                    tree = os.path.join(parent, name)
+                    if CONFIGURATION_NAME.match(name) and os.path.isdir(tree) and not os.path.islink(tree):
+                        trees.append((tree_last_use(tree), tree))
+                trees.sort()
+                # The most recently used tree belongs to the current configuration.
+                for used, tree in trees[:-1]:
+                    if now - used > days * DAY_SECONDS:
+                        found.append((tree, used, lock_kind))
+    return found
+
+
+def remove_tree(tree, days, lock_kind):
+    lock_path = tree + ".lock"
+    # Taking the lock below may create the lock; only a lock that a build
+    # created tells of a use.
+    build_lock = lock_kind == "file" and os.path.exists(lock_path)
+    if lock_kind == "directory":
+        try:
+            os.mkdir(lock_path)
+        except FileExistsError:
+            return "kept tree in use: %s" % tree
+        except OSError as error:
+            return "cannot remove tree %s: %s" % (tree, error)
+        handle = None
+    else:
+        handle = profiles.acquire(lock_path, blocking=False)
+        if handle is None:
+            return "kept tree in use: %s" % tree
+    try:
+        # A build may have used the tree since the listing.
+        if time.time() - tree_last_use(tree, build_lock) <= days * DAY_SECONDS:
+            return "kept tree in use: %s" % tree
+        shutil.rmtree(tree)
+        if handle is not None:
+            os.unlink(lock_path)
+    except OSError as error:
+        return "cannot remove tree %s: %s" % (tree, error)
+    finally:
+        if handle is None:
+            os.rmdir(lock_path)
+        else:
+            handle.close()
+    return "removed tree: %s" % tree
+
+
+def remove_superseded_trees(days, environ=None):
+    return [
+        remove_tree(tree, days, lock_kind)
+        for tree, _, lock_kind in superseded_trees(days, environ=environ)
+    ]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="prune missing worktrees and remove eligible ones")
@@ -339,12 +433,20 @@ def main(argv=None):
 
     if args.apply:
         lines, failures = apply_report(report)
-        for line in lines:
+        # The profiles of the worktrees removed above are unused from now on.
+        removed = profiles.remove_unused_profiles(args.days) + remove_superseded_trees(args.days)
+        failures += sum(1 for line in removed if line.startswith("cannot remove"))
+        for line in lines + removed:
             print(line)
         return 1 if failures else 0
 
     for line in format_report(report):
         print(line)
+    now = time.time()
+    for directory, used in profiles.unused_profiles(args.days, now):
+        print("unused-profile: %s (最後の使用から %d 日)" % (directory, (now - used) // DAY_SECONDS))
+    for tree, used, _ in superseded_trees(args.days, now):
+        print("superseded-tree: %s (最後の使用から %d 日)" % (tree, (now - used) // DAY_SECONDS))
     return 0
 
 

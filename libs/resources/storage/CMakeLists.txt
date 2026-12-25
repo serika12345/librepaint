@@ -61,7 +61,7 @@ target_include_directories(kritaresourcestorage
 set_target_properties(kritaresourcestorage PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritaresourcestorage ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritaresourcestorage ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

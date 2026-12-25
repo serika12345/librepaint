@@ -85,8 +85,8 @@ function(librepaint_add_app_extension target output_name source plist)
         BUILD_WITH_INSTALL_RPATH TRUE
     )
     if(IOS)
-        # The packaging takes the application from the build tree, so the
-        # extension is linked into the bundle of the application there.
+        # The install copies the bundle of the application from the build
+        # tree, so the extension is linked into that bundle.
         set_target_properties(${target} PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY "$<TARGET_BUNDLE_DIR:krita>/PlugIns"
         )

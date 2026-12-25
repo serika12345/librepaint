@@ -36,4 +36,4 @@ kis_add_library(kritastoryboarddocker MODULE StoryboardDocker.cpp)
 
 target_link_libraries(kritastoryboarddocker kritastoryboarddocker_static)
 
-install(TARGETS kritastoryboarddocker  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritastoryboarddocker  ${KRITA_PLUGIN_INSTALL_ARGS})

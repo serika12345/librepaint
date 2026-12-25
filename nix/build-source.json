@@ -8,7 +8,6 @@
     "cmake",
     "krita",
     "libs",
-    "pch",
     "pics",
     "plugins",
     "po",
@@ -22,14 +21,13 @@
   ],
   "platformEntries": {
     "linux": [],
-    "windows": [
-      "winquirks"
-    ],
+    "windows": [],
     "macos": [
       "packaging/macos/LibrePaint.icns"
     ],
     "android": [],
     "ios": [
+      "packaging/ios/app-install.cmake.in",
       "packaging/ios/manifests/default-resource-bundle-licenses.json",
       "packaging/ios/manifests/installed-asset-licenses.json",
       "packaging/ios/manifests/ios-image-licenses.json",
@@ -38,8 +36,7 @@
       "packaging/ios/notices/installed-drawing-assets.md",
       "packaging/ios/notices/librepaint-brand-assets.md",
       "packaging/ios/notices/qtbase-icc-attribution.json",
-      "packaging/ios/notices/retained-functional-assets.md",
-      "packaging/ios/runtime-data.cmake.in"
+      "packaging/ios/notices/retained-functional-assets.md"
     ]
   }
 }

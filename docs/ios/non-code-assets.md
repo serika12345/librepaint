@@ -125,11 +125,12 @@ keeps the International Color Consortium's original notice and Qt attribution
 JSON; both are installed verbatim. The relevant LGPL,
 GPL, and ICC texts are installed beside this document.
 
-One dependency resource group is deliberately removed from the iOS link. The
-unused `kcharselect_data` group is a 3.17 MB generated Unicode character
-database whose pinned KF6 archive lacks a self-contained file-to-license
-mapping. The final-binary check requires zero `KCharSelect` symbols, keeping
-future use of this data behind an explicit boundary update.
+One dependency resource group is left out of the iOS build. The iOS build of
+KF6WidgetsAddons omits the unused `kcharselect_data` group, a 3.17 MB
+generated Unicode character database whose pinned KF6 archive lacks a
+self-contained file-to-license mapping. The final-binary check requires zero
+`KCharSelect` symbols, keeping future use of this data behind an explicit
+boundary update.
 
 The profile set is 23 Elle Stone profiles under CC-BY-SA-3.0, eight YCbCr
 profiles under CC-BY-SA-4.0, and three profiles recorded in

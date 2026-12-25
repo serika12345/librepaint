@@ -17,7 +17,7 @@ if (TIFF_HAS_PSD_TAGS)
 
     target_link_libraries(kritatiffpsd kritapsd TIFF::TIFF)
 
-    install(TARGETS kritatiffpsd DESTINATION ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS kritatiffpsd DESTINATION ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
     set(KRITATIFFPSD_LIBRARY kritatiffpsd)
 endif()
@@ -41,7 +41,7 @@ target_link_libraries(kritatiffimport
     TIFF::TIFF
     )
 
-install(TARGETS kritatiffimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatiffimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritatiffexport_SOURCES
     kis_tiff_base_writer.cpp
@@ -72,6 +72,6 @@ target_link_libraries(kritatiffexport
     TIFF::TIFF
     )
 
-install(TARGETS kritatiffexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatiffexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_tiff.desktop)

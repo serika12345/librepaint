@@ -1,7 +1,6 @@
 {
   autoreconfHook,
   lcms2-ios,
-  lib,
   libraw,
   libtool,
   mkIOSAutotoolsPackage,
@@ -9,19 +8,9 @@
   pkg-config,
 }:
 
-assert lib.assertMsg (
-  libraw.version == packageSpec.version
-) "LibRaw source version ${libraw.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.build_system == "autotools"
-) "LibRaw iOS manifest build system must be Autotools";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ "lcms2" ]
-) "LibRaw iOS manifest target dependencies changed";
-
 mkIOSAutotoolsPackage {
   pname = "libraw-ios";
-  inherit (packageSpec) version;
+  inherit (libraw) version;
   src = libraw.src;
 
   targetDependencies = [ lcms2-ios ];
@@ -35,12 +24,18 @@ mkIOSAutotoolsPackage {
     autoreconf -fiv
   '';
 
+  # The install targets take the libraries, headers and pkg-config files and
+  # leave out the copyright, license and changelog files of share/doc/libraw.
+  installTargets = [
+    [
+      "install-libLTLIBRARIES"
+      "install-nobase_includeHEADERS"
+      "install-pkgconfigDATA"
+    ]
+  ];
+
   requiredPaths = packageSpec.required_paths ++ packageSpec.artifacts;
   staticArchives = packageSpec.artifacts;
-
-  postInstall = ''
-    rm -f "$out/lib/libraw.la" "$out/lib/libraw_r.la"
-  '';
 
   meta = {
     description = "Static LibRaw cross-compiled for the Krita iPadOS target";

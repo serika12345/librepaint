@@ -67,6 +67,15 @@ tests directly to the module under test rather than broad application or UI
 targets, and split test suites instead of growing a single test file past
 roughly 2,000 lines.
 
+Tests check observable behavior: run the code or build and inspect its result.
+Do not write tests that match the text of source files, scripts, or Nix
+expressions; that pin exact generated lines, tool invocation sets, or file
+lists that change with upstream versions; that repeat a failure that a later
+step of the same build or of `verify` already reports; or that only check that
+removed code or steps stay absent. Package checks keep only the output
+contract: artifacts that consumers use, forbidden outputs, absent references to
+build or source paths, and one check per applied fix.
+
 Run `run-test` for the affected targets, and run `verify-quick` when changing
 package boundaries, public headers, plugin metadata, CMake files, or build
 scripts. Run the full `verify` suite before proposing changes for `develop`,

@@ -18,7 +18,7 @@ generate_export_header(kritaversion BASE_NAME kritaversion)
 set_target_properties(kritaversion PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritaversion ${INSTALL_TARGETS_DEFAULT_ARGS} )
+install(TARGETS kritaversion ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS} )
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

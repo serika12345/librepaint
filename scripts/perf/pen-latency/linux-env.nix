@@ -16,7 +16,10 @@ let
 in
 pkgs.mkShell {
   packages = [
-    (pkgs.python3.withPackages (p: [ p.pygobject3 p.numpy ]))
+    (pkgs.python3.withPackages (p: [
+      p.pygobject3
+      p.numpy
+    ]))
     gst.gstreamer
     gst.gst-plugins-base
     pkgs.pipewire

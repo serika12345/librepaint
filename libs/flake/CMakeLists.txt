@@ -1589,19 +1589,7 @@ if(BUILD_TESTING)
     add_subdirectory(resources/tests)
 endif()
 
-set(DISABLE_CLIP_MASK_PAINTER_ON_MACOS FALSE)
-if (APPLE AND NOT IOS)
-    set(DISABLE_CLIP_MASK_PAINTER_ON_MACOS TRUE)
-endif()
-
-# generate krita_xsimd_macos_workaround.h
-configure_file(krita_xsimd_macos_workaround.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/krita_xsimd_macos_workaround.h)
-
-if(NOT DISABLE_CLIP_MASK_PAINTER_ON_MACOS)
-    ko_compile_for_all_implementations(__per_arch_alpha_applicator_factory_objs xsimd/KoClipMaskApplicatorFactoryImpl.cpp)
-else()
-    set(__per_arch_alpha_applicator_factory_objs xsimd/KoClipMaskApplicatorFactoryImpl.cpp)
-endif()
+ko_compile_for_all_implementations(__per_arch_alpha_applicator_factory_objs xsimd/KoClipMaskApplicatorFactoryImpl.cpp)
 
 add_library(kritaflakeclipmaskpainterobjects OBJECT
     KoClipMaskApplicatorBase.cpp
@@ -1904,17 +1892,6 @@ target_link_libraries(kritaflake
         libunibreak::libunibreak
 )
 
-if (IOS)
-    # Static Fontconfig does not expose its private Expat dependency through
-    # CMake, and static libintl uses the iconv shim provided by the iOS SDK.
-    find_library(KRITA_IOS_EXPAT_LIBRARY NAMES expat REQUIRED)
-    find_library(KRITA_IOS_ICONV_LIBRARY NAMES iconv REQUIRED)
-    target_link_libraries(kritaflake PRIVATE
-        ${KRITA_IOS_EXPAT_LIBRARY}
-        ${KRITA_IOS_ICONV_LIBRARY}
-    )
-endif()
-
 if (QT_MAJOR_VERSION STREQUAL "6")
 target_link_libraries(kritaflake
     PRIVATE
@@ -1926,4 +1903,4 @@ set_target_properties(kritaflake PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritaflake  ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritaflake  ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})

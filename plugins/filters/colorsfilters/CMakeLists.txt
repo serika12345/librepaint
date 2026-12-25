@@ -50,7 +50,7 @@ kis_add_library(kritacolorsfilters MODULE
     $<TARGET_OBJECTS:kritafiltersvirtualchannelinfoobjects>
 )
 target_link_libraries(kritacolorsfilters kritaapplicationui)
-install(TARGETS kritacolorsfilters  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritacolorsfilters  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES
     colorsfilters.action
 DESTINATION  ${KDE_INSTALL_DATADIR}/krita/actions)

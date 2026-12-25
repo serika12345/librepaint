@@ -58,7 +58,7 @@ kis_add_library(kritajpegimport MODULE ${kritajpegimport_SOURCES})
 
 target_link_libraries(kritajpegimport kritaapplicationui ${kritajpegcommon_TARGET} ${kritajpeg_LIBRARIES} ${LCMS2_LIBRARIES} LibExiv2::LibExiv2 )
 
-install(TARGETS kritajpegimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritajpegimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritajpegexport_SOURCES
     kis_jpeg_export.cc
@@ -78,6 +78,6 @@ if (MSVC AND "${CMAKE_CXX_FLAGS}" MATCHES "-EHsc")
     set_source_files_properties(kis_jpeg_converter.cc PROPERTIES COMPILE_OPTIONS "/EHsc-")
 endif()
 
-install(TARGETS kritajpegexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritajpegexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_jpeg.desktop)

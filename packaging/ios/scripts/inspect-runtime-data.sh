@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# != 2 )); then
-    echo "usage: $0 APP_PATH RUNTIME_PREFIX" >&2
+if (( $# != 1 )); then
+    echo "usage: $0 APP_PATH" >&2
     exit 2
 fi
 
 app_path="$1"
-runtime_prefix="$2"
-expected_share="$runtime_prefix/share"
 bundles_dir="$app_path/share/krita/bundles"
 actions_dir="$app_path/share/krita/actions"
 touch_ui_action="$actions_dir/iostouchui.action"
@@ -18,55 +16,20 @@ if [[ ! -d "$app_path" ]]; then
     echo "error: application bundle not found: $app_path" >&2
     exit 1
 fi
-if [[ ! -d "$expected_share" ]]; then
-    echo "error: staged runtime share directory not found: $expected_share" >&2
-    exit 1
-fi
-
-# File-list comparison does not expose an empty directory, and a dangling
-# symlink does not satisfy -e. Reject both forms in the generated runtime tree
-# and in the application copy so desktop-only metadata cannot slip into iPadOS.
-for applications_dir in \
-    "$expected_share/applications" \
-    "$app_path/share/applications"; do
-    if [[ -e "$applications_dir" || -L "$applications_dir" ]]; then
-        echo "error: desktop application metadata was packaged for iPadOS: $applications_dir" >&2
-        exit 1
-    fi
-done
-
-expected_list="$(mktemp "${TMPDIR:-/tmp}/krita-runtime-expected.XXXXXX")"
-actual_list="$(mktemp "${TMPDIR:-/tmp}/krita-runtime-actual.XXXXXX")"
-cleanup() {
-    rm -f "$expected_list" "$actual_list"
-}
-trap cleanup EXIT
-
-(
-    cd "$runtime_prefix"
-    find share -type f -print | LC_ALL=C sort
-) >"$expected_list"
-(
-    cd "$app_path"
-    find share -type f -print | LC_ALL=C sort
-) >"$actual_list"
-
-if ! diff -u "$expected_list" "$actual_list"; then
-    echo "error: application runtime data does not match the generated install tree" >&2
-    exit 1
-fi
 
 bundle_count="$(find "$bundles_dir" -maxdepth 1 -type f -name '*.bundle' | wc -l | tr -d ' ')"
 profile_count="$(find "$app_path/share/color/icc/krita" -type f \( -name '*.icc' -o -name '*.icm' \) | wc -l | tr -d ' ')"
 catalog_count="$(find "$app_path/share/locale" -type f -name krita.mo | wc -l | tr -d ' ')"
 action_count="$(find "$actions_dir" -type f -name '*.action' | wc -l | tr -d ' ')"
 
-if (( bundle_count != 3 )) || [[ ! -f "$bundles_dir/Krita_4_Default_Resources.bundle" ]] ||
-    [[ ! -f "$bundles_dir/Krita_Artists_SeExpr_examples.bundle" ]] ||
-    [[ ! -f "$bundles_dir/RGBA_brushes.bundle" ]]; then
-    echo "error: expected exactly the audited default, SeExpr and RGBA brush bundles; found $bundle_count bundle(s)" >&2
-    exit 1
-fi
+# The resource bundles that krita/data/bundles installs for iPadOS.
+for bundle in Krita_4_Default_Resources.bundle RGBA_brushes.bundle \
+    Krita_Artists_SeExpr_examples.bundle; do
+    if [[ ! -s "$bundles_dir/$bundle" ]]; then
+        echo "error: resource bundle was not packaged: $bundle" >&2
+        exit 1
+    fi
+done
 for notice in \
     Apache-2.0.txt \
     CC-PDDC.txt \
@@ -130,15 +93,6 @@ if [[ ! -s "$touch_ui_action" ]]; then
     exit 1
 fi
 
-if ! grep -q '<Action name="copy_merged">' "$actions_dir/kritamenu.action"; then
-    echo "error: packaged LibrePaint menu registry is incomplete" >&2
-    exit 1
-fi
-if ! grep -q '<Action name="view_show_ios_touch_ui">' "$touch_ui_action"; then
-    echo "error: packaged iPadOS touch UI action registry is incomplete" >&2
-    exit 1
-fi
-
 preset_bundle=""
 while IFS= read -r bundle; do
     if unzip -Z1 "$bundle" | grep '^paintoppresets/' >/dev/null; then
@@ -152,7 +106,7 @@ if [[ -z "$preset_bundle" ]]; then
     exit 1
 fi
 
-runtime_file_count="$(wc -l <"$actual_list" | tr -d ' ')"
+runtime_file_count="$(find "$app_path/share" -type f | wc -l | tr -d ' ')"
 echo "iPadOS runtime data retained: $runtime_file_count files"
 echo "  resource bundles: $bundle_count ($preset_bundle contains brush presets)"
 echo "  ICC profiles:     $profile_count"

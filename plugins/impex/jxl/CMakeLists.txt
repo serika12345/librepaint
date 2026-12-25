@@ -10,7 +10,7 @@ kis_add_library(kritajxlimport MODULE ${kritajxlimport_SOURCES})
 
 target_link_libraries(kritajxlimport kritaapplicationui kritalibkra kritapaintingmetadata ${JPEGXL_LIBRARIES})
 
-install(TARGETS kritajxlimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritajxlimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritajxlexport_SOURCES
     JPEGXLExport.cpp
@@ -24,6 +24,6 @@ kis_add_library(kritajxlexport MODULE ${kritajxlexport_SOURCES})
 
 target_link_libraries(kritajxlexport kritaapplicationui kritalibkra kritaimpex ${JPEGXL_LIBRARIES})
 
-install(TARGETS kritajxlexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritajxlexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_jxl.desktop)

@@ -18,7 +18,7 @@ kis_add_library(kritaheifimport MODULE ${kritaheifimport_SOURCES} ${__per_arch_h
 
 target_link_libraries(kritaheifimport kritaapplicationui kritalibkra HEIF::heif)
 
-install(TARGETS kritaheifimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaheifimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritaheifexport_SOURCES
     HeifExport.cpp
@@ -32,6 +32,6 @@ kis_add_library(kritaheifexport MODULE ${kritaheifexport_SOURCES})
 
 target_link_libraries(kritaheifexport kritaapplication kritaapplicationui kritalibkra kritaimpex HEIF::heif)
 
-install(TARGETS kritaheifexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaheifexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_heif.desktop)

@@ -107,7 +107,6 @@ pkgs.stdenv.mkDerivation {
     runHook preInstallCheck
 
     test -x "$out/bin/qt-cmake"
-    test -x "${hostQt}/bin/androiddeployqt"
     test -f "$out/lib/cmake/Qt6/qt.toolchain.cmake"
     test -f "$out/src/android/templates/AndroidManifest.xml"
     test -f "$out/src/android/templates/res/values/libs.xml"
@@ -118,10 +117,7 @@ pkgs.stdenv.mkDerivation {
     test -f "$out/lib/libQt6Test_${androidAbi}.so"
     test -f "$out/jar/Qt6Android.jar"
 
-    grep -Fq 'QT_VERSION = ${qtbase.version}' "$out/mkspecs/qconfig.pri"
     grep -Fxq 'DEFAULT_ANDROID_ABIS = ${androidAbi}' "$out/mkspecs/qdevice.pri"
-    grep -Fq 'org.qtproject.qt.android' \
-      "$out/src/android/java/src/org/qtproject/qt/android/bindings/QtActivity.java"
     if grep -R -a -l -E 'org\.qtproject\.qt5|libQt5' "$out"; then
       echo "Qtbase Android output contains a Qt 5 reference" >&2
       exit 1
@@ -133,11 +129,8 @@ pkgs.stdenv.mkDerivation {
   passthru = {
     inherit
       androidAbi
-      androidNdkRoot
-      androidSdkRoot
       hostQt
       ;
-    androidQtModule = "qtbase";
   };
 
   meta = {

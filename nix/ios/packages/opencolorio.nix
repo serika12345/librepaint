@@ -1,7 +1,6 @@
 {
   expat-ios,
   imath-ios,
-  lib,
   minizip-ng-ios,
   mkIOSCMakePackage,
   opencolorio,
@@ -11,22 +10,9 @@
   zlib-ios,
 }:
 
-assert lib.assertMsg (opencolorio.version == packageSpec.version)
-  "OpenColorIO source version ${opencolorio.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [
-    "expat"
-    "imath"
-    "yaml-cpp"
-    "pystring"
-    "minizip-ng"
-    "zlib"
-  ]
-) "OpenColorIO iOS manifest target dependencies changed";
-
 mkIOSCMakePackage {
   pname = "opencolorio-ios";
-  inherit (packageSpec) version;
+  inherit (opencolorio) version;
   src = opencolorio.src;
   patches = (opencolorio.patches or [ ]) ++ [ ../patches/opencolorio-ios-system-monitor.patch ];
 

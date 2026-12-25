@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Checks that read only the repository content. The governance check in
+# flake.nix runs them inside the Nix build sandbox; verify-quick runs them
+# together with the checks of the host's store and build trees.
+
+set -euo pipefail
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+python3 "$repo_root/scripts/check-flake-hygiene.py"
+
+if [[ "${LIBREPAINT_TEST_SHELL:-}" != "1" ]]; then
+    echo "verify-policy must run inside: nix develop .#test" >&2
+    exit 1
+fi
+
+python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+python3 scripts/architecture/check_package_boundaries.py
+python3 scripts/architecture/check_public_contracts.py
+python3 scripts/check-test-gating.py
+# nix fmt formats with the formatter of the flake, the same nixfmt that the
+# test shell provides.
+find . -path ./.git -prune -o -name "*.nix" -print0 | xargs -0 nixfmt --check
+
+echo "verify-policy: OK"

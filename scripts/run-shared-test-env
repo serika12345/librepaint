@@ -63,7 +63,6 @@ exec "$BASH" -c '
     eval "$build_environment"
     export LIBREPAINT_REPO_ROOT="$repo_root"
     export LIBREPAINT_BUILD_ROOT="$repo_root/build"
-    export LIBREPAINT_CACHE_ROOT="$primary_root/.cache/librepaint"
     exec "$@"
 ' run-shared-test-env \
     "$repo_root" "$primary_root" "$profile" "$nix_command" "$@"

@@ -15,7 +15,7 @@ kis_add_library(kritacsvimport MODULE ${kritacsvimport_SOURCES})
 
 target_link_libraries(kritacsvimport kritaapplicationui )
 
-install(TARGETS kritacsvimport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritacsvimport ${KRITA_PLUGIN_INSTALL_ARGS})
 
 # export
 
@@ -29,6 +29,6 @@ kis_add_library(kritacsvexport MODULE ${kritacsvexport_SOURCES})
 
 target_link_libraries(kritacsvexport kritaapplicationui kritaimpex)
 
-install(TARGETS kritacsvexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritacsvexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_csv.desktop)

@@ -1,5 +1,4 @@
 {
-  lib,
   libaom,
   mkIOSCMakePackage,
   packageSpec,
@@ -8,16 +7,9 @@
   writeShellScriptBin,
 }:
 
-assert lib.assertMsg (
-  libaom.version == packageSpec.version
-) "libaom source version ${libaom.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "libaom iOS manifest unexpectedly gained target dependencies";
-
 mkIOSCMakePackage {
   pname = "libaom-ios";
-  inherit (packageSpec) version;
+  inherit (libaom) version;
   src = libaom.src;
   cmakeFlags = packageSpec.cmake_args;
   enableFullAppleToolchain = true;
@@ -25,7 +17,7 @@ mkIOSCMakePackage {
     perl
     python3
     (writeShellScriptBin "git" ''
-      echo v${packageSpec.version}
+      echo v${libaom.version}
     '')
   ];
 

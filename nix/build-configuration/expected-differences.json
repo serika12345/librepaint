@@ -1,6 +1,6 @@
 [
   {
-    "platforms": ["linux", "android", "macos"],
+    "platforms": ["linux", "android", "android-x86_64", "macos"],
     "kind": "option",
     "name": "BUILD_TESTING",
     "incremental": "ON",
@@ -8,7 +8,7 @@
     "reason": "The incremental build runs the tests; the package does not contain them."
   },
   {
-    "platforms": ["linux", "windows", "android", "macos", "ios"],
+    "platforms": ["linux", "windows", "android", "android-x86_64", "macos", "ios"],
     "kind": "option",
     "name": "LIBREPAINT_CHANNEL",
     "incremental": "dev",
@@ -24,7 +24,7 @@
     "reason": "The development installation holds the marker of its channel."
   },
   {
-    "platforms": ["linux", "android", "macos"],
+    "platforms": ["linux", "android", "android-x86_64", "macos"],
     "kind": "target",
     "name": "libs/pigment/kritapigment_header_self_containment",
     "incremental": "built",

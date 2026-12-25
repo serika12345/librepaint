@@ -50,7 +50,7 @@ if (WIN32)
     target_compile_definitions(pykrita PRIVATE HAVE_SNPRINTF=1)
 endif (WIN32)
 
-install(TARGETS kritapykrita DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritapykrita ${KRITA_PLUGIN_INSTALL_ARGS})
 
 # Install "built-in" api
 install(

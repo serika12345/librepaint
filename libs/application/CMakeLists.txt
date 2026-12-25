@@ -106,7 +106,7 @@ set_target_properties(kritaapplication
     PROPERTIES VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritaapplication ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritaapplication ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 set(kritaapplicationui_LIB_SRCS
     ui/orchestration/KisActionPlugin.cpp
@@ -291,7 +291,7 @@ set_target_properties(kritaapplicationui
     PROPERTIES VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritaapplicationui ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritaapplicationui ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

@@ -84,72 +84,6 @@ let
   installCommands = lib.concatStringsSep "\n" (
     map (target: "make ${lib.escapeShellArgs target}") installTargets
   );
-  reservedConfigureOptions = [
-    "--bindir"
-    "--build"
-    "--cache-file"
-    "--datadir"
-    "--datarootdir"
-    "--docdir"
-    "--dvidir"
-    "--enable-shared"
-    "--enable-static"
-    "--exec-prefix"
-    "--host"
-    "--htmldir"
-    "--includedir"
-    "--infodir"
-    "--libdir"
-    "--libexecdir"
-    "--localedir"
-    "--localstatedir"
-    "--mandir"
-    "--oldincludedir"
-    "--pdfdir"
-    "--prefix"
-    "--psdir"
-    "--runstatedir"
-    "--sbindir"
-    "--sharedstatedir"
-    "--srcdir"
-    "--sysconfdir"
-    "--target"
-    "--disable-shared"
-    "--disable-static"
-  ];
-  reservedConfigureAssignments = [
-    "AR="
-    "CC="
-    "CC_FOR_BUILD="
-    "CFLAGS="
-    "CONFIG_SITE="
-    "CPP="
-    "CPPFLAGS="
-    "CXX="
-    "CXXFLAGS="
-    "DSYMUTIL="
-    "LD="
-    "LDFLAGS="
-    "LIPO="
-    "NM="
-    "NMEDIT="
-    "OBJDUMP="
-    "OTOOL="
-    "PKG_CONFIG="
-    "PKG_CONFIG_DIR="
-    "PKG_CONFIG_LIBDIR="
-    "PKG_CONFIG_PATH="
-    "PKG_CONFIG_SYSROOT_DIR="
-    "RANLIB="
-    "STRIP="
-  ];
-  reservedConfigureFlags = builtins.filter (
-    flag:
-    flag == "-C"
-    || flag == "--config-cache"
-    || lib.any (option: flag == option || lib.hasPrefix "${option}=" flag) reservedConfigureOptions
-    || lib.any (assignment: lib.hasPrefix assignment flag) reservedConfigureAssignments
-  ) configureFlags;
   protectedDerivationAttrs = [
     "CONFIG_SITE"
     "DEVELOPER_DIR"
@@ -217,8 +151,6 @@ assert lib.assertMsg (lib.isBool skipConfigure) "Autotools skipConfigure must be
 assert lib.assertMsg (
   !skipConfigure || (configureFlags == [ ] && configureCache == { })
 ) "configure-less iOS packages may not declare configure flags or cache values";
-assert lib.assertMsg (reservedConfigureFlags == [ ])
-  "iOS Autotools packages may not override reserved configure options: ${lib.concatStringsSep ", " reservedConfigureFlags}";
 assert lib.assertMsg (lib.all validArgumentList makeTargets)
   "Autotools makeTargets must be a list of argument lists";
 assert lib.assertMsg (lib.all validArgumentList installTargets)
@@ -284,44 +216,7 @@ stdenvNoCC.mkDerivation (
     __impureHostDeps = toolchain.impureHostDeps;
 
     preConfigure = preConfigure + ''
-      check_toolchain_value() {
-        name="$1"
-        actual="$2"
-        expected="$3"
-        if test "$actual" != "$expected"; then
-          echo "error: $name is '$actual'; expected '$expected'" >&2
-          exit 1
-        fi
-      }
-
-      read_plist_string() {
-        key="$1"
-        plist="$2"
-        awk -v key="$key" '
-          index($0, "<key>" key "</key>") { found = 1; next }
-          found && match($0, /<string>([^<]*)<\/string>/, value) {
-            print value[1]
-            exit
-          }
-        ' "$plist"
-      }
-
-      # xcodebuild starts IDE frameworks and crashes inside a Nix Darwin
-      # sandbox. Read the canonical XML plists instead.
-      actual_xcode_version="$(read_plist_string CFBundleShortVersionString ${toolchain.xcodeVersionPlist})"
-      actual_xcode_build="$(read_plist_string ProductBuildVersion ${toolchain.xcodeVersionPlist})"
-      actual_sdk_version="$(read_plist_string CFBundleShortVersionString ${toolchain.sdkVersionPlist})"
-      actual_sdk_build="$(read_plist_string ProductBuildVersion ${toolchain.sdkVersionPlist})"
-      clang_output="$(${toolchain.cc} --version | head -n 1)"
-      actual_clang_version="$(sed -E 's/^Apple clang version ([^ ]+).*/\1/' <<<"$clang_output")"
-      actual_clang_build="$(sed -E 's/^.*\(clang-([^\)]+)\).*$/\1/' <<<"$clang_output")"
-
-      check_toolchain_value "Xcode" "$actual_xcode_version" "${toolchain.xcodeVersion}"
-      check_toolchain_value "Xcode build" "$actual_xcode_build" "${toolchain.xcodeBuildVersion}"
-      check_toolchain_value "iPhoneOS SDK" "$actual_sdk_version" "${toolchain.sdkVersion}"
-      check_toolchain_value "iPhoneOS SDK build" "$actual_sdk_build" "${toolchain.sdkBuildVersion}"
-      check_toolchain_value "Apple Clang" "$actual_clang_version" "${toolchain.clangVersion}"
-      check_toolchain_value "Apple Clang build" "$actual_clang_build" "${toolchain.clangBuildVersion}"
+      ${toolchain.identityCheck}
 
       ios_target_flags="-arch ${toolchain.architecture} -isysroot ${toolchain.sdkRoot} -miphoneos-version-min=${toolchain.deploymentTarget}"
 
@@ -387,6 +282,14 @@ stdenvNoCC.mkDerivation (
     installPhase = ''
       runHook preInstall
       ${installCommands}
+
+      # Libtool installs a .la file next to every library and has no option
+      # to skip it. Consumers link through pkg-config and CMake package
+      # files, so this one step drops the .la files, as the packaging helpers
+      # of Fedora, Gentoo and Debian do.
+      if test -d "$out"; then
+        find "$out" -type f -name '*.la' -delete
+      fi
       runHook postInstall
     '';
 

@@ -28,4 +28,4 @@ kis_add_library(kritatoolKnife MODULE ${kritatoolKnife_SOURCES})
 target_link_libraries(kritatoolKnife_static PUBLIC kritaapplication kritaapplicationui kritapainting)
 target_link_libraries(kritatoolKnife PRIVATE kritatoolKnife_static)
 
-install(TARGETS kritatoolKnife  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatoolKnife  ${KRITA_PLUGIN_INSTALL_ARGS})

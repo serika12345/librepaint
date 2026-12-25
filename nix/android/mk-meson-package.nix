@@ -9,6 +9,7 @@
   version,
   src,
   mesonFlags ? [ ],
+  installTags ? [ ],
   dependencies ? [ ],
   nativeBuildInputs ? [ ],
   patches ? [ ],
@@ -31,6 +32,11 @@ let
   dependencyIncludeArgs = map (dependency: "-I${dependency}/include") dependencies;
   dependencyLibraryArgs = map (dependency: "-L${dependency}/lib") dependencies;
   mesonList = values: lib.concatMapStringsSep ", " (value: "'${value}'") values;
+  # Packages without install tags keep the plain install command, so their
+  # derivations stay unchanged.
+  installTagArgs = lib.optionalString (installTags != [ ]) (
+    " --tags " + lib.escapeShellArg (lib.concatStringsSep "," installTags)
+  );
 in
 pkgs.stdenv.mkDerivation {
   inherit
@@ -102,7 +108,7 @@ pkgs.stdenv.mkDerivation {
 
   installPhase = ''
     runHook preInstall
-    meson install -C build
+    meson install -C build${installTagArgs}
     ${postInstall}
     runHook postInstall
   '';

@@ -14,7 +14,7 @@ add_definitions(${PNG_DEFINITIONS})
 
 target_link_libraries(kritapngimport kritaapplicationui ${PNG_LIBRARIES} )
 
-install(TARGETS kritapngimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritapngimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritapngexport_SOURCES
     kis_png_export.cc
@@ -26,6 +26,6 @@ kis_add_library(kritapngexport MODULE ${kritapngexport_SOURCES})
 
 target_link_libraries(kritapngexport kritaapplication kritaapplicationui kritaimpex ${PNG_LIBRARIES})
 
-install(TARGETS kritapngexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritapngexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_png.desktop)

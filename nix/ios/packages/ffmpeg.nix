@@ -19,8 +19,9 @@ let
 in
 # The Android build pins the same FFmpeg major release for MLT 7.38, which
 # reads AVCodec fields that FFmpeg 9 removed.
-assert lib.assertMsg (lib.versions.major ffmpeg.version == "8")
-  "FFmpeg for iPadOS must stay on the major release that MLT 7.38 supports";
+assert lib.assertMsg (
+  lib.versions.major ffmpeg.version == "8"
+) "FFmpeg for iPadOS must stay on the major release that MLT 7.38 supports";
 
 mkIOSAutotoolsPackage {
   pname = "ffmpeg-ios";
@@ -76,20 +77,25 @@ mkIOSAutotoolsPackage {
 
     # The recorded configure command line names the external Xcode
     # installation; a fixed description replaces it.
-    grep -q '^#define FFMPEG_CONFIGURATION ' config.h
     sed -i 's|^#define FFMPEG_CONFIGURATION .*|#define FFMPEG_CONFIGURATION "iPadOS arm64 static"|' config.h
     sed -i 's|^#define CC_IDENT .*|#define CC_IDENT "Apple clang"|' config.h
   '';
 
-  requiredPaths =
-    [ "include/libavformat/avformat.h" ]
-    ++ map (library: "lib/lib${library}.a") libraries
-    ++ map (library: "lib/pkgconfig/lib${library}.pc") libraries;
+  requiredPaths = [
+    "include/libavformat/avformat.h"
+  ]
+  ++ map (library: "lib/lib${library}.a") libraries
+  ++ map (library: "lib/pkgconfig/lib${library}.pc") libraries;
   staticArchives = map (library: "lib/lib${library}.a") libraries;
 
-  postInstall = ''
-    rm -rf "$out/share"
-  '';
+  # The default install target also copies the API examples to
+  # share/ffmpeg; the library and header targets install what consumers link.
+  installTargets = [
+    [
+      "install-libs"
+      "install-headers"
+    ]
+  ];
 
   postInstallCheck = ''
     if find "$out/lib" -maxdepth 1 -type f \( -name '*.dylib' -o -name '*.so' \) -print -quit | grep -q .; then

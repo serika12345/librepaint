@@ -35,6 +35,6 @@ kis_add_library(kritacolorsmudgepaintop MODULE ${kritacolorsmudgepaintop_SOURCES
 
 target_link_libraries(kritacolorsmudgepaintop kritalibpaintop)
 
-install(TARGETS kritacolorsmudgepaintop DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritacolorsmudgepaintop ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES  krita-colorsmudge.png DESTINATION ${KDE_INSTALL_DATADIR}/krita/images)
 

@@ -68,4 +68,4 @@ if (KRITA_USE_SURFACE_COLOR_MANAGEMENT_API)
     )
 endif()
 
-install(TARGETS kritaplatformpluginwayland DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaplatformpluginwayland ${KRITA_PLUGIN_INSTALL_ARGS})

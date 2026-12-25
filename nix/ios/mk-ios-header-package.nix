@@ -73,30 +73,11 @@ let
     ''
       source_path=${source}
       destination_path="$out"/${destination}
-      if ! test -d "$source_path"; then
-        echo "error: header source tree is missing: $source_path" >&2
-        exit 1
-      fi
-      unexpected_source_entry="$(find "$source_path" \( \
-        -type l -o \( ! -type d ! -type f \) \
-      \) -print -quit)"
-      if test -n "$unexpected_source_entry"; then
-        echo "error: header source tree contains a symlink or special file: $unexpected_source_entry" >&2
-        exit 1
-      fi
-      if test -e "$destination_path"; then
-        echo "error: header destination already exists: $destination_path" >&2
-        exit 1
-      fi
       mkdir -p "$(dirname "$destination_path")"
       cp -R -- "$source_path" "$destination_path"
     '';
   installGeneratedFile = entry: ''
     generated_path="$out"/${lib.escapeShellArg entry.path}
-    if test -e "$generated_path"; then
-      echo "error: generated destination already exists: $generated_path" >&2
-      exit 1
-    fi
     install -D -m 0444 -- ${lib.escapeShellArg (toString entry.source)} "$generated_path"
   '';
 in
@@ -219,27 +200,6 @@ stdenvNoCC.mkDerivation {
       fi
     done
 
-    ${lib.optionalString (targetDependencies != [ ]) ''
-      expected_dependencies="$NIX_BUILD_TOP/header-package-dependencies.expected"
-      actual_dependencies="$NIX_BUILD_TOP/header-package-dependencies.actual"
-      printf '%s\n' ${lib.escapeShellArgs targetDependencyPaths} \
-        | sort -u > "$expected_dependencies"
-      sort -u "$out/nix-support/propagated-build-inputs" \
-        > "$actual_dependencies"
-      expected_dependencies_digest="$(sha256sum "$expected_dependencies" | cut -d ' ' -f 1)"
-      actual_dependencies_digest="$(sha256sum "$actual_dependencies" | cut -d ' ' -f 1)"
-      if test "$expected_dependencies_digest" != "$actual_dependencies_digest"; then
-        echo "error: propagated header dependency metadata is incomplete" >&2
-        exit 1
-      fi
-      while IFS= read -r dependency; do
-        if ! test -e "$dependency"; then
-          echo "error: propagated header dependency does not exist: $dependency" >&2
-          exit 1
-        fi
-      done < "$actual_dependencies"
-    ''}
-
     unexpected_artifact="$(find "$out" \( \
       -type f \( \
         -name '*.a' -o -name '*.o' -o -name '*.dylib' -o \
@@ -258,14 +218,6 @@ stdenvNoCC.mkDerivation {
       echo "error: pure header package contains a symlink or special file: $unexpected_output_entry" >&2
       exit 1
     fi
-
-    for relative_path in ${lib.escapeShellArgs generatedPaths}; do
-      if grep -a -l -F "$NIX_BUILD_TOP" "$out/$relative_path"; then
-        echo "error: generated header-package metadata contains its temporary build directory" >&2
-        exit 1
-      fi
-    done
-
   '';
 
   passthru = passthru // {

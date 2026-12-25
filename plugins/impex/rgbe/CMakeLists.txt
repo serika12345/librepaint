@@ -12,7 +12,7 @@ set(kritargbeimport_SOURCES
 kis_add_library(kritargbeimport MODULE ${kritargbeimport_SOURCES})
 target_link_libraries(kritargbeimport kritaapplicationui kritargbeimportutils)
 
-install(TARGETS kritargbeimport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritargbeimport ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritargbeexport_SOURCES
     RGBEExport.cpp
@@ -25,6 +25,6 @@ kis_add_library(kritargbeexport MODULE ${kritargbeexport_SOURCES})
 
 target_link_libraries(kritargbeexport kritaapplicationui kritalibkra kritaimpex)
 
-install(TARGETS kritargbeexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritargbeexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 kis_install_desktop_entries(librepaint_rgbe.desktop)

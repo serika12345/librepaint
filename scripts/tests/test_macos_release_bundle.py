@@ -996,7 +996,7 @@ class MacOSReleaseBundleTest(unittest.TestCase):
 
             hdiutil = bin_dir / "hdiutil"
             hdiutil.write_text(
-                "#!/usr/bin/env python3\n"
+                f"#!{sys.executable}\n"
                 "import os, pathlib, sys\n"
                 "args = sys.argv[1:]\n"
                 "if args[0] == 'attach':\n"

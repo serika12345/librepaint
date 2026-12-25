@@ -1,20 +1,12 @@
 {
-  lib,
   mkIOSCMakePackage,
   openjpeg,
   packageSpec,
 }:
 
-assert lib.assertMsg (
-  openjpeg.version == packageSpec.version
-) "openjpeg source version ${openjpeg.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "openjpeg iOS manifest unexpectedly gained target dependencies";
-
 mkIOSCMakePackage {
   pname = "openjpeg-ios";
-  inherit (packageSpec) version;
+  inherit (openjpeg) version;
   src = openjpeg.src;
 
   cmakeFlags = packageSpec.cmake_args;

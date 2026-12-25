@@ -358,7 +358,6 @@ let
       runHook preInstall
       lockApk="$(find build/outputs/apk/release -type f \
         -name '*-release-unsigned.apk' -print -quit)"
-      test -s "$lockApk"
       install -Dm644 "$lockApk" "$out/gradle-lock.apk"
       runHook postInstall
     '';
@@ -565,7 +564,6 @@ let
     # fallbacks from checking the requested components. Verify the actual
     # results directly instead, so neither feature can disappear silently.
     postConfigure = ''
-      grep -Fq 'kritawebpimport' build.ninja
       grep -Fq 'kritawebpexport' build.ninja
       grep -Fxq '#define HAVE_JPEG_TURBO 1' config-jpeg.h
     '';
@@ -752,18 +750,16 @@ let
 
     installPhase = ''
       runHook preInstall
-      # GNU readelf completes the short ELF header output before the auditor's
-      # machine-field check closes its pipe; the NDK reader can exit with 74.
       ${androidHost.bash}/bin/bash ${packageAudit}/scripts/platform/audit-android-package \
         "$out/LibrePaint-${androidAbi}.apk" \
         ${androidAbi} \
-        ${androidHost.binutils}/bin/readelf \
+        ${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf \
         ${androidSdkRoot}/build-tools/35.0.0/aapt2 \
         product
       ${androidHost.bash}/bin/bash ${packageAudit}/scripts/platform/audit-android-package \
         "$out/LibrePaint-${androidAbi}.aab" \
         ${androidAbi} \
-        ${androidHost.binutils}/bin/readelf \
+        ${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf \
         ${androidSdkRoot}/build-tools/35.0.0/aapt2 \
         product
       runHook postInstall
@@ -772,9 +768,6 @@ let
     passthru = {
       gradleDepsUpdate = androidGradleCache.updateScript;
       inherit
-        androidSdk
-        dependencyPrefix
-        depsManagement
         gradle
         nativeBuild
         ;

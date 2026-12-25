@@ -9,20 +9,8 @@
 #include "KoClipMaskApplicatorBase.h"
 #include "xsimd_extensions/config/xsimd_arch.hpp"
 
-#ifndef DISABLE_CLIP_MASK_PAINTER_ON_MACOS
-
 template<>
 KoClipMaskApplicatorBase * KoClipMaskApplicatorFactoryImpl::create<xsimd::current_arch>()
 {
     return new KoClipMaskApplicator<xsimd::current_arch>();
 }
-
-#else
-
-template<>
-KoClipMaskApplicatorBase * KoClipMaskApplicatorFactoryImpl::create<xsimd::generic>()
-{
-    return new KoClipMaskApplicator<xsimd::generic>();
-}
-
-#endif

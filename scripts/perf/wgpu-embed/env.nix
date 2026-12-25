@@ -25,7 +25,8 @@ pkgs.mkShell {
     qt.qtshadertools
     pkgs.wgpu-native
     pkgs.wgpu-native.dev
-  ] ++ lib.optionals linux [
+  ]
+  ++ lib.optionals linux [
     qt.qtwayland
     pkgs.vulkan-headers
     pkgs.vulkan-loader
@@ -39,7 +40,15 @@ pkgs.mkShell {
   # The launcher that build.sh writes sets these for the measured process:
   # the platform plugins of qtbase (and qtwayland on Linux), and on Linux the
   # Vulkan loader that wgpu opens at run time next to the system's GPU drivers.
-  WGPU_EMBED_QT_PLUGIN_PATH = lib.makeSearchPath "lib/qt-6/plugins" ([ qt.qtbase ] ++ lib.optional linux qt.qtwayland);
-  WGPU_EMBED_LIBRARY_PATH = lib.optionalString linux
-    (lib.makeLibraryPath [ pkgs.vulkan-loader pkgs.wayland pkgs.libGL ] + ":/run/opengl-driver/lib");
+  WGPU_EMBED_QT_PLUGIN_PATH = lib.makeSearchPath "lib/qt-6/plugins" (
+    [ qt.qtbase ] ++ lib.optional linux qt.qtwayland
+  );
+  WGPU_EMBED_LIBRARY_PATH = lib.optionalString linux (
+    lib.makeLibraryPath [
+      pkgs.vulkan-loader
+      pkgs.wayland
+      pkgs.libGL
+    ]
+    + ":/run/opengl-driver/lib"
+  );
 }

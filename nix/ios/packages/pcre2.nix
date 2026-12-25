@@ -1,26 +1,20 @@
 {
-  lib,
   mkIOSAutotoolsPackage,
   packageSpec,
   pcre2,
 }:
 
-assert lib.assertMsg (
-  pcre2.version == packageSpec.version
-) "PCRE2 source version ${pcre2.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.build_system == "autotools"
-) "PCRE2 iOS manifest build system must be Autotools";
-assert lib.assertMsg (
-  packageSpec.dependencies == [ ]
-) "PCRE2 iOS manifest unexpectedly gained target dependencies";
-
 mkIOSAutotoolsPackage {
   pname = "pcre2-ios";
-  inherit (packageSpec) version;
+  inherit (pcre2) version;
   src = pcre2.src;
 
   configureFlags = packageSpec.configure_args;
+  # PCRE2 has no configure option for its programs, its POSIX wrapper library
+  # or its manuals. The build makes libpcre2-8 alone, and the install takes
+  # that library, pcre2.h and libpcre2-8.pc, which GLib reads.
+  makeTargets = packageSpec.make_targets;
+  installTargets = packageSpec.make_install_targets;
 
   requiredPaths = [
     "include/pcre2.h"
@@ -28,10 +22,6 @@ mkIOSAutotoolsPackage {
     "lib/pkgconfig/libpcre2-8.pc"
   ];
   staticArchives = [ "lib/libpcre2-8.a" ];
-
-  postInstall = ''
-    rm -f "$out/lib/libpcre2-8.la"
-  '';
 
   meta = {
     description = "Static PCRE2 runtime cross-compiled for the Krita iPadOS target";

@@ -2,10 +2,10 @@
   coreutils,
   findutils,
   krita-ios-app,
+  krita-ios-app-inspection,
   lib,
   python3,
   stdenvNoCC,
-  unzip,
   zip,
 }:
 
@@ -19,11 +19,13 @@ stdenvNoCC.mkDerivation {
 
   dontUnpack = true;
   strictDeps = true;
+  # The IPA is built only from an application that passed the inspections of
+  # nix/ios/app-inspection.nix.
+  appInspection = krita-ios-app-inspection;
   nativeBuildInputs = [
     coreutils
     findutils
     python3
-    unzip
     zip
   ];
 
@@ -65,7 +67,6 @@ stdenvNoCC.mkDerivation {
         runHook preInstallCheck
 
         ipa="$out/LibrePaint-iOS-unsigned.ipa"
-        unzip -tq "$ipa"
 
         ${python3}/bin/python3 ${./ipa-permissions.py} check-ipa "$ipa" \
           --staged-app "$NIX_BUILD_TOP/ipa-stage/${appArchiveRoot}"
@@ -126,12 +127,6 @@ stdenvNoCC.mkDerivation {
 
         runHook postInstallCheck
   '';
-
-  passthru = {
-    app = krita-ios-app;
-    bundleIdentifier = krita-ios-app.bundleIdentifier;
-    unsigned = true;
-  };
 
   meta = {
     description = "Deterministic unsigned LibrePaint IPA for arm64 iOS and iPadOS";

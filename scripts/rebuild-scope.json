@@ -122,7 +122,7 @@
   "probes": [
     {
       "name": "krita-source",
-      "description": "Krita 本体のソース",
+      "description": "Krita本体のソース",
       "path": "libs/image/kis_image.cc",
       "edit": {
         "append": "// rebuild-scope probe\n"
@@ -152,7 +152,7 @@
     },
     {
       "name": "test-cmake",
-      "description": "テストの CMake 定義",
+      "description": "テストのCMake定義",
       "path": "libs/image/tests/CMakeLists.txt",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -197,7 +197,7 @@
     },
     {
       "name": "scripts-new-file",
-      "description": "scripts/ の新しいファイル",
+      "description": "scripts/の新しいファイル",
       "path": "scripts/rebuild-scope-probe.sh",
       "edit": {
         "create": "rebuild-scope probe\n"
@@ -215,7 +215,7 @@
     },
     {
       "name": "cmake-presets",
-      "description": "CMake のプリセット",
+      "description": "CMakeのプリセット",
       "path": "CMakePresets.json",
       "edit": {
         "append": "\n"
@@ -233,7 +233,7 @@
     },
     {
       "name": "flake-comment",
-      "description": "flake.nix のコメント",
+      "description": "flake.nixのコメント",
       "path": "flake.nix",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -242,7 +242,7 @@
     },
     {
       "name": "packaging-macos-deploy",
-      "description": "macOS の配備の道具",
+      "description": "macOSの配備の道具",
       "path": "packaging/macos/macos-deploy.py",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -253,7 +253,7 @@
     },
     {
       "name": "packaging-android-testrunner",
-      "description": "Android の試験実行器",
+      "description": "Androidの試験実行器",
       "path": "packaging/android/testrunner/CMakeLists.txt",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -262,7 +262,7 @@
     },
     {
       "name": "packaging-ios-script",
-      "description": "iOS の構築と配備の道具",
+      "description": "iOSの構築と配備の道具",
       "path": "packaging/ios/scripts/build-smoke.sh",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -270,9 +270,9 @@
       "changes": []
     },
     {
-      "name": "packaging-ios-runtime-data",
-      "description": "iOS の実行時データのインストールスクリプト",
-      "path": "packaging/ios/runtime-data.cmake.in",
+      "name": "packaging-ios-app-install",
+      "description": "iOSのアプリのインストールスクリプト",
+      "path": "packaging/ios/app-install.cmake.in",
       "edit": {
         "append": "# rebuild-scope probe\n"
       },
@@ -283,7 +283,7 @@
     },
     {
       "name": "packaging-android-apk",
-      "description": "Android の APK の定義",
+      "description": "AndroidのAPKの定義",
       "path": "packaging/android/apk/build.gradle",
       "edit": {
         "append": "// rebuild-scope probe\n"
@@ -294,7 +294,7 @@
     },
     {
       "name": "packaging-android-package-script",
-      "description": "Android の APK と AAB を組み立てるスクリプト",
+      "description": "AndroidのAPKとAABを組み立てるスクリプト",
       "path": "packaging/android/package-product",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -305,7 +305,7 @@
     },
     {
       "name": "packaging-windows-installer",
-      "description": "Windows のインストーラーの定義",
+      "description": "Windowsのインストーラーの定義",
       "path": "packaging/windows/installer/installer_krita.nsi",
       "edit": {
         "append": "; rebuild-scope probe\n"
@@ -314,7 +314,7 @@
     },
     {
       "name": "packaging-ios-license",
-      "description": "iOS が同梱する権利表示",
+      "description": "iOSが同梱する権利表示",
       "path": "packaging/ios/manifests/non-code-licenses.md",
       "edit": {
         "append": "\nrebuild-scope probe\n"
@@ -326,19 +326,18 @@
     },
     {
       "name": "packaging-ios-audit",
-      "description": "iOS の静的資源の検査",
+      "description": "iOSのアプリの検査スクリプト",
       "path": "packaging/ios/scripts/audit-static-dependency-resources.py",
       "edit": {
         "append": "# rebuild-scope probe\n"
       },
       "changes": [
-        "ios/compile",
         "ios/package"
       ]
     },
     {
       "name": "script-appimage-audit",
-      "description": "AppImage の検査",
+      "description": "AppImageの検査",
       "path": "scripts/platform/audit-linux-appimage.py",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -349,7 +348,7 @@
     },
     {
       "name": "script-appimage-rpaths",
-      "description": "AppImage の RPATH 整理",
+      "description": "AppImageのRPATH整理",
       "path": "scripts/platform/clean-appimage-rpaths.py",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -360,7 +359,7 @@
     },
     {
       "name": "script-windows-audit",
-      "description": "Windows の配布物の検査",
+      "description": "Windowsの配布物の検査",
       "path": "scripts/platform/audit-windows-package.py",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -371,7 +370,7 @@
     },
     {
       "name": "script-android-audit",
-      "description": "Android の配布物の検査",
+      "description": "Androidの配布物の検査",
       "path": "scripts/platform/audit-android-package",
       "edit": {
         "append": "# rebuild-scope probe\n"
@@ -382,7 +381,7 @@
     },
     {
       "name": "nix-linux-appimage",
-      "description": "AppImage の組み立ての定義",
+      "description": "AppImageの組み立ての定義",
       "path": "nix/linux/appimage.nix",
       "edit": {
         "insert_after": "clean-appimage-rpaths\\.py\\} root",
@@ -394,7 +393,7 @@
     },
     {
       "name": "nix-windows-package",
-      "description": "Windows の ZIP の組み立ての定義",
+      "description": "WindowsのZIPの組み立ての定義",
       "path": "nix/windows/default.nix",
       "edit": {
         "insert_after": "zip -X -9",
@@ -406,7 +405,7 @@
     },
     {
       "name": "nix-android-package",
-      "description": "Android の APK の組み立ての定義",
+      "description": "AndroidのAPKの組み立ての定義",
       "path": "nix/android/default.nix",
       "edit": {
         "insert_after": "--channel release",
@@ -418,7 +417,7 @@
     },
     {
       "name": "nix-ios-ipa",
-      "description": "iOS の IPA の組み立ての定義",
+      "description": "iOSのIPAの組み立ての定義",
       "path": "nix/ios/ipa.nix",
       "edit": {
         "insert_after": "chmod 0755 \"\\$stage/Payload\"",
@@ -430,7 +429,7 @@
     },
     {
       "name": "nix-macos-bundle",
-      "description": "macOS のバンドルの組み立ての定義",
+      "description": "macOSのバンドルの組み立ての定義",
       "path": "nix/macos/bundle-tools.nix",
       "edit": {
         "insert_after": "outputBin=out",
@@ -443,7 +442,7 @@
     },
     {
       "name": "nix-linux-compile",
-      "description": "Linux のコンパイルの定義",
+      "description": "Linuxのコンパイルの定義",
       "path": "nix/linux/krita.nix",
       "edit": {
         "insert_after": "cmakeBuildType = \"RelWithDebInfo\";",
@@ -456,7 +455,7 @@
     },
     {
       "name": "nix-macos-compile",
-      "description": "macOS のコンパイルの定義",
+      "description": "macOSのコンパイルの定義",
       "path": "nix/macos/krita.nix",
       "edit": {
         "insert_after": "app=\"\\$out/bin/LibrePaint.app\"",
@@ -469,7 +468,7 @@
     },
     {
       "name": "nix-linux-shell",
-      "description": "Linux の開発シェルの定義",
+      "description": "Linuxの開発シェルの定義",
       "path": "nix/linux/default.nix",
       "edit": {
         "insert_after": "echo \"LibrePaint Linux development shell\"",

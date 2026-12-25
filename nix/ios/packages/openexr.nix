@@ -1,25 +1,14 @@
 {
   imath-ios,
-  lib,
   libdeflate-ios,
   mkIOSCMakePackage,
   openexr,
   packageSpec,
 }:
 
-assert lib.assertMsg (
-  openexr.version == packageSpec.version
-) "openexr source version ${openexr.version} does not match iOS manifest ${packageSpec.version}";
-assert lib.assertMsg (
-  packageSpec.dependencies == [
-    "imath"
-    "libdeflate"
-  ]
-) "openexr iOS manifest target dependencies changed";
-
 mkIOSCMakePackage {
   pname = "openexr-ios";
-  inherit (packageSpec) version;
+  inherit (openexr) version;
   src = openexr.src;
 
   targetDependencies = [

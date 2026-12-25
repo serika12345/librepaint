@@ -106,10 +106,10 @@ and Qt's unmodified attribution JSON are distributed beside this index. The
 LGPL-2.0-or-later, LGPL-3.0-only, GPL-3.0-only, and ICC license texts are also
 included.
 
-The iOS link omits the unused `kcharselect_data` Unicode database. The binary
-audit rejects its resource initializer and every KCharSelect implementation
-symbol, making any future feature that requires KCharSelect an explicit
-dependency change.
+The iOS build of KF6WidgetsAddons omits the unused `kcharselect_data` Unicode
+database. The binary audit rejects its resource initializer and every
+KCharSelect implementation symbol, making any future feature that requires
+KCharSelect an explicit dependency change.
 
 ## ICC profiles
 

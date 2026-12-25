@@ -39,12 +39,9 @@ repo_root=$(cd "$here/../../.." && pwd -P)
 # adb, apksigner and keytool live in the pinned Android environment. Re-enter
 # it when the caller is in another shell, so one command is enough.
 if [[ -z "${LIBREPAINT_ANDROID_INCREMENTAL_SHELL:-}" ]]; then
-    profile="$repo_root/build/nix-profiles/android-incremental/profile"
-    [[ -e "$profile" ]] || {
-        echo "error: run build-incremental android configure first: $profile" >&2
-        exit 1
-    }
-    exec nix develop "$profile" --command "$here/latency.sh" "$@"
+    exec "$repo_root/scripts/platform/enter-incremental-environment" \
+        android librepaint-android LIBREPAINT_ANDROID_INCREMENTAL_SHELL \
+        "$here/latency.sh" "$@"
 fi
 
 package=io.github.serika12345.librepaint.dev

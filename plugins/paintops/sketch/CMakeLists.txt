@@ -14,7 +14,7 @@ kis_add_library(kritasketchpaintop MODULE ${kritasketchpaintop_SOURCES})
 
 target_link_libraries(kritasketchpaintop kritalibpaintop)
 
-install(TARGETS kritasketchpaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritasketchpaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 
 ########### install files ###############

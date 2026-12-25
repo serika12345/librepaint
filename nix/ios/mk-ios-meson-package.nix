@@ -20,6 +20,7 @@
   src,
   patches ? [ ],
   mesonFlags ? [ ],
+  installTags ? [ ],
   nativeBuildInputs ? [ ],
   nativeInstallCheckInputs ? [ ],
   preConfigure ? "",
@@ -66,6 +67,11 @@ let
   archiveInspectionHook = import ./inspect-ios-archive.nix { inherit gawk toolchain; };
   mesonString = value: "'${lib.replaceStrings [ "\\" "'" ] [ "\\\\" "\\'" ] value}'";
   mesonArray = values: "[${lib.concatStringsSep ", " (map mesonString values)}]";
+  # Packages without install tags keep the plain install command, so their
+  # derivations stay unchanged.
+  installTagArgs = lib.optionalString (installTags != [ ]) (
+    " --tags " + lib.escapeShellArg (lib.concatStringsSep "," installTags)
+  );
   nativeToolCommand =
     tool:
     mesonArray [
@@ -254,6 +260,7 @@ assert lib.assertMsg (lib.all targetDependencyIsCompatible targetDependencyClosu
 assert lib.assertMsg (overriddenProtectedAttrs == [ ])
   "iOS Meson packages may not override protected derivation attributes: ${lib.concatStringsSep ", " overriddenProtectedAttrs}";
 assert lib.assertMsg (lib.all lib.isString mesonFlags) "iOS Meson mesonFlags must all be strings";
+assert lib.assertMsg (lib.all lib.isString installTags) "iOS Meson installTags must all be strings";
 assert lib.assertMsg (invalidMesonFlags == [ ])
   "iOS Meson package flags must use the -Doption=value form: ${lib.concatStringsSep ", " invalidMesonFlags}";
 assert lib.assertMsg (overriddenMesonOptions == [ ])
@@ -316,42 +323,7 @@ stdenvNoCC.mkDerivation (
     __impureHostDeps = toolchain.impureHostDeps;
 
     preConfigure = preConfigure + ''
-      check_toolchain_value() {
-        name="$1"
-        actual="$2"
-        expected="$3"
-        if test "$actual" != "$expected"; then
-          echo "error: $name is '$actual'; expected '$expected'" >&2
-          exit 1
-        fi
-      }
-
-      read_plist_string() {
-        key="$1"
-        plist="$2"
-        awk -v key="$key" '
-          index($0, "<key>" key "</key>") { found = 1; next }
-          found && match($0, /<string>([^<]*)<\/string>/, value) {
-            print value[1]
-            exit
-          }
-        ' "$plist"
-      }
-
-      actual_xcode_version="$(read_plist_string CFBundleShortVersionString ${toolchain.xcodeVersionPlist})"
-      actual_xcode_build="$(read_plist_string ProductBuildVersion ${toolchain.xcodeVersionPlist})"
-      actual_sdk_version="$(read_plist_string CFBundleShortVersionString ${toolchain.sdkVersionPlist})"
-      actual_sdk_build="$(read_plist_string ProductBuildVersion ${toolchain.sdkVersionPlist})"
-      clang_output="$(${toolchain.cc} --version | head -n 1)"
-      actual_clang_version="$(sed -E 's/^Apple clang version ([^ ]+).*/\1/' <<<"$clang_output")"
-      actual_clang_build="$(sed -E 's/^.*\(clang-([^\)]+)\).*$/\1/' <<<"$clang_output")"
-
-      check_toolchain_value "Xcode" "$actual_xcode_version" "${toolchain.xcodeVersion}"
-      check_toolchain_value "Xcode build" "$actual_xcode_build" "${toolchain.xcodeBuildVersion}"
-      check_toolchain_value "iPhoneOS SDK" "$actual_sdk_version" "${toolchain.sdkVersion}"
-      check_toolchain_value "iPhoneOS SDK build" "$actual_sdk_build" "${toolchain.sdkBuildVersion}"
-      check_toolchain_value "Apple Clang" "$actual_clang_version" "${toolchain.clangVersion}"
-      check_toolchain_value "Apple Clang build" "$actual_clang_build" "${toolchain.clangBuildVersion}"
+      ${toolchain.identityCheck}
 
       export SOURCE_DATE_EPOCH=1
       export PKG_CONFIG_PATH=
@@ -455,7 +427,7 @@ stdenvNoCC.mkDerivation (
 
     installPhase = ''
       runHook preInstall
-      ${meson}/bin/meson install -C build --no-rebuild
+      ${meson}/bin/meson install -C build --no-rebuild${installTagArgs}
       runHook postInstall
     '';
 
@@ -520,6 +492,7 @@ stdenvNoCC.mkDerivation (
     // meta;
   }
   // removeAttrs args [
+    "installTags"
     "mesonFlags"
     "meta"
     "nativeBuildInputs"
