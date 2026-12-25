@@ -74,7 +74,6 @@
   "Build Qt Designer plugins": "off",
   "ECM": "on",
   "EGL": "on",
-  "EXPAT": "on",
   "Eigen3": "on",
   "Enable Broken Tests": "off",
   "Enable debug logging on Android": "off",
