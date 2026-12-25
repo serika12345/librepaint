@@ -198,6 +198,7 @@
       "cmake_args": [],
       "configure_args": [
         "--with-gcc-arch=generic",
+        "--disable-builddir",
         "--disable-docs"
       ],
       "make_install_targets": [

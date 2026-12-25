@@ -12,7 +12,9 @@ mkIOSAutotoolsPackage {
   configureFlags = packageSpec.configure_args;
   # --disable-docs leaves the Texinfo manual out of the build. The man pages
   # have no configure option, so the install targets take the library,
-  # libffi.pc and the headers.
+  # libffi.pc and the headers. --disable-builddir keeps the build in the
+  # source tree instead of a subdirectory named after the host, so the
+  # install target of the include directory is found there.
   installTargets = packageSpec.make_install_targets;
 
   requiredPaths = [
