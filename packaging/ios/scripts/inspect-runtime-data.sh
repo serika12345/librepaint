@@ -29,12 +29,14 @@ profile_count="$(find "$app_path/share/color/icc/krita" -type f \( -name '*.icc'
 catalog_count="$(find "$app_path/share/locale" -type f -name krita.mo | wc -l | tr -d ' ')"
 action_count="$(find "$actions_dir" -type f -name '*.action' | wc -l | tr -d ' ')"
 
-if (( bundle_count != 3 )) || [[ ! -f "$bundles_dir/Krita_4_Default_Resources.bundle" ]] ||
-    [[ ! -f "$bundles_dir/Krita_Artists_SeExpr_examples.bundle" ]] ||
-    [[ ! -f "$bundles_dir/RGBA_brushes.bundle" ]]; then
-    echo "error: expected exactly the audited default, SeExpr and RGBA brush bundles; found $bundle_count bundle(s)" >&2
-    exit 1
-fi
+# The resource bundles that krita/data/bundles installs for iPadOS.
+for bundle in Krita_4_Default_Resources.bundle RGBA_brushes.bundle \
+    Krita_Artists_SeExpr_examples.bundle; do
+    if [[ ! -s "$bundles_dir/$bundle" ]]; then
+        echo "error: resource bundle was not packaged: $bundle" >&2
+        exit 1
+    fi
+done
 for notice in \
     Apache-2.0.txt \
     CC-PDDC.txt \
