@@ -26,7 +26,7 @@ target_link_libraries(kritaplugin
 set_target_properties(kritaplugin PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritaplugin ${KDE_INSTALL_TARGETS_DEFAULT_ARGS} )
+install(TARGETS kritaplugin ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS} )
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

@@ -1051,7 +1051,7 @@ target_link_libraries(kritaresourceui
 set_target_properties(kritaresourceui PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritaresourceui ${KDE_INSTALL_TARGETS_DEFAULT_ARGS} )
+install(TARGETS kritaresourceui ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS} )
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

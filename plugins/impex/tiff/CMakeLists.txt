@@ -17,7 +17,7 @@ if (TIFF_HAS_PSD_TAGS)
 
     target_link_libraries(kritatiffpsd kritapsd TIFF::TIFF)
 
-    install(TARGETS kritatiffpsd DESTINATION ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS kritatiffpsd DESTINATION ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
     set(KRITATIFFPSD_LIBRARY kritatiffpsd)
 endif()

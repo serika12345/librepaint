@@ -12,8 +12,8 @@ endif()
 # leaves out the other subdirectories of krita and of the top level; they
 # install the static libraries and QML modules that the executable links, the
 # freedesktop.org icon theme and the DTDs. The default component leaves out
-# the static archives of the plugins, which belong to the component Devel, so
-# the prefix receives LibrePaint.app alone.
+# the static archives of the libraries and plugins, which belong to the
+# component Devel, so the prefix receives LibrePaint.app alone.
 foreach(install_dir krita krita/data plugins libs/flake/styles .)
     set(local_only "")
     if(install_dir STREQUAL "krita" OR install_dir STREQUAL ".")

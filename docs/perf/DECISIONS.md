@@ -452,5 +452,5 @@
 | 2026-12-25 | iPadOSの`krita`のターゲットはインストール後の実行時パスでリンクし、インストールで実行ファイルを書き換えない | CMakeのインストールで`install_name_tool`が実行され、構築木とインストール先の実行ファイルが異なっていた | 描画の指標には影響しない |
 | 2026-12-25 | iPadOSのアプリの検査は`krita-ios-app`を入力に取る派生物`krita-ios-app-inspection`で実行し、IPAの派生物をこれに依存させる。実行時データの検査には、配備スクリプトと同じ`inspect-runtime-data.sh`を使う | 検査スクリプトと目録の編集でアプリが再コンパイルされていた。必須ファイルの一覧がNix式とスクリプトに二重にあり、内容が食い違っていた | 描画の指標には影響しない |
 | 2026-12-25 | iPadOSの実行時データの検査では、資源バンドルを数でなく名前で要求する | 同梱するバンドルを追加すると数の一致の検査で配備が失敗していた | 描画の指標には影響しない |
-| 2026-12-25 | 本体とプラグインのターゲットのインストールでは、ECMの`KDE_INSTALL_TARGETS_DEFAULT_ARGS`と、同じく静的アーカイブを部品`Devel`に入れる`KRITA_PLUGIN_INSTALL_ARGS`を使う。iPadOSのアプリのインストールでは既定の部品だけを入れる | Qt 6のECMでは`INSTALL_TARGETS_DEFAULT_ARGS`が定義されず、空の変数になっていた。iPadOSのアプリの出力には、実行ファイルにリンク済みの静的アーカイブ172件、90MBが入っていた | 描画の指標には影響しない |
+| 2026-12-25 | 本体のターゲットは`KRITA_INSTALL_TARGETS_DEFAULT_ARGS`で、プラグインは`KRITA_PLUGIN_INSTALL_ARGS`でインストールし、どちらも静的アーカイブを部品`Devel`に入れる。iPadOSのアプリのインストールでは既定の部品だけを入れる | Qt 6のECMでは`INSTALL_TARGETS_DEFAULT_ARGS`が定義されず、空の変数になっていた。ECMの`KDE_INSTALL_TARGETS_DEFAULT_ARGS`では`COMPONENT Devel`が`OBJECTS`にだけ係る。iPadOSのアプリの出力には、実行ファイルにリンク済みの静的アーカイブ172件、90MBが入っていた | 描画の指標には影響しない |
 | 2026-12-25 | `verify-policy`でNixファイルの書式を`nixfmt --check`で検査し、`nixfmt`を検査の道具に加える | 書式の検査がなく、11件のNixファイルがFlakeの`formatter`の書式から外れていた。整形では派生物のパスが変わらない | 描画の指標には影響しない |

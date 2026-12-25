@@ -252,7 +252,7 @@ target_link_libraries(kritatoolsui
 set_target_properties(kritatoolsui PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritatoolsui ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritatoolsui ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

@@ -148,7 +148,7 @@ set_target_properties(kritapaintingundo PROPERTIES
     SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritapaintingundo ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritapaintingundo ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

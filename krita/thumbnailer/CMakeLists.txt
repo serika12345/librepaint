@@ -23,7 +23,7 @@ add_executable(librepaint-thumbnailer main.cpp)
 target_link_libraries(librepaint-thumbnailer PRIVATE librepaintthumbnailobjects)
 set_target_properties(librepaint-thumbnailer PROPERTIES AUTOMOC OFF)
 
-install(TARGETS librepaint-thumbnailer ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS librepaint-thumbnailer ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES librepaint.thumbnailer DESTINATION ${KDE_INSTALL_DATADIR}/thumbnailers)
 # The shared MIME database has no type for .procreate and .clip, so the
 # thumbnailer entry above would never match one. The packages declare the types

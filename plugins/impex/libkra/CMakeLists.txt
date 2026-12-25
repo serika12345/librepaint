@@ -28,4 +28,4 @@ generate_export_header(kritalibkra BASE_NAME kritalibkra)
 set_target_properties(kritalibkra PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritalibkra ${KDE_INSTALL_TARGETS_DEFAULT_ARGS} )
+install(TARGETS kritalibkra ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS} )

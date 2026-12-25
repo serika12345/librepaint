@@ -195,7 +195,7 @@ set_target_properties(kritacanvas
     PROPERTIES VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritacanvas ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritacanvas ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 # Workspace presentation resources follow the canvas and docker state they
 # persist, and publish their established symbols from the application UI.

@@ -900,7 +900,7 @@ nix build .#librepaint-ios-app --out-link build-ios/nix-results/librepaint-ios-a
 nix build .#librepaint-ios-ipa --out-link build-ios/nix-results/librepaint-ios-ipa
 ```
 
-アプリは、構成の段階で構築木に書き出される`ios-app-install.cmake`でインストールされる。このスクリプトは`packaging/ios/app-install.cmake.in`から作られ、インストール先の直下に`LibrePaint.app`を置き、実行時データをバンドル内の`LibrePaint.app/share`へ置く。最上位の`CMakeLists.txt`において、ECMの`KDE_INSTALL_BUNDLEDIR`をインストール先の直下に向け、`KDE_INSTALL_DATADIR`と`KDE_INSTALL_LOCALEDIR`をバンドル内の`share`に向けている。インストールでは既定の部品だけが入る。プラグインと本体のライブラリーの静的アーカイブは、ECMの`KDE_INSTALL_TARGETS_DEFAULT_ARGS`と同じく部品`Devel`に属するので、実行ファイルにリンクされたアーカイブはインストール先に置かれない。Nixのパッケージと`build-incremental ios deploy`の両方がこのスクリプトを実行するので、2つのIPAは同じバンドルを含む。
+アプリは、構成の段階で構築木に書き出される`ios-app-install.cmake`でインストールされる。このスクリプトは`packaging/ios/app-install.cmake.in`から作られ、インストール先の直下に`LibrePaint.app`を置き、実行時データをバンドル内の`LibrePaint.app/share`へ置く。最上位の`CMakeLists.txt`において、ECMの`KDE_INSTALL_BUNDLEDIR`をインストール先の直下に向け、`KDE_INSTALL_DATADIR`と`KDE_INSTALL_LOCALEDIR`をバンドル内の`share`に向けている。インストールでは既定の部品だけが入る。プラグインと本体のライブラリーは、最上位の`CMakeLists.txt`で定義する`KRITA_PLUGIN_INSTALL_ARGS`と`KRITA_INSTALL_TARGETS_DEFAULT_ARGS`でインストールされ、静的アーカイブは部品`Devel`に属する。このため、実行ファイルにリンクされたアーカイブはインストール先に置かれない。Nixのパッケージと`build-incremental ios deploy`の両方がこのスクリプトを実行するので、2つのIPAは同じバンドルを含む。
 
 ### AltStore経由の実機配備
 

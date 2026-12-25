@@ -314,7 +314,7 @@ set_target_properties(kritatools
     PROPERTIES VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritatools ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritatools ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

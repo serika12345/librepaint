@@ -2548,4 +2548,4 @@ target_include_directories(kritaimage
 set_target_properties(kritaimage PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritaimage  ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritaimage  ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})

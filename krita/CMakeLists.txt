@@ -339,7 +339,7 @@ elseif(IOS)
 elseif(ANDROID)
     install(TARGETS krita LIBRARY DESTINATION ${KDE_INSTALL_LIBDIR})
 else()
-    install(TARGETS krita ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS krita ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 endif()
 kis_install_desktop_entries(io.github.serika12345.librepaint.desktop)
 
@@ -393,7 +393,7 @@ if (WIN32)
     if (MSVC)
         target_link_options(krita_windows_stub_exe PRIVATE "/DEBUG:NONE")
     endif()
-    install(TARGETS krita_windows_stub_exe ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS krita_windows_stub_exe ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
     add_executable(krita_windows_stub_com
         windows_stub_main.cpp
@@ -414,7 +414,7 @@ if (WIN32)
         # for LibrePaint.exe with the one for LibrePaint.com.
         add_dependencies(krita_windows_stub_com krita_windows_stub_exe)
     endif()
-    install(TARGETS krita_windows_stub_com ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS krita_windows_stub_com ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 endif (WIN32)
 
 if (BUILD_TESTING)

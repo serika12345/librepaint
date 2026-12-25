@@ -20,4 +20,4 @@ set_target_properties(kritasurfacecolormanagementapi PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritasurfacecolormanagementapi  ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritasurfacecolormanagementapi  ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})

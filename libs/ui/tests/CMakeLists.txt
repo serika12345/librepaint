@@ -1346,7 +1346,7 @@ krita_add_broken_unit_test( kis_action_manager_test.cpp
     )
 
 if (${INSTALL_BENCHMARKS})
-    install(TARGETS FreehandStrokeBenchmark  ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS FreehandStrokeBenchmark  ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
     install(FILES data/testing_200px_colorsmudge_default_dulling_old_sa.kpp
         data/testing_200px_colorsmudge_default_dulling_new_nsa.kpp
