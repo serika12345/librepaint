@@ -1,7 +1,7 @@
-The static iPadOS package installs libgsl, libgslcblas, the headers and
-gsl.pc. The gsl-randist and gsl-histogram programs are built for the test
-suite only, and gsl-config, the gsl.m4 Autoconf macro and the manuals in
-doc are not installed: no consumer of the package reads them.
+The static iPadOS and Android packages install libgsl, libgslcblas, the
+headers and gsl.pc. The gsl-randist and gsl-histogram programs are built for
+the test suite only, and gsl-config, the gsl.m4 Autoconf macro and the
+manuals in doc are not installed: no consumer of the packages reads them.
 
 --- a/Makefile.am
 +++ b/Makefile.am

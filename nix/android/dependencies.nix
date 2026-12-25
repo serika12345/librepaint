@@ -194,6 +194,10 @@ let
     pname = "gsl-android-${androidAbi}";
     inherit (pkgs.gsl) version src;
     configureFlags = [ "--disable-dependency-tracking" ];
+    # The patch of the iPadOS package keeps the programs, gsl-config, the
+    # Autoconf macro and the manuals out of the install.
+    patches = [ ../ios/patches/gsl-library-only-install.patch ];
+    autoreconf = true;
     requiredPaths = [
       "include/gsl/gsl_math.h"
       "lib/libgsl.a"
@@ -262,8 +266,15 @@ let
   eigen = cmakePackage "eigen" pkgs.eigen [ ] { };
   xsimd = cmakePackage "xsimd" pkgs.xsimd [ ] { };
 
-  libffi = autotoolsPackage "libffi" pkgs.libffiReal [ ] { };
-  pcre2 = autotoolsPackage "pcre2" pkgs.pcre2 [ ] { };
+  # The manifest shared with iPadOS names the build and install targets that
+  # select the libraries, headers and pkg-config files.
+  libffi = autotoolsPackage "libffi" pkgs.libffiReal [ ] {
+    installTargets = (spec "libffi").make_install_targets;
+  };
+  pcre2 = autotoolsPackage "pcre2" pkgs.pcre2 [ ] {
+    buildTargets = (spec "pcre2").make_targets;
+    installTargets = (spec "pcre2").make_install_targets;
+  };
   fribidiSpec = spec "fribidi";
   fribidi = mkMesonPackage {
     pname = "fribidi-android-${androidAbi}";

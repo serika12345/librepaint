@@ -24,6 +24,16 @@ mkIOSAutotoolsPackage {
     autoreconf -fiv
   '';
 
+  # The install targets take the libraries, headers and pkg-config files and
+  # leave out the copyright, license and changelog files of share/doc/libraw.
+  installTargets = [
+    [
+      "install-libLTLIBRARIES"
+      "install-nobase_includeHEADERS"
+      "install-pkgconfigDATA"
+    ]
+  ];
+
   requiredPaths = packageSpec.required_paths ++ packageSpec.artifacts;
   staticArchives = packageSpec.artifacts;
 

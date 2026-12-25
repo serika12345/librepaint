@@ -10,6 +10,11 @@ mkIOSAutotoolsPackage {
   src = pcre2.src;
 
   configureFlags = packageSpec.configure_args;
+  # PCRE2 has no configure option for its programs, its POSIX wrapper library
+  # or its manuals. The build makes libpcre2-8 alone, and the install takes
+  # that library, pcre2.h and libpcre2-8.pc, which GLib reads.
+  makeTargets = packageSpec.make_targets;
+  installTargets = packageSpec.make_install_targets;
 
   requiredPaths = [
     "include/pcre2.h"
