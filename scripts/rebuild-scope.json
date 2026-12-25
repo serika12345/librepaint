@@ -270,9 +270,9 @@
       "changes": []
     },
     {
-      "name": "packaging-ios-runtime-data",
-      "description": "iOS の実行時データのインストールスクリプト",
-      "path": "packaging/ios/runtime-data.cmake.in",
+      "name": "packaging-ios-app-install",
+      "description": "iOS のアプリのインストールスクリプト",
+      "path": "packaging/ios/app-install.cmake.in",
       "edit": {
         "append": "# rebuild-scope probe\n"
       },
@@ -332,7 +332,6 @@
         "append": "# rebuild-scope probe\n"
       },
       "changes": [
-        "ios/compile",
         "ios/package"
       ]
     },

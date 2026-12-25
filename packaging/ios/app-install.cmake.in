@@ -1,0 +1,26 @@
+# Installs the iPadOS application below CMAKE_INSTALL_PREFIX as LibrePaint.app,
+# with its runtime data in LibrePaint.app/share. nix/ios/krita.nix and
+# packaging/ios/scripts/deploy-altstore.sh run this script after building the
+# targets krita and pofiles, so both packages carry the same bundle.
+if(NOT IS_ABSOLUTE "${CMAKE_INSTALL_PREFIX}")
+    message(FATAL_ERROR "Pass an absolute CMAKE_INSTALL_PREFIX")
+endif()
+
+# krita installs the application bundle and the core action registries,
+# krita/data, plugins and libs/flake/styles install the data, and the top-level
+# script installs the translations and the MLT data. CMAKE_INSTALL_LOCAL_ONLY
+# leaves out the other subdirectories of krita and of the top level; they
+# install the static libraries and QML modules that the executable links, the
+# freedesktop.org icon theme and the DTDs. The plugins subtree also installs
+# its static archives to lib/ beside the bundle, and the packages take only
+# LibrePaint.app.
+foreach(install_dir krita krita/data plugins libs/flake/styles .)
+    set(local_only "")
+    if(install_dir STREQUAL "krita" OR install_dir STREQUAL ".")
+        set(local_only "-DCMAKE_INSTALL_LOCAL_ONLY=TRUE")
+    endif()
+    execute_process(
+        COMMAND "@CMAKE_COMMAND@" "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}" ${local_only}
+            -P "@CMAKE_BINARY_DIR@/${install_dir}/cmake_install.cmake"
+        COMMAND_ERROR_IS_FATAL ANY)
+endforeach()

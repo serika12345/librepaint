@@ -612,7 +612,6 @@ let
       qtdeclarative-ios
       qtsvg-ios
       quazip-ios
-      toolchain
       xsimd-ios
       zlib-ios
       zug-ios
@@ -669,8 +668,12 @@ let
     // lib.genAttrs incrementalDiscardedHooks (_hook: "")
   );
 
+  krita-ios-app-inspection = pkgs.callPackage ./app-inspection.nix {
+    inherit krita-ios-app toolchain;
+  };
+
   krita-ios-ipa = pkgs.callPackage ./ipa.nix {
-    inherit krita-ios-app;
+    inherit krita-ios-app krita-ios-app-inspection;
   };
 
   ipa-permissions-check = pkgs.callPackage ./tests/ipa-permissions.nix { };
@@ -729,6 +732,7 @@ in
     ki18n-ios
     kitemviews-ios
     krita-ios-app
+    krita-ios-app-inspection
     krita-ios-incremental-env
     krita-ios-ipa
     kseexpr-ios

@@ -893,14 +893,14 @@ build-incremental ios plan
 build-incremental ios build
 ```
 
-クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。ビルド完了時の検査では、GSL、FFTW3、MLT 7、FFmpeg、SDL2の有効化マクロと静的リンクシンボル、MLTの4モジュール登録関数、`share/mlt-7`のプロファイル、および`installed-asset-licenses.json`と完全一致する同梱資産が自動検証される。
+クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査は、このアプリを入力に取る派生物`krita-ios-app-inspection`で実行される。IPAの派生物は検査の派生物に依存するので、`librepaint-ios-ipa`を構築すると静的リソースの境界、アーキテクチャと最小OSとSDKのバージョン、QtとQMLとLibrePaintの静的プラグイン、GSL、FFTW3、MLT 7、FFmpeg、SDL2の静的リンクシンボル、`Info.plist`の値、`share`の必須ファイルが検査される。続いて、IPAの派生物において同梱資産が`installed-asset-licenses.json`と照合される。検査スクリプトを編集した場合は、検査の派生物とIPAだけが構築し直される。
 
 ```sh
 nix build .#librepaint-ios-app --out-link build-ios/nix-results/librepaint-ios-app
 nix build .#librepaint-ios-ipa --out-link build-ios/nix-results/librepaint-ios-ipa
 ```
 
-アプリの実行時データは、構成の段階で構築木に書き出される`ios-runtime-data.cmake`でインストールされる。このスクリプトは`packaging/ios/runtime-data.cmake.in`から作られ、Nixのパッケージと`build-incremental ios deploy`の両方で実行されるので、2つのIPAは同じデータを含む。
+アプリは、構成の段階で構築木に書き出される`ios-app-install.cmake`でインストールされる。このスクリプトは`packaging/ios/app-install.cmake.in`から作られ、インストール先の直下に`LibrePaint.app`を置き、実行時データをバンドル内の`LibrePaint.app/share`へ置く。最上位の`CMakeLists.txt`において、ECMの`KDE_INSTALL_BUNDLEDIR`をインストール先の直下に向け、`KDE_INSTALL_DATADIR`と`KDE_INSTALL_LOCALEDIR`をバンドル内の`share`に向けている。Nixのパッケージと`build-incremental ios deploy`の両方がこのスクリプトを実行するので、2つのIPAは同じバンドルを含む。
 
 ### AltStore経由の実機配備
 
@@ -1019,12 +1019,12 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | macOS の配備の道具 | `packaging/macos/macos-deploy.py` | macOSのパッケージ化 |
 | Android の試験実行器 | `packaging/android/testrunner/CMakeLists.txt` | なし |
 | iOS の構築と配備の道具 | `packaging/ios/scripts/build-smoke.sh` | なし |
-| iOS の実行時データのインストールスクリプト | `packaging/ios/runtime-data.cmake.in` | iOSのコンパイル、iOSのパッケージ化 |
+| iOS のアプリのインストールスクリプト | `packaging/ios/app-install.cmake.in` | iOSのコンパイル、iOSのパッケージ化 |
 | Android の APK の定義 | `packaging/android/apk/build.gradle` | Androidのパッケージ化 |
 | Android の APK と AAB を組み立てるスクリプト | `packaging/android/package-product` | Androidのパッケージ化 |
 | Windows のインストーラーの定義 | `packaging/windows/installer/installer_krita.nsi` | なし |
 | iOS が同梱する権利表示 | `packaging/ios/manifests/non-code-licenses.md` | iOSのコンパイル、iOSのパッケージ化 |
-| iOS の静的資源の検査 | `packaging/ios/scripts/audit-static-dependency-resources.py` | iOSのコンパイル、iOSのパッケージ化 |
+| iOS の静的資源の検査 | `packaging/ios/scripts/audit-static-dependency-resources.py` | iOSのパッケージ化 |
 | AppImage の検査 | `scripts/platform/audit-linux-appimage.py` | Linuxのパッケージ化 |
 | AppImage の RPATH 整理 | `scripts/platform/clean-appimage-rpaths.py` | Linuxのパッケージ化 |
 | Windows の配布物の検査 | `scripts/platform/audit-windows-package.py` | Windowsのパッケージ化 |
@@ -1042,7 +1042,7 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | 内容の変わらないコミット（コミットの識別子と日時だけが違う） | なし | なし |
 <!-- rebuild-scope:end -->
 
-`packaging/ios/scripts/audit-static-dependency-resources.py`がiOSコンパイル派生物の`postInstallCheck`で実行される点と、`libs/macosutils`や`krita/data`・`po`・`pics`の変更が全プラットフォームのコンパイル入力に含まれる点は現在の派生物境界によるものであり、後者のさらなる分離は[Issue #119](https://github.com/serika12345/librepaint/issues/119)で扱う。
+`libs/macosutils`や`krita/data`・`po`・`pics`の変更が全プラットフォームのコンパイル入力に含まれる点は現在の派生物境界によるものであり、さらなる分離は[Issue #119](https://github.com/serika12345/librepaint/issues/119)で扱う。
 
 増分ビルドとNixビルドの入力・構成の乖離を防ぐため、次の5つの検査スクリプトを整備している。
 

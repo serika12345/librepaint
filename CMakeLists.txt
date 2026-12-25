@@ -530,6 +530,21 @@ set (KDE_SKIP_NULLPTR_WARNINGS_SETTINGS TRUE)
 
 include(KDECompilerSettings)
 
+if(IOS)
+    # The installation of the iPadOS application is its bundle, which sits at
+    # the root of the prefix. KoResourcePaths reads the data from share inside
+    # the bundle, so the data directories point there; the bundle name follows
+    # the OUTPUT_NAME of the krita target. These directories take precedence
+    # over the CMAKE_INSTALL_* directories that the Nix builder passes to
+    # every iOS package. The executable links its libraries statically and
+    # needs no runtime path to the installation.
+    set(KDE_INSTALL_BUNDLEDIR ".")
+    set(KDE_INSTALL_DATAROOTDIR "LibrePaint.app/share")
+    set(KDE_INSTALL_DATADIR "${KDE_INSTALL_DATAROOTDIR}")
+    set(KDE_INSTALL_LOCALEDIR "${KDE_INSTALL_DATAROOTDIR}/locale")
+    set(KDE_SKIP_RPATH_SETTINGS TRUE)
+endif()
+
 include(KDEInstallDirs)
 
 # The development installation on Linux and Windows holds a marker beside its
@@ -1705,16 +1720,18 @@ endif()
 add_subdirectory(krita)
 
 if(IOS)
-    # The packages of the iPadOS application install their runtime data with
-    # this script.
-    set(LIBREPAINT_IOS_MLT_DATA_DIR "")
     if(Mlt7_FOUND)
+        # MLT reads its profiles, presets and module descriptions from the
+        # application bundle; the static MLT sets the paths to this place.
         get_filename_component(LIBREPAINT_IOS_MLT_DATA_DIR "${Mlt7_DIR}/../../../share/mlt" ABSOLUTE)
         if(NOT IS_DIRECTORY "${LIBREPAINT_IOS_MLT_DATA_DIR}")
             message(FATAL_ERROR "The MLT package omits its data: ${LIBREPAINT_IOS_MLT_DATA_DIR}")
         endif()
+        install(DIRECTORY "${LIBREPAINT_IOS_MLT_DATA_DIR}/" DESTINATION "${KDE_INSTALL_DATADIR}/mlt-7")
     endif()
-    configure_file(packaging/ios/runtime-data.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/ios-runtime-data.cmake @ONLY)
+    # The packages of the iPadOS application install the application with
+    # this script.
+    configure_file(packaging/ios/app-install.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/ios-app-install.cmake @ONLY)
 endif()
 
 configure_file(cmake/config/KoConfig.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/KoConfig.h )

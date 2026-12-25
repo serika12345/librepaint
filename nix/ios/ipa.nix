@@ -2,6 +2,7 @@
   coreutils,
   findutils,
   krita-ios-app,
+  krita-ios-app-inspection,
   lib,
   python3,
   stdenvNoCC,
@@ -18,6 +19,9 @@ stdenvNoCC.mkDerivation {
 
   dontUnpack = true;
   strictDeps = true;
+  # The IPA is built only from an application that passed the inspections of
+  # nix/ios/app-inspection.nix.
+  appInspection = krita-ios-app-inspection;
   nativeBuildInputs = [
     coreutils
     findutils

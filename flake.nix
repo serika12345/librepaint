@@ -764,6 +764,7 @@ endif()'
           ki18n-ios
           kitemviews-ios
           krita-ios-app
+          krita-ios-app-inspection
           krita-ios-incremental-env
           krita-ios-ipa
           lager-ios
