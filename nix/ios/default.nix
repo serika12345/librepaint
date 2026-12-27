@@ -1,631 +1,44 @@
+# The iPadOS packages: the static dependencies, the application and its IPA.
 {
   pkgs,
   versionsFile,
-  dependencyManifestFile,
-  qtManifestFile,
-  frameworkManifestFile,
   kritaSource,
 }:
 
 let
-  lib = pkgs.lib;
+  inherit (pkgs) lib;
 
-  parseEnv =
-    file:
-    builtins.listToAttrs (
-      map
-        (
-          line:
-          let
-            match = builtins.match "([A-Za-z_][A-Za-z0-9_]*)=(.*)" line;
-          in
-          {
-            name = builtins.elemAt match 0;
-            value = builtins.elemAt match 1;
-          }
-        )
-        (
-          builtins.filter (line: line != "" && builtins.match "[[:space:]]*#.*" line == null) (
-            lib.splitString "\n" (builtins.readFile versionsFile)
-          )
-        )
-    );
-
-  versions = parseEnv versionsFile;
-  dependencyManifest = builtins.fromJSON (builtins.readFile dependencyManifestFile);
-  qtManifest = builtins.fromJSON (builtins.readFile qtManifestFile);
-  frameworkManifest = builtins.fromJSON (builtins.readFile frameworkManifestFile);
-  dependencyByName = builtins.listToAttrs (
-    map (package: {
-      name = package.name;
-      value = package;
-    }) dependencyManifest.packages
-  );
-  qtModuleByName = builtins.listToAttrs (
-    map (module: {
-      name = module.name;
-      value = module;
-    }) qtManifest.modules
+  # The NAME=value lines of versions.env, which check-host.sh sources.
+  versions = lib.listToAttrs (
+    map (match: lib.nameValuePair (lib.elemAt match 0) (lib.elemAt match 1)) (
+      lib.filter (match: match != null) (
+        map (builtins.match "([A-Z_]+)=(.*)") (lib.splitString "\n" (lib.readFile versionsFile))
+      )
+    )
   );
 
-  toolchain = import ./toolchain.nix {
-    inherit lib versions;
+  toolchain = import ./toolchain.nix { inherit versions; };
+  kfHostTooling = import ./kf-host-tooling.nix { inherit pkgs; };
+  qt-xcrun-shim = import ./qt-xcrun-shim.nix { inherit pkgs toolchain; };
+  cross = import ./cross.nix {
+    inherit pkgs toolchain;
+    xcrun = qt-xcrun-shim;
   };
 
-  kfHostTooling = import ./kf-host-tooling.nix {
-    inherit pkgs;
-  };
+  dependencies = lib.mapAttrs' (name: lib.nameValuePair "${name}-ios") (
+    import ./dependencies.nix {
+      inherit cross pkgs;
+      inherit (kfHostTooling) kf6HostTooling;
+    }
+  );
 
-  host-kconfig-compiler = kfHostTooling.kconfigCompiler;
-  kf6-host-tooling = kfHostTooling.kf6HostTooling;
-
-  mkIOSCMakePackage = pkgs.callPackage ./mk-ios-cmake-package.nix {
-    inherit toolchain;
-  };
-
-  mkIOSAutotoolsPackage = pkgs.callPackage ./mk-ios-autotools-package.nix {
-    inherit toolchain;
-  };
-
-  mkIOSMesonPackage = pkgs.callPackage ./mk-ios-meson-package.nix {
-    inherit toolchain;
-  };
-
-  mkIOSHeaderPackage = pkgs.callPackage ./mk-ios-header-package.nix { };
-
-  mkCMakePackageVersion = pkgs.callPackage ./cmake-package-version.nix { };
-
-  qt-xcrun-shim = pkgs.callPackage ./qt-xcrun-shim.nix {
-    inherit toolchain;
-  };
-
-  zlib-ios = pkgs.callPackage ./packages/zlib.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.zlib;
-  };
-
-  libdeflate-ios = pkgs.callPackage ./packages/libdeflate.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.libdeflate;
-  };
-
-  libffi-ios = pkgs.callPackage ./packages/libffi.nix {
-    inherit mkIOSAutotoolsPackage;
-    packageSpec = dependencyByName.libffi;
-  };
-
-  pcre2-ios = pkgs.callPackage ./packages/pcre2.nix {
-    inherit mkIOSAutotoolsPackage;
-    packageSpec = dependencyByName.pcre2;
-  };
-
-  expat-ios = pkgs.callPackage ./packages/expat.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.expat;
-  };
-
-  libpng-ios = pkgs.callPackage ./packages/libpng.nix {
-    inherit mkIOSCMakePackage zlib-ios;
-    packageSpec = dependencyByName.libpng;
-  };
-
-  eigen-ios = pkgs.callPackage ./packages/eigen.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.eigen;
-  };
-
-  boost-ios = pkgs.callPackage ./packages/boost.nix {
-    inherit mkIOSHeaderPackage;
-    packageSpec = dependencyByName.boost;
-  };
-
-  immer-ios = pkgs.callPackage ./packages/immer.nix {
-    inherit mkCMakePackageVersion mkIOSHeaderPackage;
-    packageSpec = dependencyByName.immer;
-  };
-
-  zug-ios = pkgs.callPackage ./packages/zug.nix {
-    inherit mkCMakePackageVersion mkIOSHeaderPackage;
-    packageSpec = dependencyByName.zug;
-  };
-
-  lager-ios = pkgs.callPackage ./packages/lager.nix {
-    inherit
-      boost-ios
-      mkCMakePackageVersion
-      mkIOSHeaderPackage
-      zug-ios
-      ;
-    packageSpec = dependencyByName.lager;
-  };
-
-  xsimd-ios = pkgs.callPackage ./packages/xsimd.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.xsimd;
-  };
-
-  libunibreak-ios = pkgs.callPackage ./packages/libunibreak.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.libunibreak;
-  };
-
-  libjpeg-turbo-ios = pkgs.callPackage ./packages/libjpeg-turbo.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.libjpeg-turbo;
-  };
-
-  libwebp-ios = pkgs.callPackage ./packages/libwebp.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.libwebp;
-  };
-
-  libtiff-ios = pkgs.callPackage ./packages/libtiff.nix {
-    inherit
-      libdeflate-ios
-      libjpeg-turbo-ios
-      mkIOSCMakePackage
-      zlib-ios
-      ;
-    packageSpec = dependencyByName.libtiff;
-  };
-
-  openjpeg-ios = pkgs.callPackage ./packages/openjpeg.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.openjpeg;
-  };
-
-  imath-ios = pkgs.callPackage ./packages/imath.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.imath;
-  };
-
-  openexr-ios = pkgs.callPackage ./packages/openexr.nix {
-    inherit imath-ios libdeflate-ios mkIOSCMakePackage;
-    packageSpec = dependencyByName.openexr;
-  };
-
-  exiv2-ios = pkgs.callPackage ./packages/exiv2.nix {
-    inherit mkIOSCMakePackage zlib-ios;
-    packageSpec = dependencyByName.exiv2;
-  };
-
-  freetype-ios = pkgs.callPackage ./packages/freetype.nix {
-    inherit
-      libpng-ios
-      mkIOSCMakePackage
-      zlib-ios
-      ;
-    packageSpec = dependencyByName.freetype;
-  };
-
-  harfbuzz-ios = pkgs.callPackage ./packages/harfbuzz.nix {
-    inherit freetype-ios mkIOSCMakePackage;
-    packageSpec = dependencyByName.harfbuzz;
-  };
-
-  fontconfig-ios = pkgs.callPackage ./packages/fontconfig.nix {
-    inherit
-      expat-ios
-      freetype-ios
-      libpng-ios
-      mkIOSAutotoolsPackage
-      toolchain
-      zlib-ios
-      ;
-    packageSpec = dependencyByName.fontconfig;
-  };
-
-  libintl-ios = pkgs.callPackage ./packages/libintl.nix {
-    inherit mkIOSAutotoolsPackage;
-    packageSpec = dependencyByName.libintl;
-  };
-
-  glib-ios = pkgs.callPackage ./packages/glib.nix {
-    inherit
-      libffi-ios
-      libintl-ios
-      mkIOSMesonPackage
-      pcre2-ios
-      zlib-ios
-      ;
-    packageSpec = dependencyByName.glib;
-  };
-
-  json-c-ios = pkgs.callPackage ./packages/json-c.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName."json-c";
-  };
-
-  libmypaint-ios = pkgs.callPackage ./packages/libmypaint.nix {
-    inherit glib-ios json-c-ios mkIOSAutotoolsPackage;
-    packageSpec = dependencyByName.libmypaint;
-  };
-
-  fribidi-ios = pkgs.callPackage ./packages/fribidi.nix {
-    inherit mkIOSMesonPackage;
-    packageSpec = dependencyByName.fribidi;
-  };
-
-  giflib-ios = pkgs.callPackage ./packages/giflib.nix {
-    inherit mkIOSAutotoolsPackage;
-    packageSpec = dependencyByName.giflib;
-  };
-
-  gsl-ios = pkgs.callPackage ./packages/gsl.nix {
-    inherit mkIOSAutotoolsPackage;
-    packageSpec = dependencyByName.gsl;
-  };
-
-  fftw-ios = pkgs.callPackage ./packages/fftw.nix {
-    inherit mkIOSAutotoolsPackage;
-    packageSpec = dependencyByName.fftw;
-  };
-
-  brotli-ios = pkgs.callPackage ./packages/brotli.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.brotli;
-  };
-
-  libhwy-ios = pkgs.callPackage ./packages/libhwy.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.libhwy;
-  };
-
-  libde265-ios = pkgs.callPackage ./packages/libde265.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.libde265;
-  };
-
-  x265-ios = pkgs.callPackage ./packages/x265.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.x265;
-  };
-
-  libaom-ios = pkgs.callPackage ./packages/libaom.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.libaom;
-  };
-
-  libheif-ios = pkgs.callPackage ./packages/libheif.nix {
-    inherit
-      libaom-ios
-      libde265-ios
-      mkIOSCMakePackage
-      x265-ios
-      ;
-    packageSpec = dependencyByName.libheif;
-  };
-
-  libjxl-ios = pkgs.callPackage ./packages/libjxl.nix {
-    inherit
-      brotli-ios
-      lcms2-ios
-      libhwy-ios
-      mkIOSCMakePackage
-      ;
-    packageSpec = dependencyByName.libjxl;
-  };
-
-  libraw-ios = pkgs.callPackage ./packages/libraw.nix {
-    inherit lcms2-ios mkIOSAutotoolsPackage;
-    packageSpec = dependencyByName.libraw;
-  };
-
-  yaml-cpp-ios = pkgs.callPackage ./packages/yaml-cpp.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName."yaml-cpp";
-  };
-
-  pystring-ios = pkgs.callPackage ./packages/pystring.nix {
-    inherit mkIOSMesonPackage;
-    packageSpec = dependencyByName.pystring;
-  };
-
-  minizip-ng-ios = pkgs.callPackage ./packages/minizip-ng.nix {
-    inherit mkIOSCMakePackage zlib-ios;
-    packageSpec = dependencyByName."minizip-ng";
-  };
-
-  opencolorio-ios = pkgs.callPackage ./packages/opencolorio.nix {
-    inherit
-      expat-ios
-      imath-ios
-      minizip-ng-ios
-      mkIOSCMakePackage
-      pystring-ios
-      yaml-cpp-ios
-      zlib-ios
-      ;
-    packageSpec = dependencyByName.opencolorio;
-  };
-
-  qtbase-ios = pkgs.callPackage ./packages/qtbase.nix {
-    inherit
-      freetype-ios
-      harfbuzz-ios
-      libpng-ios
-      mkIOSCMakePackage
-      toolchain
-      zlib-ios
-      ;
-    packageSpec = qtModuleByName.qtbase;
+  krita-ios-app = lib.callPackageWith (pkgs // dependencies) ./krita.nix {
+    inherit cross kfHostTooling kritaSource;
     qtXcrunShim = qt-xcrun-shim;
   };
 
-  qtsvg-ios = pkgs.callPackage ./packages/qtsvg.nix {
-    inherit
-      mkIOSCMakePackage
-      qtbase-ios
-      toolchain
-      zlib-ios
-      ;
-    packageSpec = qtModuleByName.qtsvg;
-    qtXcrunShim = qt-xcrun-shim;
-  };
-
-  qt5compat-ios = pkgs.callPackage ./packages/qt5compat.nix {
-    inherit mkIOSCMakePackage qtbase-ios toolchain;
-    packageSpec = qtModuleByName.qt5compat;
-    qtXcrunShim = qt-xcrun-shim;
-  };
-
-  qtdeclarative-ios = pkgs.callPackage ./packages/qtdeclarative.nix {
-    inherit mkIOSCMakePackage qtbase-ios zlib-ios;
-    packageSpec = qtModuleByName.qtdeclarative;
-    qtXcrunShim = qt-xcrun-shim;
-  };
-
-  quazip-ios = pkgs.callPackage ./packages/quazip.nix {
-    inherit
-      mkIOSCMakePackage
-      qt5compat-ios
-      qtbase-ios
-      toolchain
-      zlib-ios
-      ;
-    packageSpec = dependencyByName.quazip;
-    qtXcrunShim = qt-xcrun-shim;
-  };
-
-  poppler-ios = pkgs.callPackage ./packages/poppler.nix {
-    inherit
-      boost-ios
-      fontconfig-ios
-      freetype-ios
-      kfHostTooling
-      lcms2-ios
-      libintl-ios
-      libjpeg-turbo-ios
-      mkIOSCMakePackage
-      openjpeg-ios
-      qtbase-ios
-      zlib-ios
-      ;
-    packageSpec = dependencyByName.poppler;
-    qtXcrunShim = qt-xcrun-shim;
-  };
-
-  libkdcraw-ios = pkgs.callPackage ./packages/libkdcraw.nix {
-    inherit
-      kfHostTooling
-      libraw-ios
-      mkIOSCMakePackage
-      qtbase-ios
-      ;
-    libkdcraw = pkgs.kdePackages.libkdcraw;
-    packageSpec = dependencyByName.libkdcraw;
-    qtXcrunShim = qt-xcrun-shim;
-  };
-
-  ffmpeg-ios = pkgs.callPackage ./packages/ffmpeg.nix {
-    inherit
-      libwebp-ios
-      mkIOSAutotoolsPackage
-      toolchain
-      zlib-ios
-      ;
-    ffmpeg = pkgs.ffmpeg_8;
-  };
-
-  sdl2-ios = pkgs.callPackage ./packages/sdl2.nix {
-    inherit mkIOSCMakePackage;
-  };
-
-  mlt-ios = pkgs.callPackage ./packages/mlt.nix {
-    inherit
-      ffmpeg-ios
-      mkIOSCMakePackage
-      sdl2-ios
-      ;
-  };
-
-  lcms2-ios = pkgs.callPackage ./packages/lcms2.nix {
-    inherit mkIOSCMakePackage;
-    packageSpec = dependencyByName.lcms2;
-  };
-
-  mkIOSKFPackage = pkgs.callPackage ./mk-ios-kf-package.nix {
-    frameworkDefaults = frameworkManifest.target_defaults;
-    inherit mkIOSCMakePackage qtbase-ios;
-    kfHostTooling = kfHostTooling;
-    qtXcrunShim = qt-xcrun-shim;
-  };
-
-  kfPackages = import ./kf-packages.nix {
-    inherit
-      frameworkManifest
-      libintl-ios
-      mkIOSKFPackage
-      pkgs
-      ;
-  };
-
-  inherit (kfPackages)
-    kcodecs-ios
-    kcolorscheme-ios
-    kcompletion-ios
-    kconfig-ios
-    kcoreaddons-ios
-    kguiaddons-ios
-    ki18n-ios
-    kitemviews-ios
-    kwidgetsaddons-ios
-    ;
-
-  kseexpr-ios = pkgs.callPackage ./packages/kseexpr.nix {
-    inherit
-      kfHostTooling
-      ki18n-ios
-      mkIOSCMakePackage
-      qtbase-ios
-      ;
-    packageSpec = dependencyByName.kseexpr;
-    qtXcrunShim = qt-xcrun-shim;
-  };
-
-  baseIOSPackages = [
-    zlib-ios
-    libdeflate-ios
-    expat-ios
-    libpng-ios
-    freetype-ios
-    harfbuzz-ios
-    fontconfig-ios
-    lcms2-ios
-    eigen-ios
-    xsimd-ios
-    libunibreak-ios
-    libjpeg-turbo-ios
-    libwebp-ios
-    libtiff-ios
-    openjpeg-ios
-    imath-ios
-    openexr-ios
-    libffi-ios
-    pcre2-ios
-    glib-ios
-    json-c-ios
-    libmypaint-ios
-    exiv2-ios
-    boost-ios
-    immer-ios
-    zug-ios
-    lager-ios
-    libintl-ios
-    fribidi-ios
-    giflib-ios
-    gsl-ios
-    fftw-ios
-    brotli-ios
-    libhwy-ios
-    libde265-ios
-    x265-ios
-    libaom-ios
-    libheif-ios
-    libjxl-ios
-    libraw-ios
-    yaml-cpp-ios
-    pystring-ios
-    minizip-ng-ios
-    opencolorio-ios
-  ];
-
-  qtIOSPackages = [
-    qtbase-ios
-    qtsvg-ios
-    qt5compat-ios
-    qtdeclarative-ios
-    quazip-ios
-  ];
-
-  kfIOSPackages = [
-    kconfig-ios
-    kwidgetsaddons-ios
-    kcodecs-ios
-    kcompletion-ios
-    kcoreaddons-ios
-    kguiaddons-ios
-    ki18n-ios
-    kitemviews-ios
-    kcolorscheme-ios
-  ];
-
-  featureIOSPackages = [
-    poppler-ios
-    libkdcraw-ios
-    kseexpr-ios
-    ffmpeg-ios
-    sdl2-ios
-    mlt-ios
-  ];
-
-  allIOSPackages = baseIOSPackages ++ qtIOSPackages ++ kfIOSPackages ++ featureIOSPackages;
-
-  krita-ios-app = pkgs.callPackage ./krita.nix {
-    inherit
-      boost-ios
-      eigen-ios
-      exiv2-ios
-      expat-ios
-      fontconfig-ios
-      freetype-ios
-      fribidi-ios
-      harfbuzz-ios
-      immer-ios
-      kcodecs-ios
-      kcolorscheme-ios
-      kcompletion-ios
-      kconfig-ios
-      kcoreaddons-ios
-      kguiaddons-ios
-      ki18n-ios
-      kitemviews-ios
-      kritaSource
-      kwidgetsaddons-ios
-      lager-ios
-      lcms2-ios
-      libdeflate-ios
-      giflib-ios
-      gsl-ios
-      fftw-ios
-      libheif-ios
-      libintl-ios
-      libjpeg-turbo-ios
-      libmypaint-ios
-      json-c-ios
-      libpng-ios
-      libtiff-ios
-      libunibreak-ios
-      libwebp-ios
-      libjxl-ios
-      libkdcraw-ios
-      mkIOSCMakePackage
-      imath-ios
-      openexr-ios
-      openjpeg-ios
-      opencolorio-ios
-      poppler-ios
-      qt5compat-ios
-      qtbase-ios
-      qtdeclarative-ios
-      qtsvg-ios
-      quazip-ios
-      xsimd-ios
-      zlib-ios
-      zug-ios
-      kseexpr-ios
-      ffmpeg-ios
-      sdl2-ios
-      mlt-ios
-      ;
-    kfHostTooling = kfHostTooling;
-    qtXcrunShim = qt-xcrun-shim;
-  };
-
-  # Package-specific phase hooks can retain source paths through their string
-  # contexts even when `src` is removed and the phases are never executed.
-  # Keep the common preConfigure toolchain setup, but discard every optional
-  # hook through which the app recipe could capture its source in the future.
+  # Hooks of the application can retain its source path through their string
+  # contexts even when the phases never run.
   incrementalDiscardedHooks = [
     "preUnpack"
     "postUnpack"
@@ -642,10 +55,9 @@ let
     "postInstallCheck"
   ];
 
-  # Preserve the app derivation's exact native tools, target closure, CMake
-  # flags, and toolchain identity without retaining or building a Krita source
-  # snapshot. A recorded `nix develop --profile` of this derivation is the
-  # stable environment for the repository-local incremental Ninja tree.
+  # The native tools, target closure and CMake flags of the application
+  # without its source. A recorded `nix develop --profile` of this derivation
+  # is the stable environment of the repository-local incremental Ninja tree.
   krita-ios-incremental-env = krita-ios-app.overrideAttrs (
     old:
     {
@@ -653,11 +65,9 @@ let
       version = "1";
       src = null;
       patches = [ ];
-      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.ccache ];
+      nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.ccache ];
       # The incremental tree builds the default development channel.
-      cmakeFlags = lib.filter (flag: flag != "-DLIBREPAINT_CHANNEL:STRING=release") (
-        old.cmakeFlags or [ ]
-      );
+      cmakeFlags = lib.remove "-DLIBREPAINT_CHANNEL:STRING=release" old.cmakeFlags;
       dontUnpack = true;
       phases = [ "installPhase" ];
       installPhase = ''
@@ -672,93 +82,28 @@ let
     inherit krita-ios-app;
   };
 
-  mkIOSAggregate =
-    name: paths:
+  ios-dependencies =
+    let
+      paths = lib.attrValues dependencies;
+    in
     pkgs.symlinkJoin {
-      inherit name paths;
+      name = "krita-ios-dependencies-bootstrap";
+      inherit paths;
       postBuild = ''
-        mkdir -p "$out/nix-support"
         rm -f "$out/nix-support/propagated-build-inputs"
-        printf '%s ' ${lib.escapeShellArgs (map toString paths)} \
-          > "$out/nix-support/propagated-build-inputs"
-        printf '\n' >> "$out/nix-support/propagated-build-inputs"
+        echo ${toString paths} > "$out/nix-support/propagated-build-inputs"
       '';
     };
-
-  ios-dependencies = mkIOSAggregate "krita-ios-dependencies-bootstrap" allIOSPackages;
 in
-{
+dependencies
+// {
+  host-kconfig-compiler = kfHostTooling.kconfigCompiler;
+  kf6-host-tooling = kfHostTooling.kf6HostTooling;
   inherit
-    boost-ios
-    brotli-ios
-    eigen-ios
-    exiv2-ios
-    expat-ios
-    fribidi-ios
-    giflib-ios
-    gsl-ios
-    fftw-ios
-    fontconfig-ios
-    freetype-ios
-    harfbuzz-ios
-    host-kconfig-compiler
     ios-dependencies
-    immer-ios
-    imath-ios
-    lager-ios
-    lcms2-ios
-    kf6-host-tooling
-    kcodecs-ios
-    kcolorscheme-ios
-    kcompletion-ios
-    kconfig-ios
-    kcoreaddons-ios
-    kguiaddons-ios
-    ki18n-ios
-    kitemviews-ios
     krita-ios-app
     krita-ios-incremental-env
     krita-ios-ipa
-    kseexpr-ios
-    ffmpeg-ios
-    sdl2-ios
-    mlt-ios
-    libaom-ios
-    libde265-ios
-    libheif-ios
-    libhwy-ios
-    openexr-ios
-    openjpeg-ios
-    opencolorio-ios
-    poppler-ios
-    pystring-ios
-    libintl-ios
-    libdeflate-ios
-    libjpeg-turbo-ios
-    libjxl-ios
-    libkdcraw-ios
-    libraw-ios
-    libtiff-ios
-    libunibreak-ios
-    libwebp-ios
-    libpng-ios
-    qt5compat-ios
-    qtbase-ios
-    qtdeclarative-ios
-    qtsvg-ios
     qt-xcrun-shim
-    quazip-ios
-    minizip-ng-ios
-    xsimd-ios
-    x265-ios
-    yaml-cpp-ios
-    zlib-ios
-    zug-ios
-    kwidgetsaddons-ios
-    glib-ios
-    json-c-ios
-    libffi-ios
-    libmypaint-ios
-    pcre2-ios
     ;
 }

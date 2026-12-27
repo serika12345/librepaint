@@ -227,8 +227,11 @@ android {
 
         targetSdkVersion 35
         minSdkVersion 28
-        versionCode project.hasProperty('librepaintUpdateBaseline') ? 1000003 : 1001000
-        versionName project.hasProperty('librepaintUpdateBaseline') ? "1.0.3-internal" : "1.1.0"
+        // package-product passes the version; 1.2.3 has the code 1002003.
+        def versionParts = project.property("librepaintVersion").tokenize(".")*.toInteger()
+        versionCode project.hasProperty('librepaintUpdateBaseline') ? 1000003
+                : versionParts[0] * 1000000 + versionParts[1] * 1000 + versionParts[2]
+        versionName project.hasProperty('librepaintUpdateBaseline') ? "1.0.3-internal" : project.property("librepaintVersion")
     }
     buildFeatures {
         renderScript true

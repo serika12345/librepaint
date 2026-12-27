@@ -26,6 +26,8 @@ if [[ "$package_scope" == product ]]; then
     # from the assets.
     grep -Eq "(^|/)libKF6ConfigCore(_${expected_abi})?[.]so$" "$audit_root/entries"
     grep -Eq '(^|/)assets/' "$audit_root/entries"
+    # Qt finds the plugin of the WebP images at run time.
+    grep -Eq "(^|/)libplugins_imageformats_qwebp_${expected_abi}[.]so$" "$audit_root/entries"
     python3 "$repo_root/scripts/platform/audit-android-cross-library-rtti.py" \
         "$package_path" "$expected_abi" "$readelf_tool"
 fi

@@ -32,31 +32,10 @@ INTERPRETER_PATTERN = re.compile(r"Requesting program interpreter: ([^]]+)\]")
 # x264 and Xvid enter the closure with an FFmpeg that is not limited to
 # nix/ffmpeg/codec-allowlist.json, such as one that another library links.
 FORBIDDEN_STORE_ITEMS = ("-x264-", "-xvidcore-")
-APPLICATION = "nix/store/*-librepaint-linux-unwrapped-*"
 # The application loads these files by name at run time. No build or link
-# step fails without them: CMake skips a plugin whose optional dependency it
-# does not find, and the other files reach the image through the closure.
+# step fails without them: they reach the image through the closure.
 REQUIRED_FILES = (
-    *(
-        f"{APPLICATION}/lib/kritaplugins/{name}.so"
-        for name in (
-            "kritapykrita",
-            "kritajpegimport",
-            "kritajpegexport",
-            "kritaexrimport",
-            "kritaexrexport",
-            "kritatiffimport",
-            "kritatiffexport",
-            "kritawebpimport",
-            "kritawebpexport",
-            "kritaheifimport",
-            "kritaheifexport",
-            "kritajxlimport",
-            "kritajxlexport",
-        )
-    ),
-    f"{APPLICATION}/lib/krita-python-libs/krita/__init__.py",
-    f"{APPLICATION}/share/locale/*/LC_MESSAGES/krita.mo",
+    "nix/store/*-librepaint-linux-unwrapped-*/share/locale/*/LC_MESSAGES/krita.mo",
     "nix/store/*/lib/kritaplugins/krita_gmic_qt.so",
     "nix/store/*/share/gmic/gmic_cluts.gmz",
     "nix/store/*/bin/ffmpeg",

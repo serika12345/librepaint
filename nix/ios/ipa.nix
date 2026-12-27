@@ -32,16 +32,6 @@ let
     "qt_static_plugin_kritatextproperties_factory"
     "qt_static_plugin_krita_tool_svgtext_factory"
     "qt_static_plugin_kritaiostouchui_factory"
-    # Optional dependencies that the configuration drops when it cannot find them
-    "_gsl_multimin_fminimizer_alloc"
-    "_fftw_execute"
-    "_mlt_factory_init"
-    "_mlt_register_core"
-    "_mlt_register_avformat"
-    "_mlt_register_plus"
-    "_mlt_register_sdl2"
-    "_avformat_open_input"
-    "_SDL_OpenAudioDevice"
   ];
 in
 stdenvNoCC.mkDerivation {
@@ -99,8 +89,14 @@ stdenvNoCC.mkDerivation {
         exit 1
       fi
     done
+    # A dependency built as a dynamic library links as well, and the
+    # application then fails to start on the device.
+    if otool -L "$app/${executableName}" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib|/System)/'; then
+      echo "error: ${executableName} loads the libraries above from outside iPadOS" >&2
+      exit 1
+    fi
     # The Unicode data of KCharSelect has no license record, and the patch of
-    # nix/ios/kf-packages.nix leaves it out of KWidgetsAddons.
+    # nix/ios/dependencies.nix leaves it out of KWidgetsAddons.
     if grep -q 'Resources_kcharselect_datav$' "$NIX_BUILD_TOP/symbols"; then
       echo "error: ${executableName} carries the KCharSelect data" >&2
       exit 1

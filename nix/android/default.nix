@@ -68,33 +68,15 @@ let
       }
       // arguments
     );
-  qtsvg = qtModule {
-    moduleName = "qtsvg";
-    requiredLibraries = [
-      "Svg"
-      "SvgWidgets"
-    ];
-  };
-  qtshadertools = qtModule {
-    moduleName = "qtshadertools";
-    requiredLibraries = [ "ShaderTools" ];
-  };
-  qtlanguageserver = qtModule {
-    moduleName = "qtlanguageserver";
-    requiredPaths = [ "lib/libQt6LanguageServer_${androidAbi}.a" ];
-  };
+  qtsvg = qtModule { moduleName = "qtsvg"; };
+  qtshadertools = qtModule { moduleName = "qtshadertools"; };
+  qtlanguageserver = qtModule { moduleName = "qtlanguageserver"; };
   qtdeclarative = qtModule {
     moduleName = "qtdeclarative";
     dependencies = [
       qtlanguageserver
       qtshadertools
       qtsvg
-    ];
-    requiredLibraries = [
-      "Qml"
-      "Quick"
-      "QuickControls2"
-      "QuickWidgets"
     ];
   };
   qt5compat = qtModule {
@@ -103,16 +85,22 @@ let
       qtdeclarative
       qtshadertools
     ];
-    requiredLibraries = [ "Core5Compat" ];
   };
-  qtimageformats = qtModule {
-    moduleName = "qtimageformats";
-    requiredPaths = [ "plugins/imageformats/libplugins_imageformats_qwebp_${androidAbi}.so" ];
-  };
+  qtimageformats = qtModule { moduleName = "qtimageformats"; };
 
+  cross = import ./cross.nix {
+    inherit android;
+    pkgs = androidHost;
+  };
   sourceDependencies = import ./dependencies.nix {
-    inherit android qt5compat qtbase;
-    manifestFile = ../../packaging/ios/deps/dependencies.json;
+    inherit
+      android
+      cross
+      kf6
+      qt5compat
+      qtbase
+      ;
+    dependencyRecipes = depsManagement;
     pkgs = androidHost;
   };
   sourceDependencyPrefix = androidHost.buildEnv {
@@ -161,10 +149,16 @@ let
       "/share"
     ];
   };
-  kf6 = import ./kf6.nix {
-    inherit android sourceDependencies qtbase;
-    frameworkManifestFile = ../../packaging/ios/frameworks/frameworks.json;
+  kf6 = import ../cross/kf6.nix {
+    inherit cross qtbase;
+    inherit (sourceDependencies) libintl;
     pkgs = androidHost;
+    hostTooling = "${lib.getDev androidHost.kdePackages.kconfig}/lib/cmake";
+    platformFlags = [ "-DKF_SKIP_PO_PROCESSING=ON" ];
+    extra.kguiaddons = import ./kguiaddons.nix {
+      inherit android;
+      pkgs = androidHost;
+    };
   };
   kf6Prefix = androidHost.buildEnv {
     name = "librepaint-android-${androidAbi}-kf6";
@@ -176,15 +170,15 @@ let
       "/share"
     ];
   };
-  applicationDependencies = import ./application-dependencies.nix {
-    inherit android kf6 qtbase;
-    dependencyRecipes = depsManagement;
-    foundations = sourceDependencies;
-    pkgs = androidHost;
-  };
   applicationDependencyPrefix = androidHost.buildEnv {
     name = "librepaint-android-${androidAbi}-application-dependencies";
-    paths = builtins.attrValues applicationDependencies;
+    paths = with sourceDependencies; [
+      ffmpeg
+      kseexpr
+      mlt
+      sdl2
+      unwindstack
+    ];
     pathsToLink = [
       "/include"
       "/jar"
@@ -373,25 +367,6 @@ let
     hash = "sha256-HdV3KRydtw94mtVn1ZXGmKPH5Qro33UZEj3KtPc1lj8=";
   };
 
-  requiredFeatures = [
-    "FFTW3"
-    "GIF"
-    "GSL"
-    "JPEG"
-    "JPEGXL"
-    "KSeExpr"
-    "LibMyPaint"
-    "Mlt7"
-    "OpenEXR"
-    "OpenJPEG"
-    "QUAZIP"
-    "Qt6Quick"
-    "Qt6QuickControls2"
-    "Qt6QuickWidgets"
-    "SQLite3"
-    "TIFF"
-  ];
-
   disabledFeatures = [
     "HEIF"
     "KDcrawQt6"
@@ -404,7 +379,7 @@ let
 
   nativeBuild = pkgs.stdenv.mkDerivation {
     pname = "${packageName}-native";
-    version = "1.1.0";
+    version = import ../version.nix;
     src = source;
 
     strictDeps = true;
@@ -442,10 +417,8 @@ let
       "-DCMAKE_INSTALL_SBINDIR:PATH=sbin"
       "-DCMAKE_AR:FILEPATH=${android.toolBin}/llvm-ar"
       "-DCMAKE_FIND_ROOT_PATH:PATH=${dependencyPrefix}"
-      "-DCMAKE_MODULE_LINKER_FLAGS:STRING=-Wl,-z,max-page-size=16384"
       "-DCMAKE_PREFIX_PATH:PATH=${dependencyPrefix}"
       "-DCMAKE_RANLIB:FILEPATH=${android.toolBin}/llvm-ranlib"
-      "-DCMAKE_SHARED_LINKER_FLAGS:STRING=-Wl,-z,max-page-size=16384"
       "-DCMAKE_STRIP:FILEPATH=${android.toolBin}/llvm-strip"
       "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake"
       "-DECM_DIR:PATH=${androidHost.kdePackages.extra-cmake-modules}/share/ECM/cmake"
@@ -456,11 +429,11 @@ let
       "-DGLESv2_LIBRARY:FILEPATH=${android.platformLibDir}/libGLESv2.so"
       "-DHIDE_SAFE_ASSERTS:BOOL=ON"
       "-DKF6_HOST_TOOLING:PATH=${lib.getDev androidHost.kdePackages.kconfig}/lib/cmake"
+      "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES:BOOL=ON"
       "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
       "-DQT_HOST_PATH:PATH=${qtbase.hostQt}"
       "-DQT_NO_GLOBAL_APK_TARGET_PART_OF_ALL:BOOL=ON"
     ]
-    ++ map (name: "-DCMAKE_REQUIRE_FIND_PACKAGE_${name}:BOOL=TRUE") requiredFeatures
     ++ map (name: "-DCMAKE_DISABLE_FIND_PACKAGE_${name}:BOOL=TRUE") disabledFeatures;
 
     preConfigure = ''
@@ -485,21 +458,6 @@ let
 
       appendToVar cmakeFlags "-DCMAKE_INSTALL_PREFIX:PATH=$KRITA_INSTALL_PREFIX"
       appendToVar cmakeFlags "-DQT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH:PATH=$QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH"
-    '';
-
-    # CMAKE_REQUIRE_FIND_PACKAGE for WebP and libjpeg-turbo also makes their
-    # nested config-mode probes required, preventing Krita's find-module
-    # fallbacks from checking the requested components. Verify the actual
-    # results directly instead, so neither feature can disappear silently.
-    postConfigure = ''
-      grep -Fq 'kritawebpexport' build.ninja
-      grep -Fxq '#define HAVE_JPEG_TURBO 1' config-jpeg.h
-    '';
-
-    postInstall = ''
-      test -s "$out/lib/libkrita_${androidAbi}.so"
-      test -s "$out/lib/kritawebpimport.so"
-      test -s "$out/lib/kritajpegimport.so"
     '';
 
     meta.description = "LibrePaint Android native libraries built from source with Qt 6";
@@ -604,7 +562,7 @@ let
 
   librepaint = pkgs.stdenv.mkDerivation {
     pname = packageName;
-    version = "1.1.0";
+    version = import ../version.nix;
     src = androidPackageSource;
 
     strictDeps = true;
@@ -663,7 +621,8 @@ let
         --cmake-flags-file ${packageCmakeFlagsFile} \
         --work-dir "$NIX_BUILD_TOP/package" \
         --output-dir "$out" \
-        --channel release
+        --channel release \
+        --version "$version"
       runHook postBuild
     '';
 

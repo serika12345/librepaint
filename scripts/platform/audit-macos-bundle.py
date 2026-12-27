@@ -51,22 +51,11 @@ PLUGINS = "Contents/PlugIns"
 RESOURCES = "Contents/Resources"
 PYTHON = "Contents/Frameworks/Python.framework/Versions/Current/lib/python*.*"
 # The application loads these files by name at run time. No build or link
-# step fails without them: CMake skips a plugin whose optional dependency it
-# does not find, and the deployment copies what the runtime closure holds.
+# step fails without them: the deployment copies what the runtime closure
+# holds.
 REQUIRED_FILES = (
-    *(
-        f"{PLUGINS}/kritaplugins/{name}.so"
-        for name in (
-            "krita_gmic_qt",
-            "kritaqmic",
-            "kritaexrimport",
-            "kritaheifimport",
-            "kritajpegimport",
-            "kritajxlimport",
-            "kritatiffimport",
-            "kritawebpimport",
-        )
-    ),
+    f"{PLUGINS}/kritaplugins/krita_gmic_qt.so",
+    f"{PLUGINS}/kritaplugins/kritaqmic.so",
     f"{PLUGINS}/mlt/libmltavformat.so",
     f"{PLUGINS}/mlt/libmltsdl2.so",
     f"{PLUGINS}/platforms/libqcocoa.dylib",

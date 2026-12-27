@@ -397,17 +397,17 @@ PaintOpの実行コアは`plugins/paintops/libpaintop`の`kritapaintopruntime`�
 
 依存構築、本体コンパイル、パッケージ化の3段階を別々のNix派生物に分け、文書やパッケージスクリプトだけを編集した際に1時間以上かかる本体コンパイルや外部依存の再構築が発生しない構造にしている。Apple証明書によるコード署名、GPG署名、端末への転送といった秘密鍵や外部機器を扱う工程はNixサンドボックスの外側である`packaging/`および`scripts/platform/`のスクリプトで実行する。
 
-LinuxのAppImage構築では実行時ツリーを組み立て、基礎依存のビルド時に消去された不要パスをRPATHから取り除いた上で圧縮する。OpenColorIOの探索パスは依存定義側で設定し、完成後の監査スクリプトですべての共有ライブラリー参照、動的リンカー、必須プラグインの収録を検査する。またLinuxの`libs/color`ではQt DBusの有無に応じて`kritacolord`とダミー実装を切り替える。
+LinuxのAppImage構築では実行時ツリーを組み立て、基礎依存のビルド時に消去された不要パスをRPATHから取り除いた上で圧縮する。OpenColorIOの探索パスは依存定義側で設定し、完成後の監査スクリプトですべての共有ライブラリー参照、動的リンカー、実行時に名前で読み込むファイルの収録を検査する。またLinuxの`libs/color`ではQt DBusの有無に応じて`kritacolord`とダミー実装を切り替える。
 
 macOSではPythonおよびPyQt6の実行時Frameworkを本体コンパイルから独立したNix派生物として構築する。`packaging/macos`のスクリプトでNix出力からライブラリー、プラグイン、データ資産を`.app`バンドル内へ収集して相対参照へ書き換え、署名前後およびDMG作成後の各段階でMach-Oの依存閉包と署名を監査する。
 
 ### iOSの依存構築とIPAパッケージ化
 
-iOS向けビルドでは公開ソースアーカイブ、パッチ、ホスト側ビルドツールをNixで固定し、外部ライブラリーをパッケージ単位の派生物として個別に構築する。[nix/ios/default.nix](../../nix/ios/default.nix)と`nix/ios/mk-ios-*.nix`で共通のクロスビルド境界を定義し、`nix/ios/packages/`に個別ライブラリーのレシピを置く。Apple ClangとiPhoneOS SDKはホスト上のXcodeから供給し、`__impureHostDeps`を宣言した派生物だけにXcodeへの参照を許可する。XcodeとSDKのバージョンは`Info.plist`から読み取って固定値と照合する。
+iOS向けビルドでは公開ソースアーカイブ、パッチ、ホスト側ビルドツールをNixで固定し、外部ライブラリーをパッケージ単位の派生物として個別に構築する。CMake、Meson、Autotoolsのビルダーと、AndroidとiOSに共通するライブラリーのレシピを[nix/cross/](../../nix/cross/default.nix)に置く。コンパイラー、SDK、アーキテクチャなどプラットフォームごとの値は`nix/ios/cross.nix`と`nix/android/cross.nix`の属性集合で渡し、iOSだけのレシピと追加のフラグは`nix/ios/dependencies.nix`と`nix/ios/qt.nix`に置く。Apple ClangとiPhoneOS SDKはホスト上のXcodeから供給し、`__impureHostDeps`を宣言した派生物だけにXcodeへの参照を許可する。iPhoneOS SDKのバージョンは`packaging/ios/versions.env`で指定し、SDKのパスに含める。
 
-コンパイル済みの全依存ライブラリー間でXcode、SDK、Clangのバージョンとビルド番号、最小対応OS、arm64アーキテクチャを一致させる。ビルド中に走るコード生成ツールはNixのホストコンパイラーで構築し、対象ライブラリーはApple Clangで構築する。CMakeと`pkg-config`の探索対象は宣言済みのiOS向け依存だけに限定し、ヘッダーのみのパッケージは`iosTargetIndependent = true`としてXcodeへの依存を持たせない。
+ビルド中に走るコード生成ツールはNixのホストコンパイラーで構築し、対象ライブラリーはApple Clangで構築する。CMakeと`pkg-config`の探索対象は宣言済みのiOS向け依存とその依存だけに限定する。
 
-生成された静的アーカイブはタイムスタンプを正規化し、全オブジェクトのアーキテクチャ、プラットフォーム種別、最小OSバージョン、SDKバージョン、およびXcodeや一時ディレクトリーの絶対パス混入を検査する。各ライブラリーは`ios-dependencies`で採用依存一式に集約し、QtとKDE Frameworksを含む最終リンクは`krita-ios-app`の構築で検証する。
+静的アーカイブのタイムスタンプは`ZERO_AR_DATE`で固定する。各ライブラリーは`ios-dependencies`で採用依存一式に集約し、QtとKDE Frameworksを含む最終リンクは`krita-ios-app`の構築で検証する。
 
 | 依存ライブラリー | 利用側へ公開するリンク契約 |
 | --- | --- |
@@ -429,6 +429,6 @@ IPA作成派生物はビルド済みの`LibrePaint.app`を入力に取り、ア�
 
 ### Windowsのクロスビルドと依存供給
 
-Windows向けビルドではLinuxホスト上のMinGWクロスツールチェーンを用い、ホストで実行するコード生成ツールとWindows向けのヘッダー・ライブラリーを分離する。CMakeではホスト判定に`CMAKE_HOST_*`、ターゲット判定に`WIN32`とツールチェーン変数を使い、配布機能に必須の依存ライブラリーが欠けている場合は構成段階で失敗させる。
+Windows向けビルドではLinuxホスト上のMinGWクロスツールチェーンを用い、ホストで実行するコード生成ツールとWindows向けのヘッダー・ライブラリーを分離する。CMakeではホスト判定に`CMAKE_HOST_*`、ターゲット判定に`WIN32`とツールチェーン変数を使う。5つのプラットフォームの配布用の構成では`KRITA_REQUIRE_DISTRIBUTION_FEATURES`を有効にし、配布機能に必須の依存ライブラリーが欠けている場合は構成段階で失敗させる。必須の一覧は`CMakeLists.txt`で定義する。
 
-上流ライブラリー固有のパッチはNixのパッケージ定義側に置き、暫定的な回避策には対応Issueと除去条件を明記する。MinGW向け`libjxl`の定義は`flake.nix`で管理しており、本体コンパイルと配布パッケージへ同一のランタイムDLLを供給する。完成したパッケージに対しては必須プラグインの収録と`bin/`配下のDLLによるインポート解決を自動監査する。関連する改善課題は[Issue #68](https://github.com/serika12345/librepaint/issues/68)で管理する。
+上流ライブラリー固有のパッチはNixのパッケージ定義側に置き、暫定的な回避策には対応Issueと除去条件を明記する。MinGW向け`libjxl`の定義は`flake.nix`で管理しており、本体コンパイルと配布パッケージへ同一のランタイムDLLを供給する。完成したパッケージに対しては実行時に名前で読み込むファイルの収録と`bin/`配下のDLLによるインポート解決を自動監査する。関連する改善課題は[Issue #68](https://github.com/serika12345/librepaint/issues/68)で管理する。

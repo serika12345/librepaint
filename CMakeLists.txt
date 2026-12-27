@@ -136,7 +136,7 @@ endif()
 ## Constants defines ##
 #######################
 ######################
-set(LIBREPAINT_VERSION_STRING "1.1.0" CACHE STRING "LibrePaint release version")
+include(cmake/LibrePaintVersion.cmake)
 
 # The channel separates a development build from an installed release. The
 # program is the same in both: KritaVersionWrapper::isDevelopersBuild() reads
@@ -365,24 +365,24 @@ option(BUILD_KRITA_QT_DESIGNER_PLUGINS "Build Qt Designer plugins for Krita widg
 add_feature_info("Build Qt Designer plugins" BUILD_KRITA_QT_DESIGNER_PLUGINS "Builds Qt Designer plugins for Krita widgets (use -DBUILD_KRITA_QT_DESIGNER_PLUGINS=ON to enable).")
 
 if(IOS)
-    option(KRITA_IOS_BUILD_QML_MODULES "Build Krita QML modules for iOS" OFF)
-    option(KRITA_IOS_BUILD_PLUGINS "Build Krita plugins for iOS" OFF)
+    option(KRITA_IOS_BUILD_QML_MODULES "Build Krita QML modules for iOS" ON)
+    option(KRITA_IOS_BUILD_PLUGINS "Build Krita plugins for iOS" ON)
     option(KRITA_IOS_PLUGIN_KRA "Build KRA import/export plugins for iOS" ON)
     option(KRITA_IOS_PLUGIN_PNG "Build PNG import/export plugins for iOS" ON)
     option(KRITA_IOS_PLUGIN_JPEG "Build JPEG import/export plugins for iOS" ON)
     option(KRITA_IOS_PLUGIN_ORA "Build OpenRaster import/export plugins for iOS" ON)
     option(KRITA_IOS_PLUGIN_DEFAULT_PAINTOPS "Build the default paint-op plugin for iOS" ON)
     option(KRITA_IOS_PLUGIN_EXTENDED_PAINTOPS "Build the dependency-free built-in paint-op plugins for iOS" ON)
-    option(KRITA_IOS_PLUGIN_MYPAINT "Build the MyPaint paint-op plugin for iOS" OFF)
+    option(KRITA_IOS_PLUGIN_MYPAINT "Build the MyPaint paint-op plugin for iOS" ON)
     option(KRITA_IOS_PLUGIN_BASIC_TOOLS "Build the basic canvas tools plugin for iOS" ON)
     option(KRITA_IOS_PLUGIN_LAYER_DOCKER "Build the Layer Docker plugin for iOS" ON)
     option(KRITA_IOS_PLUGIN_LCMS_ENGINE "Build the LittleCMS color engine plugin for iOS" ON)
     option(KRITA_IOS_PLUGIN_FILTERS "Build the built-in filter plugins for iOS" ON)
     option(KRITA_IOS_PLUGIN_GENERATORS "Build the built-in generator plugins for iOS" ON)
-    option(KRITA_IOS_PLUGIN_SEEXPR_GENERATOR "Build the KSeExpr generator plugin for iOS" OFF)
+    option(KRITA_IOS_PLUGIN_SEEXPR_GENERATOR "Build the KSeExpr generator plugin for iOS" ON)
     option(KRITA_IOS_PLUGIN_EXTENDED_IMPEX "Build dependency-free Android image import/export plugins for iOS" ON)
-    option(KRITA_IOS_PLUGIN_CODEC_IMPEX "Build TIFF, OpenEXR, JPEG 2000, and WebP plugins for iOS" OFF)
-    option(KRITA_IOS_PLUGIN_OPTIONAL_IMPEX "Build GIF, HEIF, JPEG XL, RAW, and PDF plugins for iOS" OFF)
+    option(KRITA_IOS_PLUGIN_CODEC_IMPEX "Build TIFF, OpenEXR, JPEG 2000, and WebP plugins for iOS" ON)
+    option(KRITA_IOS_PLUGIN_OPTIONAL_IMPEX "Build GIF, HEIF, JPEG XL, RAW, and PDF plugins for iOS" ON)
     option(KRITA_IOS_PLUGIN_EXTENSIONS "Build dependency-free Android image operation extensions for iOS" ON)
     option(KRITA_IOS_PLUGIN_TOUCH_UI "Build the iPadOS canvas-only touch UI plugin" ON)
     option(KRITA_IOS_PLUGIN_FLAKE "Build Android vector shape plugins for iOS" ON)
@@ -1197,6 +1197,8 @@ endif()
 find_package(Immer REQUIRED)
 find_package(Zug REQUIRED)
 find_package(Lager REQUIRED)
+# The lager target does not name the header libraries that its headers include.
+target_link_libraries(lager INTERFACE zug Boost::boost)
 
 ##
 ## Test for GNU Scientific Library
@@ -1772,6 +1774,54 @@ endif()
 # scripts/check-build-configuration.py compares this file between the builds.
 feature_summary(FILENAME "${CMAKE_BINARY_DIR}/feature-summary.txt" WHAT ALL)
 feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)
+
+# A missing optional package drops its feature from the application. The
+# distributed application has all of these features, so its builds enable this
+# option.
+option(KRITA_REQUIRE_DISTRIBUTION_FEATURES "Fail the configuration when a package of a distributed feature is missing" OFF)
+if(KRITA_REQUIRE_DISTRIBUTION_FEATURES)
+    set(required_packages
+        FFTW3
+        GIF
+        GSL
+        JPEG
+        JPEGXL
+        KSeExpr
+        LibMyPaint
+        Mlt7
+        OpenEXR
+        OpenJPEG
+        Qt6Quick
+        Qt6QuickControls2
+        Qt6QuickWidgets
+        SQLite3
+        TIFF
+        WebP
+        libjpeg-turbo
+    )
+    if(NOT ANDROID)
+        list(APPEND required_packages HEIF KDcrawQt6 OpenColorIO Poppler)
+    endif()
+    if(NOT ANDROID AND NOT IOS)
+        list(APPEND required_packages PyQt6 PythonLibrary SIP)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        list(APPEND required_packages KF6Crash Qt6DBus Qt6WaylandClient)
+    endif()
+    if(WIN32)
+        # The icon of LibrePaint.exe.
+        list(APPEND required_packages IcoTool)
+    endif()
+    # CMAKE_REQUIRE_FIND_PACKAGE_<name> would also apply to the searches inside
+    # cmake/modules, such as the one of FindWebP.cmake that may fail.
+    get_property(found_packages GLOBAL PROPERTY PACKAGES_FOUND)
+    set(missing_packages ${required_packages})
+    list(REMOVE_ITEM missing_packages ${found_packages})
+    if(missing_packages)
+        list(JOIN missing_packages ", " missing_packages)
+        message(FATAL_ERROR "KRITA_REQUIRE_DISTRIBUTION_FEATURES: packages not found: ${missing_packages}")
+    endif()
+endif()
 
 
 ki18n_install(po)

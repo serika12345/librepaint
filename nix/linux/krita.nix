@@ -107,13 +107,13 @@ let
     "-DALLOW_UNSTABLE=QT6"
     "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
     "-DBUILD_WITH_QT6=ON"
-    "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
     "-DKDE_INSTALL_QMLDIR=lib/qt-6/qml"
+    "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES=ON"
   ];
 
   librepaintUnwrapped = pkgs.stdenv.mkDerivation {
     pname = "librepaint-linux-unwrapped";
-    version = "1.1.0";
+    version = import ../version.nix;
 
     src = source;
 

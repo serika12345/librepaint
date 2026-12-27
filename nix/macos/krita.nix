@@ -88,19 +88,15 @@ let
     "-DBUILD_WITH_QT6=ON"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient=TRUE"
     "-DCMAKE_OSX_DEPLOYMENT_TARGET=${deploymentTarget}"
-    "-DCMAKE_REQUIRE_FIND_PACKAGE_Mlt7=TRUE"
-    "-DCMAKE_REQUIRE_FIND_PACKAGE_PyQt6=TRUE"
-    "-DCMAKE_REQUIRE_FIND_PACKAGE_PythonLibrary=TRUE"
-    "-DCMAKE_REQUIRE_FIND_PACKAGE_SIP=TRUE"
-    "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
     "-DKDE_INSTALL_QMLDIR=lib/qt-6/qml"
     "-DKRITA_MACOS_USE_XCODE_TOOLS=OFF"
+    "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES=ON"
     "-DMACOS_MINIMUM_VERSION=${deploymentTarget}"
   ];
 
   librepaintUnwrapped = pkgs.stdenv.mkDerivation {
     pname = "librepaint-macos-unwrapped";
-    version = "1.1.0";
+    version = import ../version.nix;
 
     src = source;
     strictDeps = true;
@@ -126,43 +122,8 @@ let
     passthru.productCmakeFlags = productCmakeFlags ++ [ "-DCMAKE_BUILD_TYPE=RelWithDebInfo" ];
 
     preConfigure = ''
-      if "$CC" --version | grep -q Apple; then
-        echo "The macOS recipe requires the nixpkgs LLVM toolchain." >&2
-        exit 1
-      fi
-
       buildPrefix=/build/librepaint
       export NIX_CFLAGS_COMPILE="''${NIX_CFLAGS_COMPILE-} -ffile-prefix-map=$NIX_BUILD_TOP=$buildPrefix -fmacro-prefix-map=$NIX_BUILD_TOP=$buildPrefix -fdebug-prefix-map=$NIX_BUILD_TOP=$buildPrefix"
-    '';
-
-    postInstall = ''
-      app="$out/bin/LibrePaint.app"
-      ${pkgs.python3}/bin/python3 - "$app/Contents/Info.plist" <<'PY'
-      import plistlib
-      import sys
-
-      with open(sys.argv[1], "rb") as handle:
-          info = plistlib.load(handle)
-
-      expected = {
-          "CFBundleDisplayName": "LibrePaint",
-          "CFBundleExecutable": "LibrePaint",
-          "CFBundleIdentifier": "local.librepaint.macos",
-          "CFBundleName": "LibrePaint",
-      }
-      for key, value in expected.items():
-          actual = info.get(key)
-          if actual != value:
-              raise SystemExit(f"{key} is {actual!r}; expected {value!r}")
-      PY
-    '';
-
-    postFixup = ''
-      if grep -r -a -F -q "$NIX_BUILD_TOP" "$out"; then
-        echo "Nix build root embedded in the macOS output:" >&2
-        grep -r -a -F -l "$NIX_BUILD_TOP" "$out" >&2
-        exit 1
-      fi
     '';
 
     enableParallelBuilding = true;

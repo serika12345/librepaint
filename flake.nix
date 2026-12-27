@@ -534,9 +534,6 @@
       iosPackages = import ./nix/ios {
         inherit pkgs;
         versionsFile = ./packaging/ios/versions.env;
-        dependencyManifestFile = ./packaging/ios/deps/dependencies.json;
-        qtManifestFile = ./packaging/ios/qt/modules.json;
-        frameworkManifestFile = ./packaging/ios/frameworks/frameworks.json;
         kritaSource = iosBuildSource;
       };
       macosPackages = import ./nix/macos {
@@ -674,8 +671,7 @@
         librepaint-windows = windowsPackages.librepaint;
         librepaint-windows-archive = windowsPackages.librepaintArchive;
         librepaint-windows-installer = windowsPackages.librepaintInstaller;
-        librepaint-windows-clip-thumbnail = windowsPackages.clipThumbnailProvider;
-        librepaint-windows-procreate-thumbnail = windowsPackages.procreateThumbnailProvider;
+        librepaint-windows-thumbnails = windowsPackages.thumbnailProviders;
         librepaint-windows-unwrapped = windowsPackages.librepaintUnwrapped;
         windows-dependencies = windowsPackages.dependencyInputs;
       };

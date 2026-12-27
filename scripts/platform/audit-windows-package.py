@@ -127,7 +127,6 @@ REQUIRED_FILES = (
     "bin/libmltavformat.dll",
     "bin/libmltsdl2.dll",
     "etc/fonts/fonts.conf",
-    "lib/krita-python-libs/krita/__init__.py",
     "lib/site-packages/PyQt6/QtCore.pyd",
     "lib/site-packages/PyQt6/QtGui.pyd",
     "lib/site-packages/PyQt6/QtWidgets.pyd",

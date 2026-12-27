@@ -206,7 +206,9 @@ package_android_product() {
         --cmake-flags-file "$LIBREPAINT_ANDROID_PACKAGE_CMAKE_FLAGS_FILE" \
         --work-dir "$product_dir/work" \
         --output-dir "$product_dir/out" \
-        --channel dev
+        --channel dev \
+        --version "$(sed -n 's/^set(LIBREPAINT_VERSION_STRING "\(.*\)")$/\1/p' \
+            "$repo_root/cmake/LibrePaintVersion.cmake")"
 
     "$repo_root/scripts/platform/audit-android-package" \
         "$product_apk" \

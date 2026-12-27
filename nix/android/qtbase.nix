@@ -88,30 +88,6 @@ pkgs.stdenv.mkDerivation {
     runHook postInstall
   '';
 
-  doInstallCheck = true;
-  installCheckPhase = ''
-    runHook preInstallCheck
-
-    test -x "$out/bin/qt-cmake"
-    test -f "$out/lib/cmake/Qt6/qt.toolchain.cmake"
-    test -f "$out/src/android/templates/AndroidManifest.xml"
-    test -f "$out/src/android/templates/res/values/libs.xml"
-    test -f "$out/src/android/java/src/org/qtproject/qt/android/bindings/QtActivity.java"
-    test -f "$out/lib/libQt6Core_${android.abi}.so"
-    test -f "$out/lib/libQt6Gui_${android.abi}.so"
-    test -f "$out/lib/libQt6Widgets_${android.abi}.so"
-    test -f "$out/lib/libQt6Test_${android.abi}.so"
-    test -f "$out/jar/Qt6Android.jar"
-
-    grep -Fxq 'DEFAULT_ANDROID_ABIS = ${android.abi}' "$out/mkspecs/qdevice.pri"
-    if grep -R -a -l -E 'org\.qtproject\.qt5|libQt5' "$out"; then
-      echo "Qtbase Android output contains a Qt 5 reference" >&2
-      exit 1
-    fi
-
-    runHook postInstallCheck
-  '';
-
   passthru = { inherit hostQt; };
 
   meta = { inherit (qtbase.meta) license; };

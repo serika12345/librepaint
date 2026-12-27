@@ -26,6 +26,4 @@ qtbase.overrideAttrs (old: {
     install -Dm 0755 "plugins/platforms/${pluginFile}" "$out/lib/${pluginFile}"
     runHook postInstall
   '';
-
-  doInstallCheck = false;
 })

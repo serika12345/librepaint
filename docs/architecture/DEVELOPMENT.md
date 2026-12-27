@@ -714,8 +714,7 @@ nix build .#librepaint-windows-installer
 - `.procreate`および`.clip`：`packaging/windows/thumbnails/`から形式別にビルドする単体64ビットCOM DLLでそれぞれ`QuickLook/Thumbnail.png`と`CanvasPreview`のPNGをWIC経由で縮小して返す。zlib、SQLite、C++ランタイムを静的リンクしているため外部DLLへの依存を持たない。拡張子に既定のプログラムも他社サムネイルハンドラーも存在しない端末に限り`shellex`のサムネイル項目だけを登録し、アンインストール時は自身のDLLを指している登録だけを削除する。
 
 ```sh
-nix build .#librepaint-windows-procreate-thumbnail
-nix build .#librepaint-windows-clip-thumbnail
+nix build .#librepaint-windows-thumbnails
 ```
 
 ホストの負荷を抑えてWindows増分ビルドを走らせる場合は、並列実行中の他ジョブがないことを確認した上でsystemdのユーザーユニットとして直列に実行する。
@@ -800,7 +799,7 @@ build-incremental android-x86_64 run-test KisCurveOptionModelTest [adbシリア�
 
 ### GitHub Releases向けの署名と公開手順
 
-公開版のアプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint`であり、`versionName`と`versionCode`および最小SDKバージョンは[build.gradle](../../packaging/android/apk/build.gradle)で管理する。公開対象ABIは`arm64-v8a`と`x86_64`の2種類である。
+公開版のアプリ識別子は`io.github.serika12345.librepaint`、表示名は`LibrePaint`であり、最小SDKバージョンは[build.gradle](../../packaging/android/apk/build.gradle)で管理する。版の値はすべての配布物に共通で、[LibrePaintVersion.cmake](../../cmake/LibrePaintVersion.cmake)で管理する。Androidの`versionCode`は、版の値から`build.gradle`で計算される。公開対象ABIは`arm64-v8a`と`x86_64`の2種類である。
 
 初回準備として、プロジェクト所有者がリポジトリ外の安全な領域で有効期間25年以上のPKCS12配布鍵`librepaint-release`を生成し、原本と暗号化バックアップを分離保管する。
 
@@ -861,7 +860,7 @@ gradle_update_script="$(nix build --no-link --print-out-paths .#librepaint-andro
 
 ### MacとXcodeの準備
 
-Apple Silicon Mac上にNix 2.31以降と、[packaging/ios/versions.env](../../packaging/ios/versions.env)で固定されたバージョンの`/Applications/Xcode.app`を用意する。出力されるIPAはarm64、iOS／iPadOS 17以降のiPhoneおよびiPadに対応し、iPhone上でもiPad向けのタッチ画面構成を使用する。
+Apple Silicon Mac上にNix 2.31以降と、[packaging/ios/versions.env](../../packaging/ios/versions.env)に書いたバージョンのiPhoneOS SDKを含む`/Applications/Xcode.app`を用意する。出力されるIPAはarm64、iOS／iPadOS 17以降のiPhoneおよびiPadに対応し、iPhone上でもiPad向けのタッチ画面構成を使用する。
 
 Nixデーモンには次の設定を行い、`__impureHostDeps`を明示宣言した派生物だけにXcodeへのアクセスを許可する。全派生物へ無制限に公開される`sandbox-paths`へXcodeを追加してはならない。
 
@@ -873,7 +872,7 @@ nix.settings.extra-allowed-impure-host-deps = [
 ];
 ```
 
-ホスト環境とXcodeバージョンの整合は、iOS開発シェル内で`check-host.sh`を実行して確認する。
+iPhoneOS SDKのバージョン、Nixのバージョン、Nixのサンドボックスの設定は、iOS開発シェル内で`check-host.sh`を実行して確認する。
 
 ```sh
 nix develop .#librepaint-ios
@@ -891,7 +890,7 @@ build-incremental ios plan
 build-incremental ios build
 ```
 
-クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査はIPAの派生物で実行される。検査の対象は、リンクに成功しても欠けうる静的プラグインと任意の依存のシンボル、`share`の必須ファイルと権利表示、IPAのファイルモード、`installed-asset-licenses.json`と同梱資産の照合である。必須ファイルと権利表示の検査には、増分構築の配備スクリプト`deploy-altstore.sh`と同じ`inspect-runtime-data.sh`が使われる。検査スクリプトを編集した場合は、IPAだけが構築し直される。
+クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査はIPAの派生物で実行される。検査の対象は、リンクに成功しても欠けうる静的プラグインのシンボル、動的ライブラリーの混入、`share`の必須ファイルと権利表示、IPAのファイルモード、`installed-asset-licenses.json`と同梱資産の照合である。必須ファイルと権利表示の検査には、増分構築の配備スクリプト`deploy-altstore.sh`と同じ`inspect-runtime-data.sh`が使われる。検査スクリプトを編集した場合は、IPAだけが構築し直される。
 
 ```sh
 nix build .#librepaint-ios-app --out-link build-ios/nix-results/librepaint-ios-app

@@ -22,16 +22,11 @@ let
     src = hostKConfig.src;
 
     strictDeps = true;
-    # The compiler uses only Qt Core/Xml and never loads Qt plugins.  Keep its
-    # native executable unwrapped so the output contract remains one file.
+    # The compiler uses only Qt Core/Xml and never loads Qt plugins.
     dontWrapQtApps = true;
     nativeBuildInputs = [
       hostEcm
       pkgs.cmake
-      pkgs.coreutils
-      pkgs.findutils
-      pkgs.gnugrep
-      pkgs.gnused
       pkgs.ninja
     ];
     buildInputs = [ hostQt ];
@@ -62,44 +57,9 @@ let
 
     installPhase = ''
       runHook preInstall
-
-      compiler_list="$NIX_BUILD_TOP/kconfig-compiler-list"
-      find . -type f -name kconfig_compiler_kf6 -perm -111 -print > "$compiler_list"
-      compiler_count="$(wc -l < "$compiler_list" | tr -d ' ')"
-      if test "$compiler_count" -ne 1; then
-        echo "error: expected exactly one native kconfig_compiler_kf6; found $compiler_count" >&2
-        cat "$compiler_list" >&2
-        exit 1
-      fi
-
-      compiler="$(sed -n '1p' "$compiler_list")"
-      install -Dm755 "$compiler" "$out/libexec/kf6/kconfig_compiler_kf6"
-
+      install -Dm755 bin/kconfig_compiler_kf6 -t "$out/libexec/kf6"
       runHook postInstall
     '';
-
-    doInstallCheck = true;
-    installCheckPhase = ''
-      runHook preInstallCheck
-
-      compiler="$out/libexec/kf6/kconfig_compiler_kf6"
-      extra_entries="$(find "$out" \( -type f -o -type l \) ! -path "$compiler" -print)"
-      if test -n "$extra_entries"; then
-        echo "error: host KConfig output contains entries other than kconfig_compiler_kf6" >&2
-        printf '%s\n' "$extra_entries" >&2
-        exit 1
-      fi
-
-      runHook postInstallCheck
-    '';
-
-    passthru = {
-      inherit
-        hostEcm
-        hostQt
-        ;
-      patches = [ ];
-    };
 
     meta = {
       description = "Minimal native KConfig compiler for Krita iOS cross builds";

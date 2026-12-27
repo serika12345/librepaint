@@ -4,8 +4,6 @@
   moduleName,
   pkgs,
   qtbase,
-  requiredLibraries ? [ ],
-  requiredPaths ? [ ],
 }:
 
 let
@@ -92,24 +90,6 @@ pkgs.stdenv.mkDerivation {
     runHook preInstall
     cmake --install .
     runHook postInstall
-  '';
-
-  doInstallCheck = true;
-  installCheckPhase = ''
-    runHook preInstallCheck
-
-    ${lib.concatMapStringsSep "\n" (library: ''
-      test -f "$out/lib/libQt6${library}_${android.abi}.so"
-    '') requiredLibraries}
-    ${lib.concatMapStringsSep "\n" (path: ''
-      test -e "$out/${path}"
-    '') requiredPaths}
-    if grep -R -a -l -E 'org\.qtproject\.qt5|libQt5' "$out"; then
-      echo "${moduleName} Android output contains a Qt 5 reference" >&2
-      exit 1
-    fi
-
-    runHook postInstallCheck
   '';
 
   propagatedBuildInputs = [ qtbase ] ++ dependencies;

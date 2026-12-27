@@ -1,6 +1,5 @@
 {
   gettext,
-  gnugrep,
   kcodecs-ios,
   kcolorscheme-ios,
   kcompletion-ios,
@@ -13,8 +12,7 @@
   kritaSource,
   kwidgetsaddons-ios,
   lib,
-  mkIOSCMakePackage,
-  pkg-config,
+  cross,
   python3,
   qt5compat-ios,
   qtXcrunShim,
@@ -64,7 +62,6 @@
 }:
 
 let
-  librePaintVersion = "1.1.0";
   hostEcm = kfHostTooling.hostEcm;
   hostQt = kfHostTooling.hostQt;
   hostQtTools = kfHostTooling.hostQtTools;
@@ -125,38 +122,31 @@ let
     kcolorscheme-ios
   ];
 in
-mkIOSCMakePackage {
+cross.mkCMakePackage {
   pname = "krita-ios-app";
-  version = librePaintVersion;
+  version = import ../version.nix;
   src = kritaSource;
 
-  inherit targetDependencies;
-
-  appleSdkResolver = qtXcrunShim;
-  cmakeToolchainFile = "${qtbase-ios}/lib/cmake/Qt6/qt.toolchain.cmake";
-  enableFullAppleToolchain = true;
-  enableTargetPkgConfig = true;
-  tryCompileTargetType = null;
-
+  dependencies = targetDependencies;
   nativeBuildInputs = [
     gettext
-    gnugrep
-    pkg-config
     python3
   ];
 
-  buildTargets = [
+  ninjaFlags = [
     "krita"
     "pofiles"
   ];
   # The script installs LibrePaint.app with its data in LibrePaint.app/share;
   # packaging/ios/scripts/deploy-altstore.sh runs the same script.
   # nix/ios/ipa.nix inspects the installed application.
-  installScripts = [ "ios-app-install.cmake" ];
+  installPhase = ''
+    cmake -DCMAKE_INSTALL_PREFIX="$out" -P ios-app-install.cmake
+  '';
 
-  cmakeFlags = [
+  cmakeFlags = cross.platform.qtFlags qtbase-ios ++ [
+    "-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=FALSE"
     "-DLIBREPAINT_CHANNEL:STRING=release"
-    "-DBUILD_TESTING:BOOL=OFF"
     "-DBUILD_WITH_QT6:BOOL=ON"
     "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient:BOOL=TRUE"
     "-DCMAKE_FIND_PACKAGE_TARGETS_GLOBAL:BOOL=ON"
@@ -169,27 +159,10 @@ mkIOSCMakePackage {
     "-DKF6_HOST_TOOLING:PATH=${kf6HostTooling}"
     "-DKF_IGNORE_PLATFORM_CHECK:BOOL=ON"
     "-DKRITA_ENABLE_PCH:BOOL=OFF"
-    "-DLIBREPAINT_VERSION_STRING:STRING=${librePaintVersion}"
-    "-DKRITA_IOS_BUILD_QML_MODULES:BOOL=ON"
-    "-DKRITA_IOS_BUILD_PLUGINS:BOOL=ON"
     "-DKRITA_IOS_PLATFORM:STRING=DEVICE"
-    "-DKRITA_IOS_PLUGIN_BASIC_TOOLS:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_CODEC_IMPEX:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_DEFAULT_PAINTOPS:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_MYPAINT:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_OPTIONAL_IMPEX:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_SEEXPR_GENERATOR:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_TOUCH_UI:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_JPEG:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_KRA:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_LAYER_DOCKER:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_LCMS_ENGINE:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_ORA:BOOL=ON"
-    "-DKRITA_IOS_PLUGIN_PNG:BOOL=ON"
+    "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES:BOOL=ON"
     "-DPython3_EXECUTABLE:FILEPATH=${python3}/bin/python3"
     "-DPython_EXECUTABLE:FILEPATH=${python3}/bin/python3"
-    "-DQT_APPLE_SDK:STRING=iphoneos"
-    "-DQT_HOST_PATH:PATH=${hostQt}"
     "-DQT_HOST_PATH_CMAKE_DIR:PATH=${hostQt}/lib/cmake"
     "-DQT_XCRUN:FILEPATH=${qtXcrunShim}/bin/xcrun"
     "-DQuaZip-Qt6_DIR:PATH=${quazip-ios}/lib/cmake/QuaZip-Qt6-1.5"

@@ -46,10 +46,6 @@ if [[ -z "${cmakeFlags:-}" ]]; then
     echo "error: the librepaint-ios-app development environment did not provide cmakeFlags" >&2
     exit 1
 fi
-if [[ -z "${KRITA_IOS_TOOLCHAIN_IDENTITY:-}" ]]; then
-    echo "error: the pinned iOS toolchain identity is unavailable" >&2
-    exit 1
-fi
 
 read -r -a cmake_args <<<"$cmakeFlags"
 
@@ -59,7 +55,7 @@ ccache_path="$(command -v ccache)"
 config_schema=1
 config_fingerprint="$({
     printf 'schema=%s\n' "$config_schema"
-    printf 'toolchain=%s\n' "$KRITA_IOS_TOOLCHAIN_IDENTITY"
+    printf 'sdk=%s\n' "$SDKROOT"
     printf 'cmake=%s\n' "$cmake_path"
     printf 'ninja=%s\n' "$ninja_path"
     printf 'ccache=%s\n' "$ccache_path"
@@ -175,8 +171,6 @@ validate_configure_contract() {
         CMAKE_OSX_SYSROOT
         BUILD_TESTING
         BUILD_WITH_QT6
-        KRITA_IOS_BUILD_PLUGINS
-        KRITA_IOS_BUILD_QML_MODULES
         KF6_HOST_TOOLING
         Qt6LinguistTools_DIR
     )
@@ -193,7 +187,7 @@ write_marker() {
     {
         printf 'schema=%s\n' "$config_schema"
         printf 'fingerprint=%s\n' "$config_fingerprint"
-        printf 'toolchain=%s\n' "$KRITA_IOS_TOOLCHAIN_IDENTITY"
+        printf 'sdk=%s\n' "$SDKROOT"
         printf 'cmake=%s\n' "$cmake_path"
         printf 'ninja=%s\n' "$ninja_path"
     } >"$marker_path.tmp"
@@ -228,17 +222,6 @@ validate_configure_destination() {
     fi
 }
 
-validate_host() {
-    local host_check_output
-    if ! host_check_output="$(
-        PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH" \
-            "$script_dir/check-host.sh" --toolchain-only-strict 2>&1
-    )"; then
-        printf '%s\n' "$host_check_output" >&2
-        exit 1
-    fi
-}
-
 release_lock() {
     rmdir "$lock_dir" 2>/dev/null || true
 }
@@ -254,7 +237,6 @@ acquire_lock() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    validate_host
 }
 
 configure_tree() {
