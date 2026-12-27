@@ -72,9 +72,31 @@ Do not write tests that match the text of source files, scripts, or Nix
 expressions; that pin exact generated lines, tool invocation sets, or file
 lists that change with upstream versions; that repeat a failure that a later
 step of the same build or of `verify` already reports; or that only check that
-removed code or steps stay absent. Package checks keep only the output
-contract: artifacts that consumers use, forbidden outputs, absent references to
-build or source paths, and one check per applied fix.
+removed code or steps stay absent.
+
+Checks fall into two groups. Package checks confirm that the distributed
+application works and that its licensing is correct. Place them on the final
+package of each platform. A locally built dependency may also check a
+functional or licensing property of its own output that is impractical to
+inspect in the final package, such as its enabled codec set. Build-principle
+checks protect the build structure: nix-guard and store hygiene, the source
+allowlist in `nix/build-source.json`, binary cache reuse, the match between
+the incremental and Nix configurations, and the rebuild boundaries between the
+compile, package, dependency, and development-shell derivations.
+
+In both groups, add a check only when you can name the defect it detects and
+no configure, build, link, or later `verify` step already fails on that
+defect; state the defect in one line next to the check. A missing or renamed
+file in an intermediate derivation fails the build of its consumer, so do not
+check for it again. Compare values that depend on the build environment, such
+as CMake options, the feature summary, and generated macros. Do not pin values
+that follow from the source tree or from upstream versions, such as target
+names, install destinations, exact sets of rebuilt derivations, counts, or
+tool build numbers. The required-file list of a final package names only files
+that the application loads by name at run time. After fixing a defect that
+reached a package, add at most one check on the final package, and only when
+the defect would recur without any build failure. Keep package check scripts
+short enough to review by reading, and do not add test suites for them.
 
 Run `run-test` for the affected targets, and run `verify-quick` when changing
 package boundaries, public headers, plugin metadata, CMake files, or build

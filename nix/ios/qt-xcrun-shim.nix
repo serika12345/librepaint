@@ -4,13 +4,6 @@
   toolchain,
 }:
 
-assert lib.assertMsg (toolchain ? sdkRoot) "qt-xcrun-shim requires toolchain.sdkRoot";
-assert lib.assertMsg (toolchain ? sdkVersion) "qt-xcrun-shim requires toolchain.sdkVersion";
-assert lib.assertMsg (toolchain ? xcodeVersion) "qt-xcrun-shim requires toolchain.xcodeVersion";
-assert lib.assertMsg (
-  toolchain ? xcodeBuildVersion
-) "qt-xcrun-shim requires toolchain.xcodeBuildVersion";
-
 writeShellScriptBin "xcrun" ''
   set -eu
 

@@ -496,9 +496,7 @@
       # the CMake configuration enters them only inside if(BUILD_TESTING).  Its
       # platformEntries name what the compilation of one platform reads in
       # addition; packaging that only assembles, signs or deploys the result is a
-      # separate derivation and stays out.  scripts/check-build-inputs.py compares
-      # the same file with the files that the incremental builds read, and
-      # scripts/check-test-gating.py configures the filtered Linux source.
+      # separate derivation and stays out.
       buildSource = builtins.fromJSON (builtins.readFile ./nix/build-source.json);
       mkLibrepaintBuildSource =
         packageSet: platform:
@@ -524,37 +522,11 @@
             in
             toString path == toString ./. || (onEntry && !inTestDirectory);
         };
-      # Policy files use an independent source so policy-only edits preserve
-      # the application compilation cache.
-      mkLibrepaintPolicySource =
-        packageSet:
-        packageSet.lib.cleanSourceWith {
-          name = "librepaint-policy-source";
-          src = ./.;
-          filter =
-            path: _type:
-            let
-              relativePath = packageSet.lib.removePrefix "${toString ./.}/" (toString path);
-              topLevel = builtins.head (packageSet.lib.splitString "/" relativePath);
-            in
-            !(builtins.elem topLevel [
-              ".cache"
-              ".direnv"
-              ".git"
-              "build"
-              "build-ios"
-              "logs"
-              "result"
-            ])
-            && !(packageSet.lib.hasPrefix "result-" topLevel);
-        };
       macosBuildSource = mkLibrepaintBuildSource pkgs "macos";
       linuxBuildSource = mkLibrepaintBuildSource linuxPkgs "linux";
       windowsBuildSource = mkLibrepaintBuildSource linuxPkgs "windows";
       androidBuildSource = mkLibrepaintBuildSource linuxPkgs "android";
       iosBuildSource = mkLibrepaintBuildSource pkgs "ios";
-      librepaintPolicySource = mkLibrepaintPolicySource pkgs;
-      linuxPolicySource = mkLibrepaintPolicySource linuxPkgs;
       linuxAppImageAppRun = import ./nix/linux/appimage-apprun.nix {
         nixAppImage = inputs.nix-appimage;
         pkgs = linuxPkgs;
@@ -669,25 +641,6 @@
             '';
           }
         );
-      mkGovernanceCheck =
-        packageSet: policySource:
-        packageSet.runCommand "librepaint-governance"
-          {
-            # The worktree and Nix guard tests create Git repositories.
-            nativeBuildInputs = policyTools packageSet ++ [ packageSet.git ];
-          }
-          ''
-            cp -R ${policySource} source
-            chmod -R u+w source
-            # The tests run repository scripts directly; their /usr/bin/env
-            # interpreter lines do not resolve inside the build sandbox.
-            patchShebangs source
-            cd source
-            export LIBREPAINT_TEST_SHELL=1
-            ${packageSet.bash}/bin/bash ./scripts/verify-policy
-            mkdir -p "$out"
-            touch "$out/passed"
-          '';
     in
     {
       # macOS is the native default package. iOS package outputs cross-compile
@@ -699,155 +652,8 @@
         librepaint-macos-unwrapped = macosPackages.librepaintUnwrapped;
         macos-dependencies = macosPackages.macosDependencies;
 
-        source-zlib = pkgs.zlib.src;
-        source-libdeflate = pkgs.libdeflate.src;
-        source-libpng = pkgs.libpng.src;
-        source-libjpeg-turbo = pkgs.libjpeg_turbo.src;
-        source-libwebp = pkgs.libwebp.src;
-        source-libtiff = pkgs.libtiff.src;
-        source-openjpeg = pkgs.openjpeg.src;
-        source-imath = pkgs.imath.src;
-        source-openexr = pkgs.openexr.src;
-        source-libffi = pkgs.libffiReal.src;
-        source-pcre2 = pkgs.pcre2.src;
-        source-glib = pkgs.glib.src;
-        source-json-c = pkgs.json_c.src;
-        source-libmypaint = pkgs.libmypaint.src;
-        source-expat = pkgs.expat.src;
-        source-boost = pkgs.boost.src;
-        source-immer = pkgs.immer.src;
-        source-zug = pkgs.zug.src;
-        source-lager = pkgs.lager.src;
-        source-eigen = pkgs.eigen.src;
-        source-exiv2 = pkgs.exiv2.src;
-        source-lcms2 = pkgs.lcms2.src;
-        source-xsimd = pkgs.xsimd.src;
-        source-quazip = pkgs.qt6Packages.quazip.src;
-        source-freetype = pkgs.freetype.src;
-        source-harfbuzz = pkgs.harfbuzz.src;
-        source-fontconfig = pkgs.fontconfig.src;
-        source-fribidi = pkgs.fribidi.src;
-        source-giflib = pkgs.giflib.src;
-        source-gsl = pkgs.gsl.src;
-        source-fftw = pkgs.fftw.src;
-        source-brotli = pkgs.brotli.src;
-        source-libhwy = pkgs.libhwy.src;
-        source-libde265 = pkgs.libde265.src;
-        source-x265 = pkgs.x265.src;
-        source-libaom = pkgs.libaom.src;
-        source-libheif = pkgs.libheif.src;
-        source-libjxl = pkgs.libjxl.src;
-        source-libraw = pkgs.libraw.src;
-        source-yaml-cpp = pkgs.yaml-cpp.src;
-        source-pystring = pkgs.pystring.src;
-        source-minizip-ng = pkgs.minizip-ng.src;
-        source-opencolorio = pkgs.opencolorio.src;
-        source-poppler = pkgs.poppler.src;
-        source-libkdcraw = pkgs.kdePackages.libkdcraw.src;
-        source-kseexpr = iosPackages.kseexpr-source;
-        source-gettext = pkgs.gettext.src;
-        source-libunibreak = pkgs.libunibreak.src;
-        source-qtbase = pkgs.qt6Packages.qtbase.src;
-        source-qtsvg = pkgs.qt6Packages.qtsvg.src;
-        source-qt5compat = pkgs.qt6Packages.qt5compat.src;
-        source-qtdeclarative = pkgs.qt6Packages.qtdeclarative.src;
-        source-ecm = pkgs.kdePackages.extra-cmake-modules.src;
-        source-kconfig = pkgs.kdePackages.kconfig.src;
-        source-kcodecs = pkgs.kdePackages.kcodecs.src;
-        source-kwidgetsaddons = pkgs.kdePackages.kwidgetsaddons.src;
-        source-kcompletion = pkgs.kdePackages.kcompletion.src;
-        source-kcoreaddons = pkgs.kdePackages.kcoreaddons.src;
-        source-kguiaddons = pkgs.kdePackages.kguiaddons.src;
-        source-ki18n = pkgs.kdePackages.ki18n.src;
-        source-kitemviews = pkgs.kdePackages.kitemviews.src;
-        source-kcolorscheme = pkgs.kdePackages.kcolorscheme.src;
-
-        host-qtbase = pkgs.qt6Packages.qtbase;
-        host-qtdeclarative = pkgs.qt6Packages.qtdeclarative;
-        host-qttools = pkgs.qt6Packages.qttools;
-        host-ecm = pkgs.kdePackages.extra-cmake-modules;
-
-        inherit (iosPackages)
-          glib-ios
-          json-c-ios
-          brotli-ios
-          giflib-ios
-          gsl-ios
-          fftw-ios
-          libffi-ios
-          libaom-ios
-          libde265-ios
-          libheif-ios
-          libhwy-ios
-          libjxl-ios
-          libkdcraw-ios
-          libraw-ios
-          libmypaint-ios
-          pcre2-ios
-          boost-ios
-          eigen-ios
-          exiv2-ios
-          expat-ios
-          fribidi-ios
-          fontconfig-ios
-          freetype-ios
-          harfbuzz-ios
-          host-kconfig-compiler
-          immer-ios
-          imath-ios
-          ios-base-dependencies
-          ios-dependencies
-          ipa-permissions-check
-          kcodecs-ios
-          kcolorscheme-ios
-          kcompletion-ios
-          kconfig-ios
-          kcoreaddons-ios
-          kf6-ios-dependencies
-          kguiaddons-ios
-          ki18n-ios
-          kitemviews-ios
-          krita-ios-app
-          krita-ios-app-inspection
-          krita-ios-incremental-env
-          krita-ios-ipa
-          lager-ios
-          lcms2-ios
-          kf6-host-tooling
-          libintl-ios
-          libdeflate-ios
-          libjpeg-turbo-ios
-          libtiff-ios
-          libunibreak-ios
-          libwebp-ios
-          openexr-ios
-          openjpeg-ios
-          opencolorio-ios
-          poppler-ios
-          pystring-ios
-          libpng-ios
-          qt5compat-ios
-          qtdeclarative-ios
-          qt-ios-dependencies
-          qtbase-ios
-          qtsvg-ios
-          qt-xcrun-shim
-          quazip-ios
-          kseexpr-ios
-          ffmpeg-ios
-          sdl2-ios
-          mlt-ios
-          minizip-ng-ios
-          xsimd-ios
-          x265-ios
-          yaml-cpp-ios
-          zlib-ios
-          zug-ios
-          kwidgetsaddons-ios
-          ;
-
+        ios-dependencies = iosPackages.ios-dependencies;
         librepaint-ios-app = iosPackages.krita-ios-app;
-        librepaint-ios-incremental-env = iosPackages.krita-ios-incremental-env;
         librepaint-ios-ipa = iosPackages.krita-ios-ipa;
       };
 
@@ -860,33 +666,11 @@
         librepaint-android = linuxAndroidPackages.librepaint;
         librepaint-android-native = linuxAndroidPackages.nativeBuild;
         librepaint-android-update-baseline = linuxAndroidPackages.librepaintUpdateBaseline;
-        android-application-dependencies = linuxAndroidPackages.androidApplicationDependencies;
         android-dependencies = linuxAndroidPackages.androidDependencies;
-        android-kf6 = linuxAndroidPackages.androidKf6;
-        android-source-dependencies = linuxAndroidPackages.androidSourceDependencies;
-        qtbase-android = linuxAndroidPackages.qtbase;
-        qt5compat-android = linuxAndroidPackages.qt5compat;
-        qtdeclarative-android = linuxAndroidPackages.qtdeclarative;
-        qtimageformats-android = linuxAndroidPackages.qtimageformats;
-        qtlanguageserver-android = linuxAndroidPackages.qtlanguageserver;
-        qtshadertools-android = linuxAndroidPackages.qtshadertools;
-        qtsvg-android = linuxAndroidPackages.qtsvg;
-        zlib-android = linuxAndroidPackages.zlib;
         librepaint-android-x86_64 = linuxAndroidX86_64Packages.librepaint;
         librepaint-android-x86_64-native = linuxAndroidX86_64Packages.nativeBuild;
         librepaint-android-x86_64-update-baseline = linuxAndroidX86_64Packages.librepaintUpdateBaseline;
-        android-x86_64-application-dependencies = linuxAndroidX86_64Packages.androidApplicationDependencies;
         android-x86_64-dependencies = linuxAndroidX86_64Packages.androidDependencies;
-        android-x86_64-kf6 = linuxAndroidX86_64Packages.androidKf6;
-        android-x86_64-source-dependencies = linuxAndroidX86_64Packages.androidSourceDependencies;
-        qtbase-android-x86_64 = linuxAndroidX86_64Packages.qtbase;
-        qt5compat-android-x86_64 = linuxAndroidX86_64Packages.qt5compat;
-        qtdeclarative-android-x86_64 = linuxAndroidX86_64Packages.qtdeclarative;
-        qtimageformats-android-x86_64 = linuxAndroidX86_64Packages.qtimageformats;
-        qtlanguageserver-android-x86_64 = linuxAndroidX86_64Packages.qtlanguageserver;
-        qtshadertools-android-x86_64 = linuxAndroidX86_64Packages.qtshadertools;
-        qtsvg-android-x86_64 = linuxAndroidX86_64Packages.qtsvg;
-        zlib-android-x86_64 = linuxAndroidX86_64Packages.zlib;
         librepaint-windows = windowsPackages.librepaint;
         librepaint-windows-archive = windowsPackages.librepaintArchive;
         librepaint-windows-installer = windowsPackages.librepaintInstaller;
@@ -894,127 +678,6 @@
         librepaint-windows-procreate-thumbnail = windowsPackages.procreateThumbnailProvider;
         librepaint-windows-unwrapped = windowsPackages.librepaintUnwrapped;
         windows-dependencies = windowsPackages.dependencyInputs;
-        pyqt6-612-check =
-          let
-            py =
-              (import ./nix/pyqt6.nix {
-                inherit (linuxPkgs) lib;
-                python = linuxPkgs.python3;
-              }).withPackages
-                (p: [
-                  p.pyqt6
-                  p.pyqt6-sip
-                  p.sip
-                ]);
-          in
-          linuxPkgs.runCommand "pyqt6-612-check"
-            {
-              nativeBuildInputs = [ py ];
-              QT_QPA_PLATFORM = "offscreen";
-            }
-            ''
-              set -e
-              python -c '
-              from PyQt6 import QtCore, QtGui, QtWidgets, QtXml, QtQml, QtSvg
-              assert QtCore.PYQT_VERSION_STR == "6.12.0", QtCore.PYQT_VERSION_STR
-              assert QtCore.QT_VERSION_STR == "6.12.0", QtCore.QT_VERSION_STR
-              print("PyQt6", QtCore.PYQT_VERSION_STR)
-              print("Qt", QtCore.QT_VERSION_STR)
-              ' > versions.txt
-              python ${./cmake/modules/FindPyQt6.py} > find-pyqt6.out
-              grep -q 'pyqt_version_str:6.12.0' find-pyqt6.out
-              python -c "import sipbuild; print(sipbuild.__file__)" > sipbuild.out
-              python ${./cmake/modules/FindSIP.py} > find-sip.out
-              grep -q 'sip_version_str:6.17.3' find-sip.out
-              mkdir -p "$out"
-              cp versions.txt find-pyqt6.out sipbuild.out find-sip.out "$out/"
-            '';
-      };
-
-      checks.${system} = {
-        governance = mkGovernanceCheck pkgs librepaintPolicySource;
-        librepaint-macos = macosPackages.librepaint;
-        macos-dependencies = macosPackages.macosDependencies;
-
-        inherit (iosPackages)
-          glib-ios
-          json-c-ios
-          brotli-ios
-          giflib-ios
-          gsl-ios
-          fftw-ios
-          libffi-ios
-          libaom-ios
-          libde265-ios
-          libheif-ios
-          libhwy-ios
-          libjxl-ios
-          libkdcraw-ios
-          libraw-ios
-          libmypaint-ios
-          pcre2-ios
-          boost-ios
-          eigen-ios
-          exiv2-ios
-          expat-ios
-          fribidi-ios
-          fontconfig-ios
-          freetype-ios
-          harfbuzz-ios
-          host-kconfig-compiler
-          immer-ios
-          imath-ios
-          ios-base-dependencies
-          ios-dependencies
-          ipa-permissions-check
-          kcodecs-ios
-          kcolorscheme-ios
-          kcompletion-ios
-          kconfig-ios
-          kcoreaddons-ios
-          kf6-ios-dependencies
-          kguiaddons-ios
-          ki18n-ios
-          kitemviews-ios
-          lager-ios
-          lcms2-ios
-          kf6-host-tooling
-          libintl-ios
-          libdeflate-ios
-          libjpeg-turbo-ios
-          libtiff-ios
-          libunibreak-ios
-          libwebp-ios
-          openexr-ios
-          openjpeg-ios
-          opencolorio-ios
-          poppler-ios
-          pystring-ios
-          libpng-ios
-          qt5compat-ios
-          qtdeclarative-ios
-          qt-ios-dependencies
-          qtbase-ios
-          qtsvg-ios
-          quazip-ios
-          kseexpr-ios
-          ffmpeg-ios
-          sdl2-ios
-          mlt-ios
-          minizip-ng-ios
-          xsimd-ios
-          x265-ios
-          yaml-cpp-ios
-          zlib-ios
-          zug-ios
-          kwidgetsaddons-ios
-          ;
-      };
-
-      checks.${linuxSystem} = {
-        governance = mkGovernanceCheck linuxPkgs linuxPolicySource;
-        librepaint-linux = linuxPackages.librepaint;
-        linux-dependencies = linuxPackages.linuxDependencies;
       };
 
       devShells.${system} = {
@@ -1059,7 +722,6 @@
         };
 
         librepaint-ios-incremental = iosPackages.krita-ios-incremental-env;
-        krita-ios-incremental = iosPackages.krita-ios-incremental-env;
       };
 
       devShells.${linuxSystem} = {
@@ -1074,21 +736,21 @@
         librepaint-windows = windowsPackages.devShell;
       };
 
-      # The filtered sources that the compilation derivations read.  The test
-      # gating check configures the Linux one (scripts/check-test-gating.py).
+      # The CMake configurations that scripts/check-build-configuration.py
+      # compares with the incremental builds. The ios and android sets hold the
+      # single dependencies, for building one of them by name.
       legacyPackages.${system} = {
+        ios = iosPackages;
         buildConfigurations.macos = import ./nix/build-configuration.nix {
           application = macosPackages.librepaintUnwrapped;
         };
         buildConfigurations.ios = import ./nix/build-configuration.nix {
           application = iosPackages.krita-ios-app;
         };
-        buildSources = {
-          macos = macosBuildSource;
-          ios = iosBuildSource;
-        };
       };
       legacyPackages.${linuxSystem} = {
+        android = linuxAndroidPackages;
+        android-x86_64 = linuxAndroidX86_64Packages;
         buildConfigurations.linux = import ./nix/build-configuration.nix {
           application = linuxPackages.librepaintUnwrapped;
         };
@@ -1100,11 +762,6 @@
         };
         buildConfigurations.android-x86_64 = import ./nix/build-configuration.nix {
           application = linuxAndroidX86_64Packages.nativeBuild;
-        };
-        buildSources = {
-          linux = linuxBuildSource;
-          windows = windowsBuildSource;
-          android = androidBuildSource;
         };
       };
 

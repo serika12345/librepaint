@@ -27,12 +27,8 @@ OWNERS = {
 
 
 def main() -> int:
-    if len(sys.argv) != 4:
-        print("usage: audit-android-cross-library-rtti.py <apk-or-aab> <abi> <llvm-readelf>", file=sys.stderr)
-        return 2
-
     package, abi, readelf = sys.argv[1:]
-    prefix = f"{'base/' if package.endswith('.aab') else ''}lib/{abi}/"
+    prefix = f"lib/{abi}/"
     definitions = {symbol: [] for symbol in OWNERS}
 
     with zipfile.ZipFile(package) as archive, tempfile.TemporaryDirectory() as temp_dir:

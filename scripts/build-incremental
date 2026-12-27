@@ -149,7 +149,7 @@ check_native_boundaries() {
 # reads files of the tree and takes under a second.
 check_native_configuration() {
     python3 "$repo_root/scripts/check-build-configuration.py" \
-        --platform "$platform" --build-tree "$build_dir" --require "$platform"
+        --platform "$platform" --build-tree "$build_dir"
 }
 
 configure_native() {

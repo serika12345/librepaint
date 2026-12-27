@@ -668,21 +668,14 @@ let
     // lib.genAttrs incrementalDiscardedHooks (_hook: "")
   );
 
-  krita-ios-app-inspection = pkgs.callPackage ./app-inspection.nix {
-    inherit krita-ios-app toolchain;
-  };
-
   krita-ios-ipa = pkgs.callPackage ./ipa.nix {
-    inherit krita-ios-app krita-ios-app-inspection;
+    inherit krita-ios-app;
   };
-
-  ipa-permissions-check = pkgs.callPackage ./tests/ipa-permissions.nix { };
 
   mkIOSAggregate =
     name: paths:
     pkgs.symlinkJoin {
       inherit name paths;
-      passthru.iosAggregateMembers = paths;
       postBuild = ''
         mkdir -p "$out/nix-support"
         rm -f "$out/nix-support/propagated-build-inputs"
@@ -692,14 +685,9 @@ let
       '';
     };
 
-  ios-base-dependencies = mkIOSAggregate "krita-ios-base-dependencies" baseIOSPackages;
-  qt-ios-dependencies = mkIOSAggregate "krita-qt-ios-dependencies" (baseIOSPackages ++ qtIOSPackages);
   ios-dependencies = mkIOSAggregate "krita-ios-dependencies-bootstrap" allIOSPackages;
-  kf6-ios-dependencies = ios-dependencies;
 in
 {
-  kseexpr-source = pkgs.kseexpr.src;
-
   inherit
     boost-ios
     brotli-ios
@@ -714,15 +702,12 @@ in
     freetype-ios
     harfbuzz-ios
     host-kconfig-compiler
-    ios-base-dependencies
     ios-dependencies
     immer-ios
     imath-ios
-    ipa-permissions-check
     lager-ios
     lcms2-ios
     kf6-host-tooling
-    kf6-ios-dependencies
     kcodecs-ios
     kcolorscheme-ios
     kcompletion-ios
@@ -732,7 +717,6 @@ in
     ki18n-ios
     kitemviews-ios
     krita-ios-app
-    krita-ios-app-inspection
     krita-ios-incremental-env
     krita-ios-ipa
     kseexpr-ios
@@ -759,14 +743,12 @@ in
     libwebp-ios
     libpng-ios
     qt5compat-ios
-    qt-ios-dependencies
     qtbase-ios
     qtdeclarative-ios
     qtsvg-ios
     qt-xcrun-shim
     quazip-ios
     minizip-ng-ios
-    toolchain
     xsimd-ios
     x265-ios
     yaml-cpp-ios
@@ -779,8 +761,4 @@ in
     libmypaint-ios
     pcre2-ios
     ;
-
-  librepaint-ios-app = krita-ios-app;
-  librepaint-ios-incremental-env = krita-ios-incremental-env;
-  librepaint-ios-ipa = krita-ios-ipa;
 }

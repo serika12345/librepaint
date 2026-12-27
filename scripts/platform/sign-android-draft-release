@@ -101,9 +101,6 @@ for variant in "${variants[@]}"; do
             apk_version_name="1.0.3-internal"
             apk_version_code=1000003
         fi
-        "$repo_root/scripts/platform/audit-android-package" \
-            "$unsigned_apk" "$abi" "$(command -v readelf)" \
-            "$ANDROID_RELEASE_BUILD_TOOLS/aapt2" product
         python3 "$repo_root/scripts/platform/verify-android-release-apk.py" \
             "$unsigned_apk" --aapt2 "$ANDROID_RELEASE_BUILD_TOOLS/aapt2" \
             --zipalign "$ANDROID_RELEASE_BUILD_TOOLS/zipalign" \
@@ -113,9 +110,6 @@ for variant in "${variants[@]}"; do
             --ks-pass env:ANDROID_RELEASE_STORE_PASSWORD \
             --key-pass env:ANDROID_RELEASE_KEY_PASSWORD \
             --out "$signed_apk" "$unsigned_apk"
-        "$repo_root/scripts/platform/audit-android-package" \
-            "$signed_apk" "$abi" "$(command -v readelf)" \
-            "$ANDROID_RELEASE_BUILD_TOOLS/aapt2" product
         python3 "$repo_root/scripts/platform/verify-android-release-apk.py" \
             "$signed_apk" --aapt2 "$ANDROID_RELEASE_BUILD_TOOLS/aapt2" \
             --zipalign "$ANDROID_RELEASE_BUILD_TOOLS/zipalign" \

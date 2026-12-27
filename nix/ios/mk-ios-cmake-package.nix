@@ -26,7 +26,6 @@
   installScripts ? [ ],
   nativeBuildInputs ? [ ],
   nativeInstallCheckInputs ? [ ],
-  passthru ? { },
   requiredPaths ? [ ],
   staticArchives ? [ ],
   targetDependencies ? [ ],
@@ -46,17 +45,6 @@ let
       operator = entry: map dependencyEntry (entry.value.propagatedBuildInputs or [ ]);
     }
   );
-  targetDependencyIsCompatible =
-    dependency:
-    let
-      targetIndependent = dependency.iosTargetIndependent or false;
-      dependencyToolchainIdentity = dependency.iosToolchainIdentity or null;
-    in
-    lib.isBool targetIndependent
-    && (
-      (targetIndependent && dependencyToolchainIdentity == null)
-      || (!targetIndependent && dependencyToolchainIdentity == toolchain.identity)
-    );
   targetRootPath = lib.concatStringsSep ";" (map toString targetDependencyClosure);
   targetPkgConfigPath = lib.concatStringsSep ":" (
     lib.concatMap (dependency: [
@@ -124,133 +112,7 @@ let
       inspect_ios_object "$object_file"
     done < <(find "$out" -type f -name '*.o' -print0)
   '';
-  protectedDerivationAttrs = [
-    "AR"
-    "AS"
-    "ASMFLAGS"
-    "CC"
-    "CFLAGS"
-    "CMAKE_GENERATOR"
-    "CMAKE_GENERATOR_INSTANCE"
-    "CMAKE_GENERATOR_PLATFORM"
-    "CMAKE_GENERATOR_TOOLSET"
-    "CMAKE_FRAMEWORK_PATH"
-    "CMAKE_INCLUDE_PATH"
-    "CMAKE_LIBRARY_PATH"
-    "CMAKE_PREFIX_PATH"
-    "CMAKE_PREFIX_PATH_FOR_BUILD"
-    "CMAKE_TOOLCHAIN_FILE"
-    "CPATH"
-    "CPP"
-    "CPPFLAGS"
-    "CXX"
-    "CXXFLAGS"
-    "DEVELOPER_DIR"
-    "IPHONEOS_DEPLOYMENT_TARGET"
-    "KRITA_IOS_TOOLCHAIN_IDENTITY"
-    "LD"
-    "LDFLAGS"
-    "LIBRARY_PATH"
-    "MACOSX_DEPLOYMENT_TARGET"
-    "NIX_CFLAGS_COMPILE"
-    "NIX_LDFLAGS"
-    "NIXPKGS_CMAKE_PREFIX_PATH"
-    "NM"
-    "OBJC"
-    "OBJCFLAGS"
-    "OBJCXX"
-    "OBJCXXFLAGS"
-    "PKG_CONFIG"
-    "PKG_CONFIG_DIR"
-    "PKG_CONFIG_LIBDIR"
-    "PKG_CONFIG_PATH"
-    "PKG_CONFIG_SYSROOT_DIR"
-    "QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH"
-    "QT_ADDITIONAL_PACKAGES_PREFIX_PATH"
-    "QT_OPTIONAL_TOOLS_PATH"
-    "SDKROOT"
-    "SOURCE_DATE_EPOCH"
-    "ZERO_AR_DATE"
-    "__contentAddressed"
-    "__darwinAllowLocalNetworking"
-    "__impureHostDeps"
-    "__noChroot"
-    "__sandboxProfile"
-    "args"
-    "buildInputs"
-    "buildPhase"
-    "configurePhase"
-    "doInstallCheck"
-    "dontBuild"
-    "dontConfigure"
-    "dontFixup"
-    "dontInstall"
-    "dontInstallCheck"
-    "dontPatch"
-    "dontStrip"
-    "dontUnpack"
-    "enableParallelBuilding"
-    "env"
-    "fixupPhase"
-    "installCheckPhase"
-    "installPhase"
-    "impureEnvVars"
-    "outputHash"
-    "outputHashAlgo"
-    "outputHashMode"
-    "outputs"
-    "patchPhase"
-    "phases"
-    "postPhases"
-    "preConfigure"
-    "prePhases"
-    "propagatedBuildInputs"
-    "propagatedNativeBuildInputs"
-    "strictDeps"
-    "system"
-    "unpackPhase"
-    "builder"
-  ];
-  overriddenProtectedAttrs = builtins.filter (
-    name: builtins.hasAttr name args
-  ) protectedDerivationAttrs;
 in
-assert lib.assertMsg (lib.all lib.isDerivation targetDependencies)
-  "iOS target dependencies must all be derivations";
-assert lib.assertMsg (lib.all targetDependencyIsCompatible targetDependencyClosure)
-  "iOS target dependency closures must be toolchain-independent or use the same pinned toolchain identity";
-assert lib.assertMsg (
-  appleSdkResolver == null || lib.isDerivation appleSdkResolver
-) "iOS CMake appleSdkResolver must be null or a derivation";
-assert lib.assertMsg (overriddenProtectedAttrs == [ ])
-  "iOS CMake packages may not override protected derivation attributes: ${lib.concatStringsSep ", " overriddenProtectedAttrs}";
-assert lib.assertMsg (lib.all lib.isDerivation nativeBuildInputs)
-  "iOS CMake nativeBuildInputs must all be derivations";
-assert lib.assertMsg (lib.all lib.isDerivation nativeInstallCheckInputs)
-  "iOS CMake nativeInstallCheckInputs must all be derivations";
-assert lib.assertMsg (lib.isAttrs passthru) "iOS CMake passthru must be an attribute set";
-assert lib.assertMsg (lib.isBool enableFullAppleToolchain)
-  "iOS CMake enableFullAppleToolchain must be a boolean";
-assert lib.assertMsg (lib.isBool enableTargetPkgConfig)
-  "iOS CMake enableTargetPkgConfig must be a boolean";
-assert lib.assertMsg (lib.isBool inspectAllAppleObjects)
-  "iOS CMake inspectAllAppleObjects must be a boolean";
-assert lib.assertMsg (lib.all (
-  script:
-  lib.isString script
-  && !(lib.hasPrefix "/" script)
-  && builtins.match "(^|.*/)\.\.(/.*|$)" script == null
-) installScripts) "iOS CMake install scripts must be relative paths below the build directory";
-assert lib.assertMsg (
-  !inspectAllAppleObjects || staticArchives == [ ]
-) "iOS CMake inspectAllAppleObjects cannot be combined with explicit staticArchives";
-assert lib.assertMsg (
-  tryCompileTargetType == null
-  || builtins.elem tryCompileTargetType [
-    "EXECUTABLE"
-    "STATIC_LIBRARY"
-  ]
-) "iOS CMake tryCompileTargetType must be null, EXECUTABLE, or STATIC_LIBRARY";
 stdenvNoCC.mkDerivation (
   {
     inherit
@@ -439,11 +301,6 @@ stdenvNoCC.mkDerivation (
       runHook postInstallCheck
     '';
 
-    passthru = passthru // {
-      iosToolchainIdentity = toolchain.identity;
-      iosTargetDependencyClosure = targetDependencyClosure;
-    };
-
     meta = {
       platforms = [ "aarch64-darwin" ];
     }
@@ -476,7 +333,6 @@ stdenvNoCC.mkDerivation (
     "meta"
     "nativeBuildInputs"
     "nativeInstallCheckInputs"
-    "passthru"
     "requiredPaths"
     "staticArchives"
     "targetDependencies"

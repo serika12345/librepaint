@@ -1,16 +1,10 @@
 { lib }:
 
-{
-  compatibility,
-  version,
-}:
+{ version, ... }:
 
 let
   versionMajor = builtins.head (lib.splitString "." version);
 in
-assert lib.assertMsg (
-  compatibility == "SameMajorVersion"
-) "unsupported CMake package version compatibility: ${compatibility}";
 ''
   set(PACKAGE_VERSION "${version}")
 

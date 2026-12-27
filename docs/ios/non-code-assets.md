@@ -109,9 +109,8 @@ resource name only.
 Their exact source inventory, pinned archive hashes, generated initializer
 objects, archive payload members, license evidence, and final
 `qInitResources_*` symbols are recorded in
-`packaging/ios/manifests/static-dependency-resources.json`. The binary check
-compares final resource symbols with its `final_binary` boundary. Dependency
-updates review source provenance and license evidence against the pinned archives.
+`packaging/ios/manifests/static-dependency-resources.json`. Dependency updates
+review source provenance and license evidence against the pinned archives.
 
 The Qt-owned resources are distributed under the LGPL-3.0-only option from
 their upstream multi-license expression. The unmodified Qt logo remains only

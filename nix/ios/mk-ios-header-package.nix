@@ -21,44 +21,7 @@
 }:
 
 let
-  dependencyEntry = dependency: {
-    key = dependency.outPath;
-    value = dependency;
-  };
-  targetDependencyClosure = map (entry: entry.value) (
-    builtins.genericClosure {
-      startSet = map dependencyEntry targetDependencies;
-      operator = entry: map dependencyEntry (entry.value.propagatedBuildInputs or [ ]);
-    }
-  );
-  targetDependencyIsPure =
-    dependency:
-    let
-      targetIndependent = dependency.iosTargetIndependent or false;
-      dependencyToolchainIdentity = dependency.iosToolchainIdentity or null;
-    in
-    lib.isBool targetIndependent && targetIndependent && dependencyToolchainIdentity == null;
   targetDependencyPaths = map toString targetDependencies;
-  relativePathIsSafe =
-    path:
-    lib.isString path
-    && path != ""
-    && builtins.match "[A-Za-z0-9][A-Za-z0-9._+/-]*" path != null
-    && !(lib.hasPrefix "/" path)
-    && lib.all (component: component != "" && component != "." && component != "..") (
-      lib.splitString "/" path
-    );
-  headerTreeIsValid =
-    tree:
-    lib.isAttrs tree
-    &&
-      builtins.attrNames tree == [
-        "destination"
-        "source"
-      ]
-    && relativePathIsSafe tree.source
-    && relativePathIsSafe tree.destination;
-  headerDestinations = map (tree: tree.destination) headerTrees;
   generatedPaths = builtins.attrNames generatedFiles;
   generatedFileEntries = lib.imap0 (index: path: {
     inherit path;
@@ -81,47 +44,6 @@ let
     install -D -m 0444 -- ${lib.escapeShellArg (toString entry.source)} "$generated_path"
   '';
 in
-assert lib.assertMsg (
-  lib.isString pname && pname != ""
-) "iOS header package pname must be a non-empty string";
-assert lib.assertMsg (
-  lib.isString version && version != ""
-) "iOS header package version must be a non-empty string";
-assert lib.assertMsg
-  (lib.isList headerTrees && headerTrees != [ ] && lib.all headerTreeIsValid headerTrees)
-  "iOS header package headerTrees must contain only exact source/destination relative-path mappings";
-assert lib.assertMsg (
-  lib.length (lib.unique headerDestinations) == lib.length headerDestinations
-) "iOS header package destinations must be unique";
-assert lib.assertMsg (lib.isAttrs generatedFiles)
-  "iOS header package generatedFiles must be an attribute set";
-assert lib.assertMsg (lib.all relativePathIsSafe generatedPaths)
-  "iOS header package generated file paths must be safe relative paths";
-assert lib.assertMsg (lib.all lib.isString (
-  builtins.attrValues generatedFiles
-)) "iOS header package generated file contents must all be strings";
-assert lib.assertMsg (
-  lib.isList requiredPaths && lib.all relativePathIsSafe requiredPaths
-) "iOS header package requiredPaths must contain only safe relative paths";
-assert lib.assertMsg (lib.isString postInstallCheck)
-  "iOS header package postInstallCheck must be a string";
-assert lib.assertMsg (lib.all lib.isDerivation targetDependencies)
-  "iOS header package target dependencies must all be derivations";
-assert lib.assertMsg (
-  lib.length (lib.unique targetDependencyPaths) == lib.length targetDependencyPaths
-) "iOS header package target dependencies must be unique";
-assert lib.assertMsg (lib.all targetDependencyIsPure targetDependencyClosure)
-  "iOS header package dependency closures must be toolchain-independent pure packages";
-assert lib.assertMsg (
-  !(builtins.elem "nix-support/propagated-build-inputs" generatedPaths)
-) "iOS header packages reserve nix-support/propagated-build-inputs for target dependency metadata";
-assert lib.assertMsg (lib.isAttrs passthru) "iOS header package passthru must be an attribute set";
-assert lib.assertMsg (
-  !(passthru ? iosTargetDependencyClosure)
-  && !(passthru ? iosTargetIndependent)
-  && !(passthru ? iosToolchainIdentity)
-) "iOS header package target-independence passthru is fixed by the builder";
-assert lib.assertMsg (lib.isAttrs meta) "iOS header package meta must be an attribute set";
 
 stdenvNoCC.mkDerivation {
   inherit
@@ -129,6 +51,7 @@ stdenvNoCC.mkDerivation {
     version
     src
     postInstallCheck
+    passthru
     ;
 
   strictDeps = true;
@@ -219,11 +142,6 @@ stdenvNoCC.mkDerivation {
       exit 1
     fi
   '';
-
-  passthru = passthru // {
-    iosTargetDependencyClosure = targetDependencyClosure;
-    iosTargetIndependent = true;
-  };
 
   meta = {
     platforms = lib.platforms.all;

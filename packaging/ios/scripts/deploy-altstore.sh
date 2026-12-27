@@ -57,11 +57,9 @@ cleanup() {
         kill "$server_pid" 2>/dev/null || true
         wait "$server_pid" 2>/dev/null || true
     fi
-    # Validation deliberately rejects symlinks and special files before it
-    # changes any modes. Make only real directories below this exact mktemp
-    # root writable so a failed preflight cannot strand a read-only stage.
-    python3 "$ipa_permissions" make-tree-removable "$stage_dir" \
-        >/dev/null 2>&1 || true
+    # rm cannot empty a read-only directory, and a step that fails before
+    # normalize-app leaves the installed modes in place.
+    chmod -R u+w "$stage_dir" 2>/dev/null || true
     rm -rf "$stage_dir" || true
 }
 trap cleanup EXIT
@@ -87,8 +85,6 @@ if ! "$cmake_command" --build "$build_dir" --target pofiles >"$install_log" 2>&1
 fi
 app_path="$install_prefix/LibrePaint.app"
 binary="$app_path/LibrePaint"
-python3 "$repo_root/packaging/ios/scripts/audit-static-dependency-resources.py" \
-    --binary "$binary"
 "$scripts_dir/inspect-runtime-data.sh" "$app_path"
 
 if [[ -z "$device_id" ]]; then
@@ -138,21 +134,14 @@ if [[ "$ipa_only" != 1 ]]; then
     fi
 fi
 
-# Bring the modes of the installed bundle to the archive contract before the
-# bundle version is replaced.
-python3 "$ipa_permissions" \
-    normalize-app "$stage_dir/Payload/LibrePaint.app"
+# Set the modes before plutil, which fails on a read-only Info.plist and keeps
+# the mode of the file that it replaces.
+python3 "$ipa_permissions" normalize-app "$app_path"
 
 bundle_version="${KRITA_IOS_BUNDLE_VERSION:-$(date -u +%Y%m%d%H%M%S)}"
 for info_plist in Info.plist "$thumbnail_extension/Info.plist"; do
-    plutil -replace CFBundleVersion -string "$bundle_version" "$stage_dir/Payload/LibrePaint.app/$info_plist"
+    plutil -replace CFBundleVersion -string "$bundle_version" "$app_path/$info_plist"
 done
-
-# Normalize again after every staged mutation so CMake install modes and
-# plutil's replacement behavior cannot leak into the completed IPA.
-python3 "$ipa_permissions" \
-    normalize-app "$stage_dir/Payload/LibrePaint.app"
-chmod 0755 "$stage_dir/Payload"
 
 output_dir="$repo_root/build-ios/deploy"
 mkdir -p "$output_dir"
@@ -166,12 +155,11 @@ entry_list="$stage_dir/ipa-entries"
         find Payload -type d -exec printf '%s/\n' {} \;
         find Payload -type f -print
     } | LC_ALL=C sort > "$entry_list"
-    COPYFILE_DISABLE=1 ZIPOPT= ZIP= zip -nw -MM -X -9 -q \
+    COPYFILE_DISABLE=1 ZIPOPT= ZIP= zip -nw -X -9 -q \
         "$staged_ipa" -@ < "$entry_list"
 )
 unzip -tq "$staged_ipa"
-python3 "$ipa_permissions" check-ipa "$staged_ipa" \
-    --staged-app "$stage_dir/Payload/LibrePaint.app"
+python3 "$ipa_permissions" check-ipa "$app_path" "$staged_ipa"
 python3 "$scripts_dir/check-ipa-assets.py" "$staged_ipa" --source "$repo_root"
 mv -f "$staged_ipa" "$ipa_path"
 if [[ "$ipa_only" == 1 ]]; then

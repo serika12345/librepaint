@@ -28,7 +28,6 @@
   staticArchives ? [ ],
   targetDependencies ? [ ],
   extraTargetLinkArgs ? [ ],
-  passthru ? { },
   meta ? { },
   ...
 }@args:
@@ -44,17 +43,6 @@ let
       operator = entry: map dependencyEntry (entry.value.propagatedBuildInputs or [ ]);
     }
   );
-  targetDependencyIsCompatible =
-    dependency:
-    let
-      targetIndependent = dependency.iosTargetIndependent or false;
-      dependencyToolchainIdentity = dependency.iosToolchainIdentity or null;
-    in
-    lib.isBool targetIndependent
-    && (
-      (targetIndependent && dependencyToolchainIdentity == null)
-      || (!targetIndependent && dependencyToolchainIdentity == toolchain.identity)
-    );
   targetPkgConfigDirs = lib.concatMap (dependency: [
     "${dependency}/lib/pkgconfig"
     "${dependency}/share/pkgconfig"
@@ -99,183 +87,7 @@ let
     toolchain.sdkRoot
     "-miphoneos-version-min=${toolchain.deploymentTarget}"
   ];
-  mesonDefinitionName =
-    flag:
-    let
-      match = builtins.match "-D([^=]+)=.*" flag;
-    in
-    if match == null then null else builtins.elemAt match 0;
-  reservedMesonOptions = [
-    "auto_features"
-    "backend"
-    "bindir"
-    "buildtype"
-    "b_staticpic"
-    "c_args"
-    "c_link_args"
-    "cmake_prefix_path"
-    "cpp_args"
-    "cpp_link_args"
-    "datadir"
-    "debug"
-    "default_both_libraries"
-    "default_library"
-    "errorlogs"
-    "force_fallback_for"
-    "includedir"
-    "infodir"
-    "install_umask"
-    "layout"
-    "libdir"
-    "libexecdir"
-    "licensedir"
-    "localedir"
-    "localstatedir"
-    "mandir"
-    "namingscheme"
-    "optimization"
-    "pkg_config_path"
-    "pkgconfig.relocatable"
-    "prefer_static"
-    "prefix"
-    "sbindir"
-    "sharedstatedir"
-    "strip"
-    "sysconfdir"
-    "unity"
-    "unity_size"
-    "warning_level"
-    "werror"
-    "wrap_mode"
-  ];
-  invalidMesonFlags = builtins.filter (
-    flag: builtins.match "-D[A-Za-z0-9][A-Za-z0-9_.-]*=.*" flag == null
-  ) mesonFlags;
-  overriddenMesonOptions = builtins.filter (
-    name:
-    name != null
-    && (
-      builtins.elem name reservedMesonOptions
-      || lib.hasPrefix "b_" name
-      || lib.hasPrefix "build." name
-      || lib.hasPrefix "host." name
-    )
-  ) (map mesonDefinitionName mesonFlags);
-  protectedDerivationAttrs = [
-    "AR"
-    "AR_FOR_BUILD"
-    "CC"
-    "CC_FOR_BUILD"
-    "CC_LD"
-    "CC_LD_FOR_BUILD"
-    "CFLAGS"
-    "CFLAGS_FOR_BUILD"
-    "CMAKE_PREFIX_PATH"
-    "CMAKE_PREFIX_PATH_FOR_BUILD"
-    "CPP"
-    "CPP_FOR_BUILD"
-    "CPPFLAGS"
-    "CPPFLAGS_FOR_BUILD"
-    "CXX"
-    "CXX_FOR_BUILD"
-    "CXX_LD"
-    "CXX_LD_FOR_BUILD"
-    "CXXFLAGS"
-    "CXXFLAGS_FOR_BUILD"
-    "DEVELOPER_DIR"
-    "DESTDIR"
-    "KRITA_IOS_TOOLCHAIN_IDENTITY"
-    "LDFLAGS"
-    "LDFLAGS_FOR_BUILD"
-    "LD"
-    "LD_FOR_BUILD"
-    "MESON_BUILD_ROOT"
-    "MESON_SOURCE_ROOT"
-    "NIX_CFLAGS_COMPILE"
-    "NIX_LDFLAGS"
-    "PKG_CONFIG"
-    "PKG_CONFIG_DIR"
-    "PKG_CONFIG_DIR_FOR_BUILD"
-    "PKG_CONFIG_FOR_BUILD"
-    "PKG_CONFIG_LIBDIR"
-    "PKG_CONFIG_LIBDIR_FOR_BUILD"
-    "PKG_CONFIG_PATH"
-    "PKG_CONFIG_PATH_FOR_BUILD"
-    "PKG_CONFIG_SYSROOT_DIR"
-    "PKG_CONFIG_SYSROOT_DIR_FOR_BUILD"
-    "RANLIB"
-    "RANLIB_FOR_BUILD"
-    "SDKROOT"
-    "SOURCE_DATE_EPOCH"
-    "STRIP"
-    "STRIP_FOR_BUILD"
-    "ZERO_AR_DATE"
-    "__contentAddressed"
-    "__darwinAllowLocalNetworking"
-    "__impureHostDeps"
-    "__noChroot"
-    "__sandboxProfile"
-    "args"
-    "buildInputs"
-    "builder"
-    "buildPhase"
-    "configurePhase"
-    "doInstallCheck"
-    "dontBuild"
-    "dontConfigure"
-    "dontFixup"
-    "dontInstall"
-    "dontInstallCheck"
-    "dontPatch"
-    "dontStrip"
-    "dontUnpack"
-    "enableParallelBuilding"
-    "env"
-    "fixupPhase"
-    "impureEnvVars"
-    "installCheckPhase"
-    "installPhase"
-    "outputHash"
-    "outputHashAlgo"
-    "outputHashMode"
-    "outputs"
-    "patchPhase"
-    "phases"
-    "postPhases"
-    "prePhases"
-    "propagatedBuildInputs"
-    "propagatedNativeBuildInputs"
-    "strictDeps"
-    "system"
-    "unpackPhase"
-  ];
-  overriddenProtectedAttrs = builtins.filter (
-    name: builtins.hasAttr name args
-  ) protectedDerivationAttrs;
 in
-assert lib.assertMsg (lib.all lib.isDerivation targetDependencies)
-  "iOS target dependencies must all be derivations";
-assert lib.assertMsg (lib.all targetDependencyIsCompatible targetDependencyClosure)
-  "iOS target dependency closures must be toolchain-independent or use the same pinned toolchain identity";
-assert lib.assertMsg (overriddenProtectedAttrs == [ ])
-  "iOS Meson packages may not override protected derivation attributes: ${lib.concatStringsSep ", " overriddenProtectedAttrs}";
-assert lib.assertMsg (lib.all lib.isString mesonFlags) "iOS Meson mesonFlags must all be strings";
-assert lib.assertMsg (lib.all lib.isString installTags) "iOS Meson installTags must all be strings";
-assert lib.assertMsg (invalidMesonFlags == [ ])
-  "iOS Meson package flags must use the -Doption=value form: ${lib.concatStringsSep ", " invalidMesonFlags}";
-assert lib.assertMsg (overriddenMesonOptions == [ ])
-  "iOS Meson packages may not override reserved options: ${lib.concatStringsSep ", " overriddenMesonOptions}";
-assert lib.assertMsg (lib.all lib.isDerivation nativeBuildInputs)
-  "iOS Meson nativeBuildInputs must all be derivations";
-assert lib.assertMsg (lib.all lib.isDerivation nativeInstallCheckInputs)
-  "iOS Meson nativeInstallCheckInputs must all be derivations";
-assert lib.assertMsg (lib.all lib.isString requiredPaths)
-  "iOS Meson requiredPaths must all be strings";
-assert lib.assertMsg (lib.all lib.isString staticArchives)
-  "iOS Meson staticArchives must all be strings";
-assert lib.assertMsg (lib.all lib.isString extraTargetLinkArgs)
-  "iOS Meson extraTargetLinkArgs must all be strings";
-assert lib.assertMsg (lib.isAttrs passthru) "iOS Meson passthru must be an attribute set";
 stdenvNoCC.mkDerivation (
   {
     inherit
@@ -481,11 +293,6 @@ stdenvNoCC.mkDerivation (
       runHook postInstallCheck
     '';
 
-    passthru = passthru // {
-      iosToolchainIdentity = toolchain.identity;
-      iosTargetDependencyClosure = targetDependencyClosure;
-    };
-
     meta = {
       platforms = [ "aarch64-darwin" ];
     }
@@ -497,7 +304,6 @@ stdenvNoCC.mkDerivation (
     "meta"
     "nativeBuildInputs"
     "nativeInstallCheckInputs"
-    "passthru"
     "preConfigure"
     "requiredPaths"
     "staticArchives"

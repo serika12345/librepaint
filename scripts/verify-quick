@@ -7,7 +7,18 @@ cd "$repo_root"
 
 python3 "$repo_root/scripts/check-store-hygiene.py"
 ./scripts/verify-policy
-python3 scripts/check-build-inputs.py
-python3 scripts/check-build-configuration.py
+
+# The Nix builds read only the files that Git tracks.  A new file that CMake
+# collects with file(GLOB), such as an icon size of the Windows .ico, would be
+# missing from the package without a build failure.
+untracked="$(
+    python3 -c 'import json; print("\n".join(json.load(open("nix/build-source.json"))["entries"]))' \
+        | xargs git ls-files --others --exclude-standard --
+)"
+if [[ -n "$untracked" ]]; then
+    echo "verify-quick: add the new files of the build source to Git, or ignore them:" >&2
+    echo "$untracked" >&2
+    exit 1
+fi
 
 echo "verify-quick: OK"

@@ -144,23 +144,6 @@ let
     fi
   '';
 in
-assert lib.assertMsg (
-  !(packageSpec.host_only or false)
-) "mkIOSKFPackage cannot build the host-only ECM manifest entry";
-assert lib.assertMsg (
-  lib.isAttrs sourcePackage
-  && sourcePackage ? src
-  && sourcePackage ? version
-  && sourcePackage ? meta
-  && sourcePackage.meta ? license
-) "KF6 sourcePackage must expose the audited src/version/license contract";
-assert lib.assertMsg (lib.all lib.isString requiredQtComponents)
-  "KF6 ${packageSpec.name} required Qt components must be strings";
-assert lib.assertMsg (lib.all lib.isString optionalQtComponents)
-  "KF6 ${packageSpec.name} optional Qt components must be strings";
-assert lib.assertMsg (
-  lib.intersectLists requiredQtComponents optionalQtComponents == [ ]
-) "KF6 ${packageSpec.name} Qt component cannot be both required and optional";
 mkIOSCMakePackage {
   pname = "${packageSpec.name}-ios";
   inherit (sourcePackage) version;

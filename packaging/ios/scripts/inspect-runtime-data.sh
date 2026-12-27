@@ -1,114 +1,71 @@
 #!/usr/bin/env bash
+# Checks an installed LibrePaint.app for the files that it opens by a fixed name
+# and for the notices of its non-code assets. nix/ios/ipa.nix and
+# deploy-altstore.sh run it, so both producers share these lists.
 set -euo pipefail
 
-if (( $# != 1 )); then
-    echo "usage: $0 APP_PATH" >&2
-    exit 2
-fi
-
 app_path="$1"
-bundles_dir="$app_path/share/krita/bundles"
-actions_dir="$app_path/share/krita/actions"
-touch_ui_action="$actions_dir/iostouchui.action"
-license_dir="$app_path/share/doc/librepaint/non-code-licenses"
+license_dir=share/doc/librepaint/non-code-licenses
+default_bundle=share/krita/bundles/Krita_4_Default_Resources.bundle
 
-if [[ ! -d "$app_path" ]]; then
-    echo "error: application bundle not found: $app_path" >&2
-    exit 1
-fi
+# The build succeeds without any of these files, and the feature named beside
+# each one is then absent from the application.
+required=(
+    1024-apps-librepaint.png                                # home screen icon
+    LaunchScreen.storyboard                                 # launch screen
+    PlugIns/LibrePaintThumbnail.appex/Info.plist            # .kra thumbnails in Files
+    PlugIns/LibrePaintThumbnail.appex/LibrePaintThumbnail
+    share/etc/fonts/fonts.conf                              # font enumeration
+    share/krita/actions/krita.action                        # menu and shortcut actions
+    share/krita/actions/kritamenu.action
+    share/krita/actions/iostouchui.action                   # touch UI actions
+    share/krita/actions/SvgTextTool.action                  # text tool actions
+    "$default_bundle"                                       # default brush presets
+    share/locale/ja/LC_MESSAGES/krita.mo                    # Japanese interface
+    share/mlt-7/core/loader.ini                             # audio playback of animations
+)
 
-bundle_count="$(find "$bundles_dir" -maxdepth 1 -type f -name '*.bundle' | wc -l | tr -d ' ')"
-profile_count="$(find "$app_path/share/color/icc/krita" -type f \( -name '*.icc' -o -name '*.icm' \) | wc -l | tr -d ' ')"
-catalog_count="$(find "$app_path/share/locale" -type f -name krita.mo | wc -l | tr -d ' ')"
-action_count="$(find "$actions_dir" -type f -name '*.action' | wc -l | tr -d ' ')"
+# License texts and attributions that the bundled non-code assets require.
+notices=(
+    Apache-2.0.txt
+    CC-PDDC.txt
+    CC-BY-3.0.txt
+    CC-BY-SA-3.0.txt
+    CC-BY-SA-4.0.txt
+    CC0-1.0.txt
+    GPL-2.0-or-later.txt
+    GPL-3.0-only.txt
+    GPL-3.0-or-later.txt
+    LGPL-2.0-or-later.txt
+    LGPL-3.0-only.txt
+    LGPL-3.0-or-later.txt
+    LicenseRef-HP-sRGB.txt
+    LicenseRef-ICC-License.txt
+    default-resource-bundle-licenses.json
+    installed-asset-licenses.json
+    installed-drawing-assets.md
+    librepaint-brand-assets.md
+    non-code-licenses.md
+    qtbase-icc-attribution.json
+    retained-functional-assets.md
+    static-dependency-resources.json
+    ios-image-licenses.json
+    bundles/README
+    patterns/dith_license.txt
+    profiles/elles-icc-profiles/plain-text-README-for-elles-well-behaved-icc-profiles.txt
+    profiles/ycbcr-icc-profiles/LICENSE-PROFILES.txt
+)
 
-# The resource bundles that krita/data/bundles installs for iPadOS.
-for bundle in Krita_4_Default_Resources.bundle RGBA_brushes.bundle \
-    Krita_Artists_SeExpr_examples.bundle; do
-    if [[ ! -s "$bundles_dir/$bundle" ]]; then
-        echo "error: resource bundle was not packaged: $bundle" >&2
+for path in "${required[@]}" "${notices[@]/#/$license_dir/}"; do
+    if [[ ! -s "$app_path/$path" ]]; then
+        echo "error: the application lacks $path" >&2
         exit 1
     fi
 done
-for notice in \
-    Apache-2.0.txt \
-    CC-PDDC.txt \
-    CC-BY-3.0.txt \
-    CC-BY-SA-3.0.txt \
-    CC-BY-SA-4.0.txt \
-    CC0-1.0.txt \
-    GPL-2.0-or-later.txt \
-    GPL-3.0-only.txt \
-    GPL-3.0-or-later.txt \
-    LGPL-2.0-or-later.txt \
-    LGPL-3.0-only.txt \
-    LGPL-3.0-or-later.txt \
-    LicenseRef-HP-sRGB.txt \
-    LicenseRef-ICC-License.txt \
-    default-resource-bundle-licenses.json \
-    installed-asset-licenses.json \
-    installed-drawing-assets.md \
-    librepaint-brand-assets.md \
-    non-code-licenses.md \
-    qtbase-icc-attribution.json \
-    retained-functional-assets.md \
-    static-dependency-resources.json \
-    ios-image-licenses.json \
-    bundles/README \
-    patterns/dith_license.txt \
-    profiles/elles-icc-profiles/plain-text-README-for-elles-well-behaved-icc-profiles.txt \
-    profiles/ycbcr-icc-profiles/LICENSE-PROFILES.txt; do
-    if [[ ! -s "$license_dir/$notice" ]]; then
-        echo "error: non-code asset notice was not packaged: $notice" >&2
-        exit 1
-    fi
-done
-if (( profile_count != 34 )); then
-    echo "error: expected exactly 34 audited ICC color profiles; found $profile_count" >&2
-    exit 1
-fi
-# cmyk.icm is the default CMYK and soft proofing profile.
-for data_file in color/icc/krita/cmyk.icm krita/styles/markers.svg; do
-    if [[ ! -s "$app_path/share/$data_file" ]]; then
-        echo "error: runtime data was not packaged: $data_file" >&2
-        exit 1
-    fi
-done
-if (( catalog_count == 0 )); then
-    echo "error: no translations were packaged" >&2
-    exit 1
-fi
-if (( action_count == 0 )); then
-    echo "error: no LibrePaint action definitions were packaged" >&2
-    exit 1
-fi
-for core_action in krita.action kritamenu.action; do
-    if [[ ! -s "$actions_dir/$core_action" ]]; then
-        echo "error: core LibrePaint action registry was not packaged: $core_action" >&2
-        exit 1
-    fi
-done
-if [[ ! -s "$touch_ui_action" ]]; then
-    echo "error: iPadOS touch UI action registry was not packaged" >&2
-    exit 1
-fi
 
-preset_bundle=""
-while IFS= read -r bundle; do
-    if unzip -Z1 "$bundle" | grep '^paintoppresets/' >/dev/null; then
-        preset_bundle="$(basename "$bundle")"
-        break
-    fi
-done < <(find "$bundles_dir" -maxdepth 1 -type f -name '*.bundle' | LC_ALL=C sort)
-
-if [[ -z "$preset_bundle" ]]; then
-    echo "error: no packaged resource bundle contains brush presets" >&2
+# The build generates the default bundle; one without presets leaves the brush
+# list of a new installation empty.
+if ! unzip -Z1 "$app_path/$default_bundle" | grep '^paintoppresets/' >/dev/null; then
+    echo "error: $default_bundle contains no brush presets" >&2
     exit 1
 fi
-
-runtime_file_count="$(find "$app_path/share" -type f | wc -l | tr -d ' ')"
-echo "iPadOS runtime data retained: $runtime_file_count files"
-echo "  resource bundles: $bundle_count ($preset_bundle contains brush presets)"
-echo "  ICC profiles:     $profile_count"
-echo "  translations:     $catalog_count"
-echo "  action files:     $action_count (core menu registries present)"

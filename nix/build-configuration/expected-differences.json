@@ -14,29 +14,5 @@
     "incremental": "dev",
     "nix": "release",
     "reason": "Chooses only the packaging data of the development application: its identifiers, display name and marker. The program reads the channel from them, so the compiled code is the same."
-  },
-  {
-    "platforms": ["linux", "windows"],
-    "kind": "install",
-    "name": "<prefix>/share/librepaint",
-    "incremental": "used",
-    "nix": "absent",
-    "reason": "The development installation holds the marker of its channel."
-  },
-  {
-    "platforms": ["linux", "android", "android-x86_64", "macos"],
-    "kind": "target",
-    "name": "libs/pigment/kritapigment_header_self_containment",
-    "incremental": "built",
-    "nix": "absent",
-    "reason": "A test of the headers; it exists only when BUILD_TESTING is on."
-  },
-  {
-    "platforms": ["macos"],
-    "kind": "target",
-    "name": "krita/integration/LibrePaint*ContractTest",
-    "incremental": "built",
-    "nix": "absent",
-    "reason": "Tests beside their sources; they exist only when BUILD_TESTING is on."
   }
 ]

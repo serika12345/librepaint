@@ -1,7 +1,5 @@
 {
-  androidAbi,
-  androidNdkRoot,
-  androidSdkRoot,
+  android,
   dependencyRecipes,
   foundations,
   kf6,
@@ -11,22 +9,14 @@
 
 let
   inherit (pkgs) lib;
-  mkCMakePackage = import ./mk-cmake-package.nix {
-    inherit androidAbi androidNdkRoot pkgs;
-  };
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
-  ffmpegArch = if androidAbi == "arm64-v8a" then "aarch64" else "x86_64";
-  toolBin = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin";
-  androidSysroot = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/sysroot";
-  androidPlatformLibDir = "${androidSysroot}/usr/lib/${androidTriple}/28";
+  mkCMakePackage = import ./mk-cmake-package.nix { inherit android pkgs; };
 
   sdlSource = pkgs.fetchurl {
     url = "https://github.com/sh-zam/SDL-android-glue/archive/8babf290ece99a58a5354d52775bf79063cf7cf5.tar.gz";
     hash = "sha256-LwOafmKYfFuCvHvkmxxszBOO5w2fLZMrQMy6EnoIAWg=";
   };
   sdl2 = mkCMakePackage {
-    pname = "sdl2-android-${androidAbi}";
+    pname = "sdl2-android-${android.abi}";
     version = "2.32.10-krita-8babf29";
     src = sdlSource;
     cmakeFlags = [
@@ -41,8 +31,8 @@ let
       "-DSDL_LOCALE=OFF"
       "-DSDL_FILESYSTEM=OFF"
       "-DINSTALL_JARS_PATH=${builtins.placeholder "out"}/jar"
-      "-DANDROID_SDK=${androidSdkRoot}"
-      "-DANDROID_JAVA_PLATFORM_API=android-35"
+      "-DANDROID_SDK=${android.sdkRoot}"
+      "-DANDROID_JAVA_PLATFORM_API=android-${android.compileSdk}"
     ];
     nativeBuildInputs = [ pkgs.jdk17_headless ];
     requiredPaths = [
@@ -50,10 +40,7 @@ let
       "lib/libSDL2.so"
       "jar/SDL2Android.jar"
     ];
-    meta = {
-      description = "Krita SDL2 Android audio glue built from pinned source";
-      license = lib.licenses.zlib;
-    };
+    meta.license = lib.licenses.zlib;
   };
 
   unwindstackSource = pkgs.fetchurl {
@@ -61,7 +48,7 @@ let
     hash = "sha256-CifZGsRS5M+raWfMkjpT1TvUmtAXthagltkaI4K8us4=";
   };
   unwindstack = mkCMakePackage {
-    pname = "unwindstack-android-${androidAbi}";
+    pname = "unwindstack-android-${android.abi}";
     version = "2022-01-13-284202f";
     src = unwindstackSource;
     cmakeSourceDir = "cmake";
@@ -73,10 +60,7 @@ let
       "lib/libunwindstack.a"
       "lib/cmake/unwindstack/unwindstack-config.cmake"
     ];
-    meta = {
-      description = "libunwindstack NDK port built from pinned source";
-      license = lib.licenses.asl20;
-    };
+    meta.license = lib.licenses.asl20;
   };
 
   # MLT 7.38 reads AVCodec.sample_fmts and pix_fmts, which FFmpeg 9 removed.
@@ -87,7 +71,7 @@ let
   # MediaCodec encodes video.
   ffmpegPolicy = import ../ffmpeg/policy.nix { inherit lib; };
   ffmpeg = pkgs.stdenv.mkDerivation {
-    pname = "ffmpeg-android-${androidAbi}";
+    pname = "ffmpeg-android-${android.abi}";
     inherit (pkgs.ffmpeg_8) version src;
     strictDeps = true;
     dontPatchELF = true;
@@ -98,24 +82,24 @@ let
       pkgs.python3
       pkgs.yasm
     ]
-    ++ lib.optionals (androidAbi == "x86_64") [ pkgs.nasm ];
+    ++ lib.optionals (android.abi == "x86_64") [ pkgs.nasm ];
     configurePhase = ''
       runHook preConfigure
-      export AR=${toolBin}/llvm-ar
-      export CC=${toolBin}/${androidTriple}28-clang
-      export CXX=${toolBin}/${androidTriple}28-clang++
-      export NM=${toolBin}/llvm-nm
-      export RANLIB=${toolBin}/llvm-ranlib
-      export STRIP=${toolBin}/llvm-strip
+      export AR=${android.toolBin}/llvm-ar
+      export CC=${android.clang}
+      export CXX=${android.clang}++
+      export NM=${android.toolBin}/llvm-nm
+      export RANLIB=${android.toolBin}/llvm-ranlib
+      export STRIP=${android.toolBin}/llvm-strip
       export PKG_CONFIG_LIBDIR=${foundations.zlib}/lib/pkgconfig:${foundations.libwebp}/lib/pkgconfig
       export PKG_CONFIG_PATH=
       export PKG_CONFIG_SYSROOT_DIR=
       ./configure \
         --prefix="$out" \
         --target-os=android \
-        --arch=${ffmpegArch} \
+        --arch=${android.cpu} \
         --enable-cross-compile \
-        --sysroot=${androidSysroot} \
+        --sysroot=${android.sysroot} \
         --cc="$CC" \
         --cxx="$CXX" \
         --ar="$AR" \
@@ -170,13 +154,7 @@ let
       foundations.libwebp
       foundations.zlib
     ];
-    passthru = { inherit androidAbi; };
-    meta = {
-      description = "FFmpeg built from pinned source for Android ${androidAbi}";
-      inherit (pkgs.ffmpeg_8.meta) license;
-      platforms = [ "x86_64-linux" ];
-      sourceProvenance = with lib.sourceTypes; [ fromSource ];
-    };
+    meta = { inherit (pkgs.ffmpeg_8.meta) license; };
   };
 
   mltSource = pkgs.fetchurl {
@@ -184,7 +162,7 @@ let
     sha256 = "b8f0a23c89e9250edc5038d745537c382367bf2ad3dad5d5c7cd13b0fe1c4144";
   };
   mlt = mkCMakePackage {
-    pname = "mlt-android-${androidAbi}";
+    pname = "mlt-android-${android.abi}";
     version = "7.38.0";
     src = mltSource;
     patches = [
@@ -232,14 +210,11 @@ let
       "lib/libmlt-7.so"
       "lib/mlt-7/libmltavformat.so"
     ];
-    meta = {
-      description = "MLT multimedia runtime built from pinned source for Android ${androidAbi}";
-      license = lib.licenses.gpl3Plus;
-    };
+    meta.license = lib.licenses.gpl3Plus;
   };
 
   kseexpr = mkCMakePackage {
-    pname = "kseexpr-android-${androidAbi}";
+    pname = "kseexpr-android-${android.abi}";
     inherit (pkgs.kseexpr) version src;
     patches = pkgs.kseexpr.patches or [ ];
     cmakeToolchainFile = "${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake";
@@ -263,11 +238,11 @@ let
       "-DBUILD_TRANSLATIONS=OFF"
       "-DUSE_PREGENERATED_FILES=OFF"
       "-DECM_DIR=${pkgs.kdePackages.extra-cmake-modules}/share/ECM/cmake"
-      "-DEGL_INCLUDE_DIR=${androidSysroot}/usr/include"
-      "-DEGL_LIBRARY=${androidPlatformLibDir}/libEGL.so"
+      "-DEGL_INCLUDE_DIR=${android.sysroot}/usr/include"
+      "-DEGL_LIBRARY=${android.platformLibDir}/libEGL.so"
       "-DGETTEXT_MSGFMT_EXECUTABLE=${pkgs.gettext}/bin/msgfmt"
-      "-DGLESv2_INCLUDE_DIR=${androidSysroot}/usr/include"
-      "-DGLESv2_LIBRARY=${androidPlatformLibDir}/libGLESv2.so"
+      "-DGLESv2_INCLUDE_DIR=${android.sysroot}/usr/include"
+      "-DGLESv2_LIBRARY=${android.platformLibDir}/libGLESv2.so"
       "-DQT_HOST_PATH=${qtbase.hostQt}"
     ];
     requiredPaths = [
@@ -275,10 +250,7 @@ let
       "lib/libKSeExpr.so"
       "lib/libKSeExprUI.so"
     ];
-    meta = {
-      description = "KSeExpr built from pinned source with Qt 6 for Android ${androidAbi}";
-      inherit (pkgs.kseexpr.meta) license;
-    };
+    meta = { inherit (pkgs.kseexpr.meta) license; };
   };
 in
 {

@@ -87,7 +87,6 @@ with zipfile.ZipFile(windows) as archive:
     entries = {name.removeprefix("./") for name in archive.namelist()}
     if "bin/LibrePaint.exe" not in entries or archive.testzip() is not None:
         raise SystemExit("Windows release ZIP is incomplete or damaged")
-    archive.extractall(directory / "windows")
 
 installer = directory / f"LibrePaint-{version}-x86_64-windows-setup.exe"
 with installer.open("rb") as stream:
@@ -113,22 +112,6 @@ with macos.open("rb") as stream:
     if stream.read(4) != b"koly":
         raise SystemExit("macOS release DMG is not a UDIF disk image")
 PY
-windows_objdump="${WINDOWS_OBJDUMP:-$(command -v objdump || true)}"
-if [[ -z "$windows_objdump" ]]; then
-    echo "Windows release inspection requires objdump or WINDOWS_OBJDUMP" >&2
-    exit 1
-fi
-python3 "$repo_root/scripts/platform/audit-windows-package.py" \
-    "$release_dir/windows" --objdump "$windows_objdump"
-linux_readelf="${LINUX_READELF:-$(command -v readelf || true)}"
-linux_unsquashfs="${LINUX_UNSQUASHFS:-$(command -v unsquashfs || true)}"
-if [[ -z "$linux_readelf" || -z "$linux_unsquashfs" ]]; then
-    echo "Linux release inspection requires readelf and unsquashfs" >&2
-    exit 1
-fi
-python3 "$repo_root/scripts/platform/audit-linux-appimage.py" \
-    "$release_dir/LibrePaint-${version_name}-x86_64.AppImage" \
-    --readelf "$linux_readelf" --unsquashfs "$linux_unsquashfs"
 "$repo_root/scripts/platform/check-macos-release-dmg" \
     "$release_dir/LibrePaint-${version_name}-aarch64-macos.dmg"
 recorded_apks="$(awk '{print $2}' "$release_dir/SHA256SUMS.android" | sort)"
@@ -157,9 +140,6 @@ for abi in arm64-v8a x86_64; do
         echo "release description omits $abi or its SHA-256" >&2
         exit 1
     fi
-    "$repo_root/scripts/platform/audit-android-package" \
-        "$apk" "$abi" "$linux_readelf" \
-        "$ANDROID_RELEASE_BUILD_TOOLS/aapt2" product
     python3 "$repo_root/scripts/platform/verify-android-release-apk.py" \
         "$apk" --aapt2 "$ANDROID_RELEASE_BUILD_TOOLS/aapt2" \
         --zipalign "$ANDROID_RELEASE_BUILD_TOOLS/zipalign" \

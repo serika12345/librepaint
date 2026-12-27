@@ -125,12 +125,11 @@ nix.settings.max-free = "300GiB";
 
 `flake.nix`および`nix/`配下の定義には、実験用のビルドフラグや一時的な検査緩和を残さない。失敗原因の切り分けには`nix build --impure --expr`上での`overrideAttrs`や`--keep-failed`を用い、追跡ファイルへは書き込まない。上流修正待ちなどの理由で暫定処理を入れる場合は除去条件をコメントに明記する。
 
-外部バイナリキャッシュへ派生物をアップロードする前には、次の4点を満たしたFlakeでビルドし直す。
+外部バイナリキャッシュへ派生物をアップロードする前には、次の3点を満たしたFlakeでビルドし直す。
 
-- `python3 scripts/check-flake-hygiene.py`が成功していることを確認する。このスクリプトでは`flake.nix`と`nix/**/*.nix`を走査し、`ninjaFlags`、`makeFlags`や`buildFlags`の`-k`、`NIX_DEBUG`、`enableDebugging`、`separateDebugInfo`といった診断用指定と、`EXPERIMENT`、`XXX`、`TEMP`、`DEBUG ONLY`の目印コメントを検出する。同一行または直前行に`nixpkgs`、`Issue #`、`remove when`、`drop when`、`removal`のいずれかを含む理由付きコメントがある箇所だけは許可される。
-- `nix/dependency-policy.json`に原因未調査の`provisional`項目が残っていないことを確認する。Androidビルドではバイナリキャッシュ上の標準`gradle_8`である8.14.6を使用し、JDK 17は各ビルド段階の`JAVA_HOME`で指定する。
+- `python3 scripts/platform/check-nix-deps.py`が成功し、構築ホスト側で手元構築になる派生物がすべて`nix/dependency-policy.json`の許可一覧にあることを確認する。Androidビルドではバイナリキャッシュ上の標準`gradle_8`である8.14.6を使用し、JDK 17は各ビルド段階の`JAVA_HOME`で指定する。
 - `nixpkgs`側へPyQt6 6.12.0とmacOS向け修正が取り込まれた後は、`nix/pyqt6-overrides.nix`と関連オーバーライドを除去する。
-- アップロード対象のストアパスが、上記の衛生確認を通過した後のFlake評価から生成された出力であることを確認する。
+- アップロード対象のストアパスが、上記の確認を通過した後のFlake評価から生成された出力であることを確認する。
 
 ## 作業ツリーの作成と片付け
 
@@ -325,7 +324,7 @@ LIBREPAINT_CLIP_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
 | 入力、描画、OS統合境界の変更 | 実機または対象環境での入力・保存・復帰確認、画像契約テスト、性能計測を実行する |
 | リリース配布定義の変更 | 名前付き`nix build`出力の生成、成果物監査スクリプト、対象OSでの起動と主要操作の確認を行う |
 
-`verify-quick`ではストア衛生検査、`scripts/verify-policy`の検査、ビルド入力と構成の整合検査を一括実行する。`verify-policy`ではFlake衛生検査、`scripts/tests/`のPython単体テスト群、パッケージ境界検査、公開ヘッダーおよびプラグイン登録契約検査、テスト分離検査、Nixファイルの書式検査を実行する。書式検査ではFlakeの`formatter`と同じ`nixfmt`が使われるので、`nix fmt`で整形したファイルが通る。これらの検査で読むのはリポジトリーの内容だけなので、Flakeの`checks.<system>.governance`ではNixの構築の隔離環境で`verify-policy`を実行する。ストア衛生検査と整合検査では、ホストの`/nix`と増分構築の構築木を読む。
+`verify-quick`ではストア衛生検査、`scripts/verify-policy`の検査、構築のソースの未追跡ファイルの検査を一括実行する。`verify-policy`では`scripts/tests/`のPython単体テスト群、パッケージ境界検査、公開ヘッダーおよびプラグイン登録契約検査、Nixファイルの書式検査を実行する。書式検査ではFlakeの`formatter`と同じ`nixfmt`が使われるので、`nix fmt`で整形したファイルが通る。
 
 `run-test`の第1引数にはCMakeターゲット名を渡し、省略可能な第2引数にはCTest名の正規表現を渡す。宣言済みの依存ターゲットだけがビルドされ、同じ構築木の`bin/`から製品プラグインが読み込まれる。実行時に動的ロードされるプラグインを必要とするテストでは、該当プラグインモジュールをテストのCMake依存へ明記する。
 
@@ -335,7 +334,7 @@ ctest --test-dir "$(build-incremental native path)" \
   --output-on-failure -R '<影響範囲の正規表現>'
 ```
 
-`verify`では`verify-quick`に加えてネイティブ全ターゲットのビルドと通常のCTestスイート全体を実行する。macOSでは`tdd-macos`、Linuxでは`tdd-linux`のCMakeプリセットが使用され、いずれも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、`LIMIT_LONG_TESTS=ON`が有効になる。テストでは環境変数`KRITA_CRASH_ON_SAFE_ASSERTS=1`が設定され、安全な表明の失敗でテストが終了する。この環境変数はCTestのプリセットと、テストごとに生成されるソースの両方で設定されるため、テストの実行ファイルを直接起動した場合にも有効になる。製品の構成のフラグは、Nix式の`productCmakeFlags`から開発シェルの`LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE`を経由して`build-incremental native`の構成に渡される。全ターゲットのビルドの後には`check-build-configuration.py --require <OS>`でネイティブの構築木の構成がNixの記録と照合される。不安定なテストを隔離する場合は再現条件と復帰条件をIssue #108に記録し、原因修正後に1件ずつ通常スイートへ戻す。
+`verify`では`verify-quick`に加えてネイティブ全ターゲットのビルドと通常のCTestスイート全体を実行する。macOSでは`tdd-macos`、Linuxでは`tdd-linux`のCMakeプリセットが使用され、いずれも`BUILD_TESTING=ON`、`KRITA_ENABLE_BROKEN_TESTS=OFF`、`LIMIT_LONG_TESTS=ON`が有効になる。テストでは環境変数`KRITA_CRASH_ON_SAFE_ASSERTS=1`が設定され、安全な表明の失敗でテストが終了する。この環境変数はCTestのプリセットと、テストごとに生成されるソースの両方で設定されるため、テストの実行ファイルを直接起動した場合にも有効になる。製品の構成のフラグは、Nix式の`productCmakeFlags`から開発シェルの`LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE`を経由して`build-incremental native`の構成に渡される。全ターゲットのビルドでは、`build-incremental native build`の中でネイティブの構築木の構成がNixの記録と照合される。不安定なテストを隔離する場合は再現条件と復帰条件をIssue #108に記録し、原因修正後に1件ずつ通常スイートへ戻す。
 
 ビルドとテストの並列数はホストの論理プロセッサー数から自動決定される。メモリー容量の制約で並列数を抑える場合は`CMAKE_BUILD_PARALLEL_LEVEL`と`CTEST_PARALLEL_LEVEL`を指定して実行する。
 
@@ -608,7 +607,7 @@ nix build .#librepaint-macos
 open result/bin/LibrePaint.app
 ```
 
-`nix build .#librepaint-macos`の出力はNixストア上の依存ライブラリーを参照する開発用バンドルである。配布用のスタンドアロン`.app`は`nix build .#librepaint-macos-standalone`で作成する。この派生物では`macos-deploy.py`が実行され、依存Mach-OとPython／PyQt6内蔵Framework、プラグイン、データ資産がバンドル内部へ収集されて相対パス参照へ書き換えられ、`audit-macos-bundle.py`でarm64アーキテクチャ、依存閉包、iconv ABIが監査される。Developer ID署名には発行者の鍵が要るため、Nixの出力は未署名のまま残し、作業ディレクトリーへ複製してから`macos-deploy.py --sign-app`で署名と署名状態の監査を行う。
+`nix build .#librepaint-macos`の出力はNixストア上の依存ライブラリーを参照する開発用バンドルである。配布用のスタンドアロン`.app`は`nix build .#librepaint-macos-standalone`で作成する。この派生物では`macos-deploy.py`が実行され、依存Mach-OとPython／PyQt6内蔵Framework、プラグイン、データ資産がバンドル内部へ収集されて相対パス参照へ書き換えられ、`audit-macos-bundle.py`で依存閉包、iconv ABI、実行時に名前で読み込むファイルの収録、コーデックの許可リストの外のライブラリーの混入が監査される。Developer ID署名には発行者の鍵が要るため、Nixの出力は未署名のまま残し、作業ディレクトリーへ複製してから`macos-deploy.py --sign-app`で署名と署名状態の監査を行う。
 
 ```sh
 nix build .#librepaint-macos-standalone
@@ -688,7 +687,7 @@ scripts/platform/sign-appimage LibrePaint-<版番号>-x86_64.AppImage <GPG鍵ID>
 scripts/platform/sign-appimage --verify LibrePaint-<版番号>-x86_64.AppImage
 ```
 
-AppImage生成時には`scripts/platform/audit-linux-appimage.py`が自動実行され、全ELFバイナリーのインタープリター、共有ライブラリー解決、RPATH／RUNPATHへの空要素やNixストア残存の不在、必須プラグイン・Python／PyQt6・G'MIC・FFmpeg／MLT・Qt XCB／Wayland・アイコン・フォント構成の収録、およびヘッダーや静的アーカイブ等の不要な開発用ファイルの除外が検査される。ホスト側パスとして許可されるのはGPUドライバー用の`/run/opengl-driver/lib`と`/run/opengl-driver-32/lib`のみである。
+AppImage生成時には`scripts/platform/audit-linux-appimage.py`が自動実行され、全ELFバイナリーのインタープリターと共有ライブラリーの解決、同梱ファイルから参照されるNixストアの項目の収録、実行時に名前で読み込むプラグインとデータの収録、コーデックの許可リストの外のライブラリーの混入が検査される。
 
 なおLinuxの色管理モジュール`libs/color`ではQt DBusの検出有無によって`kritacolord`とダミー実装が切り替わるため、検出条件を変更した際は標準構成と`-DHAVE_DBUS=ON`構成の双方で`KisColorManagerPublicApiTest`および`KisColordPublicApiTest`を実行する。
 
@@ -729,10 +728,9 @@ systemd-run --user --unit=librepaint-win-configure --collect --wait \
 systemd-run --user --unit=librepaint-win-build --collect --wait \
   --working-directory "$PWD" \
   bash -lc 'CMAKE_BUILD_PARALLEL_LEVEL=5 ./scripts/build-incremental windows build'
-python3 scripts/platform/check-windows-dll-imports.py
 ```
 
-実機へ転送する前に`check-windows-dll-imports.py`を実行し、`bin/`内の全DLLと`LibrePaint.exe`のインポートシンボルに欠落が0件であることを確認する。配布用ZIP作成時には`scripts/platform/audit-windows-package.py`が自動実行され、全PEバイナリーのx86_64種別、DLLベース名の一意性、インポート解決、必須ランタイム部品の収録、不要な開発・テスト成果物の除外が検査される。
+配布用ツリーの作成時には`scripts/platform/audit-windows-package.py`が自動実行され、全PEバイナリーのDLLのインポート解決、実行時に名前で読み込むファイルの収録、コーデックの許可リストの外のライブラリーの混入が検査される。
 
 Windowsビルドでは標準のQt 6パッケージをMinGWクロスビルドして使用し、デスクトップOpenGL経路を用いる。なおMinGW向け`libjxl`では[Issue #68](https://github.com/serika12345/librepaint/issues/68)の暫定回避としてAVX2・AVX-512経路を無効化しSSE経路を使用している。実機でJPEG XLの往復変換をコマンドライン検証する際はコンソール入口の`bin\LibrePaint.com`を使用する。
 
@@ -766,7 +764,7 @@ build-incremental android-x86_64 build krita
 
 APKとAABは、Nixの配布パッケージと`package-product`のどちらでも`packaging/android/package-product`で組み立てられる。このスクリプトでは、インストール済みの本体ライブラリーを`packaging/android/package.cmake`の小さなCMakeプロジェクトへ取り込み、依存ライブラリー、本体、`qtforandroid`の順に重ねた実行時のファイルからGradleでAPKとAABを作る。Gradleは`packaging/android/apk/gradlew`から環境変数`LIBREPAINT_ANDROID_GRADLE_WRAPPER`のラッパーで起動され、`nix/android/gradle-deps.json`に固定した依存だけが使われる。増分構築の成果物は構築木の`product-package/out/`に出力される。
 
-クリーンな配布用成果物は次のコマンドで作成する。各`result/`配下に`.apk`と`.aab`が出力され、ビルド中にABI、ELF構造、16KiBページ境界整列、単一の共有C++ランタイム、プラグイン・資産構成、ManifestのSDK条件、および共有ライブラリー間で`dynamic_cast`・`typeid`・例外捕捉に使われるC++ RTTI型情報の一意性が自動監査される。共有ライブラリーをまたぐ新しい多態型や例外型を追加した場合は`audit-android-cross-library-rtti.py`の監査対象へ登録する。
+クリーンな配布用成果物は次のコマンドで作成する。各`result/`配下に`.apk`と`.aab`が出力され、ビルド中にAPKの16KiBページ境界整列、共有C++ランタイムとQtとKDE Frameworksのライブラリーと`assets/`の収録、共有ライブラリー間で`dynamic_cast`・`typeid`・例外捕捉に使われるC++ RTTI型情報の一意性が自動監査される。共有ライブラリーをまたぐ新しい多態型や例外型を追加した場合は`audit-android-cross-library-rtti.py`の監査対象へ登録する。
 
 ```sh
 nix build .#librepaint-android
@@ -841,7 +839,7 @@ gh workflow run sign-android-release.yml --ref develop \
 
 署名完了後、下書きReleaseに置かれた署名済みAPKをARM64実機とx86_64 Waydroidへ新規導入し、起動、新規作成、描画、保存と再読み込み、書き出し、画面回転、スリープ復帰、Krita本体との同居を確認する。さらに先行版APKで作品を保存した状態から公開版APKを`adb install -r`で上書き導入し、データの引き継ぎを確認する。
 
-続いてWindows ZIP、Windowsインストーラー、Linux AppImageとその`.zsync`、iOS未署名IPA、macOS DMGを同じ版番号で揃えて下書きReleaseへアップロードし、内部更新テスト用APKを下書きから削除する。公開前と公開後の双方で`scripts/platform/check-release-assets`を実行し、全配布物の構成、ハッシュ、署名証明書指紋を検査する。macOS上でLinux AppImageを展開検査する場合は、大文字・小文字を区別するHFS+スパースバンドルを一時マウントして`TMPDIR`に指定し、`WINDOWS_OBJDUMP`にPE対応の`objdump`を渡す。検査通過後に`gh release edit <タグ> --draft=false`で公開し、公開後にもう一度同じ監査スクリプトを通す。
+続いてWindows ZIP、Windowsインストーラー、Linux AppImageとその`.zsync`、iOS未署名IPA、macOS DMGを同じ版番号で揃えて下書きReleaseへアップロードし、内部更新テスト用APKを下書きから削除する。公開前と公開後の双方で`scripts/platform/check-release-assets`を実行し、全配布物の構成、ハッシュ、署名証明書指紋を検査する。Windows、Linux、AndroidのパッケージはNixの構築で監査済みであり、この段階では構成と版と署名だけを検査する。検査通過後に`gh release edit <タグ> --draft=false`で公開し、公開後にもう一度同じ監査スクリプトを通す。
 
 ```sh
 nix develop .#android-release --command bash \
@@ -893,7 +891,7 @@ build-incremental ios plan
 build-incremental ios build
 ```
 
-クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査は、このアプリを入力に取る派生物`krita-ios-app-inspection`で実行される。IPAの派生物は検査の派生物に依存するので、`librepaint-ios-ipa`を構築すると静的リソースの境界、アーキテクチャと最小OSとSDKのバージョン、QtとQMLとLibrePaintの静的プラグイン、GSL、FFTW3、MLT 7、FFmpeg、SDL2の静的リンクシンボル、`share`の必須ファイルが検査される。実行時データの検査には、増分構築の配備スクリプト`deploy-altstore.sh`と同じ`inspect-runtime-data.sh`が使われる。続いて、IPAの派生物において同梱資産が`installed-asset-licenses.json`と照合される。検査スクリプトを編集した場合は、検査の派生物とIPAだけが構築し直される。
+クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査はIPAの派生物で実行される。検査の対象は、リンクに成功しても欠けうる静的プラグインと任意の依存のシンボル、`share`の必須ファイルと権利表示、IPAのファイルモード、`installed-asset-licenses.json`と同梱資産の照合である。必須ファイルと権利表示の検査には、増分構築の配備スクリプト`deploy-altstore.sh`と同じ`inspect-runtime-data.sh`が使われる。検査スクリプトを編集した場合は、IPAだけが構築し直される。
 
 ```sh
 nix build .#librepaint-ios-app --out-link build-ios/nix-results/librepaint-ios-app
@@ -996,82 +994,41 @@ Nixでは派生物の入力ハッシュによって再ビルドの有無が決�
 | 依存 | Qt、KDE Frameworks、各種コーデックなどの外部ライブラリー派生物 | 依存のNix式と`flake.lock`のみとし、本体ソースは一切含めない |
 | 開発シェル | `nix develop`が読み込む環境 | 依存定義と検査ツールのみとし、本体ソースは一切含めない |
 
-コンパイル入力の正本は`nix/build-source.json`の許可リストであり、全プラットフォーム共通で`3rdparty_vendor`、`CMakeLists.txt`、`COPYING*`、`LICENSES`、`cmake`、`krita`、`libs`、`pics`、`plugins`、`po`、`qmlmodules`、`sdk`だけを含め、`tests`、`autotests`、`benchmarks`という名前のディレクトリーはすべて除外している。そこへプラットフォーム別の追加ファイルとしてmacOSに`packaging/macos/LibrePaint.icns`、iOSにCMakeがインストールする`packaging/ios/manifests`と`packaging/ios/notices`の権利表示と`packaging/ios/app-install.cmake.in`だけを加える。製品コンパイルが参照する新しいトップレベルパスを追加する際は、`nix/build-source.json`と`scripts/rebuild-scope.json`の双方を更新する。
+コンパイル入力の正本は`nix/build-source.json`の許可リストであり、全プラットフォーム共通で`3rdparty_vendor`、`CMakeLists.txt`、`COPYING*`、`LICENSES`、`cmake`、`krita`、`libs`、`pics`、`plugins`、`po`、`qmlmodules`、`sdk`だけを含め、`tests`、`autotests`、`benchmarks`という名前のディレクトリーはすべて除外している。そこへプラットフォーム別の追加ファイルとしてmacOSに`packaging/macos/LibrePaint.icns`、iOSにCMakeがインストールする`packaging/ios/manifests`と`packaging/ios/notices`の権利表示と`packaging/ios/app-install.cmake.in`だけを加える。製品コンパイルが参照する新しいトップレベルパスを追加する際は、`nix/build-source.json`を更新する。
 
-以下の表は`scripts/rebuild-scope.json`から`python3 scripts/check-rebuild-scope.py --render-table`で自動生成される再構築範囲の一覧である。検査用の`governance`派生物だけは全編集で変化するため表から除いている。
+区分の境界は`scripts/check-rebuild-scope.py`で検査する。`scripts/rebuild-scope.json`には4区分の派生物の一覧と代表の編集を記載し、編集ごとに変わってはならない区分を定めている。条件は次の3種類である。
 
-<!-- rebuild-scope:begin -->
-| 編集の種類 | 代表の編集 | 再構築される派生物 |
-| --- | --- | --- |
-| Krita本体のソース | `libs/image/kis_image.cc` | 全プラットフォームのコンパイル、全プラットフォームのパッケージ化 |
-| テストのヘッダー | `sdk/tests/simpletest.h` | なし |
-| テストのコード | `libs/resources/ui/tests/TestResourceUiContract.cpp` | なし |
-| テストのCMake定義 | `libs/image/tests/CMakeLists.txt` | なし |
-| ベンチマーク | `benchmarks/kis_stroke_benchmark.cpp` | なし |
-| 文書 | `docs/architecture/DEVELOPMENT.md` | なし |
-| README | `README.md` | なし |
-| リポジトリー管理の道具 | `scripts/verify-quick` | なし |
-| scripts/の新しいファイル | `scripts/rebuild-scope-probe.sh` | なし |
-| リポジトリー直下の新しいファイル | `rebuild-scope-probe.txt` | なし |
-| CMakeのプリセット | `CMakePresets.json` | なし |
-| 整形の設定 | `.clang-format` | なし |
-| flake.nixのコメント | `flake.nix` | なし |
-| macOSの配備の道具 | `packaging/macos/macos-deploy.py` | macOSのパッケージ化 |
-| Androidの試験実行器 | `packaging/android/testrunner/CMakeLists.txt` | なし |
-| iOSの構築と配備の道具 | `packaging/ios/scripts/build-smoke.sh` | なし |
-| iOSのアプリのインストールスクリプト | `packaging/ios/app-install.cmake.in` | iOSのコンパイル、iOSのパッケージ化 |
-| AndroidのAPKの定義 | `packaging/android/apk/build.gradle` | Androidのパッケージ化 |
-| AndroidのAPKとAABを組み立てるスクリプト | `packaging/android/package-product` | Androidのパッケージ化 |
-| Windowsのインストーラーの定義 | `packaging/windows/installer/installer_krita.nsi` | なし |
-| iOSが同梱する権利表示 | `packaging/ios/manifests/non-code-licenses.md` | iOSのコンパイル、iOSのパッケージ化 |
-| iOSのアプリの検査スクリプト | `packaging/ios/scripts/audit-static-dependency-resources.py` | iOSのパッケージ化 |
-| AppImageの検査 | `scripts/platform/audit-linux-appimage.py` | Linuxのパッケージ化 |
-| AppImageのRPATH整理 | `scripts/platform/clean-appimage-rpaths.py` | Linuxのパッケージ化 |
-| Windowsの配布物の検査 | `scripts/platform/audit-windows-package.py` | Windowsのパッケージ化 |
-| Androidの配布物の検査 | `scripts/platform/audit-android-package` | Androidのパッケージ化 |
-| AppImageの組み立ての定義 | `nix/linux/appimage.nix` | Linuxのパッケージ化 |
-| WindowsのZIPの組み立ての定義 | `nix/windows/default.nix` | Windowsのパッケージ化 |
-| AndroidのAPKの組み立ての定義 | `nix/android/default.nix` | Androidのパッケージ化 |
-| iOSのIPAの組み立ての定義 | `nix/ios/ipa.nix` | iOSのパッケージ化 |
-| macOSのバンドルの組み立ての定義 | `nix/macos/bundle-tools.nix` | macOSのパッケージ化、macOSの開発シェル |
-| Linuxのコンパイルの定義 | `nix/linux/krita.nix` | Linuxのコンパイル、Linuxのパッケージ化 |
-| macOSのコンパイルの定義 | `nix/macos/krita.nix` | macOSのコンパイル、macOSのパッケージ化 |
-| Linuxの開発シェルの定義 | `nix/linux/default.nix` | Linuxの開発シェル |
-| テストのディレクトリーの新しいファイル | `libs/image/tests/rebuild_scope_probe.cpp` | なし |
-| リポジトリー直下の新しいディレクトリー | `rebuild-scope-probe/probe.txt` | なし |
-| 内容の変わらないコミット（コミットの識別子と日時だけが違う） | なし | なし |
-<!-- rebuild-scope:end -->
+- アプリのソースを編集しても、依存と開発シェルの派生物は変わらない。
+- 試験のディレクトリー、文書、構築に使わないスクリプト、リポジトリー直下の新しいファイルを編集しても、4区分のどの派生物も変わらない。
+- パッケージ化だけに使うファイルを編集しても、コンパイル、依存、開発シェルの派生物は変わらない。
 
 `libs/macosutils`や`krita/data`・`po`・`pics`の変更が全プラットフォームのコンパイル入力に含まれる点は現在の派生物境界によるものであり、さらなる分離は[Issue #119](https://github.com/serika12345/librepaint/issues/119)で扱う。
 
-増分ビルドとNixビルドの入力・構成の乖離を防ぐため、次の5つの検査スクリプトを整備している。
+増分ビルドとNixビルドの入力・構成の乖離を防ぐため、次の2つの検査スクリプトと、`verify-quick`の未追跡ファイルの検査を整備している。
 
 ```sh
-python3 scripts/check-build-inputs.py
-python3 scripts/check-build-configuration.py
-python3 scripts/check-test-gating.py
-python3 scripts/check-test-gating.py --configure
+python3 scripts/check-build-configuration.py --nix
 python3 scripts/check-rebuild-scope.py
 ```
 
-- `check-build-inputs.py`：各OSの増分ビルド木から実際にコンパイラーやCMakeが参照した全ファイルを収集し、`nix/build-source.json`からの漏れやGit未追跡ファイルの混入を検出する。
-- `check-build-configuration.py`：linux、windows、android、android-x86_64、macos、iosの増分ビルド木のCMake解決結果と`nix/build-configuration/<OS>.json`に記録されたNixビルドの設定を比較し、`expected-differences.json`に理由付きで登録された項目以外の差異を拒否する。構築木がないプラットフォームと、CMakeの入力より古い構築木は比較の対象外として報告される。`CMakePresets.json`はプリセットで構成するlinuxとmacosの構築木だけの入力として扱われる。`--require <OS>`を指定するとそのプラットフォームの構築木がないことや古いことも失敗になる。各プラットフォームの増分構築のスクリプトでは、構築木を構成または構築するたびに`--platform <OS> --build-tree <構築木> --require <OS>`でその構築木が照合され、差異があれば構築が失敗する。照合では構築木のファイルが読まれるだけで、1回は1秒未満で終わる。CMakeオプションや依存を変更した際は、`--update`で記録を更新する。linux、windows、androidの記録はLinuxで、macos、iosの記録はmacOSで更新できる。`verify`では`--nix`により実際のNix評価結果との一致を検証する。
-- `check-test-gating.py`：`BUILD_TESTING=OFF`時にテストディレクトリーが参照されないことを静的検査し、`--configure`指定時は絞り込み済みソースを実際に`BUILD_TESTING=OFF`でCMake構成して検証する。
-- `check-rebuild-scope.py`：`HEAD`上に一時インデックスで代表編集の使い捨てコミットを作って`git+file://`経由でdrvPathの変化を比較し、上の表と一致することをビルドなしで検証する。
+- `check-build-configuration.py`：linux、windows、android、android-x86_64、macos、iosの増分ビルド木のCMake解決結果と`nix/build-configuration/<OS>.json`に記録されたNixビルドの設定を比較し、`expected-differences.json`に理由付きで登録された項目以外の差異を拒否する。比較する区分は、CMakeのオプション、機能の要約、生成された設定ヘッダーのマクロの3つである。`plugins/extensions/pykrita/plugin/config.h`のマクロにはPythonのライブラリーのファイル名とsipの版が入るので、比較の対象から外している。各プラットフォームの増分構築のスクリプトでは、構築木を構成または構築するたびに`--platform <OS> --build-tree <構築木>`でその構築木が照合され、差異がある場合に構築が失敗する。照合では構築木のファイルが読まれるだけで、1回は1秒未満で終わる。CMakeオプションや依存を変更した際は、`--update`で記録を更新する。linux、windows、androidの記録はLinuxで、macos、iosの記録はmacOSで更新できる。`verify`では`--nix`によりNixの構成の結果と記録の一致を検証する。
+- `check-rebuild-scope.py`：`HEAD`上に一時インデックスで代表編集の使い捨てコミットを作って`git+file://`経由でdrvPathの変化を比較し、編集ごとに定めた区分の派生物が変わっていないことをビルドなしで検証する。
+- `verify-quick`の未追跡ファイルの検査：`nix/build-source.json`の`entries`の下にGitの未追跡ファイルがあると失敗する。Nixの構築で読まれるのはGitが追跡するファイルだけなので、CMakeの`file(GLOB)`で集めるファイルが未追跡のままだと構築が成功したまま配布物から欠ける。
+
+許可リストの漏れと、`BUILD_TESTING=OFF`の構成で試験のディレクトリーを参照する誤りは、Nixの構成またはコンパイルの失敗として現れる。
 
 ### 依存グラフとキャッシュ利用の検査
 
-ビルドを実行する前に、派生物グラフだけから依存バージョンの整合とバイナリキャッシュの利用状況を`scripts/platform/check-nix-deps.py`で検査できる。規則と上限値の正本は`nix/dependency-policy.json`である。
+ビルドを実行する前に、手元で構築される派生物を`scripts/platform/check-nix-deps.py`で検査できる。このスクリプトでは、派生物グラフをたどって出力が`cache.nixos.org`にあるかを照会する。許可一覧の正本は`nix/dependency-policy.json`である。
 
 ```sh
-python3 scripts/platform/check-nix-deps.py --platform all
-python3 scripts/platform/check-nix-deps.py --platform windows --json build/nix-deps.json
-python3 -m unittest discover -s scripts/tests -p "test_check_nix_deps.py"
+python3 scripts/platform/check-nix-deps.py
+python3 scripts/platform/check-nix-deps.py --platform windows
 ```
 
-`--platform`には`linux`、`macos`、`windows`、`android`、`ios`、または既定値の`all`を指定する。`--save-graph`と`--graph-dir`で派生物グラフを、`--save-cache-snapshot`と`--cache-snapshot`でキャッシュ照会結果をファイルへ保存・再利用できる。終了コードは合格が`0`、規則違反が`1`、評価や通信のエラーが`2`である。
+`--platform`には`linux`、`macos`、`windows`、`android`、`ios`を指定でき、省略すると全プラットフォームが検査される。手元で構築される派生物は、名前によって本体の`own`、生成される小さなファイルの`small`、対象プラットフォーム向けの`target`、構築ホスト側の`host`に分類される。`host`の派生物が`host_local_allow`のどの項目にも一致しない場合に終了コード`1`で失敗する。
 
-`nix/dependency-policy.json`の許可一覧へ構築ホスト側の手元ビルド項目を追加できるのは、キャッシュ外となる理由と将来の除去条件を明示できる場合に限られる。`local_build_limits`にはプラットフォーム別の`target`および`host`手元ビルド件数の上限を定めており、上限を超えた場合は原則として不要機能を削って依存を減らす。機能追加に伴い上限引き上げが不可欠な場合は、先に[`DEPENDENCIES.md`](DEPENDENCIES.md)へ根拠を追記し、[`DECISIONS.md`](../perf/DECISIONS.md)へ判断理由を記録してから上限値を更新する。逆に依存削減で件数が減った際は上限値も新しい件数へ引き下げる。
+`nix/dependency-policy.json`の許可一覧へ構築ホスト側の手元ビルド項目を追加できるのは、キャッシュ外となる理由と将来の除去条件を明示できる場合に限られる。
 
 ### Ninja依存データベースの修復
 

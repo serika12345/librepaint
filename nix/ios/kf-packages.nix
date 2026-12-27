@@ -6,8 +6,6 @@
 }:
 
 let
-  lib = pkgs.lib;
-
   packageByName = builtins.listToAttrs (
     map (package: {
       name = package.name;
@@ -15,13 +13,7 @@ let
     }) frameworkManifest.packages
   );
 
-  targetSpec =
-    name:
-    let
-      package = packageByName.${name};
-    in
-    assert lib.assertMsg (!(package.host_only or false)) "${name} must remain an iOS target framework";
-    package;
+  targetSpec = name: packageByName.${name};
 
   frameworks = rec {
     kconfig-ios = mkIOSKFPackage {

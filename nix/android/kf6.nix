@@ -1,7 +1,5 @@
 {
-  androidAbi,
-  androidNdkRoot,
-  androidSdkRoot,
+  android,
   frameworkManifestFile,
   pkgs,
   qtbase,
@@ -17,17 +15,11 @@ let
       value = package;
     }) manifest.packages
   );
-  mkCMakePackage = import ./mk-cmake-package.nix {
-    inherit androidAbi androidNdkRoot pkgs;
-  };
+  mkCMakePackage = import ./mk-cmake-package.nix { inherit android pkgs; };
   hostEcm = pkgs.kdePackages.extra-cmake-modules;
   hostKConfig = pkgs.kdePackages.kconfig;
   hostQt = qtbase.hostQt;
   hostQtTools = pkgs.qt6.qttools;
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
-  androidSysroot = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/sysroot";
-  androidPlatformLibDir = "${androidSysroot}/usr/lib/${androidTriple}/28";
 
   cmakeBoolean = value: if value then "ON" else "OFF";
   booleanFlags = values: lib.mapAttrsToList (name: value: "-D${name}=${cmakeBoolean value}") values;
@@ -48,7 +40,7 @@ let
       packageBooleanFlags = booleanFlags (packageSpec.configure_locks.cache_boolean_locks or { });
     in
     mkCMakePackage {
-      pname = "${name}-android-${androidAbi}";
+      pname = "${name}-android-${android.abi}";
       inherit (sourcePackage) version;
       src = sourcePackage.src;
       cmakeToolchainFile = "${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake";
@@ -76,10 +68,10 @@ let
         "-DKF6_HOST_TOOLING=${lib.getDev hostKConfig}/lib/cmake"
         "-DKF_IGNORE_PLATFORM_CHECK=ON"
         "-DKF_SKIP_PO_PROCESSING=ON"
-        "-DEGL_INCLUDE_DIR=${androidSysroot}/usr/include"
-        "-DEGL_LIBRARY=${androidPlatformLibDir}/libEGL.so"
-        "-DGLESv2_INCLUDE_DIR=${androidSysroot}/usr/include"
-        "-DGLESv2_LIBRARY=${androidPlatformLibDir}/libGLESv2.so"
+        "-DEGL_INCLUDE_DIR=${android.sysroot}/usr/include"
+        "-DEGL_LIBRARY=${android.platformLibDir}/libEGL.so"
+        "-DGLESv2_INCLUDE_DIR=${android.sysroot}/usr/include"
+        "-DGLESv2_LIBRARY=${android.platformLibDir}/libGLESv2.so"
         "-DQT_HOST_PATH=${hostQt}"
         "-DQT_HOST_PATH_CMAKE_DIR=${hostQt}/lib/cmake"
         "-DQt6HostInfo_DIR=${hostQt}/lib/cmake/Qt6HostInfo"
@@ -93,10 +85,7 @@ let
         builtins.filter (path: lib.hasPrefix "lib/cmake/" path) packageSpec.required_paths
         ++ map (library: "lib/${library}") libraries
         ++ extraRequiredPaths;
-      meta = {
-        description = "KDE Frameworks ${name} built from source for Android ${androidAbi}";
-        inherit (sourcePackage.meta) license;
-      };
+      meta = { inherit (sourcePackage.meta) license; };
     };
 
   frameworks = rec {
@@ -144,7 +133,7 @@ let
       extraNativeBuildInputs = [ pkgs.jdk17_headless ];
       extraRequiredPaths = [
         "jar/KF6GuiAddons.aar"
-        "lib/KF6GuiAddons_${androidAbi}-android-dependencies.xml"
+        "lib/KF6GuiAddons_${android.abi}-android-dependencies.xml"
       ];
       libraries = [ "libKF6GuiAddons.so" ];
       preConfigureCommands = ''
@@ -158,7 +147,7 @@ let
           -source 8 \
           -target 8 \
           -encoding UTF-8 \
-          -classpath ${androidSdkRoot}/platforms/android-35/android.jar \
+          -classpath ${android.sdkRoot}/platforms/android-${android.compileSdk}/android.jar \
           -d "$aarRoot/classes" \
           src/android/org/kde/guiaddons/*.java
         ${pkgs.jdk17_headless}/bin/jar \
@@ -176,7 +165,7 @@ let
           -C "$aarRoot/content" .
         install -Dm644 \
           src/android/KF6GuiAddons-android-dependencies.xml \
-          "$out/lib/KF6GuiAddons_${androidAbi}-android-dependencies.xml"
+          "$out/lib/KF6GuiAddons_${android.abi}-android-dependencies.xml"
       '';
     };
 

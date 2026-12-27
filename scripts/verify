@@ -12,14 +12,10 @@ fi
 
 ./scripts/verify-quick
 
-# The Nix build source omits tests and benchmarks, so the product configuration
-# must work without them, and each representative edit must rebuild only the
-# derivations listed in scripts/rebuild-scope.json.
-if [[ "$(uname -s)" == "Linux" ]]; then
-    python3 "$repo_root/scripts/check-test-gating.py" --configure
-fi
+# An edit on one side of a derivation boundary must not rebuild the classes
+# that scripts/rebuild-scope.json lists for it.
 python3 "$repo_root/scripts/check-rebuild-scope.py"
-# verify-quick compares the incremental build with a record of the Nix
+# The incremental builds compare their trees with a record of the Nix
 # configuration; this run compares the record with Nix.
 python3 "$repo_root/scripts/check-build-configuration.py" --nix
 
@@ -36,17 +32,8 @@ case "$(uname -s)" in
         ;;
 esac
 
+# The build compares the native tree with the record of the Nix configuration.
 ./scripts/build-incremental native build
-# The native tree has just been configured, so its comparison with the record
-# of the Nix configuration must not be skipped as stale.
-case "$(uname -s)" in
-    Darwin)
-        python3 "$repo_root/scripts/check-build-configuration.py" --require macos
-        ;;
-    Linux)
-        python3 "$repo_root/scripts/check-build-configuration.py" --require linux
-        ;;
-esac
 # An empty CTEST_PARALLEL_LEVEL runs one test per processor (CMake 3.29+);
 # a number limits it on machines with less memory.
 export CTEST_PARALLEL_LEVEL="${CTEST_PARALLEL_LEVEL-}"

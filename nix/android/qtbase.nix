@@ -1,28 +1,14 @@
 {
-  androidAbi,
-  androidNdkRoot,
-  androidSdkRoot,
+  android,
   pkgs,
 }:
 
 let
-  inherit (pkgs) lib;
   hostQt = pkgs.qt6.qtbase;
   qtbase = pkgs.qt6.qtbase;
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
-  androidSysroot = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/sysroot";
-  androidPlatformLibDir = "${androidSysroot}/usr/lib/${androidTriple}/28";
 in
-assert lib.assertMsg (
-  pkgs.stdenv.hostPlatform.system == "x86_64-linux"
-) "Qt for Android must be built on the pinned x86_64 Linux host";
-assert lib.assertMsg (builtins.elem androidAbi [
-  "arm64-v8a"
-  "x86_64"
-]) "The Android Qt build supports only the product and diagnostic ABIs";
 pkgs.stdenv.mkDerivation {
-  pname = "qtbase-android-${androidAbi}";
+  pname = "qtbase-android-${android.abi}";
   inherit (qtbase) version src;
 
   strictDeps = true;
@@ -54,10 +40,10 @@ pkgs.stdenv.mkDerivation {
   configurePhase = ''
     runHook preConfigure
 
-    export ANDROID_HOME=${androidSdkRoot}
-    export ANDROID_NDK_HOME=${androidNdkRoot}
-    export ANDROID_NDK_ROOT=${androidNdkRoot}
-    export ANDROID_SDK_ROOT=${androidSdkRoot}
+    export ANDROID_HOME=${android.sdkRoot}
+    export ANDROID_NDK_HOME=${android.ndkRoot}
+    export ANDROID_NDK_ROOT=${android.ndkRoot}
+    export ANDROID_SDK_ROOT=${android.sdkRoot}
     export JAVA_HOME=${pkgs.jdk17_headless.home}
 
     mkdir build
@@ -65,9 +51,9 @@ pkgs.stdenv.mkDerivation {
     ../configure \
       -prefix "$out" \
       -qt-host-path ${hostQt} \
-      -android-abis ${androidAbi} \
-      -android-sdk ${androidSdkRoot} \
-      -android-ndk ${androidNdkRoot} \
+      -android-abis ${android.abi} \
+      -android-sdk ${android.sdkRoot} \
+      -android-ndk ${android.ndkRoot} \
       -android-javac-source 8 \
       -android-javac-target 8 \
       -opensource \
@@ -78,12 +64,12 @@ pkgs.stdenv.mkDerivation {
       -nomake examples \
       -nomake tests \
       -- \
-      -DANDROID_PLATFORM=android-28 \
+      -DANDROID_PLATFORM=android-${android.apiLevel} \
       -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384 \
-      -DEGL_INCLUDE_DIR=${androidSysroot}/usr/include \
-      -DEGL_LIBRARY=${androidPlatformLibDir}/libEGL.so \
-      -DGLESv2_INCLUDE_DIR=${androidSysroot}/usr/include \
-      -DGLESv2_LIBRARY=${androidPlatformLibDir}/libGLESv2.so \
+      -DEGL_INCLUDE_DIR=${android.sysroot}/usr/include \
+      -DEGL_LIBRARY=${android.platformLibDir}/libEGL.so \
+      -DGLESv2_INCLUDE_DIR=${android.sysroot}/usr/include \
+      -DGLESv2_LIBRARY=${android.platformLibDir}/libGLESv2.so \
       -DQT_BUILD_EXAMPLES=OFF \
       -DQT_BUILD_TESTS=OFF
 
@@ -111,13 +97,13 @@ pkgs.stdenv.mkDerivation {
     test -f "$out/src/android/templates/AndroidManifest.xml"
     test -f "$out/src/android/templates/res/values/libs.xml"
     test -f "$out/src/android/java/src/org/qtproject/qt/android/bindings/QtActivity.java"
-    test -f "$out/lib/libQt6Core_${androidAbi}.so"
-    test -f "$out/lib/libQt6Gui_${androidAbi}.so"
-    test -f "$out/lib/libQt6Widgets_${androidAbi}.so"
-    test -f "$out/lib/libQt6Test_${androidAbi}.so"
+    test -f "$out/lib/libQt6Core_${android.abi}.so"
+    test -f "$out/lib/libQt6Gui_${android.abi}.so"
+    test -f "$out/lib/libQt6Widgets_${android.abi}.so"
+    test -f "$out/lib/libQt6Test_${android.abi}.so"
     test -f "$out/jar/Qt6Android.jar"
 
-    grep -Fxq 'DEFAULT_ANDROID_ABIS = ${androidAbi}' "$out/mkspecs/qdevice.pri"
+    grep -Fxq 'DEFAULT_ANDROID_ABIS = ${android.abi}' "$out/mkspecs/qdevice.pri"
     if grep -R -a -l -E 'org\.qtproject\.qt5|libQt5' "$out"; then
       echo "Qtbase Android output contains a Qt 5 reference" >&2
       exit 1
@@ -126,20 +112,7 @@ pkgs.stdenv.mkDerivation {
     runHook postInstallCheck
   '';
 
-  passthru = {
-    inherit
-      androidAbi
-      hostQt
-      ;
-  };
+  passthru = { inherit hostQt; };
 
-  meta = {
-    description = "Qt ${qtbase.version} base modules built from source for Android ${androidAbi}";
-    inherit (qtbase.meta) homepage license;
-    platforms = [ "x86_64-linux" ];
-    sourceProvenance = with lib.sourceTypes; [
-      fromSource
-      binaryNativeCode
-    ];
-  };
+  meta = { inherit (qtbase.meta) license; };
 }

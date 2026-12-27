@@ -70,7 +70,6 @@ let
   inherit (krita)
     bundleTools
     librepaint
-    librepaintGmic
     librepaintUnwrapped
     ;
   # The standalone application bundle for distribution. The Developer ID
@@ -134,10 +133,7 @@ in
   inherit
     bundleTools
     devShell
-    frameworks
-    kseexpr
     librepaint
-    librepaintGmic
     librepaintStandalone
     librepaintUnwrapped
     macosDependencies

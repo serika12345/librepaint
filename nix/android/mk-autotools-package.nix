@@ -1,6 +1,5 @@
 {
-  androidAbi,
-  androidNdkRoot,
+  android,
   pkgs,
 }:
 
@@ -25,15 +24,13 @@
 
 let
   inherit (pkgs) lib;
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
-  toolBin = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin";
   dependencyPkgConfigPath = lib.concatMapStringsSep ":" (
     dependency: "${dependency}/lib/pkgconfig:${dependency}/share/pkgconfig"
   ) dependencies;
 in
 pkgs.stdenv.mkDerivation {
   inherit
+    meta
     patches
     pname
     src
@@ -55,13 +52,13 @@ pkgs.stdenv.mkDerivation {
   configurePhase = ''
     runHook preConfigure
 
-    export AR=${toolBin}/llvm-ar
-    export CC=${toolBin}/${androidTriple}28-clang
-    export CXX=${toolBin}/${androidTriple}28-clang++
-    export LD=${toolBin}/ld.lld
-    export NM=${toolBin}/llvm-nm
-    export RANLIB=${toolBin}/llvm-ranlib
-    export STRIP=${toolBin}/llvm-strip
+    export AR=${android.toolBin}/llvm-ar
+    export CC=${android.clang}
+    export CXX=${android.clang}++
+    export LD=${android.toolBin}/ld.lld
+    export NM=${android.toolBin}/llvm-nm
+    export RANLIB=${android.toolBin}/llvm-ranlib
+    export STRIP=${android.toolBin}/llvm-strip
     export CFLAGS="''${CFLAGS-} -fPIC"
     export CXXFLAGS="''${CXXFLAGS-} -fPIC"
     export LDFLAGS="''${LDFLAGS-} -Wl,-z,max-page-size=16384"
@@ -77,7 +74,7 @@ pkgs.stdenv.mkDerivation {
     cd ${lib.escapeShellArg sourceSubdir}
     ./configure \
       --build=x86_64-unknown-linux-gnu \
-      --host=${androidTriple} \
+      --host=${android.triple} \
       --prefix="$out" \
       --disable-shared \
       --enable-static \
@@ -119,11 +116,4 @@ pkgs.stdenv.mkDerivation {
   '';
 
   propagatedBuildInputs = dependencies;
-
-  passthru = { inherit androidAbi; };
-
-  meta = meta // {
-    platforms = [ "x86_64-linux" ];
-    sourceProvenance = with lib.sourceTypes; [ fromSource ];
-  };
 }

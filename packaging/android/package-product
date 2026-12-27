@@ -123,7 +123,6 @@ cmake -S "$source_dir" -B "$build_dir" -G Ninja \
     -DANDROID_EXTRA_LIBS:STRING="$(IFS=';'; echo "${extra_libs[*]}")"
 
 export KRITA_INSTALL_PREFIX="$install_prefix"
-export KRITA_UNSTABLE_PACKAGE_SUFFIX=""
 export ORG_GRADLE_PROJECT_librepaintChannel="$channel"
 for target in create-apk-krita create-aab-krita; do
     # androiddeployqt copies read-only files from the prefixes.

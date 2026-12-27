@@ -1,6 +1,5 @@
 {
-  androidAbi,
-  androidNdkRoot,
+  android,
   manifestFile,
   pkgs,
   qt5compat,
@@ -18,15 +17,9 @@ let
   );
   spec = name: packageByName.${name};
 
-  mkCMakePackage = import ./mk-cmake-package.nix {
-    inherit androidAbi androidNdkRoot pkgs;
-  };
-  mkAutotoolsPackage = import ./mk-autotools-package.nix {
-    inherit androidAbi androidNdkRoot pkgs;
-  };
-  mkMesonPackage = import ./mk-meson-package.nix {
-    inherit androidAbi androidNdkRoot pkgs;
-  };
+  mkCMakePackage = import ./mk-cmake-package.nix { inherit android pkgs; };
+  mkAutotoolsPackage = import ./mk-autotools-package.nix { inherit android pkgs; };
+  mkMesonPackage = import ./mk-meson-package.nix { inherit android pkgs; };
 
   cmakePackage =
     name: sourcePackage: dependencies: extra:
@@ -35,16 +28,13 @@ let
     in
     mkCMakePackage (
       {
-        pname = "${name}-android-${androidAbi}";
+        pname = "${name}-android-${android.abi}";
         inherit dependencies;
         inherit (sourcePackage) version;
         src = sourcePackage.src;
         cmakeFlags = packageSpec.cmake_args or [ ];
         requiredPaths = (packageSpec.required_paths or [ ]) ++ (packageSpec.artifacts or [ ]);
-        meta = {
-          description = "${name} built from source for Android ${androidAbi}";
-          inherit (sourcePackage.meta) license;
-        };
+        meta = { inherit (sourcePackage.meta) license; };
       }
       // extra
     );
@@ -56,16 +46,13 @@ let
     in
     mkAutotoolsPackage (
       {
-        pname = "${name}-android-${androidAbi}";
+        pname = "${name}-android-${android.abi}";
         inherit dependencies;
         inherit (sourcePackage) version;
         src = sourcePackage.src;
         configureFlags = packageSpec.configure_args or [ ];
         requiredPaths = (packageSpec.required_paths or [ ]) ++ (packageSpec.artifacts or [ ]);
-        meta = {
-          description = "${name} built from source for Android ${androidAbi}";
-          inherit (sourcePackage.meta) license;
-        };
+        meta = { inherit (sourcePackage.meta) license; };
       }
       // extra
     );
@@ -78,7 +65,7 @@ let
   # The .clip import links SQLite. Its symbols stay hidden in the plugin,
   # apart from the copy inside the SQL driver of Qt.
   sqlite = mkCMakePackage {
-    pname = "sqlite-android-${androidAbi}";
+    pname = "sqlite-android-${android.abi}";
     inherit (pkgs.sqlite) version;
     src = import ../sqlite-amalgamation.nix { inherit pkgs; };
     preConfigureCommands = ''
@@ -96,10 +83,7 @@ let
       "include/sqlite3.h"
       "lib/libsqlite3.a"
     ];
-    meta = {
-      description = "SQLite built from source for Android ${androidAbi}";
-      inherit (pkgs.sqlite.meta) license;
-    };
+    meta = { inherit (pkgs.sqlite.meta) license; };
   };
   libdeflate = cmakePackage "libdeflate" pkgs.libdeflate [ ] { };
   expat = cmakePackage "expat" pkgs.expat [ ] { };
@@ -170,14 +154,14 @@ let
       };
 
   fftw = mkCMakePackage {
-    pname = "fftw-android-${androidAbi}";
+    pname = "fftw-android-${android.abi}";
     inherit (pkgs.fftw) version src;
     cmakeFlags = [
       "-DBUILD_SHARED_LIBS=OFF"
       "-DBUILD_TESTS=OFF"
       "-DENABLE_THREADS=ON"
     ]
-    ++ lib.optionals (androidAbi == "x86_64") [
+    ++ lib.optionals (android.abi == "x86_64") [
       "-DENABLE_SSE=ON"
       "-DENABLE_SSE2=ON"
     ];
@@ -185,13 +169,10 @@ let
       "include/fftw3.h"
       "lib/libfftw3.a"
     ];
-    meta = {
-      description = "FFTW built from source for Android ${androidAbi}";
-      inherit (pkgs.fftw.meta) license;
-    };
+    meta = { inherit (pkgs.fftw.meta) license; };
   };
   gsl = mkAutotoolsPackage {
-    pname = "gsl-android-${androidAbi}";
+    pname = "gsl-android-${android.abi}";
     inherit (pkgs.gsl) version src;
     configureFlags = [ "--disable-dependency-tracking" ];
     # The patch of the iPadOS package keeps the programs, gsl-config, the
@@ -203,25 +184,21 @@ let
       "lib/libgsl.a"
       "lib/libgslcblas.a"
     ];
-    meta = {
-      description = "GNU Scientific Library built from source for Android ${androidAbi}";
-      inherit (pkgs.gsl.meta) license;
-    };
+    meta = { inherit (pkgs.gsl.meta) license; };
   };
 
   immer = cmakePackage "immer" pkgs.immer [ ] { };
   zug = cmakePackage "zug" pkgs.zug [ ] { };
 
-  boostSpec = spec "boost";
   boost = pkgs.stdenvNoCC.mkDerivation {
-    pname = "boost-android-${androidAbi}";
+    pname = "boost-android-${android.abi}";
     inherit (pkgs.boost) version;
     src = pkgs.boost.src;
     # Android x86_64 long double is IEEE binary128, but Boost.Math's x86
     # fp_traits branch assumes the 80-bit format. Remove when upstream selects
     # by LDBL_MANT_DIG before the architecture.
     patches = lib.optional (
-      androidAbi == "x86_64"
+      android.abi == "x86_64"
     ) ./patches/boost-math-x86_64-binary128-long-double.patch;
     dontConfigure = true;
     dontBuild = true;
@@ -250,13 +227,7 @@ let
       test -f "$out/include/boost/version.hpp"
       runHook postInstall
     '';
-    meta = {
-      description = "Boost headers prepared from source for Android ${androidAbi}";
-      inherit (pkgs.boost.meta) license;
-      platforms = [ "x86_64-linux" ];
-      sourceProvenance = with lib.sourceTypes; [ fromSource ];
-    };
-    passthru = { inherit androidAbi; };
+    meta = { inherit (pkgs.boost.meta) license; };
   };
 
   lager = cmakePackage "lager" pkgs.lager [
@@ -277,15 +248,12 @@ let
   };
   fribidiSpec = spec "fribidi";
   fribidi = mkMesonPackage {
-    pname = "fribidi-android-${androidAbi}";
+    pname = "fribidi-android-${android.abi}";
     inherit (pkgs.fribidi) version;
     src = pkgs.fribidi.src;
     mesonFlags = fribidiSpec.meson_args;
     requiredPaths = fribidiSpec.required_paths ++ fribidiSpec.artifacts;
-    meta = {
-      description = "FriBidi built from source for Android ${androidAbi}";
-      inherit (pkgs.fribidi.meta) license;
-    };
+    meta = { inherit (pkgs.fribidi.meta) license; };
   };
   glibSpec = spec "glib";
   proxyLibintlSource = pkgs.fetchurl {
@@ -293,7 +261,7 @@ let
     hash = "sha256-96HL11ebqvV1xm+dmftilemwaEoosJWWfP2heFdZUwM=";
   };
   glib = mkMesonPackage {
-    pname = "glib-android-${androidAbi}";
+    pname = "glib-android-${android.abi}";
     inherit (pkgs.glib) version;
     src = pkgs.glib.src;
     dependencies = [
@@ -322,10 +290,7 @@ let
     # The devel tag leaves out the programs and their shell completions.
     installTags = [ "devel" ];
     requiredPaths = glibSpec.required_paths ++ glibSpec.artifacts;
-    meta = {
-      description = "GLib built from source for Android ${androidAbi}";
-      inherit (pkgs.glib.meta) license;
-    };
+    meta = { inherit (pkgs.glib.meta) license; };
   };
   libmypaint =
     autotoolsPackage "libmypaint" pkgs.libmypaint
@@ -350,7 +315,6 @@ let
 
   libunibreak = autotoolsPackage "libunibreak" pkgs.libunibreak [ ] {
     autoreconf = true;
-    configureFlags = [ ];
   };
   fontconfig =
     autotoolsPackage "fontconfig" pkgs.fontconfig
@@ -383,7 +347,7 @@ let
   libintlSpec = spec "libintl";
   libintlLiteRevision = "ba1514607d02ce3711d828e784a7e9e2bb25aa84";
   libintl = mkCMakePackage {
-    pname = "libintl-lite-android-${androidAbi}";
+    pname = "libintl-lite-android-${android.abi}";
     version = builtins.substring 0 12 libintlLiteRevision;
     src = pkgs.fetchurl {
       url = "https://github.com/j-jorge/libintl-lite/archive/${libintlLiteRevision}.tar.gz";
@@ -396,18 +360,11 @@ let
       "lib/cmake/LibIntlConfig.cmake"
     ]
     ++ libintlSpec.artifacts;
-    meta = {
-      description = "libintl-lite built from source for Android ${androidAbi}";
-      license = lib.licenses.boost;
-    };
+    meta.license = lib.licenses.boost;
   };
 
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
-  toolBin = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin";
-  giflibSpec = spec "giflib";
   giflib = pkgs.stdenv.mkDerivation {
-    pname = "giflib-android-${androidAbi}";
+    pname = "giflib-android-${android.abi}";
     inherit (pkgs.giflib) version;
     src = pkgs.giflib.src;
     strictDeps = true;
@@ -416,9 +373,9 @@ let
     buildPhase = ''
       runHook preBuild
       make -j"$NIX_BUILD_CORES" libgif.a \
-        CC=${toolBin}/${androidTriple}28-clang \
-        AR=${toolBin}/llvm-ar \
-        RANLIB=${toolBin}/llvm-ranlib
+        CC=${android.clang} \
+        AR=${android.toolBin}/llvm-ar \
+        RANLIB=${android.toolBin}/llvm-ranlib
       runHook postBuild
     '';
     installPhase = ''
@@ -426,18 +383,12 @@ let
       make install-include install-static-lib PREFIX="$out"
       runHook postInstall
     '';
-    passthru = { inherit androidAbi; };
-    meta = {
-      description = "giflib built from source for Android ${androidAbi}";
-      inherit (pkgs.giflib.meta) license;
-      platforms = [ "x86_64-linux" ];
-      sourceProvenance = with lib.sourceTypes; [ fromSource ];
-    };
+    meta = { inherit (pkgs.giflib.meta) license; };
   };
 
   quazipSpec = spec "quazip";
   quazip = mkCMakePackage {
-    pname = "quazip-android-${androidAbi}";
+    pname = "quazip-android-${android.abi}";
     inherit (pkgs.qt6Packages.quazip) version;
     src = pkgs.qt6Packages.quazip.src;
     cmakeToolchainFile = "${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake";
@@ -455,10 +406,7 @@ let
       "-DZLIB_ROOT=${zlib}"
     ];
     requiredPaths = quazipSpec.required_paths ++ quazipSpec.artifacts;
-    meta = {
-      description = "QuaZip built from source with Qt 6 for Android ${androidAbi}";
-      inherit (pkgs.qt6Packages.quazip.meta) license;
-    };
+    meta = { inherit (pkgs.qt6Packages.quazip.meta) license; };
   };
 in
 {

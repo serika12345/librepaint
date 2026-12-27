@@ -217,7 +217,7 @@ Androidでも同じ`iostouchui`プラグインを組み込む。Androidではネ
 
 プラグインは同梱JSONメタデータのサービス種別、ID、対応MIME型によって識別され、プラグインのコンストラクターから対応するレジストリーへファクトリーを登録する。[KoJsonTrader.cpp](../../libs/koplugin/KoJsonTrader.cpp)で候補プラグインを列挙し、[KoPluginLoader.cpp](../../libs/koplugin/KoPluginLoader.cpp)で重複バージョンの排除と無効化設定を適用する。
 
-デスクトップ環境とAndroidでは`lib/kritaplugins`などから共有モジュールを動的に読み込む。iOSでは`kis_add_library`マクロによって`MODULE`ターゲットを静的ライブラリーへ変換し、`krita_ios_target_static_plugins`で最終実行ファイルへリンクする。iOSに組み込むプラグインは、iOSの構成でCMakeに登録される全`MODULE`ターゲットである。iOSで使えない機能は、各`CMakeLists.txt`の`IOS`の条件で構成から外している。CMake構成時にファクトリーシンボル名をターゲットごとに一意化し、生成された登録コードから各ファクトリーとQtリソース初期化関数を直接参照し、リンカーのデッドコード除去後も登録処理とメタデータJSONが保持されるようにしている。最終バイナリーに含まれるリソース初期化・解放シンボルの一覧は`audit-static-dependency-resources.py`によって静的リソースマニフェストの`final_binary`と照合し、除外対象モジュールのシンボル混入がないことも合わせて検査する。
+デスクトップ環境とAndroidでは`lib/kritaplugins`などから共有モジュールを動的に読み込む。iOSでは`kis_add_library`マクロによって`MODULE`ターゲットを静的ライブラリーへ変換し、`krita_ios_target_static_plugins`で最終実行ファイルへリンクする。iOSに組み込むプラグインは、iOSの構成でCMakeに登録される全`MODULE`ターゲットである。iOSで使えない機能は、各`CMakeLists.txt`の`IOS`の条件で構成から外している。CMake構成時にファクトリーシンボル名をターゲットごとに一意化し、生成された登録コードから各ファクトリーとQtリソース初期化関数を直接参照し、リンカーのデッドコード除去後も登録処理とメタデータJSONが保持されるようにしている。
 
 プラグインやアクションを追加する際は、C++実装クラスとあわせて次の識別子を一組で確認する。
 
@@ -425,7 +425,7 @@ iOS向けビルドでは公開ソースアーカイブ、パッチ、ホスト�
 | libintl | `gettext-runtime/intl`のヘッダーと静的アーカイブを対象出力とし、`Intl::Intl`からgettext関数群とiconvおよびCoreFoundationをリンクする |
 | FriBidi | Mesonのホスト・ターゲット定義を分離してテーブル生成器をmacOS上で実行し、`libfribidi.a`と`fribidi.pc`を公開する |
 
-アプリの検査は本体コンパイルと別の派生物`krita-ios-app-inspection`で実行し、検査スクリプトを編集した場合は検査の派生物とIPA作成派生物だけを構築し直す。IPA作成派生物はビルド済みの`LibrePaint.app`とこの検査の派生物を入力に取る。エントリ順序、タイムスタンプ、Unix権限を正規化し、シンボリックリンク、特殊ファイル、不正・重複パス、余分なZIP属性、DOS読み取り専用属性、ステージングツリーとの差分を検査する。Nix出力のIPAは未署名とし、開発端末への署名と転送は配備用コピーに対して実行する。詳細な手順は[開発マニュアル](DEVELOPMENT.md#iosipados)で定める。
+IPA作成派生物はビルド済みの`LibrePaint.app`を入力に取り、アプリの検査もこの派生物で実行する。検査スクリプトを編集した場合はこの派生物だけを構築し直す。ファイルモードとタイムスタンプを正規化してZIPを作り、ステージングツリーとの差分とファイルモードを検査する。Nix出力のIPAは未署名とし、開発端末への署名と転送は配備用コピーに対して実行する。詳細な手順は[開発マニュアル](DEVELOPMENT.md#iosipados)で定める。
 
 ### Windowsのクロスビルドと依存供給
 

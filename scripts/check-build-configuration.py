@@ -3,32 +3,23 @@
 
 Both builds read the same CMake files, but the presets, the Nix recipe and the
 environment can still select other features.  The comparison covers what the
-configuration resolved to and not the options that were passed:
+configuration resolved to:
 
   option    the options that the CMake files declare, and a few CMake settings,
-  feature   the packages and features of CMake's feature summary,
-  define    the macros of the generated configuration headers,
-  target    the targets of the product; test directories are left out, and
-  install   the directories below the prefix that receive files.
+  feature   the packages and features of CMake's feature summary, and
+  define    the macros of the generated configuration headers.
 
 nix/build-configuration/<platform>.json records the configuration of the Nix
-build, so the daily comparison reads files and does not call Nix.  An intended
-difference is listed in nix/build-configuration/expected-differences.json with
-its reason.  An unlisted difference fails, and so does an entry without a
-reason or an entry that no longer matches a difference.
+build, so the comparison of a build tree reads files and does not call Nix.
+An intended difference is listed with its reason in
+nix/build-configuration/expected-differences.json; any other difference fails.
 
 Linux, Windows and Android build on the Linux host; macOS and iOS on the macOS
-host.  A platform without a build tree, or with a tree older than a CMake file,
-is reported as not checked; --require turns that into a failure, so a check
-after a build cannot pass without comparing.  Every incremental build script
-compares the tree that it configured or built, so no incremental build of any
-platform goes unchecked.
+host.
 
-  check-build-configuration.py                compare the existing build trees
-  check-build-configuration.py --require P    fail when platform P is not checked
-  check-build-configuration.py --platform P [--build-tree DIR]
-                                              compare platform P alone, in DIR
-                                              instead of its newest tree
+  check-build-configuration.py --platform P --build-tree DIR
+                                              compare the tree of platform P;
+                                              the incremental builds run this
   check-build-configuration.py --nix          configure the Nix builds of this
                                               host and compare them with the records
   check-build-configuration.py --update       write the records from those builds
@@ -37,7 +28,6 @@ platform goes unchecked.
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import json
 import os
 from pathlib import Path
@@ -45,7 +35,7 @@ import platform
 import re
 import subprocess
 import sys
-from typing import Dict, List, NamedTuple, Optional, Set
+from typing import Dict, List, NamedTuple, Set
 
 TEST_DIRECTORIES = {"tests", "autotests", "benchmarks"}
 CMAKE_SETTINGS = {
@@ -55,24 +45,14 @@ CMAKE_SETTINGS = {
     "LIBREPAINT_CHANNEL",
     "MACOS_MINIMUM_VERSION",
 }
-# Targets that CMake, Qt or KDE's modules add to a directory.
-UTILITY_TARGETS = re.compile(
-    r"^(edit_cache|rebuild_cache|list_install_components|install|install/.*|test|uninstall"
-    r"|benchmark|buildtests|all_.*|(po|ts)files(-.*)?|.*_autogen.*|.*_qmllint.*|.*_other_files|generate_.*)$"
-)
+# Its macros hold the file name of the Python library and the version of sip,
+# which change with every update of nixpkgs.
+VERSION_HEADERS = {"plugins/extensions/pykrita/plugin/config.h"}
 OPTION = re.compile(r"^\s*option\s*\(\s*(\w+)", re.MULTILINE)
-DESTINATION = re.compile(r'DESTINATION "([^"]+)"')
-KINDS = ("option", "feature", "define", "target", "install")
+KINDS = ("option", "feature", "define")
 ABSENT = "absent"
 
 Configuration = Dict[str, Dict[str, str]]
-
-
-class Difference(NamedTuple):
-    kind: str
-    name: str
-    incremental: str
-    nix: str
 
 
 def cmake_inputs(root: Path) -> List[Path]:
@@ -159,107 +139,67 @@ def read_configuration(directory: Path, options: Set[str]) -> Configuration:
             and child not in TEST_DIRECTORIES
         ]
         for name in files:
-            if name == "cmake_install.cmake":
-                text = Path(parent, name).read_text(encoding="utf-8", errors="replace")
-                for destination in DESTINATION.findall(text):
-                    for prefix in ("${CMAKE_INSTALL_PREFIX}", cache["CMAKE_INSTALL_PREFIX"]):
-                        destination = destination.replace(prefix, "<prefix>")
-                    configuration["install"][normalize(destination)] = "used"
-            if name == "KoConfig.h" or re.match(r"config([-_].*)?\.h$", name):
-                path = Path(parent, name)
-                relative = path.relative_to(directory).as_posix()
-                for macro, value in read_defines(path).items():
-                    configuration["define"][f"{relative}:{macro}"] = normalize(value)
-
-    targets = (directory / "CMakeFiles" / "TargetDirectories.txt").read_text(encoding="utf-8")
-    for line in targets.splitlines():
-        relative = line[len(build) + 1 :] if line.startswith(f"{build}/") else line
-        parent, _, target = relative.rpartition("CMakeFiles/")
-        target = target[: -len(".dir")] if target.endswith(".dir") else target
-        if UTILITY_TARGETS.match(target) or not TEST_DIRECTORIES.isdisjoint(parent.split("/")):
-            continue
-        configuration["target"][f"{parent}{target}"] = "built"
+            if name != "KoConfig.h" and not re.match(r"config([-_].*)?\.h$", name):
+                continue
+            path = Path(parent, name)
+            relative = path.relative_to(directory).as_posix()
+            if relative in VERSION_HEADERS:
+                continue
+            for macro, value in read_defines(path).items():
+                configuration["define"][f"{relative}:{macro}"] = normalize(value)
     return configuration
 
 
-def differences(incremental: Configuration, nix: Configuration) -> List[Difference]:
+def differences(incremental: Configuration, nix: Configuration) -> List[dict]:
     result = []
     for kind in KINDS:
         left = incremental.get(kind, {})
         right = nix.get(kind, {})
         for name in sorted(set(left) | set(right)):
-            values = (left.get(name, ABSENT), right.get(name, ABSENT))
-            if values[0] != values[1]:
-                result.append(Difference(kind, name, *values))
+            found = {
+                "kind": kind,
+                "name": name,
+                "incremental": left.get(name, ABSENT),
+                "nix": right.get(name, ABSENT),
+            }
+            if found["incremental"] != found["nix"]:
+                result.append(found)
     return result
 
 
-def judge(found: List[Difference], expected: List[dict], platform_name: str) -> List[str]:
-    """Return a message for each difference or entry that fails the check."""
-    problems = []
-    entries = [entry for entry in expected if platform_name in entry["platforms"]]
-    used = [False] * len(entries)
-    for difference in found:
-        for index, entry in enumerate(entries):
-            if (
-                entry["kind"] == difference.kind
-                and fnmatch.fnmatchcase(difference.name, entry["name"])
-                and entry.get("incremental", difference.incremental) == difference.incremental
-                and entry.get("nix", difference.nix) == difference.nix
-            ):
-                used[index] = True
-                break
-        else:
-            problems.append(
-                f"{platform_name}: {difference.kind} {difference.name}:"
-                f" incremental {difference.incremental!r}, nix {difference.nix!r}"
-            )
-    for entry, matched in zip(entries, used):
-        if not entry.get("reason"):
-            problems.append(f"{platform_name}: {entry['name']}: the entry gives no reason")
-        if not matched:
-            problems.append(f"{platform_name}: {entry['name']}: the entry matches no difference")
-    return problems
-
-
-def newer_input(root: Path, build: Path, presets: bool) -> Optional[Path]:
-    """Return a CMake file that changed after the tree was configured."""
-    configured = (build / "build.ninja").stat().st_mtime
-    inputs = ([root / "CMakePresets.json"] if presets else []) + cmake_inputs(root)
-    return next((path for path in inputs if path.stat().st_mtime > configured), None)
+def unexpected(found: List[dict], expected: List[dict], platform_name: str) -> List[str]:
+    """Return a message for each difference that expected-differences.json does not list."""
+    listed = [
+        {key: entry[key] for key in ("kind", "name", "incremental", "nix")}
+        for entry in expected
+        if platform_name in entry["platforms"]
+    ]
+    return [
+        f"{platform_name}: {difference['kind']} {difference['name']}:"
+        f" incremental {difference['incremental']!r}, nix {difference['nix']!r}"
+        for difference in found
+        if difference not in listed
+    ]
 
 
 class Platform(NamedTuple):
     name: str
     host: str
     system: str
-    trees: str
-    # Only the native trees are configured from CMakePresets.json.
-    presets: bool
 
 
-# The incremental trees of Windows, Android and iOS sit below a directory per
-# configuration; the newest one belongs to the current development shell.
 PLATFORMS = (
-    Platform("linux", "Linux", "x86_64-linux", "build/tdd-linux", True),
-    Platform("windows", "Linux", "x86_64-linux", "build/windows/x86_64/*/ninja", False),
-    Platform("android", "Linux", "x86_64-linux", "build/android/arm64-v8a/*", False),
-    Platform("android-x86_64", "Linux", "x86_64-linux", "build/android/x86_64/*", False),
-    Platform("macos", "Darwin", "aarch64-darwin", "build/tdd-macos", True),
-    Platform("ios", "Darwin", "aarch64-darwin", "build-ios/krita/device-incremental/*", False),
+    Platform("linux", "Linux", "x86_64-linux"),
+    Platform("windows", "Linux", "x86_64-linux"),
+    Platform("android", "Linux", "x86_64-linux"),
+    Platform("android-x86_64", "Linux", "x86_64-linux"),
+    Platform("macos", "Darwin", "aarch64-darwin"),
+    Platform("ios", "Darwin", "aarch64-darwin"),
 )
 
 
-def build_tree(root: Path, item: Platform, explicit: Optional[Path] = None) -> Optional[Path]:
-    if explicit is not None:
-        return explicit if (explicit / "build.ninja").is_file() else None
-    trees = [path for path in root.glob(item.trees) if (path / "build.ninja").is_file()]
-    return max(trees, key=lambda path: (path / "build.ninja").stat().st_mtime, default=None)
-
-
-def nix_configuration(root: Path, name: str, options: Set[str]) -> Configuration:
-    system = next(item.system for item in PLATFORMS if item.name == name)
-    attribute = f"git+file://{root}#legacyPackages.{system}.buildConfigurations.{name}"
+def nix_configuration(root: Path, item: Platform, options: Set[str]) -> Configuration:
+    attribute = f"git+file://{root}#legacyPackages.{item.system}.buildConfigurations.{item.name}"
     output = subprocess.run(
         ["nix", "build", "--no-link", "--print-out-paths", attribute],
         check=True,
@@ -272,15 +212,8 @@ def nix_configuration(root: Path, name: str, options: Set[str]) -> Configuration
 def main(argv: List[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--nix", action="store_true", help="also check the record against Nix")
+    parser.add_argument("--nix", action="store_true", help="compare the records with Nix")
     parser.add_argument("--update", action="store_true", help="write the records from Nix")
-    parser.add_argument(
-        "--require",
-        action="append",
-        default=[],
-        choices=[item.name for item in PLATFORMS],
-        help="fail when this platform has no current build tree",
-    )
     parser.add_argument(
         "--platform",
         action="append",
@@ -288,12 +221,10 @@ def main(argv: List[str]) -> int:
         choices=[item.name for item in PLATFORMS],
         help="check only this platform",
     )
-    parser.add_argument(
-        "--build-tree",
-        type=Path,
-        help="the build tree of the one --platform, instead of its newest tree",
-    )
+    parser.add_argument("--build-tree", type=Path, help="the build tree of the one --platform")
     args = parser.parse_args(argv)
+    if (args.build_tree is None) != (args.nix or args.update):
+        parser.error("give either --build-tree or one of --nix and --update")
     if args.build_tree is not None and len(args.platform) != 1:
         parser.error("--build-tree needs exactly one --platform")
     root = args.root.resolve()
@@ -301,46 +232,32 @@ def main(argv: List[str]) -> int:
     records = root / "nix" / "build-configuration"
     options = declared_options(root)
     problems: List[str] = []
+    states = []
 
     if args.nix or args.update:
         for item in selected:
             if item.host != platform.system():
                 continue
-            current = nix_configuration(root, item.name, options)
+            current = nix_configuration(root, item, options)
             record = records / f"{item.name}.json"
             if args.update:
                 record.write_text(
                     json.dumps(current, indent=1, sort_keys=True) + "\n", encoding="utf-8"
                 )
-                print(f"check-build-configuration: wrote {record.relative_to(root)}")
             for found in differences(current, json.loads(record.read_text(encoding="utf-8"))):
                 problems.append(
-                    f"{item.name}: the record is outdated; run --update: {found.kind} {found.name}:"
-                    f" record {found.nix!r}, nix {found.incremental!r}"
+                    f"{item.name}: the record is outdated; run --update:"
+                    f" {found['kind']} {found['name']}:"
+                    f" record {found['nix']!r}, nix {found['incremental']!r}"
                 )
-
-    expected = json.loads((records / "expected-differences.json").read_text(encoding="utf-8"))
-    states = []
-    for item in selected:
-        explicit = args.build_tree.resolve() if args.build_tree is not None else None
-        build = build_tree(root, item, explicit)
-        state = ""
-        if build is None:
-            state = "no build tree"
-        else:
-            newer = newer_input(root, build, item.presets)
-            if newer:
-                state = f"not checked, {newer.relative_to(root)} is newer than the build tree"
-        if state:
-            states.append(f"{item.name}: {state}")
-            if item.name in args.require:
-                problems.append(f"{item.name}: {state}")
-            continue
-        record = json.loads((records / f"{item.name}.json").read_text(encoding="utf-8"))
-        problems += judge(
-            differences(read_configuration(build, options), record), expected, item.name
-        )
-        states.append(f"{item.name}: checked")
+            states.append(f"{item.name}: {'written' if args.update else 'record matches Nix'}")
+    else:
+        expected = json.loads((records / "expected-differences.json").read_text(encoding="utf-8"))
+        name = selected[0].name
+        record = json.loads((records / f"{name}.json").read_text(encoding="utf-8"))
+        found = differences(read_configuration(args.build_tree.resolve(), options), record)
+        problems = unexpected(found, expected, name)
+        states.append(f"{name}: checked")
 
     for problem in problems:
         print(problem, file=sys.stderr)

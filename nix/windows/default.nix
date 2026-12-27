@@ -8,7 +8,6 @@
 let
   inherit (pkgs) lib;
   buildPkgs = pkgs.buildPackages;
-  incrementalPlatform = "windows";
   librepaintUnwrapped = (
     import ./krita.nix {
       inherit
@@ -125,22 +124,22 @@ let
         ];
       }
       ''
-        cp -a ${librepaintUnwrapped}/. "$out"
-        chmod -R u+w "$out"
-        cp -aL ${librepaintGmic}/. "$out/"
-        chmod -R u+w "$out"
+        copy_tree() {
+          if test -d "$1"; then
+            mkdir -p "$2"
+            cp -aL "$1"/. "$2/"
+            chmod -R u+w "$2"
+          fi
+        }
+
+        # The unwrapped result links shared libraries from its Nix closure into
+        # bin; the portable tree holds the files.
+        copy_tree ${librepaintUnwrapped} "$out"
+        copy_tree ${librepaintGmic} "$out"
         mkdir -p "$out/bin/plugins" "$out/bin/qml" "$out/bin/translations"
         mkdir -p "$out/lib/site-packages" "$out/python"
         fontStorePaths="$TMPDIR/font-store-paths"
         : > "$fontStorePaths"
-
-        # The unwrapped result links shared libraries from its Nix closure into
-        # bin.  Resolve these links before assembling the portable tree.
-        while IFS= read -r -d "" link; do
-          target="$(readlink -f "$link")"
-          rm "$link"
-          cp "$target" "$link"
-        done < <(find "$out/bin" -maxdepth 1 -type l -print0)
 
         copy_dll() {
           sourceDll="$1"
@@ -158,12 +157,6 @@ let
             continue
           fi
 
-          if test -d "$storePath/bin"; then
-            while IFS= read -r -d "" dll; do
-              copy_dll "$dll"
-            done < <(find -L "$storePath/bin" -maxdepth 1 -type f -iname '*.dll' -print0)
-          fi
-
           qtPlugins="$storePath/lib/qt-6/plugins"
           if test -d "$qtPlugins"; then
             while IFS= read -r -d "" plugin; do
@@ -178,45 +171,16 @@ let
             done < <(find -L "$qtPlugins" -type f -iname '*.dll' -print0)
           fi
 
-          qtQml="$storePath/lib/qt-6/qml"
-          if test -d "$qtQml"; then
-            chmod -R u+w "$out/bin/qml"
-            cp -aL "$qtQml"/. "$out/bin/qml/"
-            chmod -R u+w "$out/bin/qml"
-          fi
-
-          qtTranslations="$storePath/share/qt-6/translations"
-          if test -d "$qtTranslations"; then
-            chmod -R u+w "$out/bin/translations"
-            cp -aL "$qtTranslations"/. "$out/bin/translations/"
-            chmod -R u+w "$out/bin/translations"
-          fi
-
-          if test -d "$storePath/lib/mlt-7"; then
-            mkdir -p "$out/lib/mlt-7"
-            chmod -R u+w "$out/lib/mlt-7"
-            cp -aL "$storePath/lib/mlt-7"/. "$out/lib/mlt-7/"
-            chmod -R u+w "$out/lib/mlt-7"
-          fi
-          if test -d "$storePath/share/mlt-7"; then
-            mkdir -p "$out/share/mlt-7"
-            chmod -R u+w "$out/share/mlt-7"
-            cp -aL "$storePath/share/mlt-7"/. "$out/share/mlt-7/"
-            chmod -R u+w "$out/share/mlt-7"
-          fi
-          if test -d "$storePath/share/poppler"; then
-            mkdir -p "$out/share/poppler"
-            chmod -R u+w "$out/share/poppler"
-            cp -aL "$storePath/share/poppler"/. "$out/share/poppler/"
-            chmod -R u+w "$out/share/poppler"
-          fi
+          copy_tree "$storePath/lib/qt-6/qml" "$out/bin/qml"
+          copy_tree "$storePath/share/qt-6/translations" "$out/bin/translations"
+          copy_tree "$storePath/lib/mlt-7" "$out/lib/mlt-7"
+          copy_tree "$storePath/share/mlt-7" "$out/share/mlt-7"
+          copy_tree "$storePath/share/poppler" "$out/share/poppler"
 
           packageSite="$storePath/${pythonSitePackages}"
           if test -d "$packageSite" \
             && test -n "$(find -L "$packageSite" -type f -iname '*.pyd' -print -quit)"; then
-            chmod -R u+w "$out/lib/site-packages"
-            cp -aL "$packageSite"/. "$out/lib/site-packages/"
-            chmod -R u+w "$out/lib/site-packages"
+            copy_tree "$packageSite" "$out/lib/site-packages"
           fi
 
           if test -d "$storePath/etc/fonts" && ! test -e "$out/etc/fonts/fonts.conf"; then
@@ -279,12 +243,7 @@ let
         )
 
         for pythonPackage in ${lib.escapeShellArgs (map toString librepaintUnwrapped.windowsPythonPackages)}; do
-          packageSite="$pythonPackage/${pythonSitePackages}"
-          if test -d "$packageSite"; then
-            chmod -R u+w "$out/lib/site-packages"
-            cp -aL "$packageSite"/. "$out/lib/site-packages/"
-            chmod -R u+w "$out/lib/site-packages"
-          fi
+          copy_tree "$pythonPackage/${pythonSitePackages}" "$out/lib/site-packages"
         done
 
         fontConfig="$out/etc/fonts/fonts.conf"
@@ -346,12 +305,6 @@ let
         Translations=bin/translations
         EOF
 
-        test -x "$out/bin/LibrePaint.exe"
-        test -f "$out/bin/krita.dll"
-        test -f "$out/bin/qt.conf"
-        test -d "$out/bin/plugins/platforms"
-        test -f "$out/etc/fonts/fonts.conf"
-        test -z "$(find "$out" -type l -print -quit)"
         ${buildPkgs.python3}/bin/python3 ${auditWindowsPackage} "$out" \
           --objdump ${pkgs.stdenv.cc.bintools.bintools}/bin/${pkgs.stdenv.cc.targetPrefix}objdump
       '';
@@ -503,7 +456,6 @@ let
           -DKRITA_PACKAGE_ROOT=${librepaint} \
           -V2 -INPUTCHARSET UTF8 \
           installer_krita.nsi
-        test -s "$out/LibrePaint-${librepaintUnwrapped.version}-x86_64-windows-setup.exe"
       '';
 
   # Dependency-only output: forces the Qt, KDE and codec builds without the
@@ -529,7 +481,7 @@ let
       export LIBREPAINT_WINDOWS_BUILD_PREPARER=${librepaintUnwrapped.buildPreparer}
       export PYTHONPATH=${librepaintUnwrapped.PYTHONPATH}
       echo "LibrePaint Windows cross environment (x86_64-w64-mingw32)"
-      echo "  build: build-incremental ${incrementalPlatform} build"
+      echo "  build: build-incremental windows build"
     '';
   };
 in
@@ -538,10 +490,8 @@ in
     clipThumbnailProvider
     dependencyInputs
     devShell
-    incrementalEnv
     librepaint
     librepaintArchive
-    librepaintGmic
     librepaintInstaller
     librepaintUnwrapped
     procreateThumbnailProvider

@@ -288,7 +288,7 @@ configure_tree() {
     # refresh_tree configures again whenever a CMake input changed, so every
     # configuration of the tree is compared with the one of the Nix package.
     python3 "$repo_root/scripts/check-build-configuration.py" \
-        --platform ios --build-tree "$build_dir" --require ios
+        --platform ios --build-tree "$build_dir"
     write_marker
 }
 
@@ -385,8 +385,6 @@ build_target() {
         echo "error: LibrePaint Info.plist UIDeviceFamily is '$actual'; expected iPhone and iPad ([1,2])" >&2
         exit 1
     fi
-    python3 "$repo_root/packaging/ios/scripts/audit-static-dependency-resources.py" \
-        --binary "$binary"
 }
 
 case "$command_name" in

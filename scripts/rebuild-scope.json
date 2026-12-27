@@ -1,509 +1,83 @@
 {
-  "labels": {
-    "linux/compile": {
-      "attrs": [
-        "packages.x86_64-linux.librepaint-linux.librepaintUnwrapped"
-      ]
-    },
-    "linux/package": {
-      "attrs": [
-        "packages.x86_64-linux.librepaint-linux",
-        "packages.x86_64-linux.librepaint-linux-appimage"
-      ]
-    },
-    "linux/dependencies": {
-      "attrs": [
-        "packages.x86_64-linux.linux-dependencies"
-      ]
-    },
-    "linux/shell": {
-      "attrs": [
-        "devShells.x86_64-linux.test",
-        "devShells.x86_64-linux.librepaint-linux"
-      ]
-    },
-    "windows/compile": {
-      "attrs": [
-        "packages.x86_64-linux.librepaint-windows-unwrapped"
-      ]
-    },
-    "windows/package": {
-      "attrs": [
-        "packages.x86_64-linux.librepaint-windows",
-        "packages.x86_64-linux.librepaint-windows-archive"
-      ]
-    },
-    "windows/dependencies": {
-      "attrs": [
-        "packages.x86_64-linux.windows-dependencies"
-      ]
-    },
-    "windows/shell": {
-      "attrs": [
-        "devShells.x86_64-linux.librepaint-windows"
-      ]
-    },
-    "android/compile": {
-      "attrs": [
-        "packages.x86_64-linux.librepaint-android-native",
-        "packages.x86_64-linux.librepaint-android-x86_64-native"
-      ]
-    },
-    "android/package": {
-      "attrs": [
-        "packages.x86_64-linux.librepaint-android",
-        "packages.x86_64-linux.librepaint-android-x86_64"
-      ]
-    },
-    "android/dependencies": {
-      "attrs": [
-        "packages.x86_64-linux.android-dependencies",
-        "packages.x86_64-linux.android-application-dependencies",
-        "packages.x86_64-linux.android-x86_64-dependencies",
-        "packages.x86_64-linux.android-x86_64-application-dependencies"
-      ]
-    },
-    "android/shell": {
-      "attrs": [
-        "devShells.x86_64-linux.librepaint-android",
-        "devShells.x86_64-linux.librepaint-android-x86_64"
-      ]
-    },
-    "macos/compile": {
-      "attrs": [
-        "packages.aarch64-darwin.librepaint-macos-unwrapped"
-      ]
-    },
-    "macos/package": {
-      "attrs": [
-        "packages.aarch64-darwin.librepaint-macos",
-        "packages.aarch64-darwin.librepaint-macos-standalone"
-      ]
-    },
-    "macos/dependencies": {
-      "attrs": [
-        "packages.aarch64-darwin.macos-dependencies"
-      ]
-    },
-    "macos/shell": {
-      "attrs": [
-        "devShells.aarch64-darwin.test",
-        "devShells.aarch64-darwin.librepaint-macos"
-      ]
-    },
-    "ios/compile": {
-      "attrs": [
-        "packages.aarch64-darwin.librepaint-ios-app"
-      ]
-    },
-    "ios/package": {
-      "attrs": [
-        "packages.aarch64-darwin.librepaint-ios-ipa"
-      ]
-    },
-    "ios/dependencies": {
-      "attrs": [
-        "packages.aarch64-darwin.ios-dependencies"
-      ]
-    },
-    "ios/shell": {
-      "attrs": [
-        "devShells.aarch64-darwin.librepaint-ios-incremental"
-      ]
-    },
-    "governance": {
-      "alwaysChanges": true,
-      "attrs": [
-        "checks.x86_64-linux.governance",
-        "checks.aarch64-darwin.governance"
-      ]
-    }
+  "derivations": {
+    "compile": [
+      "packages.x86_64-linux.librepaint-linux.librepaintUnwrapped",
+      "packages.x86_64-linux.librepaint-windows-unwrapped",
+      "packages.x86_64-linux.librepaint-android-native",
+      "packages.x86_64-linux.librepaint-android-x86_64-native",
+      "packages.aarch64-darwin.librepaint-macos-unwrapped",
+      "packages.aarch64-darwin.librepaint-ios-app"
+    ],
+    "package": [
+      "packages.x86_64-linux.librepaint-linux",
+      "packages.x86_64-linux.librepaint-linux-appimage",
+      "packages.x86_64-linux.librepaint-windows",
+      "packages.x86_64-linux.librepaint-windows-archive",
+      "packages.x86_64-linux.librepaint-android",
+      "packages.x86_64-linux.librepaint-android-x86_64",
+      "packages.aarch64-darwin.librepaint-macos",
+      "packages.aarch64-darwin.librepaint-macos-standalone",
+      "packages.aarch64-darwin.librepaint-ios-ipa"
+    ],
+    "dependencies": [
+      "packages.x86_64-linux.linux-dependencies",
+      "packages.x86_64-linux.windows-dependencies",
+      "packages.x86_64-linux.android-dependencies",
+      "packages.x86_64-linux.android-x86_64-dependencies",
+      "packages.aarch64-darwin.macos-dependencies",
+      "packages.aarch64-darwin.ios-dependencies"
+    ],
+    "shell": [
+      "devShells.x86_64-linux.test",
+      "devShells.x86_64-linux.librepaint-linux",
+      "devShells.x86_64-linux.librepaint-windows",
+      "devShells.x86_64-linux.librepaint-android",
+      "devShells.x86_64-linux.librepaint-android-x86_64",
+      "devShells.aarch64-darwin.test",
+      "devShells.aarch64-darwin.librepaint-macos",
+      "devShells.aarch64-darwin.librepaint-ios-incremental"
+    ]
   },
   "probes": [
     {
-      "name": "krita-source",
-      "description": "Krita本体のソース",
       "path": "libs/image/kis_image.cc",
-      "edit": {
-        "append": "// rebuild-scope probe\n"
-      },
-      "changes": [
-        "*/compile",
-        "*/package"
-      ]
+      "unchanged": ["dependencies", "shell"]
     },
     {
-      "name": "test-header",
-      "description": "テストのヘッダー",
-      "path": "sdk/tests/simpletest.h",
-      "edit": {
-        "append": "// rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "test-source",
-      "description": "テストのコード",
-      "path": "libs/resources/ui/tests/TestResourceUiContract.cpp",
-      "edit": {
-        "append": "// rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "test-cmake",
-      "description": "テストのCMake定義",
       "path": "libs/image/tests/CMakeLists.txt",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": []
+      "unchanged": ["compile", "package", "dependencies", "shell"]
     },
     {
-      "name": "benchmark",
-      "description": "ベンチマーク",
-      "path": "benchmarks/kis_stroke_benchmark.cpp",
-      "edit": {
-        "append": "// rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "docs",
-      "description": "文書",
       "path": "docs/architecture/DEVELOPMENT.md",
-      "edit": {
-        "append": "\n"
-      },
-      "changes": []
+      "unchanged": ["compile", "package", "dependencies", "shell"]
     },
     {
-      "name": "readme",
-      "description": "README",
-      "path": "README.md",
-      "edit": {
-        "append": "\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "scripts-tool",
-      "description": "リポジトリー管理の道具",
       "path": "scripts/verify-quick",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": []
+      "unchanged": ["compile", "package", "dependencies", "shell"]
     },
     {
-      "name": "scripts-new-file",
-      "description": "scripts/の新しいファイル",
-      "path": "scripts/rebuild-scope-probe.sh",
-      "edit": {
-        "create": "rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "top-level-new-file",
-      "description": "リポジトリー直下の新しいファイル",
       "path": "rebuild-scope-probe.txt",
-      "edit": {
-        "create": "rebuild-scope probe\n"
-      },
-      "changes": []
+      "unchanged": ["compile", "package", "dependencies", "shell"]
     },
     {
-      "name": "cmake-presets",
-      "description": "CMakeのプリセット",
-      "path": "CMakePresets.json",
-      "edit": {
-        "append": "\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "format-config",
-      "description": "整形の設定",
-      "path": ".clang-format",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "flake-comment",
-      "description": "flake.nixのコメント",
-      "path": "flake.nix",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "packaging-macos-deploy",
-      "description": "macOSの配備の道具",
-      "path": "packaging/macos/macos-deploy.py",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": [
-        "macos/package"
-      ]
-    },
-    {
-      "name": "packaging-android-testrunner",
-      "description": "Androidの試験実行器",
-      "path": "packaging/android/testrunner/CMakeLists.txt",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "packaging-ios-script",
-      "description": "iOSの構築と配備の道具",
-      "path": "packaging/ios/scripts/build-smoke.sh",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "packaging-ios-app-install",
-      "description": "iOSのアプリのインストールスクリプト",
-      "path": "packaging/ios/app-install.cmake.in",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": [
-        "ios/compile",
-        "ios/package"
-      ]
-    },
-    {
-      "name": "packaging-android-apk",
-      "description": "AndroidのAPKの定義",
-      "path": "packaging/android/apk/build.gradle",
-      "edit": {
-        "append": "// rebuild-scope probe\n"
-      },
-      "changes": [
-        "android/package"
-      ]
-    },
-    {
-      "name": "packaging-android-package-script",
-      "description": "AndroidのAPKとAABを組み立てるスクリプト",
-      "path": "packaging/android/package-product",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": [
-        "android/package"
-      ]
-    },
-    {
-      "name": "packaging-windows-installer",
-      "description": "Windowsのインストーラーの定義",
-      "path": "packaging/windows/installer/installer_krita.nsi",
-      "edit": {
-        "append": "; rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "packaging-ios-license",
-      "description": "iOSが同梱する権利表示",
-      "path": "packaging/ios/manifests/non-code-licenses.md",
-      "edit": {
-        "append": "\nrebuild-scope probe\n"
-      },
-      "changes": [
-        "ios/compile",
-        "ios/package"
-      ]
-    },
-    {
-      "name": "packaging-ios-audit",
-      "description": "iOSのアプリの検査スクリプト",
-      "path": "packaging/ios/scripts/audit-static-dependency-resources.py",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": [
-        "ios/package"
-      ]
-    },
-    {
-      "name": "script-appimage-audit",
-      "description": "AppImageの検査",
       "path": "scripts/platform/audit-linux-appimage.py",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": [
-        "linux/package"
-      ]
+      "unchanged": ["compile", "dependencies", "shell"]
     },
     {
-      "name": "script-appimage-rpaths",
-      "description": "AppImageのRPATH整理",
-      "path": "scripts/platform/clean-appimage-rpaths.py",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": [
-        "linux/package"
-      ]
-    },
-    {
-      "name": "script-windows-audit",
-      "description": "Windowsの配布物の検査",
       "path": "scripts/platform/audit-windows-package.py",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": [
-        "windows/package"
-      ]
+      "unchanged": ["compile", "dependencies", "shell"]
     },
     {
-      "name": "script-android-audit",
-      "description": "Androidの配布物の検査",
-      "path": "scripts/platform/audit-android-package",
-      "edit": {
-        "append": "# rebuild-scope probe\n"
-      },
-      "changes": [
-        "android/package"
-      ]
+      "path": "packaging/android/apk/build.gradle",
+      "unchanged": ["compile", "dependencies", "shell"]
     },
     {
-      "name": "nix-linux-appimage",
-      "description": "AppImageの組み立ての定義",
-      "path": "nix/linux/appimage.nix",
-      "edit": {
-        "insert_after": "clean-appimage-rpaths\\.py\\} root",
-        "text": "# rebuild-scope probe"
-      },
-      "changes": [
-        "linux/package"
-      ]
+      "path": "packaging/macos/macos-deploy.py",
+      "unchanged": ["compile", "dependencies", "shell"]
     },
     {
-      "name": "nix-windows-package",
-      "description": "WindowsのZIPの組み立ての定義",
-      "path": "nix/windows/default.nix",
-      "edit": {
-        "insert_after": "zip -X -9",
-        "text": "# rebuild-scope probe"
-      },
-      "changes": [
-        "windows/package"
-      ]
-    },
-    {
-      "name": "nix-android-package",
-      "description": "AndroidのAPKの組み立ての定義",
-      "path": "nix/android/default.nix",
-      "edit": {
-        "insert_after": "--channel release",
-        "text": "# rebuild-scope probe"
-      },
-      "changes": [
-        "android/package"
-      ]
-    },
-    {
-      "name": "nix-ios-ipa",
-      "description": "iOSのIPAの組み立ての定義",
-      "path": "nix/ios/ipa.nix",
-      "edit": {
-        "insert_after": "chmod 0755 \"\\$stage/Payload\"",
-        "text": "# rebuild-scope probe"
-      },
-      "changes": [
-        "ios/package"
-      ]
-    },
-    {
-      "name": "nix-macos-bundle",
-      "description": "macOSのバンドルの組み立ての定義",
-      "path": "nix/macos/bundle-tools.nix",
-      "edit": {
-        "insert_after": "outputBin=out",
-        "text": "# rebuild-scope probe"
-      },
-      "changes": [
-        "macos/package",
-        "macos/shell"
-      ]
-    },
-    {
-      "name": "nix-linux-compile",
-      "description": "Linuxのコンパイルの定義",
-      "path": "nix/linux/krita.nix",
-      "edit": {
-        "insert_after": "cmakeBuildType = \"RelWithDebInfo\";",
-        "text": "preConfigure = \"# rebuild-scope probe\";"
-      },
-      "changes": [
-        "linux/compile",
-        "linux/package"
-      ]
-    },
-    {
-      "name": "nix-macos-compile",
-      "description": "macOSのコンパイルの定義",
-      "path": "nix/macos/krita.nix",
-      "edit": {
-        "insert_after": "app=\"\\$out/bin/LibrePaint.app\"",
-        "text": "# rebuild-scope probe"
-      },
-      "changes": [
-        "macos/compile",
-        "macos/package"
-      ]
-    },
-    {
-      "name": "nix-linux-shell",
-      "description": "Linuxの開発シェルの定義",
-      "path": "nix/linux/default.nix",
-      "edit": {
-        "insert_after": "echo \"LibrePaint Linux development shell\"",
-        "text": "# rebuild-scope probe"
-      },
-      "changes": [
-        "linux/shell"
-      ]
-    },
-    {
-      "name": "new-tests-file",
-      "description": "テストのディレクトリーの新しいファイル",
-      "path": "libs/image/tests/rebuild_scope_probe.cpp",
-      "edit": {
-        "create": "// rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "new-top-level-directory",
-      "description": "リポジトリー直下の新しいディレクトリー",
-      "path": "rebuild-scope-probe/probe.txt",
-      "edit": {
-        "create": "rebuild-scope probe\n"
-      },
-      "changes": []
-    },
-    {
-      "name": "control",
-      "description": "内容の変わらないコミット（コミットの識別子と日時だけが違う）",
-      "path": "",
-      "edit": {
-        "control": true
-      },
-      "changes": []
+      "path": "packaging/ios/scripts/inspect-runtime-data.sh",
+      "unchanged": ["compile", "dependencies", "shell"]
     }
   ]
 }

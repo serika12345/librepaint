@@ -151,7 +151,7 @@ mkIOSCMakePackage {
   ];
   # The script installs LibrePaint.app with its data in LibrePaint.app/share;
   # packaging/ios/scripts/deploy-altstore.sh runs the same script.
-  # nix/ios/app-inspection.nix inspects the installed application.
+  # nix/ios/ipa.nix inspects the installed application.
   installScripts = [ "ios-app-install.cmake" ];
 
   cmakeFlags = [

@@ -111,7 +111,6 @@ prepare_environment() {
         --print-environment "$environment_platform")"
     eval "$build_environment"
     export KRITA_INSTALL_PREFIX="$install_dir"
-    export KRITA_UNSTABLE_PACKAGE_SUFFIX=""
     export NINJA_STATUS='[%f/%t] '
     mkdir -p \
         "$ANDROID_USER_HOME" \
@@ -125,8 +124,7 @@ prepare_environment() {
 # comparison reads files of the tree and takes under a second.
 check_configuration() {
     python3 "$repo_root/scripts/check-build-configuration.py" \
-        --platform "$environment_platform" --build-tree "$build_dir" \
-        --require "$environment_platform"
+        --platform "$environment_platform" --build-tree "$build_dir"
 }
 
 configure_tree() {
@@ -210,14 +208,11 @@ package_android_product() {
         --output-dir "$product_dir/out" \
         --channel dev
 
-    for package in "$product_apk" "$product_aab"; do
-        "$repo_root/scripts/platform/audit-android-package" \
-            "$package" \
-            "$ANDROID_ABI" \
-            "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" \
-            product
-    done
+    "$repo_root/scripts/platform/audit-android-package" \
+        "$product_apk" \
+        "$ANDROID_ABI" \
+        "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+        product
     printf '%s\n%s\n' "$product_apk" "$product_aab"
 }
 
@@ -291,7 +286,6 @@ package_android_test() {
         "$apk_output" \
         "$ANDROID_ABI" \
         "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-        "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" \
         test
     packaged_apk="$apk_output"
 }

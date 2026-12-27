@@ -81,7 +81,7 @@ prepare_environment() {
 # reads files of the tree and takes under a second.
 check_configuration() {
     python3 "$repo_root/scripts/check-build-configuration.py" \
-        --platform windows --build-tree "$build_dir" --require windows
+        --platform windows --build-tree "$build_dir"
 }
 
 configure_prepared_tree() {

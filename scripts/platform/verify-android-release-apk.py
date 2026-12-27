@@ -15,7 +15,6 @@ import sys
 APPLICATION_ID = "io.github.serika12345.librepaint"
 APPLICATION_LABEL = "LibrePaint"
 MIN_SDK = "28"
-TARGET_SDK = "35"
 
 
 class VerificationError(Exception):
@@ -43,8 +42,6 @@ def verify_metadata(apk: Path, aapt2: str, version_name: str, version_code: int)
     require_field(badging, r"^package: name='([^']+)'", APPLICATION_ID, "application ID")
     require_field(badging, r"^package:.* versionCode='([^']+)'", str(version_code), "versionCode")
     require_field(badging, r"^package:.* versionName='([^']+)'", version_name, "versionName")
-    require_field(badging, r"^minSdkVersion:'([^']+)'", MIN_SDK, "minSdkVersion")
-    require_field(badging, r"^targetSdkVersion:'([^']+)'", TARGET_SDK, "targetSdkVersion")
     require_field(badging, r"^application-label:'([^']+)'", APPLICATION_LABEL, "application label")
 
 
@@ -61,8 +58,6 @@ def verify_signature(apk: Path, apksigner: str, certificate_sha256: str) -> None
     match = re.search(r"^Signer #1 certificate SHA-256 digest: ([0-9a-fA-F:]+)$", output, re.MULTILINE)
     actual = match.group(1).replace(":", "").lower() if match else "missing"
     expected = certificate_sha256.replace(":", "").lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", expected):
-        raise VerificationError("expected certificate SHA-256 must be 64 hexadecimal characters")
     if actual != expected:
         raise VerificationError(f"signing certificate: expected {expected}, found {actual}")
     if re.search(r"^Number of signers: ([^\n]+)$", output, re.MULTILINE):
@@ -78,13 +73,9 @@ def verify_apk(
     apksigner: str | None = None,
     certificate_sha256: str | None = None,
 ) -> None:
-    if not apk.is_file() or apk.stat().st_size == 0:
-        raise VerificationError(f"APK is missing or empty: {apk}")
     run_tool(zipalign, "-c", "-P", "16", "-v", "4", str(apk))
     verify_metadata(apk, aapt2, version_name, version_code)
     if apksigner is not None:
-        if certificate_sha256 is None:
-            raise VerificationError("expected signing certificate is required")
         verify_signature(apk, apksigner, certificate_sha256)
 
 

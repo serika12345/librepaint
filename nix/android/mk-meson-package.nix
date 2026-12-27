@@ -1,6 +1,5 @@
 {
-  androidAbi,
-  androidNdkRoot,
+  android,
   pkgs,
 }:
 
@@ -21,11 +20,6 @@
 
 let
   inherit (pkgs) lib;
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
-  cpuFamily = if androidAbi == "arm64-v8a" then "aarch64" else "x86_64";
-  toolBin = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin";
-  androidSysroot = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/sysroot";
   dependencyPkgConfigPath = lib.concatMapStringsSep ":" (
     dependency: "${dependency}/lib/pkgconfig:${dependency}/share/pkgconfig"
   ) dependencies;
@@ -40,6 +34,7 @@ let
 in
 pkgs.stdenv.mkDerivation {
   inherit
+    meta
     patches
     pname
     src
@@ -68,20 +63,20 @@ pkgs.stdenv.mkDerivation {
     ${preConfigureCommands}
     cat > android-cross.ini <<'EOF'
     [binaries]
-    c = '${toolBin}/${androidTriple}28-clang'
-    cpp = '${toolBin}/${androidTriple}28-clang++'
-    ar = '${toolBin}/llvm-ar'
-    strip = '${toolBin}/llvm-strip'
+    c = '${android.clang}'
+    cpp = '${android.clang}++'
+    ar = '${android.toolBin}/llvm-ar'
+    strip = '${android.toolBin}/llvm-strip'
     pkg-config = '${pkgs.pkg-config}/bin/pkg-config'
 
     [host_machine]
     system = 'android'
-    cpu_family = '${cpuFamily}'
-    cpu = '${cpuFamily}'
+    cpu_family = '${android.cpu}'
+    cpu = '${android.cpu}'
     endian = 'little'
 
     [properties]
-    sys_root = '${androidSysroot}'
+    sys_root = '${android.sysroot}'
 
     [built-in options]
     c_args = [${mesonList ([ "-fPIC" ] ++ dependencyIncludeArgs)}]
@@ -123,11 +118,4 @@ pkgs.stdenv.mkDerivation {
   '';
 
   propagatedBuildInputs = dependencies;
-
-  passthru = { inherit androidAbi; };
-
-  meta = meta // {
-    platforms = [ "x86_64-linux" ];
-    sourceProvenance = with lib.sourceTypes; [ fromSource ];
-  };
 }

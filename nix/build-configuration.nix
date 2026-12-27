@@ -10,9 +10,8 @@ application.overrideAttrs (old: {
   installPhase = ''
     mkdir -p "$out"
     cp CMakeCache.txt feature-summary.txt "$out/"
-    cp --parents CMakeFiles/TargetDirectories.txt "$out/"
     find . \( -name CMakeFiles -o -name '*_autogen' \) -prune -o \
-      \( -name cmake_install.cmake -o -name KoConfig.h -o -name 'config*.h' \) -type f \
+      \( -name KoConfig.h -o -name 'config*.h' \) -type f \
       -exec cp --parents {} "$out/" \;
   '';
   dontFixup = true;

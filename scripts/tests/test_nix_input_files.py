@@ -13,7 +13,7 @@ spec.loader.exec_module(nix_input_files)
 class NixInputFilesTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.root = Path(self.directory.name)
+        self.root = Path(self.directory.name).resolve()
 
     def tearDown(self):
         self.directory.cleanup()
