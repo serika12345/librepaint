@@ -16,6 +16,23 @@ let
   # nix/pyqt6.nix when nixpkgs packages 6.12.0.
   runtimePyQt = pythonPackages.pyqt6;
 
+  # The package ships and links one FFmpeg, limited to the codec allowlist of
+  # nix/ffmpeg/codec-allowlist.json; MLT is built against it.
+  ffmpeg = pkgs.callPackage ../ffmpeg/desktop.nix { };
+  # SDL3's PipeWire backend and the zenity it runs for message boxes both
+  # reach PipeWire, whose FFmpeg plugin carries nixpkgs' ffmpeg-headless with
+  # x264 and Xvid; zenity does so through GTK 4, GStreamer and OpenAL.
+  # LibrePaint uses SDL for MLT's audio output only, so SDL plays audio
+  # through PulseAudio or ALSA, which PipeWire systems also serve, and its
+  # message boxes fall back to X11 when this zenity fails.
+  SDL2 = pkgs.SDL2.override {
+    sdl3 = pkgs.sdl3.override {
+      pipewireSupport = false;
+      zenity = pkgs.writeShellScriptBin "zenity" "exit 1";
+    };
+  };
+  mlt = pkgs.callPackage ../mlt-desktop.nix { inherit ffmpeg SDL2; };
+
   # Started from nixpkgs' krita-unwrapped recipe, reduced to the libraries the
   # LibrePaint CMake files find. It is shared with linux-dependencies so that
   # the source-independent closure can be fetched or built before the
@@ -54,11 +71,11 @@ let
     pkgs.libmypaint
     pkgs.libunibreak
     pkgs.libwebp
-    pkgs.SDL2
+    SDL2
     pkgs.sqlite
     pkgs.zug
     runtimePyQt
-    pkgs.qt6.qtmultimedia
+    mlt
   ]
   ++ (with pkgs.kdePackages; [
     breeze-icons
@@ -71,7 +88,6 @@ let
     ki18n
     kitemviews
     kwidgetsaddons
-    mlt
     poppler
     quazip
     libkdcraw
@@ -158,12 +174,11 @@ in
       pkgs.wrapGAppsHook3
     ];
 
-    # Use the FFmpeg that nixpkgs' MLT is pinned to, so the closure carries one
-    # FFmpeg.
+    # Ship the FFmpeg that MLT links, so the closure carries one FFmpeg.
     paths = [
       librepaintUnwrapped
       librepaintGmic
-      (lib.getBin pkgs.ffmpeg_8)
+      (lib.getBin ffmpeg)
     ];
 
     # This is intentionally the same runtime wrapper as nixpkgs' Krita
@@ -173,7 +188,7 @@ in
       gappsWrapperArgsHook
       wrapQtApp "$out/bin/LibrePaint" \
         "''${gappsWrapperArgs[@]}" \
-        --prefix PATH : "${lib.makeBinPath [ pkgs.ffmpeg_8 ]}" \
+        --prefix PATH : "${lib.makeBinPath [ ffmpeg ]}" \
         --prefix PYTHONPATH : "${runtimePythonPath}" \
         --set FONTCONFIG_FILE "${pkgs.fontconfig.out}/etc/fonts/fonts.conf" \
         --set KRITA_PLUGIN_PATH "$out/lib/kritaplugins"

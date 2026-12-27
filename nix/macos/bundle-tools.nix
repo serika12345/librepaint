@@ -8,7 +8,6 @@
   pkgs,
   buildInputs,
   ffmpeg,
-  frei0r,
   gmicPlugin,
   mlt,
   pythonRuntime,
@@ -126,7 +125,6 @@ let
       ln -s ${pythonRuntime} "$out/lib/Python.framework"
       mkdir -p "$app/Contents/PlugIns"
       ln -s ${mlt}/lib/mlt "$app/Contents/PlugIns/mlt"
-      ln -s ${frei0r}/lib/frei0r-1 "$app/Contents/PlugIns/frei0r-1"
       ln -s ${mlt}/share/mlt "$app/Contents/Resources/mlt"
       ln -s ${lib.getExe ffmpeg} "$app/Contents/MacOS/ffmpeg"
       ln -s ${lib.getExe' ffmpeg "ffprobe"} "$app/Contents/MacOS/ffprobe"

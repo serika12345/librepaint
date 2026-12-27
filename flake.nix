@@ -266,46 +266,47 @@
               );
 
               # Keep this Windows-only allowance for nixpkgs' broken MinGW target.
-              # Animation export needs libx264, libx265, libtheora, libwebp and
-              # built-in APNG/GIF with only scale/palette filters; drop the rest.
+              # nix/ffmpeg/desktop.nix applies the desktop codec allowlist and
+              # OpenH264 as on Linux and macOS; the overrides below also drop
+              # libraries that LibrePaint's media paths do not use.
               # nixpkgs' MLT pins ffmpeg_8, so unify the portable application on
               # that series and ship one FFmpeg instead of two.
               ffmpeg_8 =
-                (previous.ffmpeg_8.override {
-                  # OpenAPV's current MinGW build unconditionally links POSIX
-                  # pthreads.  Krita's animation import/export uses FFmpeg's
-                  # established image and video codecs, not APV encoding.
-                  withOpenapv = false;
-                  # ZVBI implements broadcast teletext and has no Win32 thread
-                  # backend.  It is outside Krita's animation media paths.
-                  withZvbi = false;
-                  # LibrePaint reads no Blu-ray, encrypted or streamed media, no
-                  # tracked music modules and no GPU compute, and its text paths
-                  # use Qt rather than FFmpeg's drawtext and subtitle filters.
-                  withBluray = false;
-                  withGnutls = false;
-                  withGmp = false;
-                  withOpenmpt = false;
-                  withRist = false;
-                  withSrt = false;
-                  withSsh = false;
-                  withOpencl = false;
-                  withVulkan = false;
-                  withZimg = false;
-                  withSoxr = false;
-                  withSpeex = false;
-                  withVidStab = false;
-                  withXvid = false;
-                  withXml2 = false;
-                  withOpenjpeg = false;
-                  withMp3lame = false;
-                  withFontconfig = false;
-                  withFreetype = false;
-                  withFribidi = false;
-                  withHarfbuzz = false;
-                  withSdl2 = false;
-                  withNetwork = false;
-                  buildFfplay = false;
+                (import ./nix/ffmpeg/desktop.nix {
+                  inherit (previous) lib;
+                  ffmpeg_8 = previous.ffmpeg_8.override {
+                    # OpenAPV's current MinGW build unconditionally links POSIX
+                    # pthreads.  Krita's animation import/export uses FFmpeg's
+                    # established image and video codecs, not APV encoding.
+                    withOpenapv = false;
+                    # ZVBI implements broadcast teletext and has no Win32 thread
+                    # backend.  It is outside Krita's animation media paths.
+                    withZvbi = false;
+                    # LibrePaint reads no Blu-ray, encrypted or streamed media, no
+                    # tracked music modules and no GPU compute, and its text paths
+                    # use Qt rather than FFmpeg's drawtext and subtitle filters.
+                    withBluray = false;
+                    withGnutls = false;
+                    withGmp = false;
+                    withOpenmpt = false;
+                    withRist = false;
+                    withSrt = false;
+                    withSsh = false;
+                    withOpencl = false;
+                    withVulkan = false;
+                    withZimg = false;
+                    withSoxr = false;
+                    withSpeex = false;
+                    withVidStab = false;
+                    withXml2 = false;
+                    withOpenjpeg = false;
+                    withMp3lame = false;
+                    withFontconfig = false;
+                    withFreetype = false;
+                    withFribidi = false;
+                    withHarfbuzz = false;
+                    withNetwork = false;
+                  };
                 }).overrideAttrs
                   (old: {
                     meta = (old.meta or { }) // {

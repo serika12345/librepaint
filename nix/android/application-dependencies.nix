@@ -82,6 +82,10 @@ let
   # MLT 7.38 reads AVCodec.sample_fmts and pix_fmts, which FFmpeg 9 removed.
   # nixpkgs builds its own MLT against FFmpeg 8 for the same reason; remove
   # this pin when the Android MLT moves to a release that supports FFmpeg 9.
+  # The in-process encoder writes GIF, WebP and APNG and MLT reads audio, so
+  # only those codecs of the mobile allowlist are enabled; Android's
+  # MediaCodec encodes video.
+  ffmpegPolicy = import ../ffmpeg/policy.nix { inherit lib; };
   ffmpeg = pkgs.stdenv.mkDerivation {
     pname = "ffmpeg-android-${androidAbi}";
     inherit (pkgs.ffmpeg_8) version src;
@@ -140,7 +144,9 @@ let
         --enable-network \
         --enable-zlib \
         --enable-libwebp \
+        ${lib.escapeShellArgs (ffmpegPolicy.configureFlags "mobile")} \
         --extra-ldflags=-Wl,-z,max-page-size=16384
+      ${ffmpegPolicy.checkConfiguredCodecs "mobile"}
       runHook postConfigure
     '';
     buildPhase = ''

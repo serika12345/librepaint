@@ -8,6 +8,10 @@
 }:
 
 let
+  # The in-process encoder writes GIF, WebP and APNG and MLT reads audio, so
+  # only those codecs of the mobile allowlist are enabled; AVFoundation
+  # encodes video.
+  ffmpegPolicy = import ../../ffmpeg/policy.nix { inherit lib; };
   libraries = [
     "avcodec"
     "avfilter"
@@ -73,7 +77,10 @@ mkIOSAutotoolsPackage {
       --enable-swscale \
       --enable-network \
       --enable-zlib \
-      --enable-libwebp
+      --enable-libwebp \
+      ${lib.escapeShellArgs (ffmpegPolicy.configureFlags "mobile")}
+
+    ${ffmpegPolicy.checkConfiguredCodecs "mobile"}
 
     # The recorded configure command line names the external Xcode
     # installation; a fixed description replaces it.

@@ -922,7 +922,6 @@ def kritaDeploy(
 
     runtime_plugin_sources = {
         'mlt': source_app.joinpath('Contents', 'PlugIns', 'mlt'),
-        'frei0r-1': source_app.joinpath('Contents', 'PlugIns', 'frei0r-1'),
     }
     for name, source_path in runtime_plugin_sources.items():
         destination = krita_app['plugins'].joinpath(name)

@@ -123,6 +123,11 @@ FORBIDDEN_PATHS = frozenset(
         "lib/site-packages/PyQt6/QtTest.pyd",
     }
 )
+# x264 and Xvid enter the package with an FFmpeg that is not limited to
+# nix/ffmpeg/codec-allowlist.json, such as one that another library links.
+UNALLOWED_CODEC_LIBRARY_PATTERN = re.compile(
+    r"^(?:lib)?(?:x264|xvidcore)(?:-[0-9]+)?[.]dll$", re.IGNORECASE
+)
 FORBIDDEN_DIRECTORIES = (
     "bin/plugins/qmltooling",
     "bin/qml/Qt/test",
@@ -236,6 +241,8 @@ def _development_or_test_payload(root: Path) -> tuple[str, ...]:
         if lowered.endswith(DEVELOPMENT_SUFFIXES):
             rejected.add(relative)
         if PYTHON_TEST_EXTENSION_PATTERN.fullmatch(path.name):
+            rejected.add(relative)
+        if UNALLOWED_CODEC_LIBRARY_PATTERN.fullmatch(path.name):
             rejected.add(relative)
 
     for archive_path in root.rglob("python*.zip"):

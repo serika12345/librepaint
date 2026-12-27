@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -49,6 +50,9 @@ FORBIDDEN_PREFIXES = (
     "Contents/Resources/qml/Qt/test",
     "Contents/Resources/qml/QtTest",
 )
+# x264 and Xvid enter the bundle with an FFmpeg that is not limited to
+# nix/ffmpeg/codec-allowlist.json, such as one that another library links.
+UNALLOWED_CODEC_LIBRARY_PATTERN = re.compile(r"^lib(?:x264|xvidcore)[.-]")
 FORBIDDEN_FRAMEWORKS = frozenset(
     {
         "QtQuickTest.framework",
@@ -98,9 +102,7 @@ REQUIRED_PATHS = (
     "Contents/PlugIns/kritaplugins/kritawebpimport.so",
     "Contents/PlugIns/kritaplugins/kritaxcfimport.so",
     "Contents/PlugIns/mlt/libmltavformat.so",
-    "Contents/PlugIns/mlt/libmltfrei0r.so",
     "Contents/PlugIns/mlt/libmltsdl2.so",
-    "Contents/PlugIns/frei0r-1/brightness.so",
     "Contents/PlugIns/platforms/libqcocoa.dylib",
     "Contents/PlugIns/LibrePaintThumbnail.appex/Contents/MacOS/LibrePaintThumbnail",
     "Contents/PlugIns/LibrePaintPreview.appex/Contents/MacOS/LibrePaintPreview",
@@ -139,7 +141,6 @@ class BundleReport:
     byte_count: int
     krita_plugin_count: int
     mlt_plugin_count: int
-    frei0r_plugin_count: int
 
 
 def _is_mach_o(path: Path) -> bool:
@@ -595,6 +596,17 @@ def inspect_bundle(
     if iconv_errors:
         diagnostics.extend(sorted(iconv_errors))
 
+    codec_libraries = sorted(
+        path.relative_to(root).as_posix()
+        for path in regular_files
+        if UNALLOWED_CODEC_LIBRARY_PATTERN.match(path.name)
+    )
+    if codec_libraries:
+        diagnostics.append(
+            "codec libraries outside the FFmpeg codec allowlist: "
+            + ", ".join(codec_libraries)
+        )
+
     rejected_payload = _development_or_test_payload(root)
     if rejected_payload:
         diagnostics.append(
@@ -622,9 +634,6 @@ def inspect_bundle(
         tuple((root / "Contents/PlugIns/kritaplugins").glob("*.so"))
     )
     mlt_plugin_count = len(tuple((root / "Contents/PlugIns/mlt").glob("*.so")))
-    frei0r_plugin_count = len(
-        tuple((root / "Contents/PlugIns/frei0r-1").glob("*.so"))
-    )
     return BundleReport(
         mach_o_count=len(records),
         architecture="arm64",
@@ -632,7 +641,6 @@ def inspect_bundle(
         byte_count=sum(path.stat().st_size for path in regular_files),
         krita_plugin_count=krita_plugin_count,
         mlt_plugin_count=mlt_plugin_count,
-        frei0r_plugin_count=frei0r_plugin_count,
     )
 
 
@@ -664,7 +672,6 @@ def main() -> int:
         f"{report.mach_o_count} Mach-O files, {report.architecture}, "
         f"{report.krita_plugin_count} Krita plugins, "
         f"{report.mlt_plugin_count} MLT plugins, "
-        f"{report.frei0r_plugin_count} frei0r plugins, "
         f"{report.regular_file_count} regular files, {report.byte_count} bytes"
     )
     return 0

@@ -61,7 +61,13 @@ ALLOWED_HOST_RPATHS = frozenset(
         "/run/opengl-driver-32/lib",
     }
 )
-FORBIDDEN_STORE_ITEMS: dict[str, str] = {"Qt WebEngine": "-qtwebengine-"}
+# x264 and Xvid enter the closure with an FFmpeg that is not limited to
+# nix/ffmpeg/codec-allowlist.json, such as one that another library links.
+FORBIDDEN_STORE_ITEMS: dict[str, str] = {
+    "Qt WebEngine": "-qtwebengine-",
+    "x264 outside the FFmpeg codec allowlist": "-x264-",
+    "Xvid outside the FFmpeg codec allowlist": "-xvidcore-",
+}
 FORBIDDEN_EXECUTABLES = frozenset(
     {
         "assistant",

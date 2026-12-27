@@ -2,7 +2,7 @@
 
 ## 目的と想定読者
 
-この文書では、WindowsのMinGW、Android、iOS／iPadOSの各配布対象プラットフォーム向けにソースから構築する外部依存ライブラリーについて、LibrePaintで必要とする根拠を記録する。根拠の定まった依存ライブラリーだけを構築対象に含める。
+この文書では、WindowsのMinGW、Android、iOS／iPadOSの各配布対象プラットフォーム向けにソースから構築する外部依存ライブラリーと、LinuxとmacOSで構成を絞って構築するFFmpegとMLTについて、LibrePaintで必要とする根拠を記録する。根拠の定まった依存ライブラリーだけを構築対象に含める。
 
 Linuxの構築ホスト上で動作するビルドツール群はこの文書の対象から外す。構築ホスト側のツールはバイナリキャッシュにある標準パッケージをそのまま利用する方針であり、手元での構築を許可する例外は`nix/dependency-policy.json`の許可一覧で管理している。この方針の経緯は`docs/perf/DECISIONS.md`の2026-11-13の記録にある。
 
@@ -45,7 +45,7 @@ Linuxの構築ホスト上で動作するビルドツール群はこの文書の
 
 | 直接依存ライブラリー | 有効にする機能 | 無効にする機能 | 構築を省ける間接依存 |
 | --- | --- | --- | --- |
-| FFmpeg | `VideoExportOptionsDialog.cpp`とMLTの`avformat`で使う符号化器のlibx264、libx265、libtheora、libwebp、apng、gif、ならびに復号器のlibaom、dav1d、libopus、libvorbis、libogg、zlib、bzip2、lzma、iconv | ネットワーク通信のgnutlsとlibssh、字幕描画のlibass系、OpenCL、Vulkan、Blu-ray、OpenMPT、rist、srt、zimg、soxr、speex、vidstab、xvid、lame、xml2、ffplay | gnutls、nettle、libssh、libbluray、libopenmpt、librist、srt、ocl-icd、opencl-headers、zimg、soxr、speex、vid.stab、xvidcore、lame、libxml2ほか |
+| FFmpeg | 3章のコーデックの許可リストの範囲で`VideoExportOptionsDialog.cpp`とMLTの`avformat`が使う符号化器のOpenH264、libtheora、libwebp、apng、gif、ならびに復号器のlibaom、dav1d、libopus、libvorbis、libogg、zlib、bzip2、lzma、iconv | 許可リストにないlibx264とlibx265、ネットワーク通信のgnutlsとlibssh、字幕描画のlibass系、OpenCL、Vulkan、Blu-ray、OpenMPT、rist、srt、zimg、soxr、speex、vidstab、xvid、lame、xml2、ffplay | gnutls、nettle、libssh、libbluray、libopenmpt、librist、srt、ocl-icd、opencl-headers、zimg、soxr、speex、vid.stab、xvidcore、lame、libxml2ほか |
 | MLT | `KisMLTProducerKrita.cpp`の`avformat`と`count`、`KisPlaybackEngineMLT.cpp`の`sdl2_audio`・`volume`・`blank`・`null`を提供する`core`、`avformat`、`sdl2`モジュール | frei0r、jack、ladspa、lv2、rtaudio、rubberband、vid.stab、qt、sox、xml、kdenliveなどの他モジュール | libebur128、libsamplerate、rnnoise、rtaudio、rubberband、libdv、libexif、jack、serd、sord、lilv、lv2、gdk-pixbuf、Qtの追加モジュールほか |
 | Poppler | PDFページの画像へのラスタライズ | NSSによる署名検証、curlによるURL取得、GPGME連携 | nss、nspr、curl、nghttp2、libssh2ほか |
 | libheif | libaomとdav1dによるAVIFの符号化と復号 | rav1e、gdk-pixbufローダー、サンプルプログラム | Rustツールチェーンを要するrav1eとauditable-cargo |
@@ -54,7 +54,28 @@ Linuxの構築ホスト上で動作するビルドツール群はこの文書の
 | glib | なし | パッケージ全体の構築を行わない | glib、gettextの一部、libffi、pcre2、HarfBuzzのglib連携 |
 | zug、lager、xsimd | ヘッダーオンリーライブラリー本体 | 同梱テスト | catch2、doctest、cereal |
 
-## 3. 削減の可否が未確認の依存ライブラリー
+## 3. FFmpegのコーデックの方針
+
+LibrePaintの配布物に含めるFFmpegでは、openSUSEの法務の確認を経た[符号化器の一覧](https://build.opensuse.org/package/view_file/openSUSE:Factory/ffmpeg-8/enable_encoders)と[復号器の一覧](https://build.opensuse.org/package/view_file/openSUSE:Factory/ffmpeg-8/enable_decoders)にあるコーデックだけを有効にする。Kritaでは依存の構築定義`3rdparty/ext_ffmpeg/CMakeLists.txt`で同じ一覧に従っていたが、2024-09-18のコミットe902d4f541でこの定義が`krita-deps-management`へ移された。LibrePaintでNixの依存定義を作り直したときにこの方針が引き継がれず、v1.0.3とv1.1.0のデスクトップの配布物ではlibx264とlibx265が有効になっていた。対応の判断はIssue #141に記録している。
+
+`nix/ffmpeg/codec-allowlist.json`には、プロファイルごとに有効にする符号化器と復号器を保存している。
+
+| プロファイル | 対象 | 符号化器 | 復号器 |
+| --- | --- | --- | --- |
+| `desktop` | Linux、macOS、Windows | openSUSEの符号化器の一覧である。H.264はOpenH264で符号化する | openSUSEの復号器の一覧からMSS2を除いたものである。H.264の動画はOpenH264で復号し、HEVCの動画は読み込めない |
+| `mobile` | Android、iPadOS | アプリ内の書き出しで使うrawvideo、GIF、WebP、APNGに限る。動画はOSの符号化器で書き出す | MLTで音声を読み込むAAC、ALAC、FLAC、MP3、Opus、Vorbis、PCMに限る |
+
+デスクトップ版では、利用者が設定で指定した別の`ffmpeg`でも書き出しと読み込みを行える。その場合は、指定した`ffmpeg`で有効なコーデックを使える。
+
+`nix/ffmpeg/policy.nix`では、許可リストからFFmpegのconfigureの引数を作り、configureの後に`libavcodec/codec_list.c`の有効なコーデックを許可リストと照合する。許可リストにないコーデックが有効になった場合は、FFmpegの構築が失敗する。デスクトップのFFmpegは`nix/ffmpeg/desktop.nix`で定義し、LinuxとmacOSのMLTは`nix/mlt-desktop.nix`でこのFFmpegにリンクする。デスクトップのFFmpegでは、H.264の書き出しに使うOpenH264の符号化器が無効になった場合も構築が失敗する。WindowsではMinGW向けの`ffmpeg_8`の上書きに同じ定義を適用し、AndroidとiPadOSのFFmpegには`mobile`のプロファイルを適用する。配布物の監査スクリプトでは、x264とXvidのライブラリーが配布物に含まれると失敗する。x265はKritaと同じくlibheifのHEIFの書き出しで使うため、監査の対象に含めない。
+
+macOSの`h264_videotoolbox`のようなOSの符号化器は、openSUSEの一覧にないため有効にならない。
+
+FFmpegのconfigureでは、復号器やハードウェアデコードの定義から別の復号器が連動して有効になる。MSS2の復号器を有効にすると一覧にないVC-1の復号器が有効になるため、MSS2は`desktop`の復号器の一覧から除いている。ハードウェアデコードはH.264などの復号器を有効にするため、`--disable-hwaccels`で無効にしている。
+
+許可リストを更新するときは、openSUSE Factoryの最新のFFmpegパッケージにある`enable_encoders`と`enable_decoders`を取得し、`desktop`のプロファイルの一覧と`source`の取得日を差し替える。連動して一覧外の復号器が有効になる場合は、FFmpegの構築が照合で失敗するので、連動の原因になった復号器を一覧から除く。MSS2はopenSUSEの一覧にあるため、取得のたびに除く。
+
+## 4. 削減の可否が未確認の依存ライブラリー
 
 次の項目は現在の構築グラフに含まれているが、無効化して除外できるかをまだ検証していない。確認が済んだ項目から上の表へ移すか定義から外す。
 
@@ -65,11 +86,11 @@ Linuxの構築ホスト上で動作するビルドツール群はこの文書の
 | libmng | Qtの画像形式プラグインを引き込むqtsvg | LibrePaintでMNG形式を扱わないことを確認した上でQt側の機能を無効化できるかを確かめる |
 | python3.11系のビルド補助パッケージ約20個 | 対象側のPyQt6を構築するsip、pyqt-builder、setuptoolsなど | キャッシュから外れている原因を調べ、構築ホスト側の標準パッケージへ統一できるかを確かめる |
 
-## 4. 依存定義を変更する手順
+## 5. 依存定義を変更する手順
 
 依存ライブラリーを追加するとき、または無効化していた機能を有効にするときは、先にこの文書の表へソースコード上の参照箇所または`nixpkgs`定義上の要求根拠を追記してからNix式を変更する。`scripts/platform/check-nix-deps.py`ではバージョンの整合性と構築ホスト側の手元構築件数を機械的に検査し、対象プラットフォーム側の依存根拠はこの文書で管理する。
 
-## 5. 手元構築が必要な依存ライブラリーのサイズ集計
+## 6. 手元構築が必要な依存ライブラリーのサイズ集計
 
 バイナリキャッシュに存在せずソースから手元で構築している派生物では、出力の合計サイズを集計できる。キャッシュ外の依存を削減する作業の効果を、派生物の件数と容量の両面から比較するために用いる。
 
@@ -83,7 +104,7 @@ python3 scripts/platform/report-build-sizes.py
 
 集計値はキャッシュに存在しない派生物のNARサイズの合計である。区分は依存検査と同じ`own`、`small`、`target`、`host`の4種類を使う。LibrePaint本体の出力である`own`は依存の合計から分けて別行に表示し、依存の合計には`small`、`target`、`host`の合算値を出す。未構築の派生物はサイズ不明の件数としてのみ数え、推定値での補完は行わない。
 
-## 6. 外部バイナリキャッシュへ登録するパスの抽出
+## 7. 外部バイナリキャッシュへ登録するパスの抽出
 
 S3互換バケットなどの外部バイナリキャッシュへ登録する対象は、手元構築が必要な依存派生物のうちローカルのNixストアに存在する出力パスである。コミットのたびに変化するLibrePaint本体の出力`own`は登録対象から外す。登録対象のストアパス一覧は次のコマンドで1行1パスのファイルへ書き出す。
 

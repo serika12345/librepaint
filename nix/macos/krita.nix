@@ -11,12 +11,10 @@ let
   inherit (pkgs) lib;
   qt = pkgs.qt6Packages;
   runtimePyQt = pythonRuntime.runtimePyQt;
-  # Stock packages come from the binary cache. nixpkgs pins MLT to ffmpeg_8,
-  # which the bundle also ships as the ffmpeg executables, so the bundle
-  # carries one FFmpeg.
-  ffmpeg = pkgs.ffmpeg_8;
-  frei0r = pkgs.frei0r;
-  mlt = qt.mlt;
+  # The bundle ships and links one FFmpeg, limited to the codec allowlist of
+  # nix/ffmpeg/codec-allowlist.json; MLT is built against it.
+  ffmpeg = pkgs.callPackage ../ffmpeg/desktop.nix { };
+  mlt = pkgs.callPackage ../mlt-desktop.nix { inherit ffmpeg; };
   nativeBuildInputs = [
     pkgs.cmake
     pkgs.gettext
@@ -34,7 +32,6 @@ let
     ffmpeg
     pkgs.fftw
     pkgs.fontconfig
-    frei0r
     pkgs.freetype
     pkgs.fribidi
     pkgs.giflib
@@ -198,7 +195,6 @@ let
     inherit
       pkgs
       ffmpeg
-      frei0r
       mlt
       pythonRuntime
       ;
