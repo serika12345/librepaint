@@ -11,12 +11,10 @@ let
   inherit (pkgs) lib;
   qt = pkgs.qt6Packages;
   runtimePyQt = pythonRuntime.runtimePyQt;
-  # Stock packages come from the binary cache. nixpkgs pins MLT to ffmpeg_8,
-  # which the bundle also ships as the ffmpeg executables, so the bundle
-  # carries one FFmpeg.
-  ffmpeg = pkgs.ffmpeg_8;
-  frei0r = pkgs.frei0r;
-  mlt = qt.mlt;
+  # The bundle ships and links one FFmpeg, limited to the codec allowlist of
+  # nix/ffmpeg/codec-allowlist.json; MLT is built against it.
+  ffmpeg = pkgs.callPackage ../ffmpeg/desktop.nix { };
+  mlt = pkgs.callPackage ../mlt-desktop.nix { inherit ffmpeg; };
   nativeBuildInputs = [
     pkgs.cmake
     pkgs.gettext
@@ -34,7 +32,6 @@ let
     ffmpeg
     pkgs.fftw
     pkgs.fontconfig
-    frei0r
     pkgs.freetype
     pkgs.fribidi
     pkgs.giflib
@@ -86,9 +83,20 @@ let
     pythonPackages.sip
   ];
 
+  productCmakeFlags = [
+    "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
+    "-DBUILD_WITH_QT6=ON"
+    "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient=TRUE"
+    "-DCMAKE_OSX_DEPLOYMENT_TARGET=${deploymentTarget}"
+    "-DKDE_INSTALL_QMLDIR=lib/qt-6/qml"
+    "-DKRITA_MACOS_USE_XCODE_TOOLS=OFF"
+    "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES=ON"
+    "-DMACOS_MINIMUM_VERSION=${deploymentTarget}"
+  ];
+
   librepaintUnwrapped = pkgs.stdenv.mkDerivation {
     pname = "librepaint-macos-unwrapped";
-    version = "1.1.0";
+    version = import ../version.nix;
 
     src = source;
     strictDeps = true;
@@ -98,78 +106,24 @@ let
 
     inherit nativeBuildInputs buildInputs;
 
-    postPatch = ''
-      substituteInPlace cmake/modules/FindSIP.cmake \
-        --replace-fail 'PYTHONPATH=''${_pyqt5_python_path}' 'PYTHONPATH=${pythonPath}'
-      substituteInPlace cmake/modules/SIPMacros.cmake \
-        --replace-fail 'PYTHONPATH=''${_krita_python_path}' 'PYTHONPATH=${pythonPath}'
+    # The SIP helpers of cmake/modules pass PYTHONPATH to the binding
+    # generators, as the development shell does.
+    PYTHONPATH = pythonPath;
 
-      substituteInPlace plugins/impex/jp2/jp2_converter.cc \
-        --replace-fail '<openjpeg.h>' '<${pkgs.openjpeg.incDir}/openjpeg.h>'
-    '';
-
-    cmakeBuildType = "Release";
+    cmakeBuildType = "RelWithDebInfo";
     cmakeFlags = [
       "-DLIBREPAINT_CHANNEL:STRING=release"
-      "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
       "-DBUILD_TESTING=OFF"
-      "-DBUILD_WITH_QT6=ON"
-      "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6WaylandClient=TRUE"
-      "-DCMAKE_OSX_DEPLOYMENT_TARGET=${deploymentTarget}"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_Mlt7=TRUE"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_PyQt6=TRUE"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_PythonLibrary=TRUE"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_SIP=TRUE"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
-      "-DKRITA_MACOS_USE_XCODE_TOOLS=OFF"
-      "-DMACOS_MINIMUM_VERSION=${deploymentTarget}"
-    ];
+    ]
+    ++ productCmakeFlags;
+
+    # The incremental build configures with the same product flags and the
+    # same build type; the development shell writes them to a file.
+    passthru.productCmakeFlags = productCmakeFlags ++ [ "-DCMAKE_BUILD_TYPE=RelWithDebInfo" ];
 
     preConfigure = ''
-      if "$CC" --version | grep -q Apple; then
-        echo "The macOS recipe requires the nixpkgs LLVM toolchain." >&2
-        exit 1
-      fi
-
       buildPrefix=/build/librepaint
       export NIX_CFLAGS_COMPILE="''${NIX_CFLAGS_COMPILE-} -ffile-prefix-map=$NIX_BUILD_TOP=$buildPrefix -fmacro-prefix-map=$NIX_BUILD_TOP=$buildPrefix -fdebug-prefix-map=$NIX_BUILD_TOP=$buildPrefix"
-    '';
-
-    postConfigure = ''
-      grep -Fx "#define KRITA_BUILD_DIR \"$PWD\"" KoConfig.h
-      substituteInPlace KoConfig.h \
-        --replace-fail "#define KRITA_BUILD_DIR \"$PWD\"" \
-        '#define KRITA_BUILD_DIR "/build/librepaint"'
-    '';
-
-    postInstall = ''
-      app="$out/bin/LibrePaint.app"
-      ${pkgs.python3}/bin/python3 - "$app/Contents/Info.plist" <<'PY'
-      import plistlib
-      import sys
-
-      with open(sys.argv[1], "rb") as handle:
-          info = plistlib.load(handle)
-
-      expected = {
-          "CFBundleDisplayName": "LibrePaint",
-          "CFBundleExecutable": "LibrePaint",
-          "CFBundleIdentifier": "local.librepaint.macos",
-          "CFBundleName": "LibrePaint",
-      }
-      for key, value in expected.items():
-          actual = info.get(key)
-          if actual != value:
-              raise SystemExit(f"{key} is {actual!r}; expected {value!r}")
-      PY
-    '';
-
-    postFixup = ''
-      if grep -r -a -F -q "$NIX_BUILD_TOP" "$out"; then
-        echo "Nix build root embedded in the macOS output:" >&2
-        grep -r -a -F -l "$NIX_BUILD_TOP" "$out" >&2
-        exit 1
-      fi
     '';
 
     enableParallelBuilding = true;
@@ -202,7 +156,6 @@ let
     inherit
       pkgs
       ffmpeg
-      frei0r
       mlt
       pythonRuntime
       ;

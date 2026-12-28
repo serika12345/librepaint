@@ -16,6 +16,23 @@ let
   # nix/pyqt6.nix when nixpkgs packages 6.12.0.
   runtimePyQt = pythonPackages.pyqt6;
 
+  # The package ships and links one FFmpeg, limited to the codec allowlist of
+  # nix/ffmpeg/codec-allowlist.json; MLT is built against it.
+  ffmpeg = pkgs.callPackage ../ffmpeg/desktop.nix { };
+  # SDL3's PipeWire backend and the zenity it runs for message boxes both
+  # reach PipeWire, whose FFmpeg plugin carries nixpkgs' ffmpeg-headless with
+  # x264 and Xvid; zenity does so through GTK 4, GStreamer and OpenAL.
+  # LibrePaint uses SDL for MLT's audio output only, so SDL plays audio
+  # through PulseAudio or ALSA, which PipeWire systems also serve, and its
+  # message boxes fall back to X11 when this zenity fails.
+  SDL2 = pkgs.SDL2.override {
+    sdl3 = pkgs.sdl3.override {
+      pipewireSupport = false;
+      zenity = pkgs.writeShellScriptBin "zenity" "exit 1";
+    };
+  };
+  mlt = pkgs.callPackage ../mlt-desktop.nix { inherit ffmpeg SDL2; };
+
   # Started from nixpkgs' krita-unwrapped recipe, reduced to the libraries the
   # LibrePaint CMake files find. It is shared with linux-dependencies so that
   # the source-independent closure can be fetched or built before the
@@ -54,11 +71,11 @@ let
     pkgs.libmypaint
     pkgs.libunibreak
     pkgs.libwebp
-    pkgs.SDL2
+    SDL2
     pkgs.sqlite
     pkgs.zug
     runtimePyQt
-    pkgs.qt6.qtmultimedia
+    mlt
   ]
   ++ (with pkgs.kdePackages; [
     breeze-icons
@@ -71,7 +88,6 @@ let
     ki18n
     kitemviews
     kwidgetsaddons
-    mlt
     poppler
     quazip
     libkdcraw
@@ -87,9 +103,17 @@ let
     pythonPackages.dbus-python
   ];
 
+  productCmakeFlags = [
+    "-DALLOW_UNSTABLE=QT6"
+    "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
+    "-DBUILD_WITH_QT6=ON"
+    "-DKDE_INSTALL_QMLDIR=lib/qt-6/qml"
+    "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES=ON"
+  ];
+
   librepaintUnwrapped = pkgs.stdenv.mkDerivation {
     pname = "librepaint-linux-unwrapped";
-    version = "1.1.0";
+    version = import ../version.nix;
 
     src = source;
 
@@ -100,30 +124,16 @@ let
     ];
     dontWrapQtApps = true;
 
-    # Krita's CMake helpers replace PYTHONPATH while probing SIP.  Keep the
-    # Nix Python modules visible, as in nixpkgs' krita-unwrapped recipe.
-    postPatch = ''
-      substituteInPlace cmake/modules/FindSIP.cmake \
-        --replace-fail 'PYTHONPATH=''${_pyqt5_python_path}' 'PYTHONPATH=${pythonPath}'
-      substituteInPlace cmake/modules/SIPMacros.cmake \
-        --replace-fail 'PYTHONPATH=''${_krita_python_path}' 'PYTHONPATH=${pythonPath}'
-
-      substituteInPlace plugins/impex/jp2/jp2_converter.cc \
-        --replace-fail '<openjpeg.h>' '<${pkgs.openjpeg.incDir}/openjpeg.h>'
-    '';
+    # The SIP helpers of cmake/modules pass PYTHONPATH to the binding
+    # generators, as the development shell does.
+    PYTHONPATH = pythonPath;
 
     cmakeBuildType = "RelWithDebInfo";
-    cmakeFlags = [
-      "-DLIBREPAINT_CHANNEL:STRING=release"
-      "-DALLOW_UNSTABLE=QT6"
-      "-DBUILD_KRITA_QT_DESIGNER_PLUGINS=OFF"
-      "-DBUILD_WITH_QT6=ON"
-      "-DCMAKE_REQUIRE_FIND_PACKAGE_SQLite3=TRUE"
-    ];
+    cmakeFlags = [ "-DLIBREPAINT_CHANNEL:STRING=release" ] ++ productCmakeFlags;
 
-    postInstall = ''
-      rm -f "$out/bin/krita_version" "$out/bin/kritarunner"
-    '';
+    # The incremental build configures with the same product flags and the
+    # same build type; the development shell writes them to a file.
+    passthru.productCmakeFlags = productCmakeFlags ++ [ "-DCMAKE_BUILD_TYPE=RelWithDebInfo" ];
 
     passthru.linuxDependencyMembers =
       nativeBuildInputs
@@ -164,40 +174,24 @@ in
       pkgs.wrapGAppsHook3
     ];
 
-    # Use the FFmpeg that nixpkgs' MLT is pinned to, so the closure carries one
-    # FFmpeg.
+    # Ship the FFmpeg that MLT links, so the closure carries one FFmpeg.
     paths = [
       librepaintUnwrapped
       librepaintGmic
-      (lib.getBin pkgs.ffmpeg_8)
+      (lib.getBin ffmpeg)
     ];
 
     # This is intentionally the same runtime wrapper as nixpkgs' Krita
     # package.  It keeps the desktop, GLib, Qt, Python, and plugin discovery
     # environment intact without copying dependency trees into the output.
     postBuild = ''
-      mv "$out/bin/krita" "$out/bin/LibrePaint"
-
-      # symlinkJoin links these files to the immutable unwrapped output.  Replace
-      # them with local copies before adjusting the LibrePaint launch metadata.
-      desktopFile="$out/share/applications/io.github.serika12345.librepaint.desktop"
-      appStreamFile="$out/share/metainfo/io.github.serika12345.librepaint.appdata.xml"
-      rm "$desktopFile" "$appStreamFile"
-      cp "${librepaintUnwrapped}/share/applications/io.github.serika12345.librepaint.desktop" "$desktopFile"
-      cp "${librepaintUnwrapped}/share/metainfo/io.github.serika12345.librepaint.appdata.xml" "$appStreamFile"
-
-      substituteInPlace "$desktopFile" \
-        --replace-fail "Exec=krita %F" "Exec=LibrePaint %F"
-      substituteInPlace "$appStreamFile" \
-        --replace-fail "<binary>krita</binary>" "<binary>LibrePaint</binary>"
-
-          gappsWrapperArgsHook
-          wrapQtApp "$out/bin/LibrePaint" \
-            "''${gappsWrapperArgs[@]}" \
-            --prefix PATH : "${lib.makeBinPath [ pkgs.ffmpeg_8 ]}" \
-            --prefix PYTHONPATH : "${runtimePythonPath}" \
-            --set FONTCONFIG_FILE "${pkgs.fontconfig.out}/etc/fonts/fonts.conf" \
-            --set KRITA_PLUGIN_PATH "$out/lib/kritaplugins"
+      gappsWrapperArgsHook
+      wrapQtApp "$out/bin/LibrePaint" \
+        "''${gappsWrapperArgs[@]}" \
+        --prefix PATH : "${lib.makeBinPath [ ffmpeg ]}" \
+        --prefix PYTHONPATH : "${runtimePythonPath}" \
+        --set FONTCONFIG_FILE "${pkgs.fontconfig.out}/etc/fonts/fonts.conf" \
+        --set KRITA_PLUGIN_PATH "$out/lib/kritaplugins"
     '';
 
     passthru = {

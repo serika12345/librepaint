@@ -43,7 +43,6 @@ ParentOperation activeParentAdder = addToParent;
 ShapeDeleter activeShapeDeleter = deleteShape;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_DELETE_COMMAND_CONTRACT_TESTING)
 namespace KoShapeDeleteCommandTesting
 {
 Q_DECL_HIDDEN void
@@ -62,7 +61,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activeShapeDeleter = deleteShape;
 }
 } // namespace KoShapeDeleteCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeDeleteCommand::Private
 {

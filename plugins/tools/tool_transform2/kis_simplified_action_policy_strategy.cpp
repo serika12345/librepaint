@@ -90,6 +90,14 @@ bool KisSimplifiedActionPolicyStrategy::beginPrimaryAction(KoPointerEvent *event
 
     m_d->modifiersAtStart = event->modifiers();
 
+    // A pen without hover, such as Apple Pencil on iPads without hover
+    // detection, sends no move between the previous release and this press.
+    // The function chosen in activatePrimaryAction() then belongs to the
+    // previous release position, so choose it again where the press lands.
+    // With a mouse or a hovering pen the last hover is at the press position
+    // and the function stays the same.
+    updateTransformFunction(rawImagePoint);
+
     return beginPrimaryAction(imagePos);
 }
 
@@ -142,7 +150,7 @@ bool KisSimplifiedActionPolicyStrategy::endPrimaryAction(KoPointerEvent *event)
 
 void KisSimplifiedActionPolicyStrategy::activatePrimaryAction()
 {
-    setTransformFunction(m_d->lastImagePos, m_d->anySamplerModifierActive && !m_d->sampleFromNodeModifierActive, m_d->changeSizeModifierActive, m_d->sampleFromNodeModifierActive);
+    updateTransformFunction(m_d->lastImagePos);
 }
 
 void KisSimplifiedActionPolicyStrategy::activateAlternateAction(KisTool::AlternateAction action)
@@ -157,7 +165,7 @@ void KisSimplifiedActionPolicyStrategy::activateAlternateAction(KisTool::Alterna
         m_d->sampleFromNodeModifierActive = false;
     }
 
-    setTransformFunction(m_d->lastImagePos, m_d->anySamplerModifierActive && !m_d->sampleFromNodeModifierActive, m_d->changeSizeModifierActive, m_d->sampleFromNodeModifierActive);
+    updateTransformFunction(m_d->lastImagePos);
 }
 
 void KisSimplifiedActionPolicyStrategy::deactivateAlternateAction(KisTool::AlternateAction action)
@@ -183,6 +191,10 @@ bool KisSimplifiedActionPolicyStrategy::beginAlternateAction(KoPointerEvent *eve
     m_d->lastImagePos = imagePos;
 
     m_d->modifiersAtStart = event->modifiers();
+
+    // Same as in beginPrimaryAction(KoPointerEvent*): a pen without hover
+    // reaches the press without a move.
+    updateTransformFunction(m_d->converter->documentToImage(event->point));
 
     return beginPrimaryAction(imagePos);
 }
@@ -221,6 +233,10 @@ bool KisSimplifiedActionPolicyStrategy::shiftModifierIsUsed() const
 
 void KisSimplifiedActionPolicyStrategy::hoverActionCommon(const QPointF &pt)
 {
-    setTransformFunction(pt, m_d->anySamplerModifierActive && !m_d->sampleFromNodeModifierActive, m_d->changeSizeModifierActive, m_d->sampleFromNodeModifierActive);
+    updateTransformFunction(pt);
 }
 
+void KisSimplifiedActionPolicyStrategy::updateTransformFunction(const QPointF &imagePos)
+{
+    setTransformFunction(imagePos, m_d->anySamplerModifierActive && !m_d->sampleFromNodeModifierActive, m_d->changeSizeModifierActive, m_d->sampleFromNodeModifierActive);
+}

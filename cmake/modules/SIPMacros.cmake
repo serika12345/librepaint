@@ -211,7 +211,8 @@ else()
             ${pyproject_toml}
             ${CMAKE_CURRENT_BINARY_DIR}/pyproject.toml
         )
-        if (WIN32)
+        # A cross-compiled Windows build runs the generator on its Linux host.
+        if (CMAKE_HOST_WIN32)
             set(_krita_python_path "${KRITA_PYTHONPATH_V5};$ENV{PYTHONPATH}")
         else()
             set(_krita_python_path "${KRITA_PYTHONPATH_V5}:$ENV{PYTHONPATH}")

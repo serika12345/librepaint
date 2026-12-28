@@ -37,7 +37,6 @@ const ShapeAccess defaultShapeAccess{readShapeName, writeShapeName};
 ShapeAccess activeShapeAccess = defaultShapeAccess;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_RENAME_COMMAND_CONTRACT_TESTING)
 namespace KoShapeRenameCommandTesting
 {
 Q_DECL_HIDDEN void setShapeAccessForTesting(ShapeNameReader reader, ShapeNameWriter writer)
@@ -50,7 +49,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activeShapeAccess = defaultShapeAccess;
 }
 } // namespace KoShapeRenameCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeRenameCommand::Private
 {

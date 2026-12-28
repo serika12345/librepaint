@@ -13,4 +13,4 @@ generate_export_header(kritatoolSmartPatch BASE_NAME kritatoolSmartPatch)
 
 target_link_libraries(kritatoolSmartPatch kritaapplication kritaapplicationui kritapainting)
 
-install(TARGETS kritatoolSmartPatch  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatoolSmartPatch  ${KRITA_PLUGIN_INSTALL_ARGS})

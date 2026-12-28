@@ -64,7 +64,6 @@ const ShapeAccess defaultShapeAccess{readPaintOrder,
 ShapeAccess activeShapeAccess = defaultShapeAccess;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_PAINT_ORDER_COMMAND_CONTRACT_TESTING)
 namespace KoShapePaintOrderCommandTesting
 {
 Q_DECL_HIDDEN void setShapeAccessForTesting(PaintOrderReader paintOrderReader,
@@ -81,7 +80,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activeShapeAccess = defaultShapeAccess;
 }
 } // namespace KoShapePaintOrderCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapePaintOrderCommand::Private
 {

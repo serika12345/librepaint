@@ -12,4 +12,4 @@ generate_export_header(kritatoollazybrush BASE_NAME kritatoollazybrush)
 
 target_link_libraries(kritatoollazybrush kritaapplication kritaapplicationui)
 
-install(TARGETS kritatoollazybrush  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatoollazybrush  ${KRITA_PLUGIN_INSTALL_ARGS})

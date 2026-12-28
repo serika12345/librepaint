@@ -19,11 +19,19 @@ let
     p.pywayland
   ]);
   # Python bindings of KWin's fake input protocol for kwin_click.py.
-  fakeInput = pkgs.runCommand "kwin-fake-input-pywayland" { nativeBuildInputs = [ pkgs.pkg-config pkgs.wayland-scanner ]; } ''
-    mkdir -p $out
-    ${python}/bin/python -m pywayland.scanner \
-      -i ${pkgs.kdePackages.plasma-wayland-protocols}/share/plasma-wayland-protocols/fake-input.xml -o $out
-  '';
+  fakeInput =
+    pkgs.runCommand "kwin-fake-input-pywayland"
+      {
+        nativeBuildInputs = [
+          pkgs.pkg-config
+          pkgs.wayland-scanner
+        ];
+      }
+      ''
+        mkdir -p $out
+        ${python}/bin/python -m pywayland.scanner \
+          -i ${pkgs.kdePackages.plasma-wayland-protocols}/share/plasma-wayland-protocols/fake-input.xml -o $out
+      '';
 in
 pkgs.buildEnv {
   name = "librepaint-kwin-ui-check";
@@ -34,7 +42,13 @@ pkgs.buildEnv {
     pkgs.glib.out
     python
   ];
-  pathsToLink = [ "/bin" "/etc" "/lib" "/libexec" "/share" ];
+  pathsToLink = [
+    "/bin"
+    "/etc"
+    "/lib"
+    "/libexec"
+    "/share"
+  ];
   postBuild = ''
     ln -s ${pkgs.mesa} $out/opengl-driver
     ln -s ${fakeInput} $out/fake-input

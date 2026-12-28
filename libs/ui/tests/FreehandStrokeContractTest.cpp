@@ -193,8 +193,8 @@ bool compareImages(const QImage &expected,
     QPoint localMismatch;
     const bool equal = TestUtil::compareQImages(localMismatch, expected, actual, colorTolerance, alphaTolerance);
     if (!equal) {
-        QDir().mkpath(QStringLiteral(FILES_OUTPUT_DIR));
-        actual.save(QStringLiteral(FILES_OUTPUT_DIR) + QLatin1Char('/') + resultName);
+        QDir().mkpath(QString::fromUtf8(FILES_OUTPUT_DIR));
+        actual.save(QString::fromUtf8(FILES_OUTPUT_DIR) + QLatin1Char('/') + resultName);
     }
 
     if (mismatch) {
@@ -489,7 +489,7 @@ void FreehandStrokeContractTest::finishedStrokeMatchesMaintainedProjection()
              qPrintable(QStringLiteral("layer and projection differ at %1,%2").arg(mismatch.x()).arg(mismatch.y())));
 
     const QString referencePath =
-        QStringLiteral(FILES_DATA_DIR) + QStringLiteral("/freehand-contract/autobrush-finished-projection.png");
+        QString::fromUtf8(FILES_DATA_DIR) + QStringLiteral("/freehand-contract/autobrush-finished-projection.png");
     const QImage reference(referencePath);
     QVERIFY2(!reference.isNull(), qPrintable(QStringLiteral("missing reference image: %1").arg(referencePath)));
     QVERIFY2(
@@ -549,8 +549,8 @@ void FreehandStrokeContractTest::pressureResponseProducesMaintainedPixels()
     const QRect actualBounds = fixture.layerExactBounds();
     const QByteArray actualDigest = imageDigest(layer);
     if (expectedDigest.isEmpty()) {
-        QDir().mkpath(QStringLiteral(FILES_OUTPUT_DIR));
-        layer.save(QStringLiteral(FILES_OUTPUT_DIR)
+        QDir().mkpath(QString::fromUtf8(FILES_OUTPUT_DIR));
+        layer.save(QString::fromUtf8(FILES_OUTPUT_DIR)
                    + QStringLiteral("/freehand-contract-%1-actual.png").arg(resultName));
         QFAIL(qPrintable(QStringLiteral("record %1 bounds %2,%3 %4x%5 and RGBA8888 SHA-256 %6")
                              .arg(resultName)
@@ -567,8 +567,8 @@ void FreehandStrokeContractTest::pressureResponseProducesMaintainedPixels()
     QVERIFY(expectedBounds.height() < maintainedStrokeBounds.height());
 
     if (actualDigest != expectedDigest) {
-        QDir().mkpath(QStringLiteral(FILES_OUTPUT_DIR));
-        layer.save(QStringLiteral(FILES_OUTPUT_DIR)
+        QDir().mkpath(QString::fromUtf8(FILES_OUTPUT_DIR));
+        layer.save(QString::fromUtf8(FILES_OUTPUT_DIR)
                    + QStringLiteral("/freehand-contract-%1-actual.png").arg(resultName));
     }
     QCOMPARE(actualDigest, expectedDigest);
@@ -603,8 +603,8 @@ void FreehandStrokeContractTest::fuzzyDabRandomSeedIsDeterministic()
     QCOMPARE(firstBounds, maintainedFuzzySeed17Bounds);
     QCOMPARE(fixture.image()->projection()->exactBounds(), maintainedFuzzySeed17Bounds);
     if (firstDigest != maintainedFuzzySeed17Digest) {
-        QDir().mkpath(QStringLiteral(FILES_OUTPUT_DIR));
-        firstLayer.save(QStringLiteral(FILES_OUTPUT_DIR)
+        QDir().mkpath(QString::fromUtf8(FILES_OUTPUT_DIR));
+        firstLayer.save(QString::fromUtf8(FILES_OUTPUT_DIR)
                         + QStringLiteral("/freehand-contract-fuzzy-seed-17-actual.png"));
     }
     QCOMPARE(firstDigest, maintainedFuzzySeed17Digest);
@@ -666,8 +666,8 @@ void FreehandStrokeContractTest::brushSpacingProducesMaintainedPixels()
     QVERIFY(bounds.width() < maintainedStrokeBounds.width());
     QVERIFY(bounds.height() < maintainedStrokeBounds.height());
     if (digest != maintainedSpacing025Digest) {
-        QDir().mkpath(QStringLiteral(FILES_OUTPUT_DIR));
-        layer.save(QStringLiteral(FILES_OUTPUT_DIR) + QStringLiteral("/freehand-contract-spacing-025-actual.png"));
+        QDir().mkpath(QString::fromUtf8(FILES_OUTPUT_DIR));
+        layer.save(QString::fromUtf8(FILES_OUTPUT_DIR) + QStringLiteral("/freehand-contract-spacing-025-actual.png"));
     }
     QCOMPARE(digest, maintainedSpacing025Digest);
 }
@@ -701,8 +701,8 @@ void FreehandStrokeContractTest::speedSensorProducesMaintainedPixels()
     QVERIFY(bounds.width() < maintainedStrokeBounds.width());
     QVERIFY(bounds.height() < maintainedStrokeBounds.height());
     if (digest != maintainedSpeed05Digest) {
-        QDir().mkpath(QStringLiteral(FILES_OUTPUT_DIR));
-        layer.save(QStringLiteral(FILES_OUTPUT_DIR) + QStringLiteral("/freehand-contract-speed-05-actual.png"));
+        QDir().mkpath(QString::fromUtf8(FILES_OUTPUT_DIR));
+        layer.save(QString::fromUtf8(FILES_OUTPUT_DIR) + QStringLiteral("/freehand-contract-speed-05-actual.png"));
     }
     QCOMPARE(digest, maintainedSpeed05Digest);
 }
@@ -749,8 +749,8 @@ void FreehandStrokeContractTest::rectangularSelectionClipsStrokePixels()
 
     const QByteArray digest = imageDigest(layer);
     if (maintainedRectangularSelectionDigest.isEmpty()) {
-        QDir().mkpath(QStringLiteral(FILES_OUTPUT_DIR));
-        layer.save(QStringLiteral(FILES_OUTPUT_DIR)
+        QDir().mkpath(QString::fromUtf8(FILES_OUTPUT_DIR));
+        layer.save(QString::fromUtf8(FILES_OUTPUT_DIR)
                    + QStringLiteral("/freehand-contract-rectangular-selection-actual.png"));
         QFAIL(qPrintable(QStringLiteral("record rectangular selection bounds %1,%2 %3x%4 and RGBA8888 SHA-256 %5")
                              .arg(fixture.layerExactBounds().x())

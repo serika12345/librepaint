@@ -48,6 +48,20 @@ public:
     int activeToolMode() const;
 
     /**
+     * Whether the active tool draws, so that the automatic touch painting
+     * mode keeps one finger from it after the first pen input. Without an
+     * active tool the result is true.
+     */
+    bool activeToolDrawsWithTouch() const;
+
+    /**
+     * The tools that draw: the Shape, Fill and Select toolbox sections and
+     * the calligraphy tool, which draws vector strokes from the Main section.
+     * A tool without a factory counts as drawing.
+     */
+    static bool toolDrawsWithTouch(const KoToolFactoryBase *toolFactory);
+
+    /**
      * Reports a finger that changes while the primary action is running.
      * Returns true when the active tool uses it.
      */

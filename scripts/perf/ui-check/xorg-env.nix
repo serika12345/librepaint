@@ -29,6 +29,11 @@ pkgs.buildEnv {
     pkgs.imagemagick
     pkgs.busybox
   ];
-  pathsToLink = [ "/bin" "/etc" "/lib/xorg/modules" "/share" ];
+  pathsToLink = [
+    "/bin"
+    "/etc"
+    "/lib/xorg/modules"
+    "/share"
+  ];
   postBuild = "ln -s ${pkgs.mesa} $out/opengl-driver";
 }

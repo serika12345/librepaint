@@ -1,9 +1,9 @@
 {
-  coreutils,
-  findutils,
+  cctools,
   krita-ios-app,
   lib,
   python3,
+  rcodesign,
   stdenvNoCC,
   unzip,
   zip,
@@ -12,6 +12,28 @@
 let
   inherit (krita-ios-app) appBundleName executableName;
   appArchiveRoot = "Payload/${appBundleName}";
+
+  # The link succeeds without any of these symbols, and the feature of each
+  # group is then absent from the application.
+  requiredSymbols = [
+    # SVG images and icons
+    "qt_static_plugin_QSvgIconPlugin"
+    "qt_static_plugin_QSvgPlugin"
+    # QML modules of the text tool, which the import scan links in
+    "qt_static_plugin_QtQuick2Plugin"
+    "qt_static_plugin_QtQuickControls2Plugin"
+    "qt_static_plugin_QtQuickControls2FusionStylePlugin"
+    "qt_static_plugin_QtQuickLayoutsPlugin"
+    "qt_static_plugin_QmlShapesPlugin"
+    "qt_static_plugin_QtQuick_WindowPlugin"
+    "qt_static_plugin_org_krita_componentsPlugin"
+    # Dockers, the text tool and the touch interface
+    "qt_static_plugin_kritabuginfo_factory"
+    "qt_static_plugin_kritastoryboarddocker_factory"
+    "qt_static_plugin_kritatextproperties_factory"
+    "qt_static_plugin_krita_tool_svgtext_factory"
+    "qt_static_plugin_kritaiostouchui_factory"
+  ];
 in
 stdenvNoCC.mkDerivation {
   pname = "krita-ios-unsigned-ipa";
@@ -20,9 +42,9 @@ stdenvNoCC.mkDerivation {
   dontUnpack = true;
   strictDeps = true;
   nativeBuildInputs = [
-    coreutils
-    findutils
+    cctools
     python3
+    rcodesign
     unzip
     zip
   ];
@@ -34,16 +56,17 @@ stdenvNoCC.mkDerivation {
     mkdir -p "$stage/Payload" "$out"
     cp -R ${krita-ios-app}/${appBundleName} "$stage/${appArchiveRoot}"
 
-    # Nix store paths are intentionally immutable (0555 directories, 0444
-    # data files).  Those modes must not leak into the IPA: importers such as
-    # LiveContainer restore ZIP permissions before patching and signing the
-    # app, and cannot recursively clean up a read-only bundle afterwards.
-    # The same helper is used by the host-side incremental deployment path so
-    # both producers enforce one bundle and archive contract.
-    ${python3}/bin/python3 ${./ipa-permissions.py} \
-      normalize-app "$stage/${appArchiveRoot}"
-
-    chmod 0755 "$stage/Payload"
+    # The store modes 0555 and 0444 must not reach the IPA.
+    # packaging/ios/scripts/deploy-altstore.sh stages its bundle the same way.
+    python3 ${./ipa-permissions.py} normalize-app "$stage/${appArchiveRoot}"
+    # Ad-hoc sign the main executable with the entitlements that TrollStore
+    # keeps; other installers replace the signature.
+    bundle_id="$(python3 ${./ipa-entitlements.py} write \
+      "$stage/${appArchiveRoot}" "$NIX_BUILD_TOP/entitlements.plist")"
+    rcodesign sign \
+      --entitlements-xml-file "$NIX_BUILD_TOP/entitlements.plist" \
+      --binary-identifier "$bundle_id" \
+      "$stage/${appArchiveRoot}/${executableName}"
     find "$stage" -exec touch -h -t 198001010000 {} +
 
     entry_list="$NIX_BUILD_TOP/ipa-entries"
@@ -53,7 +76,7 @@ stdenvNoCC.mkDerivation {
         find Payload -type d -exec printf '%s/\n' {} \;
         find Payload -type f -print
       } | LC_ALL=C sort > "$entry_list"
-      ZIPOPT= ZIP= zip -nw -MM -X -9 -q \
+      ZIPOPT= ZIP= zip -nw -X -9 -q \
         "$out/LibrePaint-iOS-unsigned.ipa" -@ < "$entry_list"
     )
 
@@ -62,76 +85,42 @@ stdenvNoCC.mkDerivation {
 
   doInstallCheck = true;
   installCheckPhase = ''
-        runHook preInstallCheck
+    runHook preInstallCheck
 
-        ipa="$out/LibrePaint-iOS-unsigned.ipa"
-        unzip -tq "$ipa"
+    app="$NIX_BUILD_TOP/ipa-stage/${appArchiveRoot}"
+    ipa="$out/LibrePaint-iOS-unsigned.ipa"
 
-        ${python3}/bin/python3 ${./ipa-permissions.py} check-ipa "$ipa" \
-          --staged-app "$NIX_BUILD_TOP/ipa-stage/${appArchiveRoot}"
+    bash ${../../packaging/ios/scripts/inspect-runtime-data.sh} "$app"
 
-        ${python3}/bin/python3 ${../../packaging/ios/scripts/check-ipa-assets.py} \
-          "$ipa" --source ${krita-ios-app.src}
+    nm -U "$app/${executableName}" > "$NIX_BUILD_TOP/symbols"
+    for symbol in ${lib.escapeShellArgs requiredSymbols}; do
+      if ! grep -Fq "$symbol" "$NIX_BUILD_TOP/symbols"; then
+        echo "error: ${executableName} does not define $symbol" >&2
+        exit 1
+      fi
+    done
+    # A dependency built as a dynamic library links as well, and the
+    # application then fails to start on the device.
+    if otool -L "$app/${executableName}" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib|/System)/'; then
+      echo "error: ${executableName} loads the libraries above from outside iPadOS" >&2
+      exit 1
+    fi
+    # The Unicode data of KCharSelect has no license record, and the patch of
+    # nix/ios/dependencies.nix leaves it out of KWidgetsAddons.
+    if grep -q 'Resources_kcharselect_datav$' "$NIX_BUILD_TOP/symbols"; then
+      echo "error: ${executableName} carries the KCharSelect data" >&2
+      exit 1
+    fi
 
-        ${python3}/bin/python3 - "$ipa" <<'PY'
-    import hashlib
-    import sys
-    import zipfile
+    python3 ${./ipa-permissions.py} check-ipa "$app" "$ipa"
+    # An application-identifier that does not match the bundle ID leaves the
+    # Files picker of a TrollStore installation without a file to hand over.
+    python3 ${./ipa-entitlements.py} check-ipa "$ipa"
+    python3 ${../../packaging/ios/scripts/check-ipa-assets.py} \
+      "$ipa" --source ${krita-ios-app.src}
 
-    ipa = sys.argv[1]
-    with zipfile.ZipFile(ipa) as archive:
-        entries = archive.infolist()
-        names = [entry.filename for entry in entries]
-        required = {
-            "${appArchiveRoot}/Info.plist",
-            "${appArchiveRoot}/${executableName}",
-            "${appArchiveRoot}/PlugIns/LibrePaintThumbnail.appex/Info.plist",
-            "${appArchiveRoot}/PlugIns/LibrePaintThumbnail.appex/LibrePaintThumbnail",
-            "${appArchiveRoot}/share/krita/actions/krita.action",
-            "${appArchiveRoot}/share/krita/bundles/Krita_4_Default_Resources.bundle",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/CC-BY-3.0.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/CC-BY-SA-3.0.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/CC-BY-SA-4.0.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/CC0-1.0.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/GPL-2.0-or-later.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/GPL-3.0-only.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/GPL-3.0-or-later.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/LGPL-2.0-or-later.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/LGPL-3.0-only.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/LGPL-3.0-or-later.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/LicenseRef-ICC-License.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/default-resource-bundle-licenses.json",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/non-code-licenses.md",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/qtbase-icc-attribution.json",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/installed-drawing-assets.md",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/retained-functional-assets.md",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/static-dependency-resources.json",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/installed-asset-licenses.json",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/ios-image-licenses.json",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/bundles/README",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/profiles/elles-icc-profiles/plain-text-README-for-elles-well-behaved-icc-profiles.txt",
-            "${appArchiveRoot}/share/doc/librepaint/non-code-licenses/profiles/ycbcr-icc-profiles/LICENSE-PROFILES.txt",
-        }
-        missing = sorted(required.difference(names))
-        if missing:
-            raise SystemExit(f"IPA is missing required entries: {missing}")
-        if names != sorted(names):
-            raise SystemExit("IPA central directory is not byte-order sorted")
-        if any(entry.date_time != (1980, 1, 1, 0, 0, 0) for entry in entries):
-            raise SystemExit("IPA contains a non-normalized ZIP timestamp")
-
-    with open(ipa, "rb") as handle:
-        print(f"unsigned IPA sha256: {hashlib.sha256(handle.read()).hexdigest()}")
-    PY
-
-        runHook postInstallCheck
+    runHook postInstallCheck
   '';
-
-  passthru = {
-    app = krita-ios-app;
-    bundleIdentifier = krita-ios-app.bundleIdentifier;
-    unsigned = true;
-  };
 
   meta = {
     description = "Deterministic unsigned LibrePaint IPA for arm64 iOS and iPadOS";

@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-if (( $# < 5 )); then
+if (( $# < 4 )); then
     echo "usage: enter-incremental-environment <platform> <flake-shell> <marker> <command> [arguments]" >&2
     exit 2
 fi
@@ -33,44 +33,37 @@ esac
     exit 1
 }
 
-configuration_fingerprint="$({
-    printf 'schema=1\n'
-    printf 'shell=%s\n' "$flake_shell"
-    {
-        printf '%s\n' "$repo_root/flake.nix" "$repo_root/flake.lock"
-        find "$configuration_root" -type f -print
-    } | LC_ALL=C sort | while IFS= read -r input_path; do
-        printf 'path=%s\n' "${input_path#"$repo_root/"}"
-        sha256sum "$input_path"
-    done
-} | sha256sum | awk '{print $1}')"
+# All worktrees share one profile per platform and fingerprint of the files
+# that the Nix expressions read; the profile is evaluated again only when one
+# of those files changes, also one outside the platform directory.
+profile="$(python3 "$script_dir/incremental-profile.py" "$platform" "$flake_shell")"
 
-profile_root="$repo_root/build/nix-profiles/$platform-incremental"
-profile="$profile_root/profile"
-fingerprint_path="$profile_root/fingerprint"
-recorded_fingerprint=""
-if [[ -f "$fingerprint_path" ]]; then
-    recorded_fingerprint="$(<"$fingerprint_path")"
-fi
+# The development shell of the work tree exports the search paths of the
+# native build. The platform environment sets its own and must not inherit
+# those, or CMake, Qt and pkg-config find host packages in them.
+inherited_search_paths=(
+    ACLOCAL_PATH
+    CMAKE_FRAMEWORK_PATH
+    CMAKE_INCLUDE_PATH
+    CMAKE_LIBRARY_PATH
+    CMAKE_PREFIX_PATH
+    GI_TYPELIB_PATH
+    NIXPKGS_CMAKE_PREFIX_PATH
+    NIX_CFLAGS_COMPILE
+    NIX_CFLAGS_LINK
+    NIX_LDFLAGS
+    PKG_CONFIG_PATH
+    PYTHONPATH
+    QML2_IMPORT_PATH
+    QT_ADDITIONAL_PACKAGES_PREFIX_PATH
+    QT_PLUGIN_PATH
+    XDG_DATA_DIRS
+)
+unset_arguments=()
+for name in "${inherited_search_paths[@]}"; do
+    unset_arguments+=(-u "$name")
+done
 
-if [[ ! -e "$profile" || "$recorded_fingerprint" != "$configuration_fingerprint" ]]; then
-    mkdir -p "$profile_root"
-    echo "creating pinned $platform incremental environment: $profile" >&2
-    nix develop ".#$flake_shell" --profile "$profile" --command true
-    nix profile wipe-history --profile "$profile" >/dev/null
-    printf '%s\n' "$configuration_fingerprint" >"$fingerprint_path.tmp"
-    mv "$fingerprint_path.tmp" "$fingerprint_path"
-fi
-
-while IFS= read -r reference; do
-    case "${reference##*/}" in
-        *-librepaint-source | *-librepaint-policy-source)
-            echo "incremental environment retains repository source: $reference" >&2
-            exit 1
-            ;;
-    esac
-done < <(nix-store --query --requisites "$profile")
-
-exec nix develop "$profile" --command env \
+exec env "${unset_arguments[@]}" nix develop "$profile" --command env \
     "$marker=1" \
     "$command_path" "$@"

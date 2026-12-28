@@ -5,6 +5,8 @@
 
 #include "KisBuildChannel.h"
 
+#include <KritaVersionWrapper.h>
+
 #include <QDebug>
 #include <QDir>
 #include <QDirIterator>
@@ -16,19 +18,21 @@
 
 namespace
 {
-#ifdef LIBREPAINT_CHANNEL_DEV
-const bool development = true;
-#else
-const bool development = false;
-#endif
+bool development()
+{
+    return KritaVersionWrapper::isDevelopersBuild();
+}
 
 // Android and iPadOS keep the files of each application identifier apart,
 // and the development build has its own identifier there.
+bool separateLocations()
+{
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
-const bool separateLocations = false;
+    return false;
 #else
-const bool separateLocations = development;
+    return development();
 #endif
+}
 
 QString ensured(const QString &path)
 {
@@ -43,7 +47,7 @@ const QLatin1String channelDirectory("librepaint-dev");
 QString sharedLocation(QStandardPaths::StandardLocation location)
 {
     const QString base = QStandardPaths::writableLocation(location);
-    return separateLocations ? ensured(base + QLatin1Char('/') + channelDirectory) : base;
+    return separateLocations() ? ensured(base + QLatin1Char('/') + channelDirectory) : base;
 }
 
 // Application locations already end with the application name, so the
@@ -51,7 +55,7 @@ QString sharedLocation(QStandardPaths::StandardLocation location)
 QString applicationLocation(QStandardPaths::StandardLocation location)
 {
     const QString base = QStandardPaths::writableLocation(location);
-    return separateLocations ? base + QLatin1String("-dev") : base;
+    return separateLocations() ? base + QLatin1String("-dev") : base;
 }
 
 const QLatin1String currentName("librepaint");
@@ -77,7 +81,7 @@ const bool moveLegacyFiles = false;
 QString legacyDirectory(const QString &path)
 {
     const QFileInfo info(path);
-    const QString suffix = separateLocations ? QStringLiteral("-dev") : QString();
+    const QString suffix = separateLocations() ? QStringLiteral("-dev") : QString();
     if (info.fileName() != currentName + suffix) {
         return QString();
     }
@@ -211,17 +215,17 @@ void KisBuildChannel::migrateLegacyLocations()
 
 bool KisBuildChannel::isDevelopment()
 {
-    return development;
+    return development();
 }
 
 QString KisBuildChannel::name()
 {
-    return development ? QStringLiteral("dev") : QStringLiteral("release");
+    return development() ? QStringLiteral("dev") : QStringLiteral("release");
 }
 
 QString KisBuildChannel::identitySuffix()
 {
-    return development ? QStringLiteral("-dev") : QString();
+    return development() ? QStringLiteral("-dev") : QString();
 }
 
 QString KisBuildChannel::configLocation()
@@ -248,7 +252,7 @@ QStringList KisBuildChannel::locateAll(QStandardPaths::StandardLocation location
                                        const QString &fileName,
                                        QStandardPaths::LocateOptions options)
 {
-    if (!separateLocations) {
+    if (!separateLocations()) {
         return QStandardPaths::locateAll(location, fileName, options);
     }
 

@@ -386,9 +386,6 @@ set_target_properties(kritapigmentcolorconversiontransformationobjects PROPERTIE
 
 add_library(kritapigmentmultiplecolorconversiontransformationobjects OBJECT KoMultipleColorConversionTransformation.cpp)
 target_compile_definitions(kritapigmentmultiplecolorconversiontransformationobjects PRIVATE kritapigment_EXPORTS)
-if(BUILD_TESTING)
-    target_compile_definitions(kritapigmentmultiplecolorconversiontransformationobjects PRIVATE KRITAPIGMENT_MULTIPLE_CONVERSION_CONTRACT_TESTING)
-endif()
 target_include_directories(kritapigmentmultiplecolorconversiontransformationobjects PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(kritapigmentmultiplecolorconversiontransformationobjects PUBLIC kritapigmentcolorconversiontransformationobjects Boost::boost KF${KF_MAJOR}::I18n Qt${QT_MAJOR_VERSION}::Core Qt${QT_MAJOR_VERSION}::Gui)
 set_target_properties(kritapigmentmultiplecolorconversiontransformationobjects PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
@@ -528,7 +525,7 @@ set_target_properties(kritapigment PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritapigment  ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritapigment  ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     file(GLOB_RECURSE kritapigment_header_self_containment_headers

@@ -361,10 +361,17 @@ bool KisInputManager::Private::CanvasSwitcher::eventFilter(QObject* object, QEve
             d->canvas = canvas;
             d->toolProxy = qobject_cast<KisToolProxy*>(canvas->toolProxy());
 
-            d->q->setupAsEventFilter(object);
+            // Installing a filter moves it to the front of the receiver's
+            // filter list. A pen press on a canvas without focus moves the
+            // focus here while Qt is still calling the canvas filters, and
+            // moving the input manager to the front then makes Qt skip it for
+            // that press. Reinstall the filters only for a new receiver.
+            if (d->eventsReceiver != object) {
+                d->q->setupAsEventFilter(object);
 
-            object->removeEventFilter(this);
-            object->installEventFilter(this);
+                object->removeEventFilter(this);
+                object->installEventFilter(this);
+            }
 
             setupFocusThreshold(object);
             focusSwitchThreshold.setEnabled(false);
@@ -735,8 +742,8 @@ void KisInputManager::Private::addTouchShortcut(KisAbstractInputAction* action, 
         // touch hold shortcuts, since touching and holding in one spot does
         // nothing otherwise and is therefore unambiguous.
         shortcut->setDisabledWhenTouchPaintingActive(true);
-        shortcut->setTouchPaintingActiveCallback([]() {
-            return !KisInputConfig(true).disableTouchOnCanvas();
+        shortcut->setTouchPaintingActiveCallback([this]() {
+            return !disableTouchOnCanvas();
         });
     }
 
@@ -934,6 +941,11 @@ void KisInputManager::Private::eatOneMousePress()
 void KisInputManager::Private::resetCompressor() {
     compressedMoveEvent.reset();
     moveEventCompressor.stop();
+}
+
+bool KisInputManager::Private::disableTouchOnCanvas() const
+{
+    return KisInputConfig(true).disableTouchOnCanvas(!toolProxy || toolProxy->activeToolDrawsWithTouch());
 }
 
 void KisInputManager::Private::startBlockingTouch()

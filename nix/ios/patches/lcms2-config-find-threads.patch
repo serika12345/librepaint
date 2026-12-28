@@ -1,0 +1,12 @@
+The library target links Threads::Threads publicly, and the package
+configuration imports it without finding Threads first.
+
+--- a/cmake/lcms2-config.cmake.in
++++ b/cmake/lcms2-config.cmake.in
+@@ -1,3 +1,6 @@
+ @PACKAGE_INIT@
+ 
++include(CMakeFindDependencyMacro)
++find_dependency(Threads)
++
+ include("${CMAKE_CURRENT_LIST_DIR}/lcms2-targets.cmake")

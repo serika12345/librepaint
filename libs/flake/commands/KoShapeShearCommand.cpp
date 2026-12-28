@@ -38,7 +38,6 @@ const ShapeAccess defaultShapeAccess{updateShape, shearShape};
 ShapeAccess activeShapeAccess = defaultShapeAccess;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_SHEAR_COMMAND_CONTRACT_TESTING)
 namespace KoShapeShearCommandTesting
 {
 Q_DECL_HIDDEN void setShapeAccessForTesting(ShapeUpdater updater, ShapeShearer shearer)
@@ -51,7 +50,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activeShapeAccess = defaultShapeAccess;
 }
 } // namespace KoShapeShearCommandTesting
-#endif
 
 class KoShapeShearCommandPrivate
 {

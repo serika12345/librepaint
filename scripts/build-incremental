@@ -96,17 +96,27 @@ case "$platform" in
         ;;
 esac
 
+# The compiler cache and the source path that all worktrees share; CMake reads
+# the sources through the worktree's state directory.
+build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
+    --print-environment native)"
+eval "$build_environment"
+# shellcheck source=platform/build-tree-lock.sh
+source "$repo_root/scripts/platform/build-tree-lock.sh"
+
 build_dir="${LIBREPAINT_NATIVE_BUILD_DIR:-$repo_root/build/$preset}"
 marker_path="${LIBREPAINT_NATIVE_MARKER_PATH:-$build_dir/.librepaint-incremental-config}"
 compile_commands_link_path="${LIBREPAINT_COMPILE_COMMANDS_LINK_PATH:-$repo_root/compile_commands.json}"
 boundary_checker="$repo_root/scripts/architecture/check_package_boundaries.py"
 native_plan_manifest=""
 native_config_fingerprint="$({
-    printf 'schema=3\n'
+    printf 'schema=4\n'
     printf 'preset=%s\n' "$preset"
+    printf 'source=%s\n' "$LIBREPAINT_SOURCE_LINK"
     printf 'buildInputs=%s\n' "${buildInputs:-}"
     printf 'nativeBuildInputs=%s\n' "${nativeBuildInputs:-}"
     sha256sum "$repo_root/CMakePresets.json"
+    printf 'flags=%s\n' "${LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE:-}"
     printf 'cmake=%s\n' "$(command -v cmake || true)"
     printf 'ninja=%s\n' "$(command -v ninja || true)"
     printf 'ccache=%s\n' "$(command -v ccache || true)"
@@ -135,19 +145,37 @@ check_native_boundaries() {
         --build-profile "$preset"
 }
 
+# The tree must resolve the configuration of the Nix package; the comparison
+# reads files of the tree and takes under a second.
+check_native_configuration() {
+    python3 "$repo_root/scripts/check-build-configuration.py" \
+        --platform "$platform" --build-tree "$build_dir"
+}
+
 configure_native() {
     if [[ "${LIBREPAINT_TEST_SHELL:-}" != "1" ]]; then
         echo "native configuration uses the direnv or nix develop .#test environment" >&2
         exit 1
     fi
+    : "${LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE:?the development shell provides the product CMake flags}"
+    # The package and this tree share the product flags; the preset adds the
+    # tests and the tools of the development build.
+    local product_flags
+    mapfile -t product_flags <"$LIBREPAINT_NATIVE_CMAKE_FLAGS_FILE"
     prepare_boundary_query
     # build/ is a symbolic link into the state root. AUTOMOC writes moc include
     # paths relative to the logical build directory, which the compiler resolves
     # through the link; configuring with the physical path keeps them valid.
     # --fresh drops the cached compiler, Qt and KDE Frameworks paths of an earlier
     # development shell, which a plain re-configure keeps.
-    cmake --preset "$preset" --fresh -B "$(realpath -m -- "$build_dir")"
+    # The source link sits next to the build tree in the state directory, so
+    # the compiler arguments relative to CCACHE_BASEDIR are the same in every
+    # worktree.
+    cmake -S "$LIBREPAINT_SOURCE_LINK" --preset "$preset" --fresh \
+        "${product_flags[@]}" \
+        -B "$(realpath -m -- "$build_dir")"
     check_native_boundaries
+    check_native_configuration
     mkdir -p "$(dirname -- "$marker_path")"
     {
         printf 'schema=1\n'
@@ -175,6 +203,7 @@ plan_native() {
     prepare_boundary_query
     ninja -C "$build_dir" build.ninja
     check_native_boundaries
+    check_native_configuration
 
     native_plan_manifest="$(mktemp "$build_dir/.librepaint-plan.XXXXXX")"
     plan_manifest_name="${native_plan_manifest##*/}"
@@ -193,6 +222,12 @@ plan_native() {
     native_plan_manifest=""
     trap - EXIT
 }
+
+case "$operation" in
+    configure | plan | build | bootstrap)
+        lock_build_tree "$build_dir"
+        ;;
+esac
 
 case "$operation" in
     path)
@@ -217,6 +252,7 @@ case "$operation" in
             cmake --build --preset "$preset"
         fi
         check_native_boundaries
+        check_native_configuration
         ;;
     bootstrap)
         (( $# <= 1 )) || usage
@@ -227,6 +263,7 @@ case "$operation" in
             cmake --build --preset "$preset"
         fi
         check_native_boundaries
+        check_native_configuration
         ;;
     verify)
         (( $# == 0 )) || usage

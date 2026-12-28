@@ -3,7 +3,7 @@ set(kritanormalize_SOURCES
 )
 kis_add_library(kritanormalize MODULE ${kritanormalize_SOURCES})
 target_link_libraries(kritanormalize kritaapplicationui)
-install(TARGETS kritanormalize  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritanormalize  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES
     normalize.action
 DESTINATION  ${KDE_INSTALL_DATADIR}/krita/actions)

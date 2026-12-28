@@ -16,7 +16,7 @@ kis_add_library(kritaseexprgenerator MODULE ${kritaseexprgenerator_SOURCES})
 
 target_link_libraries(kritaseexprgenerator kritaapplication kritaapplicationui KSeExpr::KSeExpr KSeExpr::KSeExprUI)
 
-install(TARGETS kritaseexprgenerator  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaseexprgenerator  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

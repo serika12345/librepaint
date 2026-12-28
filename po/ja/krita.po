@@ -27254,6 +27254,24 @@ msgctxt "touch painting"
 msgid "Auto (Enabled)"
 msgstr "自動 (有効)"
 
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgctxt "touch painting"
+msgid "Auto (Disabled for Drawing Tools)"
+msgstr "自動 (描画ツールで無効)"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgctxt "touch painting"
+msgid "Auto for All Tools (Disabled)"
+msgstr "自動・全ツール (無効)"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgctxt "touch painting"
+msgid "Auto for All Tools (Enabled)"
+msgstr "自動・全ツール (有効)"
+
 #: libs/ui/dialogs/kis_dlg_preferences.cc:402
 #, kde-format
 msgctxt "touch painting"

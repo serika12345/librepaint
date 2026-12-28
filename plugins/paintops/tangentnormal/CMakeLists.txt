@@ -16,7 +16,7 @@ kis_add_library(kritatangentnormalpaintop MODULE ${kritatangentnormalpaintop_SOU
 
 target_link_libraries(kritatangentnormalpaintop kritalibpaintop)
 
-install(TARGETS kritatangentnormalpaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatangentnormalpaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 ########### install files ###############
 
 install( FILES  krita-tangentnormal.png DESTINATION ${KDE_INSTALL_DATADIR}/krita/images)

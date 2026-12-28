@@ -41,7 +41,7 @@ else()
     target_link_libraries(kritaheightmapexport kritaapplication kritaapplicationui kritaimpex)
 endif()
 
-install(TARGETS kritaheightmapimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
-install(TARGETS kritaheightmapexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaheightmapimport  ${KRITA_PLUGIN_INSTALL_ARGS})
+install(TARGETS kritaheightmapexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
-install(FILES librepaint_heightmap.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_heightmap.desktop)

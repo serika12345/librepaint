@@ -26,7 +26,7 @@ kis_add_library(kritaspraypaintop MODULE ${kritaspraypaintop_SOURCES})
 
 target_link_libraries(kritaspraypaintop kritalibpaintop kritawidgets)
 
-install(TARGETS kritaspraypaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaspraypaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 
 ########### install files ###############

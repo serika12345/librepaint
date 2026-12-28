@@ -49,11 +49,7 @@ let
     '';
   };
 in
-assert lib.assertMsg (
-  builtins.length krita.librepaint.linuxDependencyMembers
-  == builtins.length (lib.unique (map toString krita.librepaint.linuxDependencyMembers))
-) "Linux dependency aggregate must contain unique direct inputs";
 {
   inherit devShell librepaintAppImage linuxDependencies;
-  inherit (krita) librepaint librepaintGmic librepaintUnwrapped;
+  inherit (krita) librepaint librepaintUnwrapped;
 }

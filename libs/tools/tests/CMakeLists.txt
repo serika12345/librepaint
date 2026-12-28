@@ -7,6 +7,7 @@ kis_add_test(
     DeselectShapesActivationPolicyContractTest.cpp
     LINK_LIBRARIES
         kritatoolsdelegatedtoolpolicyobjects
+        kritaflaketestmocks
         kritaflake
         Qt${QT_MAJOR_VERSION}::Test
         Qt${QT_MAJOR_VERSION}::Widgets

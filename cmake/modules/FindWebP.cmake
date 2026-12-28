@@ -75,9 +75,15 @@ foreach(_dir ${CMAKE_PREFIX_PATH})
 endforeach()
 mark_as_advanced(PC_WEBP_CONFIG_DIR)
 
+# The nested probe of the WebP configuration file runs without the component
+# names of this module and can replace them, so the module restores them for
+# the checks of the mapped demux and mux targets below.
+set(_krita_webp_components "${WebP_FIND_COMPONENTS}")
+set(WebP_FIND_COMPONENTS)
 find_package(WebP QUIET NO_MODULE
     HINTS ${PC_WEBP_CONFIG_DIR} /usr/share/WebP/cmake /usr/local/share/WebP/cmake
 )
+set(WebP_FIND_COMPONENTS "${_krita_webp_components}")
 mark_as_advanced(WebP_DIR)
 
 # if we found the WebP CMake package then we are done, and

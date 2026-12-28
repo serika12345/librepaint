@@ -37,7 +37,6 @@ PositionReader activePositionReader = readPosition;
 OutlineRectReader activeOutlineRectReader = readOutlineRect;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_DISTRIBUTE_COMMAND_CONTRACT_TESTING)
 namespace KoShapeDistributeCommandTesting
 {
 Q_DECL_HIDDEN void setShapeGeometryForTesting(PositionReader positionReader, OutlineRectReader outlineRectReader)
@@ -52,7 +51,6 @@ Q_DECL_HIDDEN void resetShapeGeometryForTesting()
     activeOutlineRectReader = readOutlineRect;
 }
 } // namespace KoShapeDistributeCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeDistributeCommand::Private
 {

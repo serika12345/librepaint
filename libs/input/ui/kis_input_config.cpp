@@ -21,12 +21,14 @@ KisInputConfig::~KisInputConfig()
     }
 }
 
-bool KisInputConfig::disableTouchOnCanvas() const
+bool KisInputConfig::disableTouchOnCanvas(bool activeToolDrawsWithTouch) const
 {
+    // The stored values of KisConfig::TouchPainting.
     enum TouchPainting {
         TouchPaintingAuto,
         TouchPaintingEnabled,
         TouchPaintingDisabled,
+        TouchPaintingAutoAllTools,
     };
 
     switch (m_config.readEntry("touchPainting", int(TouchPaintingAuto))) {
@@ -34,8 +36,10 @@ bool KisInputConfig::disableTouchOnCanvas() const
         return false;
     case TouchPaintingDisabled:
         return true;
-    default:
+    case TouchPaintingAutoAllTools:
         return KoPointerEvent::tabletInputReceived();
+    default:
+        return KoPointerEvent::tabletInputReceived() && activeToolDrawsWithTouch;
     }
 }
 

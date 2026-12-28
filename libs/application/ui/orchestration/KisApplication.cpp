@@ -190,6 +190,7 @@ public:
 
 #include <config-seexpr.h>
 #include <config-safe-asserts.h>
+#include <KisSafeAsserts.h>
 
 #include <input/ui/KisExtendedModifiersMapperPluginInterface.h>
 #include <application/ui/orchestration/KisPlatformPluginInterfaceFactory.h>
@@ -1075,9 +1076,14 @@ void KisApplication::verifyMetatypeRegistration()
 {
     /**
      * Verify that all our statically registered types are actually registered.
-     * This check is skipped in release builds, when HIDE_SAFE_ASSERTS is defined
+     * This check is skipped in release builds, when HIDE_SAFE_ASSERTS is defined,
+     * unless the safe assertions crash.
      */
-#if !defined(HIDE_SAFE_ASSERTS) || defined(CRASH_ON_SAFE_ASSERTS)
+#if defined(HIDE_SAFE_ASSERTS)
+    if (!kis_crash_on_safe_asserts()) {
+        return;
+    }
+#endif
 
     auto verifyTypeRegistered = [] (const char *type) {
         const int typeId = QMetaType::type(type);
@@ -1119,7 +1125,6 @@ void KisApplication::verifyMetatypeRegistration()
     verifyTypeRegistered("TransformTransactionProperties");
     verifyTypeRegistered("ToolTransformArgs");
     verifyTypeRegistered("QPainterPath");
-#endif
 }
 
 void KisApplication::executeRemoteArguments(QByteArray message, KisMainWindow *mainWindow)

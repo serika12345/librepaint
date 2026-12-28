@@ -1,3 +1,9 @@
+# The flake mocks serve the tests of several modules, which link this library
+# instead of finding the mocks in the product kritaflake.
+add_library(kritaflaketestmocks STATIC MockShapes.cpp)
+target_link_libraries(kritaflaketestmocks PUBLIC kritaflake)
+set_target_properties(kritaflaketestmocks PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 kis_add_tests(
     TestPosition.cpp
     TestSelection.cpp
@@ -23,7 +29,7 @@ kis_add_tests(
     TestSvgTextShape.cpp
     TestDependentShapes.cpp
 
-    LINK_LIBRARIES kritaflake kritatestsdk kritaxmlserialization
+    LINK_LIBRARIES kritaflaketestmocks kritaflake kritatestsdk kritaxmlserialization
     )
 
 kis_add_test(
@@ -1362,7 +1368,7 @@ target_compile_definitions(KoPathShapeMarkerCommandContractTest PRIVATE
 
 kis_add_test(TestPointMergeCommand.cpp
     TEST_NAME TestPointMergeCommand
-    LINK_LIBRARIES kritaflake kritatestsdk
+    LINK_LIBRARIES kritaflaketestmocks kritaflake kritatestsdk
     )
 
 krita_add_broken_unit_test( TestSvgText.cpp

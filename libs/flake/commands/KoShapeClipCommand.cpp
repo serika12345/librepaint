@@ -68,7 +68,6 @@ ShapeOperation shapeUpdater = updateShape;
 ParentOperation parentRemover = removeShape, parentAdder = addShape;
 ClipDeleter clipDeleter = deleteClip;
 } // namespace
-#ifdef KRITAFLAKE_SHAPE_CLIP_COMMAND_CONTRACT_TESTING
 namespace KoShapeClipCommandTesting
 {
 Q_DECL_HIDDEN void setAccess(ClipReader cr,
@@ -94,7 +93,6 @@ Q_DECL_HIDDEN void resetAccess()
     setAccess(readClip, readParent, makeClip, setClip, updateShape, removeShape, addShape, deleteClip);
 }
 } // namespace KoShapeClipCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeClipCommand::Private
 {

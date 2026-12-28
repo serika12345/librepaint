@@ -32,4 +32,4 @@ kis_add_library(kritaclipimport MODULE KisClipImport.cpp)
 
 target_link_libraries(kritaclipimport kritaapplicationui kritaclipcommon)
 
-install(TARGETS kritaclipimport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaclipimport ${KRITA_PLUGIN_INSTALL_ARGS})

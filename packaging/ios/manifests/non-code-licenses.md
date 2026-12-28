@@ -92,8 +92,8 @@ scene graph and shapes, the ICC `sRGB2014.icc` profile used by PDF output, and
 two Breeze color scheme files. The QML sources of the linked Qt modules are code
 and are listed by resource name only.
 `static-dependency-resources.json` records every source path and runtime alias,
-the pinned source archive hashes, initializer and payload paths, license
-evidence, and the expected resource symbols in the final Mach-O binary.
+the pinned source archive hashes, initializer and payload paths, and license
+evidence.
 
 The 400 Qt-owned files retain the Qt Company's copyright and are distributed
 under the LGPL-3.0-only option stated by Qt's unmodified REUSE records. The Qt
@@ -106,10 +106,8 @@ and Qt's unmodified attribution JSON are distributed beside this index. The
 LGPL-2.0-or-later, LGPL-3.0-only, GPL-3.0-only, and ICC license texts are also
 included.
 
-The iOS link omits the unused `kcharselect_data` Unicode database. The binary
-audit rejects its resource initializer and every KCharSelect implementation
-symbol, making any future feature that requires KCharSelect an explicit
-dependency change.
+The iOS build of KF6WidgetsAddons omits the unused `kcharselect_data` Unicode
+database. The build of the IPA stops when the application carries it.
 
 ## ICC profiles
 

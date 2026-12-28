@@ -263,8 +263,8 @@ bool compareRegion(const QImage &expected,
     // equals the measured maximum. See docs/perf/DECISIONS.md, 2026-12-14.
     const bool equal = TestUtil::compareQImages(localMismatch, expected, actual, 0, 48, 4);
     if (!equal) {
-        QDir().mkpath(QStringLiteral(FILES_OUTPUT_DIR));
-        actual.save(QStringLiteral(FILES_OUTPUT_DIR) + QLatin1Char('/') + resultName);
+        QDir().mkpath(QString::fromUtf8(FILES_OUTPUT_DIR));
+        actual.save(QString::fromUtf8(FILES_OUTPUT_DIR) + QLatin1Char('/') + resultName);
     }
 
     if (mismatch) {

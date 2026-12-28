@@ -12,6 +12,6 @@ add_definitions(${SVG_DEFINITIONS})
 
 target_link_libraries(kritasvgimport kritaapplication kritaapplicationui )
 
-install(TARGETS kritasvgimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritasvgimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
-install(FILES librepaint_svg.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_svg.desktop)

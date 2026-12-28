@@ -11,6 +11,12 @@ kis_add_test(
 )
 
 kis_add_test(
+    KisTouchPaintingPolicyContractTest.cpp
+    TEST_NAME KisTouchPaintingPolicyContractTest
+    LINK_LIBRARIES kritainputui kritatestsdk KF${KF_MAJOR}::ConfigCore
+)
+
+kis_add_test(
     KisInputEventSpontaneityContractTest.cpp
     TEST_NAME KisInputEventSpontaneityContractTest
     LINK_LIBRARIES kritainputui kritatestsdk Qt${QT_MAJOR_VERSION}::Test

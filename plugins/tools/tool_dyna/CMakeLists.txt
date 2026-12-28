@@ -8,5 +8,5 @@ kis_add_library(kritatooldyna MODULE ${kritatooldyna_SOURCES})
 
 target_link_libraries(kritatooldyna kritaapplicationui)
 
-install(TARGETS kritatooldyna  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatooldyna  ${KRITA_PLUGIN_INSTALL_ARGS})
 

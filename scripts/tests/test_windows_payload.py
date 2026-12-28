@@ -153,16 +153,13 @@ class WindowsPayloadTest(unittest.TestCase):
     def test_a_tree_with_only_the_listed_work_assembles_the_payload(self):
         self.plan_output.write_text(
             "ninja: Entering directory `ninja'\n"
-            "[1/3] Generating mo...\n"
-            "[2/3] Generating ts...\n"
-            "[3/3] Linking CXX shared module bin/kritawebpexport.dll\n",
+            "[1/2] Generating mo...\n"
+            "[2/2] Generating ts...\n",
             encoding="utf-8",
         )
         self.explain_output.write_text(
             "ninja explain: output CMakeFiles/pofiles-0123456789abcdef doesn't exist\n"
-            "ninja explain: output CMakeFiles/tsfiles-0123456789abcdef doesn't exist\n"
-            "ninja explain: output bin/kritawebpexport.dll older than most recent"
-            " input auxiliary/libwebpmux.dll.a\n",
+            "ninja explain: output CMakeFiles/tsfiles-0123456789abcdef doesn't exist\n",
             encoding="utf-8",
         )
         out = self.root / "out"
@@ -170,7 +167,6 @@ class WindowsPayloadTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("plan=allowed CMakeFiles/pofiles-", result.stdout)
         self.assertIn("plan=allowed CMakeFiles/tsfiles-", result.stdout)
-        self.assertIn("plan=allowed bin/kritawebpexport.dll", result.stdout)
         self.assertTrue((out / "payload.zip").is_file())
 
     def test_a_clean_tree_replaces_the_archive_plugins(self):

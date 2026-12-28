@@ -15,7 +15,7 @@ kis_add_library(kritaparticlepaintop MODULE ${kritaparticlepaintop_SOURCES})
 
 target_link_libraries(kritaparticlepaintop kritalibpaintop)
 
-install(TARGETS kritaparticlepaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaparticlepaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 
 ########### install files ###############

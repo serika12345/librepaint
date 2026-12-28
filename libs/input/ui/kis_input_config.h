@@ -10,13 +10,23 @@
 
 #include <KConfigGroup>
 
-class KisInputConfig
+#include <kritainputui_export.h>
+
+class KRITAINPUTUI_EXPORT KisInputConfig
 {
 public:
     explicit KisInputConfig(bool readOnly);
     ~KisInputConfig();
 
-    bool disableTouchOnCanvas() const;
+    /**
+     * Whether one-finger touch on the canvas is kept from the active tool.
+     * The automatic mode keeps it, after the first pen input of the session,
+     * only from the tools that draw, so a resting palm does not paint while
+     * a finger still moves, crops and transforms content.
+     * KisToolProxy::activeToolDrawsWithTouch() tells whether the active tool
+     * draws.
+     */
+    bool disableTouchOnCanvas(bool activeToolDrawsWithTouch) const;
     bool useRightMiddleTabletButtonWorkaround() const;
     int tabletEventsDelay() const;
     bool trackTabletEventLatency() const;

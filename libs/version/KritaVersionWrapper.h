@@ -12,6 +12,12 @@
 namespace KritaVersionWrapper {
 
     KRITAVERSION_EXPORT QString versionString(bool checkGit = false);
+    /// True in the development channel. The package tells the channels
+    /// apart, so both run the same program: on macOS and iPadOS the bundle
+    /// identifier and on Android the package name has a component that ends
+    /// with "dev", and on Linux and Windows
+    /// share/librepaint/development-channel exists beside the directory of
+    /// the program.
     KRITAVERSION_EXPORT bool isDevelopersBuild();
 }
 

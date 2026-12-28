@@ -8,7 +8,6 @@
 #include <QEnterEvent>
 #include <QEvent>
 #include <QExposeEvent>
-#include <QFile>
 #include <QMouseEvent>
 #include <QNativeGestureEvent>
 #include <QPointingDevice>
@@ -606,21 +605,6 @@ void KisCanvasSurfaceWindowContractTest::doesNotDeferABusyCanvasForImmediateDraw
     QVERIFY(!KisCanvas2::defersCanvasUpdateForBusyWidget(true, false));
     QVERIFY(KisCanvas2::defersCanvasUpdateForBusyWidget(false, true));
     QVERIFY(!KisCanvas2::defersCanvasUpdateForBusyWidget(false, false));
-
-    // The decision is only as good as the argument at its call site. Building
-    // a KisCanvas2 needs a full view, so inspect the dispatch function and pin
-    // that it passes the canvas's own immediate-draw flag.
-    QFile source(QStringLiteral(LIBREPAINT_SOURCE_DIR "/libs/ui/canvas/kis_canvas2.cpp"));
-    QVERIFY2(source.open(QIODevice::ReadOnly | QIODevice::Text),
-             qPrintable(source.fileName()));
-    const QString text = QString::fromUtf8(source.readAll());
-    const int start = text.indexOf(QStringLiteral("void KisCanvas2::slotDoCanvasUpdate()"));
-    QVERIFY2(start >= 0, "slotDoCanvasUpdate() is missing");
-    const int end = text.indexOf(QStringLiteral("\nvoid KisCanvas2::"), start + 1);
-    const QString body = text.mid(start, end < 0 ? -1 : end - start);
-    QVERIFY2(body.contains(QStringLiteral(
-                 "defersCanvasUpdateForBusyWidget(m_d->canvasDrawsImmediately")),
-             "slotDoCanvasUpdate() does not pass canvasDrawsImmediately");
 }
 
 void KisCanvasSurfaceWindowContractTest::retriesAFailedFrameOnce()

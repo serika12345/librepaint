@@ -8,7 +8,7 @@ ki18n_wrap_ui(kritaconvertheighttonormalmap_SOURCES
     )
 kis_add_library(kritaconvertheighttonormalmap MODULE ${kritaconvertheighttonormalmap_SOURCES})
 target_link_libraries(kritaconvertheighttonormalmap kritaapplicationui)
-install(TARGETS kritaconvertheighttonormalmap  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaconvertheighttonormalmap  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES
     convertheightnormalmap.action
 DESTINATION  ${KDE_INSTALL_DATADIR}/krita/actions)

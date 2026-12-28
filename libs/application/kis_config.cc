@@ -174,6 +174,8 @@ bool KisConfig::disableTouchOnCanvas() const
         // Automatic detection: enable or disable touch input based on whether
         // we've received a tablet input during this session and therefore know
         // that the user has a pen available.
+        // Both automatic modes keep fingers from the freehand tools, the only
+        // callers, since those draw. KisInputConfig decides for the other tools.
         return KoPointerEvent::tabletInputReceived();
     }
 }

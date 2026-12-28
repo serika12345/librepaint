@@ -34,4 +34,4 @@ set(KRITA_LUTDOCKER_SOURCES
 kis_add_library(kritalutdocker MODULE ${KRITA_LUTDOCKER_SOURCES})
 
 target_link_libraries(kritalutdocker kritaapplication kritalutdocker_static)
-install(TARGETS kritalutdocker  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritalutdocker  ${KRITA_PLUGIN_INSTALL_ARGS})

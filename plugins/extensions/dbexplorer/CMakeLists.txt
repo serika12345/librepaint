@@ -17,6 +17,6 @@ target_link_libraries(kritadbexplorer
         Qt${QT_MAJOR_VERSION}::Widgets
         Qt${QT_MAJOR_VERSION}::Sql
 )
-install(TARGETS kritadbexplorer DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritadbexplorer ${KRITA_PLUGIN_INSTALL_ARGS})
 install(FILES dbexplorer.xmlgui DESTINATION ${KDE_INSTALL_DATADIR}/kritaplugins)
 install(FILES dbexplorer.action DESTINATION ${KDE_INSTALL_DATADIR}/krita/actions)

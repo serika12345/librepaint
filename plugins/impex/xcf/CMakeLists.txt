@@ -81,6 +81,6 @@ kis_add_library(kritaxcfimport MODULE ${kritaxcfimport_SOURCES})
 
 target_link_libraries(kritaxcfimport kritaapplicationui xcftools)
 
-install(TARGETS kritaxcfimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaxcfimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
-install(FILES librepaint_xcf.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_xcf.desktop)

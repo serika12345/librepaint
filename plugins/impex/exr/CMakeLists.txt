@@ -26,7 +26,7 @@ kis_add_library(kritaexrimport MODULE ${kritaexrimport_SOURCES})
 
 target_link_libraries(kritaexrimport kritaapplicationui kritalibkra ${kritaexrcommon_TARGET} OpenEXR::IlmImf)
 
-install(TARGETS kritaexrimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaexrimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritaexrexport_SOURCES
     exr_export.cc
@@ -39,10 +39,10 @@ kis_add_library(kritaexrexport MODULE ${kritaexrexport_SOURCES})
 
 target_link_libraries(kritaexrexport kritaapplication kritaapplicationui kritalibkra kritaimpex ${kritaexrcommon_TARGET} OpenEXR::IlmImf)
 
-install(TARGETS kritaexrexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaexrexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 install( FILES
     exrchannels.schema
     DESTINATION ${KDE_INSTALL_DATADIR}/krita/metadata/schemas)
 
-install(FILES librepaint_exr.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_exr.desktop)

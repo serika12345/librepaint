@@ -19,4 +19,4 @@ ki18n_wrap_ui(kritablurfilter_SOURCES
 
 kis_add_library(kritablurfilter MODULE ${kritablurfilter_SOURCES})
 target_link_libraries(kritablurfilter kritaapplicationui)
-install(TARGETS kritablurfilter  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritablurfilter  ${KRITA_PLUGIN_INSTALL_ARGS})

@@ -45,7 +45,6 @@ MoveInsideWriter activeMoveInsideWriter = moveInside;
 MementoRestorer activeMementoRestorer = restoreMemento;
 } // namespace
 
-#if defined(KRITAFLAKE_SVG_TEXT_REORDER_SHAPE_INSIDE_COMMAND_CONTRACT_TESTING)
 namespace KoSvgTextReorderShapeInsideCommandTesting
 {
 Q_DECL_HIDDEN void setShapeAccessForTesting(MementoReader mementoReader,
@@ -67,7 +66,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activeMementoRestorer = restoreMemento;
 }
 } // namespace KoSvgTextReorderShapeInsideCommandTesting
-#endif
 
 struct KoSvgTextReorderShapeInsideCommand::Private {
     Private(KoSvgTextShape *_text, QList<KoShape *> _shapes, KoSvgTextReorderShapeInsideCommand::MoveShapeType _type)

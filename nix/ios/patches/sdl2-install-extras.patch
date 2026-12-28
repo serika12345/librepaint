@@ -1,0 +1,33 @@
+The static iPadOS package installs the library, its headers, the CMake
+package and sdl2.pc. SDL2_DISABLE_INSTALL_EXTRAS also leaves out the
+sdl2-config script, the sdl2.m4 Autoconf macro and the license file,
+which no consumer of the package reads.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3724,7 +3724,9 @@
+     set(SOPOSTFIX "")
+   endif()
+ 
+-  install(FILES "LICENSE.txt" DESTINATION "${LICENSES_PREFIX}")
++  if(NOT SDL2_DISABLE_INSTALL_EXTRAS)
++    install(FILES "LICENSE.txt" DESTINATION "${LICENSES_PREFIX}")
++  endif()
+   if(FREEBSD)
+     # FreeBSD uses ${PREFIX}/libdata/pkgconfig
+     install(FILES ${SDL2_BINARY_DIR}/sdl2.pc DESTINATION "libdata/pkgconfig")
+@@ -3744,9 +3746,11 @@
+           install(FILES ${SDL2_BINARY_DIR}/libSDL2${SOPOSTFIX}${SOEXT} DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+       endif()
+     endif()
+-    install(PROGRAMS ${SDL2_BINARY_DIR}/sdl2-config DESTINATION "${CMAKE_INSTALL_BINDIR}")
+-    # TODO: what about the .spec file? Is it only needed for RPM creation?
+-    install(FILES "${SDL2_SOURCE_DIR}/sdl2.m4" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/aclocal")
++    if(NOT SDL2_DISABLE_INSTALL_EXTRAS)
++      install(PROGRAMS ${SDL2_BINARY_DIR}/sdl2-config DESTINATION "${CMAKE_INSTALL_BINDIR}")
++      # TODO: what about the .spec file? Is it only needed for RPM creation?
++      install(FILES "${SDL2_SOURCE_DIR}/sdl2.m4" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/aclocal")
++    endif()
+   endif()
+ endif()
+ 

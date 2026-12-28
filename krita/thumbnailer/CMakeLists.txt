@@ -23,7 +23,7 @@ add_executable(librepaint-thumbnailer main.cpp)
 target_link_libraries(librepaint-thumbnailer PRIVATE librepaintthumbnailobjects)
 set_target_properties(librepaint-thumbnailer PROPERTIES AUTOMOC OFF)
 
-install(TARGETS librepaint-thumbnailer ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS librepaint-thumbnailer ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES librepaint.thumbnailer DESTINATION ${KDE_INSTALL_DATADIR}/thumbnailers)
 # The shared MIME database has no type for .procreate and .clip, so the
 # thumbnailer entry above would never match one. The packages declare the types
@@ -31,14 +31,5 @@ install(FILES librepaint.thumbnailer DESTINATION ${KDE_INSTALL_DATADIR}/thumbnai
 install(FILES librepaint-procreate.xml librepaint-clip.xml DESTINATION ${KDE_INSTALL_MIMEDIR})
 
 if(BUILD_TESTING)
-    kis_add_test(
-        LibrePaintThumbnailContractTest.cpp
-        TEST_NAME LibrePaintThumbnailContractTest
-        LINK_LIBRARIES
-            librepaintthumbnailobjects
-            Qt${QT_MAJOR_VERSION}::Test
-    )
-    target_compile_definitions(LibrePaintThumbnailContractTest PRIVATE
-        $<$<TARGET_EXISTS:kritaclip3rdparty>:CLIP_SAMPLE="${CMAKE_SOURCE_DIR}/plugins/impex/clip/tests/data/emptyimage.clip">
-    )
+    add_subdirectory(tests)
 endif()

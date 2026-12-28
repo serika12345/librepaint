@@ -1,0 +1,11 @@
+pkg-config derives the prefix from the location of the installed file, so
+the file carries no install prefix.
+
+--- a/quazip/quazip.pc.cmakein
++++ b/quazip/quazip.pc.cmakein
+@@ -1,4 +1,4 @@
+-prefix=@CMAKE_INSTALL_PREFIX@
++prefix=${pcfiledir}/../..
+ exec_prefix=${prefix}
+ libdir=${prefix}/lib@LIB_SUFFIX@
+ includedir=${prefix}/include

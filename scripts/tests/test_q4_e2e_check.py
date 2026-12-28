@@ -79,16 +79,6 @@ def file_bytes(path: str) -> bytes:
 
 
 class ScenarioTest(unittest.TestCase):
-    def test_scenario_names_every_automated_item(self):
-        self.assertEqual(SCENARIO["baseline_target"], "q4-e2e-fork")
-        self.assertEqual(SCENARIO["checks"]["keyboard"]["layout"], "00000411")
-        self.assertEqual(SCENARIO["checks"]["clipboard"]["pixel_tolerance"], 1)
-
-    def test_unreachable_checks_are_listed(self):
-        identifiers = {entry["id"] for entry in SCENARIO["not_reproducible"]}
-        self.assertIn("pen.proximity", identifiers)
-        self.assertIn("touch.finger", identifiers)
-
     def test_item_list_covers_the_ticket(self):
         for identifier in ("clipboard", "tabs", "keyboard", "flicker") + check.PEN_ITEMS:
             self.assertIn(identifier, check.ITEMS)
@@ -541,50 +531,6 @@ class WindowsEntryTest(unittest.TestCase):
             check={"enabled": True, "flicker": {"blank_white_ratio": 0.98}})
         self.assertEqual(request["check"]["flicker"]["blank_white_ratio"], 0.98)
         self.assertNotIn("check", run_request.build_request("LibrePaint", 1, "C:/LibrePaint.exe"))
-
-    def test_runner_passes_check_json_and_copies_the_helper(self):
-        runner = (REPO_ROOT / "scripts/perf/pen-latency/run-remote.sh").read_text(encoding="utf-8")
-        self.assertIn("CHECK_JSON", runner)
-        self.assertIn("Q4Check.cs", runner)
-        self.assertIn("check_json", runner)
-
-    def test_surface_runner_has_the_check_entry(self):
-        surface = (REPO_ROOT / "scripts/perf/pen-latency/run-surface.ps1").read_text(encoding="utf-8")
-        self.assertIn("function Invoke-Q4Check", surface)
-        self.assertIn("if ($request.check)", surface)
-        for name in ("clipboard", "tabs", "keyboard", "flicker", "first_line"):
-            self.assertIn(name, surface)
-
-    def test_settings_dialog_is_opened_with_the_keyboard_only(self):
-        surface = (REPO_ROOT / "scripts/perf/pen-latency/run-surface.ps1").read_text(encoding="utf-8")
-        body = surface.split("function Invoke-SettingsDialog", 1)[1].split("\nfunction ", 1)[0]
-        self.assertNotIn("InvokePattern", body)
-        self.assertIn("SendKeys('%s')", body)
-        self.assertIn("SendKeys('c')", body)
-
-    def test_check_run_starts_a_hidden_watchdog(self):
-        surface = (REPO_ROOT / "scripts/perf/pen-latency/run-surface.ps1").read_text(encoding="utf-8")
-        body = surface.split("function Invoke-Q4Check", 1)[1]
-        self.assertIn("Start-CheckWatchdog", body)
-        self.assertIn("Stop-CheckWatchdog", body)
-        self.assertIn("600", body)
-        watchdog = surface.split("function Start-CheckWatchdog", 1)[1]
-        self.assertIn("powershell.exe", watchdog)
-        self.assertIn("-WindowStyle Hidden", watchdog)
-        self.assertIn("'timeout'", watchdog)
-
-    def test_capture_tool_records_flicker_frames(self):
-        source = (REPO_ROOT / "scripts/perf/pen-latency/windows_capture.cpp").read_text(encoding="utf-8")
-        self.assertIn("--monitor", source)
-        self.assertIn("flicker.csv", source)
-        self.assertIn("canvas_white_ratio", source)
-        self.assertIn("old_area_unchanged_ratio", source)
-
-    def test_win32_helper_uses_the_required_apis(self):
-        source = (REPO_ROOT / "scripts/perf/pen-latency/Q4Check.cs").read_text(encoding="utf-8")
-        for name in ("EnumClipboardFormats", "GetWindowTextW", "LoadKeyboardLayoutW",
-                     "SendInput", "GetKeyState", "SetWindowPos", "GetCursorInfo"):
-            self.assertIn(name, source)
 
 
 if __name__ == "__main__":

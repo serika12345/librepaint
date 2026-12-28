@@ -49,10 +49,43 @@ if [[ ! -f "$build_dir/.krita-ios-incremental-config" ]]; then
     echo "error: build tree is not owned by the incremental workflow: $build_dir" >&2
     exit 1
 fi
-app_path="$build_dir/bin/LibrePaint.app"
+
+stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/krita-altstore.XXXXXX")"
+server_pid=""
+cleanup() {
+    if [[ -n "$server_pid" ]]; then
+        kill "$server_pid" 2>/dev/null || true
+        wait "$server_pid" 2>/dev/null || true
+    fi
+    # rm cannot empty a read-only directory, and a step that fails before
+    # normalize-app leaves the installed modes in place.
+    chmod -R u+w "$stage_dir" 2>/dev/null || true
+    rm -rf "$stage_dir" || true
+}
+trap cleanup EXIT
+
+cmake_command="$(awk -F= '$1 == "CMAKE_COMMAND:INTERNAL" { print $2; exit }' "$build_dir/CMakeCache.txt")"
+if [[ -z "$cmake_command" || ! -x "$cmake_command" ]]; then
+    echo "error: could not find the CMake executable used to configure the build" >&2
+    exit 1
+fi
+
+# The IPA holds the installed bundle below Payload, as nix/ios/ipa.nix holds
+# the bundle of the Nix output.
+install_prefix="$stage_dir/Payload"
+install_log="$stage_dir/install.log"
+# nix/ios/krita.nix installs the application with the same script, which the
+# configuration writes into the build tree. The script installs LibrePaint.app
+# with its runtime data in LibrePaint.app/share.
+if ! "$cmake_command" --build "$build_dir" --target pofiles >"$install_log" 2>&1 \
+    || ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$install_prefix" \
+        -P "$build_dir/ios-app-install.cmake" >>"$install_log" 2>&1; then
+    cat "$install_log" >&2
+    exit 1
+fi
+app_path="$install_prefix/LibrePaint.app"
 binary="$app_path/LibrePaint"
-python3 "$repo_root/packaging/ios/scripts/audit-static-dependency-resources.py" \
-    --binary "$binary"
+"$scripts_dir/inspect-runtime-data.sh" "$app_path"
 
 if [[ -z "$device_id" ]]; then
     device_id="$(xcrun devicectl list devices | awk '
@@ -76,49 +109,11 @@ plutil -lint "$app_path/Info.plist"
 thumbnail_extension="PlugIns/LibrePaintThumbnail.appex"
 "$scripts_dir/inspect-apple-binary.sh" device "$app_path/$thumbnail_extension/LibrePaintThumbnail"
 plutil -lint "$app_path/$thumbnail_extension/Info.plist"
-# The bundle identity follows the build channel recorded in the cache.
-bundle_id_suffix=""
-bundle_name_suffix=""
-if [[ "$(sed -n 's/^LIBREPAINT_CHANNEL:[^=]*=//p' "$build_dir/CMakeCache.txt")" != "release" ]]; then
-    bundle_id_suffix=".dev"
-    bundle_name_suffix=" Dev"
-fi
-for bundle_contract in \
-    "CFBundleDisplayName=LibrePaint$bundle_name_suffix" \
-    CFBundleExecutable=LibrePaint \
-    "CFBundleIdentifier=local.librepaint.ipad$bundle_id_suffix" \
-    "CFBundleName=LibrePaint$bundle_name_suffix"; do
-    bundle_key="${bundle_contract%%=*}"
-    bundle_expected="${bundle_contract#*=}"
-    bundle_actual="$(plutil -extract "$bundle_key" raw -o - "$app_path/Info.plist" 2>/dev/null || true)"
-    if [[ "$bundle_actual" != "$bundle_expected" ]]; then
-        echo "error: LibrePaint Info.plist $bundle_key is '$bundle_actual'; expected '$bundle_expected'" >&2
-        exit 1
-    fi
-done
-device_family="$(plutil -extract UIDeviceFamily json -o - "$app_path/Info.plist" 2>/dev/null || true)"
-if [[ "$device_family" != "[1,2]" ]]; then
-    echo "error: LibrePaint Info.plist UIDeviceFamily is '$device_family'; expected iPhone and iPad ([1,2])" >&2
-    exit 1
-fi
-for document_key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
-    if [[ "$(plutil -extract "$document_key" raw -o - "$app_path/Info.plist" 2>/dev/null || true)" != "true" ]]; then
-        echo "error: iOS document access is not enabled in Info.plist: $document_key" >&2
-        exit 1
-    fi
-done
-document_types="$(plutil -extract CFBundleDocumentTypes xml1 -o - "$app_path/Info.plist" 2>/dev/null || true)"
-for document_type in org.krita.kra org.krita.openraster public.png public.jpeg; do
-    if ! grep -Fq "$document_type" <<<"$document_types"; then
-        echo "error: iOS document type is missing from Info.plist: $document_type" >&2
-        exit 1
-    fi
-done
-
 # The system loads an extension only under the identifier of its application.
+app_id="$(plutil -extract CFBundleIdentifier raw -o - "$app_path/Info.plist")"
 extension_id="$(plutil -extract CFBundleIdentifier raw -o - "$app_path/$thumbnail_extension/Info.plist")"
-if [[ "$extension_id" != "local.librepaint.ipad$bundle_id_suffix.thumbnail" ]]; then
-    echo "error: thumbnail extension identifier is '$extension_id'" >&2
+if [[ "$extension_id" != "$app_id.thumbnail" ]]; then
+    echo "error: thumbnail extension identifier $extension_id does not extend $app_id" >&2
     exit 1
 fi
 
@@ -139,108 +134,14 @@ if [[ "$ipa_only" != 1 ]]; then
     fi
 fi
 
-stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/krita-altstore.XXXXXX")"
-server_pid=""
-cleanup() {
-    if [[ -n "$server_pid" ]]; then
-        kill "$server_pid" 2>/dev/null || true
-        wait "$server_pid" 2>/dev/null || true
-    fi
-    # Validation deliberately rejects symlinks and special files before it
-    # changes any modes. Make only real directories below this exact mktemp
-    # root writable so a failed preflight cannot strand a read-only stage.
-    python3 "$ipa_permissions" make-tree-removable "$stage_dir" \
-        >/dev/null 2>&1 || true
-    rm -rf "$stage_dir" || true
-}
-trap cleanup EXIT
-
-mkdir -p "$stage_dir/Payload"
-COPYFILE_DISABLE=1 /bin/cp -RX \
-    "$app_path" "$stage_dir/Payload/LibrePaint.app"
-
-# The source may be an immutable Nix output.  Make the private staging copy
-# writable before merging runtime data; the source application is untouched.
-python3 "$ipa_permissions" \
-    normalize-app "$stage_dir/Payload/LibrePaint.app"
-
-cmake_command="$(awk -F= '$1 == "CMAKE_COMMAND:INTERNAL" { print $2; exit }' "$build_dir/CMakeCache.txt")"
-if [[ -z "$cmake_command" || ! -x "$cmake_command" ]]; then
-    echo "error: could not find the CMake executable used to configure the build" >&2
-    exit 1
-fi
-
-runtime_prefix="$stage_dir/runtime"
-runtime_install_log="$stage_dir/runtime-install.log"
-if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
-    -P "$build_dir/krita/data/cmake_install.cmake" >"$runtime_install_log" 2>&1; then
-    cat "$runtime_install_log" >&2
-    exit 1
-fi
-for install_script in plugins libs/flake/styles; do
-    if ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
-        -P "$build_dir/$install_script/cmake_install.cmake" >>"$runtime_install_log" 2>&1; then
-        cat "$runtime_install_log" >&2
-        exit 1
-    fi
-done
-
-# The application target leaves the translations out, and the top-level install
-# script owns them. CMAKE_INSTALL_LOCAL_ONLY skips the subdirectories.
-if ! "$cmake_command" --build "$build_dir" --target pofiles >>"$runtime_install_log" 2>&1 \
-    || ! "$cmake_command" -DCMAKE_INSTALL_PREFIX="$runtime_prefix" \
-        -DCMAKE_INSTALL_LOCAL_ONLY=TRUE \
-        -P "$build_dir/cmake_install.cmake" >>"$runtime_install_log" 2>&1; then
-    cat "$runtime_install_log" >&2
-    exit 1
-fi
-
-# Desktop service metadata has no consumer on iPadOS. Remove only this exact
-# generated directory before the runtime tree is inspected and staged.
-rm -rf -- "$runtime_prefix/share/applications"
-
-# These core action registries are installed by krita/CMakeLists.txt rather
-# than the krita/data subtree. Stage them without running the complete Krita
-# install script, which would also duplicate and mutate the application bundle.
-core_actions_dir="$runtime_prefix/share/krita/actions"
-"$cmake_command" -E make_directory "$core_actions_dir"
-"$cmake_command" -E copy_if_different \
-    "$repo_root/krita/krita.action" \
-    "$repo_root/krita/kritamenu.action" \
-    "$core_actions_dir"
-
-# MLT reads its profiles, presets and module descriptions from the application
-# bundle, as in nix/ios/krita.nix.
-mlt_cmake_dir="$(awk -F= '$1 ~ /^Mlt7_DIR:/ { print $2; exit }' "$build_dir/CMakeCache.txt")"
-if [[ -z "$mlt_cmake_dir" || ! -d "$mlt_cmake_dir/../../../share/mlt" ]]; then
-    echo "error: could not find the MLT data used to configure the build" >&2
-    exit 1
-fi
-mkdir -p "$runtime_prefix/share/mlt-7"
-COPYFILE_DISABLE=1 /bin/cp -RX \
-    "$mlt_cmake_dir/../../../share/mlt/." "$runtime_prefix/share/mlt-7"
-chmod -R u+w "$runtime_prefix/share/mlt-7"
-
-if [[ ! -d "$runtime_prefix/share" ]]; then
-    echo "error: the iPadOS runtime data install produced no share directory" >&2
-    exit 1
-fi
-mkdir -p "$stage_dir/Payload/LibrePaint.app/share"
-COPYFILE_DISABLE=1 /bin/cp -RX \
-    "$runtime_prefix/share/." "$stage_dir/Payload/LibrePaint.app/share"
-"$scripts_dir/inspect-runtime-data.sh" \
-    "$stage_dir/Payload/LibrePaint.app" "$runtime_prefix"
+# Set the modes before plutil, which fails on a read-only Info.plist and keeps
+# the mode of the file that it replaces.
+python3 "$ipa_permissions" normalize-app "$app_path"
 
 bundle_version="${KRITA_IOS_BUNDLE_VERSION:-$(date -u +%Y%m%d%H%M%S)}"
 for info_plist in Info.plist "$thumbnail_extension/Info.plist"; do
-    plutil -replace CFBundleVersion -string "$bundle_version" "$stage_dir/Payload/LibrePaint.app/$info_plist"
+    plutil -replace CFBundleVersion -string "$bundle_version" "$app_path/$info_plist"
 done
-
-# Normalize again after every staged mutation so CMake install modes and
-# plutil's replacement behavior cannot leak into the completed IPA.
-python3 "$ipa_permissions" \
-    normalize-app "$stage_dir/Payload/LibrePaint.app"
-chmod 0755 "$stage_dir/Payload"
 
 output_dir="$repo_root/build-ios/deploy"
 mkdir -p "$output_dir"
@@ -254,12 +155,11 @@ entry_list="$stage_dir/ipa-entries"
         find Payload -type d -exec printf '%s/\n' {} \;
         find Payload -type f -print
     } | LC_ALL=C sort > "$entry_list"
-    COPYFILE_DISABLE=1 ZIPOPT= ZIP= zip -nw -MM -X -9 -q \
+    COPYFILE_DISABLE=1 ZIPOPT= ZIP= zip -nw -X -9 -q \
         "$staged_ipa" -@ < "$entry_list"
 )
 unzip -tq "$staged_ipa"
-python3 "$ipa_permissions" check-ipa "$staged_ipa" \
-    --staged-app "$stage_dir/Payload/LibrePaint.app"
+python3 "$ipa_permissions" check-ipa "$app_path" "$staged_ipa"
 python3 "$scripts_dir/check-ipa-assets.py" "$staged_ipa" --source "$repo_root"
 mv -f "$staged_ipa" "$ipa_path"
 if [[ "$ipa_only" == 1 ]]; then

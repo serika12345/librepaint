@@ -20,7 +20,7 @@ kis_add_library(kritahairypaintop MODULE ${kritahairypaintop_SOURCES})
 
 target_link_libraries(kritahairypaintop kritalibpaintop)
 
-install(TARGETS kritahairypaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritahairypaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES
     krita-sumi.png DESTINATION ${KDE_INSTALL_DATADIR}/krita/images)
 

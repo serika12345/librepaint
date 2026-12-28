@@ -9,13 +9,16 @@ set(kritaversion_LIB_SRCS
 )
 
 kis_add_library(kritaversion SHARED ${kritaversion_LIB_SRCS})
-target_link_libraries(kritaversion Qt${QT_MAJOR_VERSION}::Core)
+target_link_libraries(kritaversion PUBLIC Qt${QT_MAJOR_VERSION}::Core)
+if(APPLE)
+    target_link_libraries(kritaversion PRIVATE "-framework CoreFoundation")
+endif()
 generate_export_header(kritaversion BASE_NAME kritaversion)
 
 set_target_properties(kritaversion PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
-install(TARGETS kritaversion ${INSTALL_TARGETS_DEFAULT_ARGS} )
+install(TARGETS kritaversion ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS} )
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

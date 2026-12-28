@@ -2,5 +2,5 @@ set(kritaseparatechannels_SOURCES kis_channel_separator.cc dlg_separate.cc kis_s
 ki18n_wrap_ui(kritaseparatechannels_SOURCES wdg_separations.ui )
 kis_add_library(kritaseparatechannels MODULE ${kritaseparatechannels_SOURCES})
 target_link_libraries(kritaseparatechannels kritaapplicationui)
-install(TARGETS kritaseparatechannels  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaseparatechannels  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES  imageseparate.xmlgui  DESTINATION ${KDE_INSTALL_DATADIR}/kritaplugins)

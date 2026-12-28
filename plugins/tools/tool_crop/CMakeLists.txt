@@ -13,7 +13,7 @@ kis_add_library(kritatoolcrop MODULE ${kritatoolcrop_SOURCES})
 
 target_link_libraries(kritatoolcrop kritaapplicationui kritapainting)
 
-install(TARGETS kritatoolcrop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatoolcrop  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 install( FILES
     KisToolCrop.action

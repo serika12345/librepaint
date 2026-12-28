@@ -56,7 +56,6 @@ StateRestorer activeStateRestorer = restoreState;
 ScaleOrientationReader activeOrientationReader = KoFlake::significantScaleOrientation;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_RESIZE_COMMAND_CONTRACT_TESTING)
 namespace KoShapeResizeCommandTesting
 {
 Q_DECL_HIDDEN void setShapeAccessForTesting(ShapeStateReader reader,
@@ -78,7 +77,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activeOrientationReader = KoFlake::significantScaleOrientation;
 }
 } // namespace KoShapeResizeCommandTesting
-#endif
 
 struct Q_DECL_HIDDEN KoShapeResizeCommand::Private {
     QList<KoShape *> shapes;

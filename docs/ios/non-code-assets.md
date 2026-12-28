@@ -107,11 +107,9 @@ and two KColorScheme color definitions. The text tool brings the Qt Quick part
 of this set. The QML sources of the linked Qt modules are code and are listed by
 resource name only.
 Their exact source inventory, pinned archive hashes, generated initializer
-objects, archive payload members, license evidence, and final
-`qInitResources_*` symbols are recorded in
-`packaging/ios/manifests/static-dependency-resources.json`. The binary check
-compares final resource symbols with its `final_binary` boundary. Dependency
-updates review source provenance and license evidence against the pinned archives.
+objects, archive payload members, and license evidence are recorded in
+`packaging/ios/manifests/static-dependency-resources.json`. Dependency updates
+review source provenance and license evidence against the pinned archives.
 
 The Qt-owned resources are distributed under the LGPL-3.0-only option from
 their upstream multi-license expression. The unmodified Qt logo remains only
@@ -125,11 +123,12 @@ keeps the International Color Consortium's original notice and Qt attribution
 JSON; both are installed verbatim. The relevant LGPL,
 GPL, and ICC texts are installed beside this document.
 
-One dependency resource group is deliberately removed from the iOS link. The
-unused `kcharselect_data` group is a 3.17 MB generated Unicode character
-database whose pinned KF6 archive lacks a self-contained file-to-license
-mapping. The final-binary check requires zero `KCharSelect` symbols, keeping
-future use of this data behind an explicit boundary update.
+One dependency resource group is left out of the iOS build. The iOS build of
+KF6WidgetsAddons omits the unused `kcharselect_data` group, a 3.17 MB
+generated Unicode character database whose pinned KF6 archive lacks a
+self-contained file-to-license mapping. The patch
+`packaging/ios/frameworks/patches/kwidgetsaddons-ios-no-kcharselect-data.patch`
+leaves it out, and the build of the IPA stops when the application carries it.
 
 The profile set is 23 Elle Stone profiles under CC-BY-SA-3.0, eight YCbCr
 profiles under CC-BY-SA-4.0, and three profiles recorded in

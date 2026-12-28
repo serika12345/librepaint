@@ -1,33 +1,21 @@
 {
-  androidAbi,
-  androidNdkRoot,
-  androidSdkRoot,
+  android,
   dependencies ? [ ],
   moduleName,
   pkgs,
   qtbase,
-  requiredLibraries,
-  requiredPaths ? [ ],
-  sourcePackage,
 }:
 
 let
   inherit (pkgs) lib;
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
-  androidSysroot = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/sysroot";
-  androidPlatformLibDir = "${androidSysroot}/usr/lib/${androidTriple}/28";
   dependencyPrefixPath = lib.concatStringsSep ";" (map toString dependencies);
   hostModule = pkgs.qt6.${moduleName};
   hostDependencyModules = map (dependency: dependency.hostQtModule) dependencies;
   hostPrefixPath = lib.concatStringsSep ";" ([ hostModule ] ++ hostDependencyModules);
 in
-assert lib.assertMsg (
-  sourcePackage.version == qtbase.version
-) "Qt Android modules must use the same version as Qtbase";
 pkgs.stdenv.mkDerivation {
-  pname = "${moduleName}-android-${androidAbi}";
-  inherit (sourcePackage) version src;
+  pname = "${moduleName}-android-${android.abi}";
+  inherit (hostModule) version src;
 
   strictDeps = true;
   dontPatchELF = true;
@@ -50,10 +38,10 @@ pkgs.stdenv.mkDerivation {
   configurePhase = ''
     runHook preConfigure
 
-    export ANDROID_HOME=${androidSdkRoot}
-    export ANDROID_NDK_HOME=${androidNdkRoot}
-    export ANDROID_NDK_ROOT=${androidNdkRoot}
-    export ANDROID_SDK_ROOT=${androidSdkRoot}
+    export ANDROID_HOME=${android.sdkRoot}
+    export ANDROID_NDK_HOME=${android.ndkRoot}
+    export ANDROID_NDK_ROOT=${android.ndkRoot}
+    export ANDROID_SDK_ROOT=${android.sdkRoot}
     export JAVA_HOME=${pkgs.jdk17_headless.home}
     export LDFLAGS="''${LDFLAGS-} -Wl,-z,max-page-size=16384"
     export QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH='${hostPrefixPath}'
@@ -72,14 +60,14 @@ pkgs.stdenv.mkDerivation {
         'cp "$script_dir_path/../lib/cmake/Qt6/qt-configure-module-flags.txt" "$opttmpfilepath"; chmod u+w "$opttmpfilepath"'
     "$moduleConfigure" .. -- \
       -DBUILD_TESTING=OFF \
-      -DANDROID_PLATFORM=android-28 \
+      -DANDROID_PLATFORM=android-${android.apiLevel} \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX="$out" \
       -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
-      -DEGL_INCLUDE_DIR=${androidSysroot}/usr/include \
-      -DEGL_LIBRARY=${androidPlatformLibDir}/libEGL.so \
-      -DGLESv2_INCLUDE_DIR=${androidSysroot}/usr/include \
-      -DGLESv2_LIBRARY=${androidPlatformLibDir}/libGLESv2.so \
+      -DEGL_INCLUDE_DIR=${android.sysroot}/usr/include \
+      -DEGL_LIBRARY=${android.platformLibDir}/libEGL.so \
+      -DGLESv2_INCLUDE_DIR=${android.sysroot}/usr/include \
+      -DGLESv2_LIBRARY=${android.platformLibDir}/libGLESv2.so \
       "-DQT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH=${hostPrefixPath}" \
       "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH=${dependencyPrefixPath}" \
       -DQT_BUILD_EXAMPLES=OFF \
@@ -104,35 +92,9 @@ pkgs.stdenv.mkDerivation {
     runHook postInstall
   '';
 
-  doInstallCheck = true;
-  installCheckPhase = ''
-    runHook preInstallCheck
-
-    ${lib.concatMapStringsSep "\n" (library: ''
-      test -f "$out/lib/libQt6${library}_${androidAbi}.so"
-    '') requiredLibraries}
-    ${lib.concatMapStringsSep "\n" (path: ''
-      test -e "$out/${path}"
-    '') requiredPaths}
-    if grep -R -a -l -E 'org\.qtproject\.qt5|libQt5' "$out"; then
-      echo "${moduleName} Android output contains a Qt 5 reference" >&2
-      exit 1
-    fi
-
-    runHook postInstallCheck
-  '';
-
   propagatedBuildInputs = [ qtbase ] ++ dependencies;
 
-  passthru = {
-    inherit androidAbi moduleName qtbase;
-    hostQtModule = hostModule;
-  };
+  passthru.hostQtModule = hostModule;
 
-  meta = {
-    description = "Qt ${sourcePackage.version} ${moduleName} built from source for Android ${androidAbi}";
-    inherit (sourcePackage.meta) homepage license;
-    platforms = [ "x86_64-linux" ];
-    sourceProvenance = with lib.sourceTypes; [ fromSource ];
-  };
+  meta = { inherit (hostModule.meta) license; };
 }

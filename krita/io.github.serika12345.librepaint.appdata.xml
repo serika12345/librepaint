@@ -15,7 +15,7 @@
     <category>RasterGraphics</category>
   </categories>
   <provides>
-    <binary>krita</binary>
+    <binary>LibrePaint</binary>
     <id>io.github.serika12345.librepaint.desktop</id>
   </provides>
   <content_rating type="oars-1.1"/>

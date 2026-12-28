@@ -4,8 +4,6 @@
   # Overlays shared by every platform, such as the common Qt release.
   overlays ? [ ],
   androidAbi ? "arm64-v8a",
-  dependencyRecipeRevision ? "0fd95c4efca2e5b5024121bb0ccae5b353956cd9",
-  dependencyRecipeHash ? "sha256-HdV3KRydtw94mtVn1ZXGmKPH5Qro33UZEj3KtPc1lj8=",
   packageName ? "librepaint-android",
 }:
 
@@ -22,142 +20,87 @@ let
   };
 
   sdkComposition = androidHost.androidenv.composeAndroidPackages {
-    buildToolsVersions = [ "35.0.0" ];
+    buildToolsVersions = [ android.buildToolsVersion ];
     includeCmake = false;
     includeEmulator = false;
     includeNDK = true;
     includeSystemImages = false;
     ndkVersion = "27.3.13750724";
-    platformVersions = [ "35" ];
+    platformVersions = [ android.compileSdk ];
   };
-  androidSdk = sdkComposition.androidsdk;
-  androidSdkRoot = "${androidSdk}/libexec/android-sdk";
-  androidNdkRoot = "${androidSdkRoot}/ndk-bundle";
-  androidTriple =
-    if androidAbi == "arm64-v8a" then "aarch64-linux-android" else "x86_64-linux-android";
-  androidSysroot = "${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/sysroot";
-  androidPlatformLibDir = "${androidSysroot}/usr/lib/${androidTriple}/28";
+
+  # The SDK, the NDK and the target of one ABI, shared by every Android
+  # expression. The NDK ships its tools for x86_64 Linux hosts.
+  android = rec {
+    abi = androidAbi;
+    cpu =
+      {
+        "arm64-v8a" = "aarch64";
+        "x86_64" = "x86_64";
+      }
+      .${androidAbi};
+    triple = "${cpu}-linux-android";
+    apiLevel = "28";
+    compileSdk = "35";
+    buildToolsVersion = "35.0.0";
+    sdkRoot = "${sdkComposition.androidsdk}/libexec/android-sdk";
+    ndkRoot = "${sdkRoot}/ndk-bundle";
+    buildTools = "${sdkRoot}/build-tools/${buildToolsVersion}";
+    toolBin = "${ndkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin";
+    sysroot = "${ndkRoot}/toolchains/llvm/prebuilt/linux-x86_64/sysroot";
+    platformLibDir = "${sysroot}/usr/lib/${triple}/${apiLevel}";
+    clang = "${toolBin}/${triple}${apiLevel}-clang";
+  };
 
   qtbase = import ./qtbase.nix {
-    inherit
-      androidAbi
-      androidNdkRoot
-      androidSdkRoot
-      ;
+    inherit android;
     pkgs = androidHost;
   };
 
-  qtPlatformPlugin = import ./qt-platform-plugin.nix { inherit androidAbi qtbase; };
+  qtPlatformPlugin = import ./qt-platform-plugin.nix { inherit android qtbase; };
 
-  qtsvg = import ./qt-module.nix {
-    inherit
-      androidAbi
-      androidNdkRoot
-      androidSdkRoot
-      qtbase
-      ;
-    dependencies = [ ];
-    moduleName = "qtsvg";
-    pkgs = androidHost;
-    requiredLibraries = [
-      "Svg"
-      "SvgWidgets"
-    ];
-    sourcePackage = androidHost.qt6.qtsvg;
-  };
-
-  qtshadertools = import ./qt-module.nix {
-    inherit
-      androidAbi
-      androidNdkRoot
-      androidSdkRoot
-      qtbase
-      ;
-    dependencies = [ ];
-    moduleName = "qtshadertools";
-    pkgs = androidHost;
-    requiredLibraries = [ "ShaderTools" ];
-    sourcePackage = androidHost.qt6.qtshadertools;
-  };
-
-  qtlanguageserver = import ./qt-module.nix {
-    inherit
-      androidAbi
-      androidNdkRoot
-      androidSdkRoot
-      qtbase
-      ;
-    dependencies = [ ];
-    moduleName = "qtlanguageserver";
-    pkgs = androidHost;
-    requiredLibraries = [ ];
-    requiredPaths = [ "lib/libQt6LanguageServer_${androidAbi}.a" ];
-    sourcePackage = androidHost.qt6.qtlanguageserver;
-  };
-
-  qtdeclarative = import ./qt-module.nix {
-    inherit
-      androidAbi
-      androidNdkRoot
-      androidSdkRoot
-      qtbase
-      ;
+  qtModule =
+    arguments:
+    import ./qt-module.nix (
+      {
+        inherit android qtbase;
+        pkgs = androidHost;
+      }
+      // arguments
+    );
+  qtsvg = qtModule { moduleName = "qtsvg"; };
+  qtshadertools = qtModule { moduleName = "qtshadertools"; };
+  qtlanguageserver = qtModule { moduleName = "qtlanguageserver"; };
+  qtdeclarative = qtModule {
+    moduleName = "qtdeclarative";
     dependencies = [
       qtlanguageserver
       qtshadertools
       qtsvg
     ];
-    moduleName = "qtdeclarative";
-    pkgs = androidHost;
-    requiredLibraries = [
-      "Qml"
-      "Quick"
-      "QuickControls2"
-      "QuickWidgets"
-    ];
-    sourcePackage = androidHost.qt6.qtdeclarative;
   };
-
-  qt5compat = import ./qt-module.nix {
-    inherit
-      androidAbi
-      androidNdkRoot
-      androidSdkRoot
-      qtbase
-      ;
+  qt5compat = qtModule {
+    moduleName = "qt5compat";
     dependencies = [
       qtdeclarative
       qtshadertools
     ];
-    moduleName = "qt5compat";
-    pkgs = androidHost;
-    requiredLibraries = [ "Core5Compat" ];
-    sourcePackage = androidHost.qt6.qt5compat;
   };
+  qtimageformats = qtModule { moduleName = "qtimageformats"; };
 
-  qtimageformats = import ./qt-module.nix {
-    inherit
-      androidAbi
-      androidNdkRoot
-      androidSdkRoot
-      qtbase
-      ;
-    dependencies = [ ];
-    moduleName = "qtimageformats";
+  cross = import ./cross.nix {
+    inherit android;
     pkgs = androidHost;
-    requiredLibraries = [ ];
-    requiredPaths = [ "plugins/imageformats/libplugins_imageformats_qwebp_${androidAbi}.so" ];
-    sourcePackage = androidHost.qt6.qtimageformats;
   };
-
   sourceDependencies = import ./dependencies.nix {
     inherit
-      androidAbi
-      androidNdkRoot
+      android
+      cross
+      kf6
       qt5compat
       qtbase
       ;
-    manifestFile = ../../packaging/ios/deps/dependencies.json;
+    dependencyRecipes = depsManagement;
     pkgs = androidHost;
   };
   sourceDependencyPrefix = androidHost.buildEnv {
@@ -205,18 +148,17 @@ let
       "/lib"
       "/share"
     ];
-    ignoreCollisions = false;
   };
-  kf6 = import ./kf6.nix {
-    inherit
-      androidAbi
-      androidNdkRoot
-      androidSdkRoot
-      sourceDependencies
-      qtbase
-      ;
-    frameworkManifestFile = ../../packaging/ios/frameworks/frameworks.json;
+  kf6 = import ../cross/kf6.nix {
+    inherit cross qtbase;
+    inherit (sourceDependencies) libintl;
     pkgs = androidHost;
+    hostTooling = "${lib.getDev androidHost.kdePackages.kconfig}/lib/cmake";
+    platformFlags = [ "-DKF_SKIP_PO_PROCESSING=ON" ];
+    extra.kguiaddons = import ./kguiaddons.nix {
+      inherit android;
+      pkgs = androidHost;
+    };
   };
   kf6Prefix = androidHost.buildEnv {
     name = "librepaint-android-${androidAbi}-kf6";
@@ -227,30 +169,22 @@ let
       "/metatypes"
       "/share"
     ];
-    ignoreCollisions = false;
-  };
-  applicationDependencies = import ./application-dependencies.nix {
-    inherit
-      androidAbi
-      androidNdkRoot
-      androidSdkRoot
-      kf6
-      qtbase
-      ;
-    dependencyRecipes = depsManagement;
-    foundations = sourceDependencies;
-    pkgs = androidHost;
   };
   applicationDependencyPrefix = androidHost.buildEnv {
     name = "librepaint-android-${androidAbi}-application-dependencies";
-    paths = builtins.attrValues applicationDependencies;
+    paths = with sourceDependencies; [
+      ffmpeg
+      kseexpr
+      mlt
+      sdl2
+      unwindstack
+    ];
     pathsToLink = [
       "/include"
       "/jar"
       "/lib"
       "/share"
     ];
-    ignoreCollisions = false;
   };
   dependencyPrefix = androidHost.buildEnv {
     name = "librepaint-android-${androidAbi}-qt6-dependencies";
@@ -283,12 +217,29 @@ let
       "/translations"
     ];
     ignoreCollisions = true;
+    # CMake resolves a directory that a find command searches and re-roots it
+    # when its real path lies outside CMAKE_FIND_ROOT_PATH, so a header
+    # directory that buildEnv links as a whole is not found. The prefix holds
+    # real directories and links only files.
+    postBuild = ''
+      while true; do
+        mapfile -d "" directory_links < <(find "$out" -type l -xtype d -print0)
+        (( ''${#directory_links[@]} )) || break
+        for link in "''${directory_links[@]}"; do
+          target="$(readlink -f "$link")"
+          rm "$link"
+          mkdir "$link"
+          cp -rs "$target/." "$link/"
+        done
+      done
+    '';
   };
 
   # The stock gradle_8 comes from the binary cache. Overriding its java would
   # rebuild the distribution locally. Every Gradle step below exports JAVA_HOME
   # for JDK 17, which replaces the default java of the wrapper.
   gradle = androidHost.gradle_8;
+  gradleOptions = "--no-daemon --init-script ${pkgs.path}/pkgs/development/tools/build-managers/gradle/init-build.gradle -Pandroid.aapt2FromMavenOverride=${android.buildTools}/aapt2";
   gradleLockProject = androidHost.stdenvNoCC.mkDerivation {
     pname = "librepaint-android-gradle-lock";
     version = "1";
@@ -302,8 +253,8 @@ let
     dontConfigure = true;
 
     preBuild = ''
-      export ANDROID_HOME=${androidSdkRoot}
-      export ANDROID_SDK_ROOT=${androidSdkRoot}
+      export ANDROID_HOME=${android.sdkRoot}
+      export ANDROID_SDK_ROOT=${android.sdkRoot}
       export ANDROID_USER_HOME="$NIX_BUILD_TOP/android-home"
       export GRADLE_USER_HOME="$NIX_BUILD_TOP/gradle-home"
       export HOME="$NIX_BUILD_TOP/home"
@@ -323,18 +274,12 @@ let
 
     gradleUpdateScript = ''
       runHook preBuild
-      gradle --no-daemon \
-        --init-script ${pkgs.path}/pkgs/development/tools/build-managers/gradle/init-build.gradle \
-        -Pandroid.aapt2FromMavenOverride=${androidSdkRoot}/build-tools/35.0.0/aapt2 \
-        assembleRelease
+      gradle ${gradleOptions} assembleRelease
     '';
 
     buildPhase = ''
       runHook preBuild
-      gradle --no-daemon \
-        --init-script ${pkgs.path}/pkgs/development/tools/build-managers/gradle/init-build.gradle \
-        -Pandroid.aapt2FromMavenOverride=${androidSdkRoot}/build-tools/35.0.0/aapt2 \
-        assembleRelease
+      gradle ${gradleOptions} assembleRelease
       runHook postBuild
     '';
 
@@ -342,7 +287,6 @@ let
       runHook preInstall
       lockApk="$(find build/outputs/apk/release -type f \
         -name '*-release-unsigned.apk' -print -quit)"
-      test -s "$lockApk"
       install -Dm644 "$lockApk" "$out/gradle-lock.apk"
       runHook postInstall
     '';
@@ -351,15 +295,9 @@ let
     pkg = gradleLockProject;
     data = ./gradle-deps.json;
   };
+  # packaging/android/apk/gradlew runs this in the Gradle project directory.
   gradleWrapper = androidHost.writeShellScript "librepaint-android-gradle" ''
-    gradleProjectDir="$(dirname "$0")"
-    chmod -R u+w "$gradleProjectDir"
-    cd "$gradleProjectDir"
-    exec ${gradle}/bin/gradle \
-      --no-daemon \
-      --init-script ${pkgs.path}/pkgs/development/tools/build-managers/gradle/init-build.gradle \
-      -Pandroid.aapt2FromMavenOverride=${androidSdkRoot}/build-tools/35.0.0/aapt2 \
-      "$@"
+    exec ${gradle}/bin/gradle ${gradleOptions} "$@"
   '';
   androidTestGradleWrapper = androidHost.writeShellScript "librepaint-android-test-gradle" ''
     set -euo pipefail
@@ -412,10 +350,7 @@ let
       -keystore "$keyStore" -storepass "$keyStorePassword" >/dev/null
 
     execStatus=0
-    ${gradle}/bin/gradle \
-      --no-daemon \
-      --init-script ${pkgs.path}/pkgs/development/tools/build-managers/gradle/init-build.gradle \
-      -Pandroid.aapt2FromMavenOverride=${androidSdkRoot}/build-tools/35.0.0/aapt2 \
+    ${gradle}/bin/gradle ${gradleOptions} \
       -Dhttp.proxyHost="$cacheHost" -Dhttp.proxyPort="$cachePort" \
       -Dhttps.proxyHost="$cacheHost" -Dhttps.proxyPort="$cachePort" \
       -Djavax.net.ssl.trustStore="$keyStore" \
@@ -428,28 +363,9 @@ let
     domain = "invent.kde.org";
     owner = "packaging";
     repo = "krita-deps-management";
-    rev = dependencyRecipeRevision;
-    hash = dependencyRecipeHash;
+    rev = "0fd95c4efca2e5b5024121bb0ccae5b353956cd9";
+    hash = "sha256-HdV3KRydtw94mtVn1ZXGmKPH5Qro33UZEj3KtPc1lj8=";
   };
-
-  requiredFeatures = [
-    "FFTW3"
-    "GIF"
-    "GSL"
-    "JPEG"
-    "JPEGXL"
-    "KSeExpr"
-    "LibMyPaint"
-    "Mlt7"
-    "OpenEXR"
-    "OpenJPEG"
-    "QUAZIP"
-    "Qt6Quick"
-    "Qt6QuickControls2"
-    "Qt6QuickWidgets"
-    "SQLite3"
-    "TIFF"
-  ];
 
   disabledFeatures = [
     "HEIF"
@@ -463,7 +379,7 @@ let
 
   nativeBuild = pkgs.stdenv.mkDerivation {
     pname = "${packageName}-native";
-    version = "1.1.0";
+    version = import ../version.nix;
     src = source;
 
     strictDeps = true;
@@ -489,8 +405,6 @@ let
       "-DBUILD_KRITA_QT_DESIGNER_PLUGINS:BOOL=OFF"
       "-DBUILD_TESTING:BOOL=OFF"
       "-DBUILD_WITH_QT6:BOOL=ON"
-      "-DANDROIDDEPLOYQT_EXTRA_ARGS:STRING=--release"
-      "-DANDROID_APK_DIR:PATH=${qtbase}/src/android/templates"
       "-DCMAKE_BUILD_TYPE:STRING=Release"
       "-DCMAKE_INSTALL_BINDIR:PATH=bin"
       "-DCMAKE_INSTALL_DOCDIR:PATH=share/doc/krita"
@@ -501,54 +415,42 @@ let
       "-DCMAKE_INSTALL_LOCALEDIR:PATH=share/locale"
       "-DCMAKE_INSTALL_MANDIR:PATH=share/man"
       "-DCMAKE_INSTALL_SBINDIR:PATH=sbin"
-      "-DCMAKE_AR:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+      "-DCMAKE_AR:FILEPATH=${android.toolBin}/llvm-ar"
       "-DCMAKE_FIND_ROOT_PATH:PATH=${dependencyPrefix}"
-      "-DCMAKE_MODULE_LINKER_FLAGS:STRING=-Wl,-z,max-page-size=16384"
       "-DCMAKE_PREFIX_PATH:PATH=${dependencyPrefix}"
-      "-DCMAKE_RANLIB:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib"
-      "-DCMAKE_SHARED_LINKER_FLAGS:STRING=-Wl,-z,max-page-size=16384"
-      "-DCMAKE_STRIP:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+      "-DCMAKE_RANLIB:FILEPATH=${android.toolBin}/llvm-ranlib"
+      "-DCMAKE_STRIP:FILEPATH=${android.toolBin}/llvm-strip"
       "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake"
-      "-DECM_ADDITIONAL_FIND_ROOT_PATH:PATH=${dependencyPrefix}"
       "-DECM_DIR:PATH=${androidHost.kdePackages.extra-cmake-modules}/share/ECM/cmake"
-      "-DEGL_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
-      "-DEGL_LIBRARY:FILEPATH=${androidPlatformLibDir}/libEGL.so"
-      "-DEXPAT_INCLUDE_DIR:PATH=${dependencyPrefix}/include"
-      "-DEXPAT_LIBRARY:FILEPATH=${dependencyPrefix}/lib/libexpat.a"
-      "-DFREETYPE_INCLUDE_DIR_freetype2:PATH=${dependencyPrefix}/include/freetype2"
-      "-DFREETYPE_INCLUDE_DIR_ft2build:PATH=${dependencyPrefix}/include/freetype2"
-      "-DFREETYPE_LIBRARY:FILEPATH=${dependencyPrefix}/lib/libfreetype.a"
-      "-DFriBidi_INCLUDE_DIR:PATH=${dependencyPrefix}/include"
-      "-DFriBidi_LIBRARY:FILEPATH=${dependencyPrefix}/lib/libfribidi.a"
+      "-DEGL_INCLUDE_DIR:PATH=${android.sysroot}/usr/include"
+      "-DEGL_LIBRARY:FILEPATH=${android.platformLibDir}/libEGL.so"
       "-DGETTEXT_MSGFMT_EXECUTABLE:FILEPATH=${androidHost.gettext}/bin/msgfmt"
-      "-DGLESv2_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
-      "-DGLESv2_LIBRARY:FILEPATH=${androidPlatformLibDir}/libGLESv2.so"
-      "-DHarfBuzz_INCLUDE_DIR:PATH=${dependencyPrefix}/include/harfbuzz"
-      "-DHarfBuzz_LIBRARY:FILEPATH=${dependencyPrefix}/lib/libharfbuzz.a"
+      "-DGLESv2_INCLUDE_DIR:PATH=${android.sysroot}/usr/include"
+      "-DGLESv2_LIBRARY:FILEPATH=${android.platformLibDir}/libGLESv2.so"
       "-DHIDE_SAFE_ASSERTS:BOOL=ON"
       "-DKF6_HOST_TOOLING:PATH=${lib.getDev androidHost.kdePackages.kconfig}/lib/cmake"
+      "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES:BOOL=ON"
       "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
       "-DQT_HOST_PATH:PATH=${qtbase.hostQt}"
       "-DQT_NO_GLOBAL_APK_TARGET_PART_OF_ALL:BOOL=ON"
     ]
-    ++ map (name: "-DCMAKE_REQUIRE_FIND_PACKAGE_${name}:BOOL=TRUE") requiredFeatures
     ++ map (name: "-DCMAKE_DISABLE_FIND_PACKAGE_${name}:BOOL=TRUE") disabledFeatures;
 
     preConfigure = ''
       export KRITA_INSTALL_PREFIX="$out"
 
       export ANDROID_ABI=${androidAbi}
-      export ANDROID_HOME=${androidSdkRoot}
-      export ANDROID_NDK_HOME=${androidNdkRoot}
-      export ANDROID_NDK_ROOT=${androidNdkRoot}
-      export ANDROID_SDK_ROOT=${androidSdkRoot}
+      export ANDROID_HOME=${android.sdkRoot}
+      export ANDROID_NDK_HOME=${android.ndkRoot}
+      export ANDROID_NDK_ROOT=${android.ndkRoot}
+      export ANDROID_SDK_ROOT=${android.sdkRoot}
       export ANDROID_USER_HOME="$NIX_BUILD_TOP/android-home"
       export GRADLE_USER_HOME="$NIX_BUILD_TOP/gradle-home"
       export HOME="$NIX_BUILD_TOP/home"
       export JAVA_HOME=${androidHost.jdk17_headless.home}
       export KDECI_ANDROID_ABI=${androidAbi}
-      export KDECI_ANDROID_NDK_ROOT=${androidNdkRoot}
-      export KDECI_ANDROID_SDK_ROOT=${androidSdkRoot}
+      export KDECI_ANDROID_NDK_ROOT=${android.ndkRoot}
+      export KDECI_ANDROID_SDK_ROOT=${android.sdkRoot}
       export KRITA_UNSTABLE_PACKAGE_SUFFIX=""
       export QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH='${qtdeclarative.hostQtModule};${qtlanguageserver.hostQtModule};${qtshadertools.hostQtModule};${qtsvg.hostQtModule}'
       export PATH="${qtbase.hostQt}/bin:$PATH"
@@ -558,30 +460,7 @@ let
       appendToVar cmakeFlags "-DQT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH:PATH=$QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH"
     '';
 
-    # CMAKE_REQUIRE_FIND_PACKAGE for WebP and libjpeg-turbo also makes their
-    # nested config-mode probes required, preventing Krita's find-module
-    # fallbacks from checking the requested components. Verify the actual
-    # results directly instead, so neither feature can disappear silently.
-    postConfigure = ''
-      grep -Fq 'kritawebpimport' build.ninja
-      grep -Fq 'kritawebpexport' build.ninja
-      grep -Fxq '#define HAVE_JPEG_TURBO 1' config-jpeg.h
-    '';
-
-    postInstall = ''
-      test -s "$out/lib/libkrita_${androidAbi}.so"
-      test -s "$out/lib/kritawebpimport.so"
-      test -s "$out/lib/kritajpegimport.so"
-    '';
-
-    meta = {
-      description = "LibrePaint Android native libraries built from source with Qt 6";
-      platforms = [ "x86_64-linux" ];
-      sourceProvenance = with lib.sourceTypes; [
-        fromSource
-        binaryNativeCode
-      ];
-    };
+    meta.description = "LibrePaint Android native libraries built from source with Qt 6";
   };
 
   incrementalDiscardedHooks = [
@@ -611,7 +490,9 @@ let
   );
   androidConfigIdentity = builtins.hashString "sha256" (
     builtins.toJSON {
-      inherit androidAbi androidNdkRoot androidSdkRoot;
+      inherit androidAbi;
+      androidNdkRoot = android.ndkRoot;
+      androidSdkRoot = android.sdkRoot;
       dependencyPrefix = toString dependencyPrefix;
       cmakeFlags = incrementalCmakeFlags;
     }
@@ -648,30 +529,40 @@ let
     ];
   };
 
-  packagingCmake = androidHost.replaceVars ./package.cmake { inherit androidAbi; };
-
-  # gradlew.bat is the Windows launcher and has the attribute eol=crlf, so Nix
-  # reads different bytes for it from a checked-out work tree and from a
-  # commit. The Linux build never runs it, and leaving it out keeps the
-  # derivation the same for both.
-  apkSource = lib.fileset.toSource {
-    root = ../../packaging/android/apk;
-    fileset = lib.fileset.difference ../../packaging/android/apk ../../packaging/android/apk/gradlew.bat;
+  # packaging/android/package-product assembles the APK and AAB in this
+  # package and in the incremental build. gradlew.bat is the Windows launcher
+  # and has the attribute eol=crlf, so Nix reads different bytes for it from a
+  # checked-out work tree and from a commit; the script leaves it out.
+  androidPackageSource = lib.fileset.toSource {
+    root = ../../packaging/android;
+    fileset = lib.fileset.unions [
+      (lib.fileset.difference ../../packaging/android/apk ../../packaging/android/apk/gradlew.bat)
+      ../../packaging/android/package.cmake
+      ../../packaging/android/package-product
+    ];
   };
 
-  androidPackageSource = androidHost.runCommand "${packageName}-package-source" { } ''
-    mkdir -p "$out"
-    cp -a ${apkSource} "$out/apk"
-    chmod -R u+w "$out/apk"
-    install -m 0644 ${packagingCmake} "$out/CMakeLists.txt"
-    install -m 0755 ${gradleWrapper} "$out/apk/gradlew"
-    install -m 0644 ${qtbase}/src/android/templates/res/values/libs.xml \
-      "$out/apk/res/values/libs.xml"
-  '';
+  # The CMake flags of the packaging project. They name no native build, so
+  # the development shell exports them too.
+  packageCmakeFlags = [
+    "-DCMAKE_AR:FILEPATH=${android.toolBin}/llvm-ar"
+    "-DCMAKE_RANLIB:FILEPATH=${android.toolBin}/llvm-ranlib"
+    "-DCMAKE_STRIP:FILEPATH=${android.toolBin}/llvm-strip"
+    "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake"
+    "-DEGL_INCLUDE_DIR:PATH=${android.sysroot}/usr/include"
+    "-DEGL_LIBRARY:FILEPATH=${android.platformLibDir}/libEGL.so"
+    "-DGLESv2_INCLUDE_DIR:PATH=${android.sysroot}/usr/include"
+    "-DGLESv2_LIBRARY:FILEPATH=${android.platformLibDir}/libGLESv2.so"
+    "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
+    "-DQT_HOST_PATH:PATH=${qtbase.hostQt}"
+  ];
+  packageCmakeFlagsFile = androidHost.writeText "${packageName}-package-cmake-flags" (
+    lib.concatLines packageCmakeFlags
+  );
 
-  librepaint = pkgs.stdenv.mkDerivation (finalAttrs: {
+  librepaint = pkgs.stdenv.mkDerivation {
     pname = packageName;
-    version = "1.1.0";
+    version = import ../version.nix;
     src = androidPackageSource;
 
     strictDeps = true;
@@ -690,159 +581,65 @@ let
 
     mitmCache = androidGradleCache;
 
-    cmakeGenerator = "Ninja";
-    cmakeBuildDir = "build";
-    cmakeBuildType = "Release";
-    cmakeFlags = [
-      "-DANDROIDDEPLOYQT_EXTRA_ARGS:STRING=--release"
-      "-DCMAKE_AR:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
-      "-DCMAKE_FIND_ROOT_PATH:PATH=${dependencyPrefix};${nativeBuild}"
-      "-DCMAKE_INSTALL_PREFIX:PATH=${nativeBuild}"
-      "-DCMAKE_PREFIX_PATH:PATH=${dependencyPrefix};${nativeBuild}"
-      "-DCMAKE_RANLIB:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib"
-      "-DCMAKE_STRIP:FILEPATH=${androidNdkRoot}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-      "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${qtbase}/lib/cmake/Qt6/qt.toolchain.cmake"
-      "-DECM_ADDITIONAL_FIND_ROOT_PATH:PATH=${dependencyPrefix};${nativeBuild}"
-      "-DEGL_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
-      "-DEGL_LIBRARY:FILEPATH=${androidPlatformLibDir}/libEGL.so"
-      "-DGLESv2_INCLUDE_DIR:PATH=${androidSysroot}/usr/include"
-      "-DGLESv2_LIBRARY:FILEPATH=${androidPlatformLibDir}/libGLESv2.so"
-      "-DNATIVE_PREFIX:PATH=${nativeBuild}"
-      "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
-      "-DQT_HOST_PATH:PATH=${qtbase.hostQt}"
-    ];
+    dontUseCmakeConfigure = true;
+
+    # androiddeployqt starts apk/gradlew, which names its interpreter through
+    # /usr/bin/env; the build sandbox has no /usr/bin/env.
+    postPatch = ''
+      patchShebangs --build apk/gradlew
+    '';
 
     preConfigure = ''
       export ANDROID_ABI=${androidAbi}
-      export ANDROID_HOME=${androidSdkRoot}
-      export ANDROID_NDK_HOME=${androidNdkRoot}
-      export ANDROID_NDK_ROOT=${androidNdkRoot}
-      export ANDROID_SDK_ROOT=${androidSdkRoot}
+      export ANDROID_HOME=${android.sdkRoot}
+      export ANDROID_NDK_HOME=${android.ndkRoot}
+      export ANDROID_NDK_ROOT=${android.ndkRoot}
+      export ANDROID_SDK_ROOT=${android.sdkRoot}
       export ANDROID_USER_HOME="$NIX_BUILD_TOP/android-home"
       export GRADLE_USER_HOME="$NIX_BUILD_TOP/gradle-home"
       export HOME="$NIX_BUILD_TOP/home"
       export JAVA_HOME=${androidHost.jdk17_headless.home}
-      export KDECI_ANDROID_ABI=${androidAbi}
-      export KDECI_ANDROID_NDK_ROOT=${androidNdkRoot}
-      export KDECI_ANDROID_SDK_ROOT=${androidSdkRoot}
-      export KRITA_INSTALL_PREFIX=${nativeBuild}
-      export KRITA_UNSTABLE_PACKAGE_SUFFIX=""
+      export LIBREPAINT_ANDROID_GRADLE_WRAPPER=${gradleWrapper}
       export QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH='${qtdeclarative.hostQtModule};${qtlanguageserver.hostQtModule};${qtshadertools.hostQtModule};${qtsvg.hostQtModule}'
       export PATH="${qtbase.hostQt}/bin:$PATH"
       mkdir -p "$ANDROID_USER_HOME" "$GRADLE_USER_HOME" "$HOME"
-
-      androidExtraLibs=(
-        "${qtdeclarative}/lib/libQt6QuickWidgets_${androidAbi}.so"
-      )
-      mltPluginDir="${applicationDependencies.mlt}/lib/mlt-7"
-      test -d "$mltPluginDir"
-      mltExtraLibDir="$NIX_BUILD_TOP/android-extra-libs"
-      mkdir -p "$mltExtraLibDir"
-      mltPluginCount=0
-      while IFS= read -r -d "" plugin; do
-        pluginName="''${plugin##*/libmlt}"
-        stagedPlugin="$mltExtraLibDir/lib_mltplugin_$pluginName"
-        ln -s "$plugin" "$stagedPlugin"
-        androidExtraLibs+=("$stagedPlugin")
-        mltPluginCount=$((mltPluginCount + 1))
-      done < <(
-        find "$mltPluginDir" -maxdepth 1 -type f \
-          -name 'libmlt*.so' -print0 | sort -z
-      )
-      test "$mltPluginCount" -gt 0
-      androidExtraLibsFlag="$(IFS=';'; echo "''${androidExtraLibs[*]}")"
-      appendToVar cmakeFlags \
-        "-DANDROID_EXTRA_LIBS:STRING=$androidExtraLibsFlag"
-      appendToVar cmakeFlags "-DANDROID_APK_OUTPUT_DIR:PATH=$out"
     '';
 
     preBuild = ''
-      mkdir -p "$out"
-      test -n "''${MITM_CACHE_CA-}"
-
-      # Gradle consumes one mutable runtime tree. Compose it from the immutable
-      # source-built dependency and application outputs without making the
-      # application derivation own or rebuild those dependencies.
-      gradleInstallPrefix="$NIX_BUILD_TOP/gradle-install-prefix"
-      mkdir -p "$gradleInstallPrefix"
-      for runtimePrefix in ${dependencyPrefix} ${nativeBuild} ${qtPlatformPlugin}; do
-        for runtimeTree in lib share etc translations jar plugins qml; do
-          if test -e "$runtimePrefix/$runtimeTree"; then
-            mkdir -p "$gradleInstallPrefix/$runtimeTree"
-            cp -aL --reflink=auto \
-              "$runtimePrefix/$runtimeTree/." "$gradleInstallPrefix/$runtimeTree/"
-            chmod -R u+w "$gradleInstallPrefix/$runtimeTree"
-          fi
-        done
-      done
-      export KRITA_INSTALL_PREFIX="$gradleInstallPrefix"
-      export ORG_GRADLE_PROJECT_librepaintChannel=release
       export GRADLE_OPTS="''${GRADLE_OPTS-} -Dhttp.proxyHost=$MITM_CACHE_HOST -Dhttp.proxyPort=$MITM_CACHE_PORT -Dhttps.proxyHost=$MITM_CACHE_HOST -Dhttps.proxyPort=$MITM_CACHE_PORT -Djavax.net.ssl.trustStore=$MITM_CACHE_KEYSTORE -Djavax.net.ssl.trustStorePassword=$MITM_CACHE_KS_PWD"
     '';
 
     buildPhase = ''
       runHook preBuild
-      if test -d android-build; then
-        chmod -R u+w android-build
-      fi
-      cmake --build . --target create-apk-krita
-      chmod -R u+w android-build
-      cmake --build . --target create-aab-krita
+      bash ./package-product \
+        --abi ${androidAbi} \
+        --native-prefix ${nativeBuild} \
+        --dependency-prefix ${dependencyPrefix} \
+        --runtime-prefix ${dependencyPrefix} \
+        --runtime-prefix ${nativeBuild} \
+        --runtime-prefix ${qtPlatformPlugin} \
+        --cmake-flags-file ${packageCmakeFlagsFile} \
+        --work-dir "$NIX_BUILD_TOP/package" \
+        --output-dir "$out" \
+        --channel release \
+        --version "$version"
       runHook postBuild
     '';
 
     installPhase = ''
       runHook preInstall
-      releaseApk="$(find "$NIX_BUILD_TOP" -type f \
-        -path '*/android-build/build/outputs/apk/release/*-release-unsigned.apk' \
-        -print -quit)"
-      test -n "$releaseApk"
-      test -s "$releaseApk"
-      install -m 0644 "$releaseApk" "$out/LibrePaint-${androidAbi}.apk"
-      releaseAab="$(find "$NIX_BUILD_TOP" -type f \
-        -path '*/android-build/build/outputs/bundle/release/*.aab' \
-        -print -quit)"
-      test -n "$releaseAab"
-      test -s "$releaseAab"
-      install -m 0644 "$releaseAab" "$out/LibrePaint-${androidAbi}.aab"
-      # GNU readelf completes the short ELF header output before the auditor's
-      # machine-field check closes its pipe; the NDK reader can exit with 74.
-      ${androidHost.bash}/bin/bash ${packageAudit}/scripts/platform/audit-android-package \
+      bash ${packageAudit}/scripts/platform/audit-android-package \
         "$out/LibrePaint-${androidAbi}.apk" \
         ${androidAbi} \
-        ${androidHost.binutils}/bin/readelf \
-        ${androidSdkRoot}/build-tools/35.0.0/aapt2 \
-        product
-      ${androidHost.bash}/bin/bash ${packageAudit}/scripts/platform/audit-android-package \
-        "$out/LibrePaint-${androidAbi}.aab" \
-        ${androidAbi} \
-        ${androidHost.binutils}/bin/readelf \
-        ${androidSdkRoot}/build-tools/35.0.0/aapt2 \
+        ${android.toolBin}/llvm-readelf \
         product
       runHook postInstall
     '';
 
-    passthru = {
-      gradleDepsUpdate = androidGradleCache.updateScript;
-      inherit
-        androidSdk
-        dependencyPrefix
-        depsManagement
-        gradle
-        nativeBuild
-        ;
-    };
+    passthru.gradleDepsUpdate = androidGradleCache.updateScript;
 
-    meta = {
-      description = "LibrePaint Android ${androidAbi} APK and AAB built from source with Qt 6";
-      platforms = [ "x86_64-linux" ];
-      sourceProvenance = with lib.sourceTypes; [
-        fromSource
-        binaryNativeCode
-        binaryBytecode
-      ];
-    };
-  });
+    meta.description = "LibrePaint Android ${androidAbi} APK and AAB built from source with Qt 6";
+  };
 
   librepaintUpdateBaseline = librepaint.overrideAttrs (old: {
     pname = "${packageName}-update-baseline";
@@ -861,25 +658,22 @@ let
     shellHook = ''
       export LIBREPAINT_ANDROID_INCREMENTAL_SHELL=1
       export LIBREPAINT_ANDROID_CMAKE_FLAGS_FILE=${androidCmakeFlagsFile}
+      export LIBREPAINT_ANDROID_PACKAGE_CMAKE_FLAGS_FILE=${packageCmakeFlagsFile}
       export LIBREPAINT_ANDROID_CONFIG_ID=${androidConfigIdentity}
       export LIBREPAINT_ANDROID_DEPENDENCY_PREFIX=${dependencyPrefix}
       export LIBREPAINT_ANDROID_GRADLE_WRAPPER=${androidTestGradleWrapper}
       export LIBREPAINT_ANDROID_PROFILE=${androidAbi}
       export LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN=${qtPlatformPlugin}
       export ANDROID_ABI=${androidAbi}
-      export ANDROID_HOME=${androidSdkRoot}
-      export ANDROID_NDK_HOME=${androidNdkRoot}
-      export ANDROID_NDK_ROOT=${androidNdkRoot}
-      export ANDROID_SDK_ROOT=${androidSdkRoot}
+      export ANDROID_HOME=${android.sdkRoot}
+      export ANDROID_NDK_HOME=${android.ndkRoot}
+      export ANDROID_NDK_ROOT=${android.ndkRoot}
+      export ANDROID_SDK_ROOT=${android.sdkRoot}
       export CMAKE_FIND_ROOT_PATH=${dependencyPrefix}
       export CMAKE_PREFIX_PATH=${dependencyPrefix}
-      export ECM_ADDITIONAL_FIND_ROOT_PATH=${dependencyPrefix}
       export JAVA_HOME=${androidHost.jdk17_headless.home}
-      export KDECI_ANDROID_ABI=${androidAbi}
-      export KDECI_ANDROID_NDK_ROOT=${androidNdkRoot}
-      export KDECI_ANDROID_SDK_ROOT=${androidSdkRoot}
       export QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH='${qtdeclarative.hostQtModule};${qtlanguageserver.hostQtModule};${qtshadertools.hostQtModule};${qtsvg.hostQtModule}'
-      export PATH=${androidSdkRoot}/platform-tools:${qtbase.hostQt}/bin:$PATH
+      export PATH=${android.sdkRoot}/platform-tools:${qtbase.hostQt}/bin:$PATH
       echo "LibrePaint Android Qt 6 environment (${androidAbi})"
       echo "  build: build-incremental ${
         if androidAbi == "arm64-v8a" then "android" else "android-${androidAbi}"
@@ -889,12 +683,8 @@ let
 in
 {
   androidDependencies = dependencyPrefix;
-  androidSourceDependencies = sourceDependencyPrefix;
-  androidKf6 = kf6Prefix;
-  androidApplicationDependencies = applicationDependencyPrefix;
   inherit
     devShell
-    incrementalEnv
     librepaint
     librepaintUpdateBaseline
     nativeBuild

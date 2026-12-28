@@ -21,7 +21,6 @@ quint32 readPixelSize(const KoColorSpace *space)
 }
 PixelSizeReader pixelSizeReader = readPixelSize;
 } // namespace
-#ifdef KRITAPIGMENT_MULTIPLE_CONVERSION_CONTRACT_TESTING
 namespace KoMultipleColorConversionTransformationTesting
 {
 Q_DECL_HIDDEN void setPixelSizeReader(PixelSizeReader reader)
@@ -33,7 +32,6 @@ Q_DECL_HIDDEN void resetPixelSizeReader()
     pixelSizeReader = readPixelSize;
 }
 } // namespace KoMultipleColorConversionTransformationTesting
-#endif
 
 struct Q_DECL_HIDDEN KoMultipleColorConversionTransformation::Private {
     QList<KoColorConversionTransformation *> transfos;

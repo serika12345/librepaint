@@ -6,18 +6,19 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 python3 "$repo_root/scripts/check-store-hygiene.py"
-python3 "$repo_root/scripts/check-flake-hygiene.py"
+./scripts/verify-policy
 
-if [[ "${LIBREPAINT_TEST_SHELL:-}" != "1" ]]; then
-    echo "verify-quick must run inside: nix develop .#test" >&2
+# The Nix builds read only the files that Git tracks.  A new file that CMake
+# collects with file(GLOB), such as an icon size of the Windows .ico, would be
+# missing from the package without a build failure.
+untracked="$(
+    python3 -c 'import json; print("\n".join(json.load(open("nix/build-source.json"))["entries"]))' \
+        | xargs git ls-files --others --exclude-standard --
+)"
+if [[ -n "$untracked" ]]; then
+    echo "verify-quick: add the new files of the build source to Git, or ignore them:" >&2
+    echo "$untracked" >&2
     exit 1
 fi
-
-python3 -m unittest discover -s scripts/tests -p 'test_*.py'
-python3 scripts/architecture/check_package_boundaries.py
-python3 scripts/architecture/check_public_contracts.py
-python3 scripts/check-test-gating.py
-python3 scripts/check-build-inputs.py
-python3 scripts/check-build-configuration.py
 
 echo "verify-quick: OK"

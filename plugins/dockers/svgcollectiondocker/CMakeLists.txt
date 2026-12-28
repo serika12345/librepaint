@@ -14,4 +14,4 @@ kis_add_library(kritasvgcollectiondocker MODULE ${calligradockers_SRCS})
 
 target_link_libraries(kritasvgcollectiondocker kritawidgets kritaapplicationui)
 
-install(TARGETS kritasvgcollectiondocker DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritasvgcollectiondocker ${KRITA_PLUGIN_INSTALL_ARGS})

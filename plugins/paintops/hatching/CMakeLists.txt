@@ -18,6 +18,6 @@ kis_add_library(kritahatchingpaintop MODULE ${kritahatchingpaintop_SOURCES})
 
 target_link_libraries(kritahatchingpaintop kritalibpaintop)
 
-install(TARGETS kritahatchingpaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritahatchingpaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES  krita-hatching.png DESTINATION ${KDE_INSTALL_DATADIR}/krita/images)
 

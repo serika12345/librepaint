@@ -15,5 +15,5 @@ kis_add_library(kritacurvepaintop MODULE ${kritacurvepaintop_SOURCES})
 
 target_link_libraries(kritacurvepaintop kritalibpaintop)
 
-install(TARGETS kritacurvepaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritacurvepaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES  krita-curve.png DESTINATION ${KDE_INSTALL_DATADIR}/krita/images)

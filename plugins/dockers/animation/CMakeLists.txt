@@ -54,4 +54,4 @@ kis_add_library(kritaanimationdocker MODULE KisAnimDockers.cpp)
 
 target_link_libraries(kritaanimationdocker kritaanimationdocker_static)
 
-install(TARGETS kritaanimationdocker  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaanimationdocker  ${KRITA_PLUGIN_INSTALL_ARGS})

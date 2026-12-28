@@ -31,4 +31,4 @@ qt_add_resources(defaulttools_SRCS defaulttools.qrc)
 
 kis_add_library(krita_flaketools MODULE ${defaulttools_SRCS})
 target_link_libraries(krita_flaketools kritaapplication kritaflake kritawidgets kritaapplicationui kritaresourcestorage)
-install(TARGETS krita_flaketools DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS krita_flaketools ${KRITA_PLUGIN_INSTALL_ARGS})

@@ -72,4 +72,4 @@ target_link_libraries(krita_tool_svgtext_static
 
 target_link_libraries(krita_tool_svgtext PRIVATE krita_tool_svgtext_static)
 
-install(TARGETS krita_tool_svgtext DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS krita_tool_svgtext ${KRITA_PLUGIN_INSTALL_ARGS})

@@ -20,6 +20,7 @@
 #include <QWidget>
 
 #include <KoCanvasBase.h>
+#include <KoToolFactoryBase.h>
 #include <KoToolProxy_p.h>
 #include <QtGlobal>
 #include <qcoreevent.h>
@@ -241,6 +242,24 @@ int KisToolProxy::activeToolMode() const
 {
     KisTool *activeTool = dynamic_cast<KisTool*>(const_cast<KisToolProxy*>(this)->priv()->activeTool);
     return activeTool ? activeTool->latencyProbeToolMode() : -1;
+}
+
+bool KisToolProxy::activeToolDrawsWithTouch() const
+{
+    KoToolBase *activeTool = const_cast<KisToolProxy*>(this)->priv()->activeTool;
+    return toolDrawsWithTouch(activeTool ? activeTool->factory() : nullptr);
+}
+
+bool KisToolProxy::toolDrawsWithTouch(const KoToolFactoryBase *toolFactory)
+{
+    if (!toolFactory) {
+        return true;
+    }
+
+    const QString section = toolFactory->section();
+    return section == ToolBoxSection::Shape || section == ToolBoxSection::Fill
+        || section == ToolBoxSection::Select
+        || toolFactory->id() == QLatin1String("KarbonCalligraphyTool");
 }
 
 void KisToolProxy::setHoverOutlineVisible(bool visible)

@@ -66,7 +66,6 @@ AutoFillMarkerReader activeAutoFillMarkerReader = readAutoFillMarkers;
 MarkerBatchApplier activeMarkerBatchApplier = applyMarkerBatch;
 } // namespace
 
-#ifdef KRITAFLAKE_PATH_SHAPE_MARKER_COMMAND_CONTRACT_TESTING
 namespace KoPathShapeMarkerCommandTesting
 {
 void setShapeAccessForTesting(MarkerReader markerReader,
@@ -85,7 +84,6 @@ void resetShapeAccessForTesting()
     activeMarkerBatchApplier = applyMarkerBatch;
 }
 } // namespace KoPathShapeMarkerCommandTesting
-#endif
 
 struct Q_DECL_HIDDEN KoPathShapeMarkerCommand::Private {
     QList<KoPathShape *> shapes; ///< the shapes to set marker for

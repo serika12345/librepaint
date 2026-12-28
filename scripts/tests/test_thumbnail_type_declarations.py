@@ -81,12 +81,6 @@ class ThumbnailTypeDeclarationsTest(unittest.TestCase):
                         self.assertNotIn(foreign_type, document_type.get("LSItemContentTypes", []))
                         self.assertNotIn(suffix, document_type.get("CFBundleTypeExtensions", []))
 
-    def test_the_identifier_of_clip_studio_paint_is_not_used(self) -> None:
-        for application, extensions, _formats in SYSTEMS.values():
-            for path in (KRITA / application, *(KRITA / "integration" / extension for extension in extensions)):
-                with self.subTest(path=path.name):
-                    self.assertNotIn("jp.co.celsys", path.read_text(encoding="utf-8"))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,7 +27,8 @@ ELSE(EXISTS PYQT6_VERSION)
   FIND_FILE(_find_pyqt6_py FindPyQt6.py PATHS ${CMAKE_MODULE_PATH})
 
 
-  if (WIN32)
+  # A cross-compiled Windows build runs Python on its Linux host.
+  if (CMAKE_HOST_WIN32)
     # python modules need Qt and C++ libraries be added via explicit
     # calls to os.add_dll_directory(), so we should provide it with
     # correct paths
@@ -42,14 +43,14 @@ ELSE(EXISTS PYQT6_VERSION)
       "PYTHONDLLPATH=${LIBQT6CORE_PATH};${MINGW_PATH};"
       ${Python_EXECUTABLE} ${_find_pyqt6_py}
       OUTPUT_VARIABLE pyqt6_config)
-  else (WIN32)
+  else ()
     set(_pyqt6_python_path "${KRITA_PYTHONPATH_V4}:${KRITA_PYTHONPATH_V5}:$ENV{PYTHONPATH}")
 
     EXECUTE_PROCESS(COMMAND ${CMAKE_COMMAND} -E env 
       "PYTHONPATH=${_pyqt6_python_path}"
       ${Python_EXECUTABLE} ${_find_pyqt6_py}
       OUTPUT_VARIABLE pyqt6_config)
-  endif (WIN32)
+  endif ()
 
   IF(pyqt6_config)
     STRING(REGEX REPLACE "^pyqt_version:([^\n]+).*$" "\\1" PYQT6_VERSION ${pyqt6_config})

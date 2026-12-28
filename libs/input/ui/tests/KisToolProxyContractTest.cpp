@@ -589,6 +589,7 @@ class KisToolProxyContractTest : public QObject
 
 private Q_SLOTS:
     void movesTheFocusToTheCanvasWhenATouchBegins();
+    void aPenPressThatMovesTheFocusReachesTheInputManager();
     void aTouchEntersTheCanvasAfterALeave();
     void initTestCase();
     void cleanupTestCase();
@@ -975,6 +976,77 @@ void KisToolProxyContractTest::aTouchEntersTheCanvasAfterALeave()
 
     // The manager enters the canvas only when the pointer is still outside.
     QVERIFY(!inputManager.notifyNonClientPointer(true));
+    inputManager.removeTrackedCanvas(&canvas);
+}
+
+namespace
+{
+class PressRecordingInputManager final : public KisInputManager
+{
+public:
+    using KisInputManager::KisInputManager;
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::TabletPress) {
+            ++tabletPresses;
+        }
+        return KisInputManager::eventFilter(object, event);
+    }
+
+    int tabletPresses = 0;
+};
+
+class PassThroughFilter final : public QObject
+{
+protected:
+    bool eventFilter(QObject *, QEvent *) override
+    {
+        return false;
+    }
+};
+} // namespace
+
+void KisToolProxyContractTest::aPenPressThatMovesTheFocusReachesTheInputManager()
+{
+    QWidget window;
+    QLineEdit other(&window);
+    TestShapeController shapeController;
+    TestToolCanvas canvas(&shapeController);
+    QWidget *canvasWidget = canvas.canvasWidget();
+    canvasWidget->setParent(&window);
+    canvasWidget->setFocusPolicy(Qt::StrongFocus);
+
+    window.show();
+    window.activateWindow();
+
+    PressRecordingInputManager inputManager(nullptr);
+    inputManager.addTrackedCanvas(&canvas);
+    canvasWidget->setFocus();
+    QTRY_VERIFY(canvasWidget->hasFocus());
+
+    // The canvas-only touch UI installs its filter on the canvas after the
+    // input manager, so Qt calls that filter first.
+    PassThroughFilter touchUiFilter;
+    canvasWidget->installEventFilter(&touchUiFilter);
+
+    other.setFocus();
+    QTRY_VERIFY(other.hasFocus());
+
+    // A pen press moves the focus back to the canvas before the stroke
+    // starts, while Qt is still calling the filters of the canvas.
+    QPointingDevice pen(QStringLiteral("pen"), 2, QInputDevice::DeviceType::Stylus,
+                        QPointingDevice::PointerType::Pen,
+                        QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3);
+    const QPointF position(5.0, 5.0);
+    QTabletEvent press(QEvent::TabletPress, &pen, position, canvasWidget->mapToGlobal(position),
+                       0.5, 0.0f, 0.0f, 0.0f, 0.0, 0.0f, Qt::NoModifier, Qt::LeftButton, Qt::LeftButton);
+    QCoreApplication::sendEvent(canvasWidget, &press);
+
+    QVERIFY(canvasWidget->hasFocus());
+    QCOMPARE(inputManager.tabletPresses, 1);
+
+    canvasWidget->removeEventFilter(&touchUiFilter);
     inputManager.removeTrackedCanvas(&canvas);
 }
 

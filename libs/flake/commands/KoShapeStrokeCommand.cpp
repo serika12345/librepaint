@@ -48,7 +48,6 @@ StrokeReader activeStrokeReader = readStroke;
 StrokeBatchApplier activeStrokeBatchApplier = applyStrokeBatch;
 } // namespace
 
-#ifdef KRITAFLAKE_SHAPE_STROKE_COMMAND_CONTRACT_TESTING
 namespace KoShapeStrokeCommandTesting
 {
 void setShapeAccessForTesting(StrokeReader reader, StrokeBatchApplier applier)
@@ -63,7 +62,6 @@ void resetShapeAccessForTesting()
     activeStrokeBatchApplier = applyStrokeBatch;
 }
 } // namespace KoShapeStrokeCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeStrokeCommand::Private
 {

@@ -8,7 +8,6 @@
   pkgs,
   buildInputs,
   ffmpeg,
-  frei0r,
   gmicPlugin,
   mlt,
   pythonRuntime,
@@ -24,7 +23,6 @@ let
   stdenvProgram =
     name:
     {
-      usage,
       nativeBuildInputs,
       buildInputs,
       variables ? "",
@@ -49,10 +47,6 @@ let
     in
     pkgs.writeShellScriptBin name ''
       set -euo pipefail
-      if (( $# != 3 )); then
-          echo "usage: ${name} ${usage}" >&2
-          exit 2
-      fi
       work="$(${pkgs.coreutils}/bin/mktemp -d)"
       trap '${pkgs.coreutils}/bin/rm -rf -- "$work"' EXIT
       ${pkgs.coreutils}/bin/env -i \
@@ -64,8 +58,8 @@ let
 
   # A build of the G'MIC plugin with the recipe of the package, for an
   # application outside the Nix store.  The build directory persists.
+  # Arguments: <application prefix> <build directory> <new output prefix>
   buildGmic = stdenvProgram "librepaint-macos-build-gmic" {
-    usage = "<application prefix> <build directory> <new output prefix>";
     inherit (gmicPlugin) nativeBuildInputs;
     # The recipe takes the application as one of its inputs; the argument
     # replaces it.
@@ -99,8 +93,8 @@ let
 
   # The launcher embeds the path of the output, so the bundle is a copy of the
   # application and not a link farm, and it runs from that path only.
+  # Arguments: <application prefix> <G'MIC prefix> <new output prefix>
   assembleApp = stdenvProgram "librepaint-macos-assemble-app" {
-    usage = "<application prefix> <G'MIC prefix> <new output prefix>";
     nativeBuildInputs = [ qt.wrapQtAppsHook ];
     inherit buildInputs;
     variables = ''
@@ -109,26 +103,16 @@ let
     script = ''
       application="$1"
       gmic="$2"
-      if [[ -e "$out" ]]; then
-          echo "the output exists: $out" >&2
-          exit 1
-      fi
       cp -a "$application" "$out"
       chmod -R u+w "$out"
       cp -a "$gmic/." "$out/"
       chmod -R u+w "$out"
 
       app="$out/bin/LibrePaint.app"
-      test -x "$app/Contents/MacOS/LibrePaint"
-      test -f "$app/Contents/Resources/LibrePaint.icns"
-      rm -f "$out/bin/krita_version"
-      rm -rf "$out/share/applications" "$out/share/metainfo"
-
       mkdir -p "$out/lib"
       ln -s ${pythonRuntime} "$out/lib/Python.framework"
       mkdir -p "$app/Contents/PlugIns"
       ln -s ${mlt}/lib/mlt "$app/Contents/PlugIns/mlt"
-      ln -s ${frei0r}/lib/frei0r-1 "$app/Contents/PlugIns/frei0r-1"
       ln -s ${mlt}/share/mlt "$app/Contents/Resources/mlt"
       ln -s ${lib.getExe ffmpeg} "$app/Contents/MacOS/ffmpeg"
       ln -s ${lib.getExe' ffmpeg "ffprobe"} "$app/Contents/MacOS/ffprobe"

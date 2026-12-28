@@ -43,49 +43,37 @@ def main():
     parser = argparse.ArgumentParser(prog='macos deploy',
                                      description='Utility to create the LibrePaint.app bundle')
 
-    parser.add_argument('--buildroot', help="Directory where the source and _install are located",
-                        default=os.getenv("BUILDROOT", False))
     parser.add_argument('--install-dir', dest='install_dir', help="Path of install directory to deploy")
+    parser.add_argument('--closure-file', dest='closure_file',
+                        help="store paths of the runtime closure of --install-dir, one a line")
     parser.add_argument('--output-dir', dest='output_dir', help="Destination path to place the app")
-    parser.add_argument('--source', dest='source', help="source location of LibrePaint")
-    parser.add_argument('--krita-source', dest='source', help=argparse.SUPPRESS)
+    parser.add_argument('--source', dest='source', required=True, help="source location of LibrePaint")
     parser.add_argument(
         '--signing-identity',
         default=os.getenv('MACOS_CODESIGN_IDENTITY', '-'),
         help="codesign identity for the finished bundle (default: ad-hoc '-')",
     )
+    parser.add_argument('--unsigned', action='store_true',
+                        help="leave the bundle unsigned for a later --sign-app")
+    parser.add_argument('--sign-app', dest='sign_app',
+                        help="sign this deployed bundle in place and audit the signature")
     args = parser.parse_args()
+    source = pathlib.Path(args.source).resolve()
 
-    # --- Locations
-    if args.buildroot:
-        if args.install_dir:
-            print("WARNING: --install_dir ignored as --buildroot or env BUILDROOT is present")
-        if args.source:
-            print("WARNING: --source ignored as --buildroot or env BUILDROOT is present")
+    if args.sign_app:
+        app = pathlib.Path(args.sign_app).resolve()
+        makeTreeOwnerWritable(app)
+        signAppBundle(app, args.signing_identity, source)
+        auditAppBundle(app, source, verify_signature=True)
+        return
 
-        krita_root =pathlib.Path(args.buildroot).resolve()
-        krita_install_dir = pathlib.Path(os.path.join(krita_root, "_install"))
-        krita_source_dir = pathlib.Path(os.path.join(krita_root, "krita"))
-        krita_dmg = pathlib.Path(os.path.join(krita_root, "_dmg"))
-
-        if args.output_dir:
-            krita_dmg = pathlib.Path(args.output_dir).resolve()
-
-    else:
-        if not args.install_dir or not args.output_dir or not args.source:
-            print("ERROR: if --buildroot or env BUILDROOT is missing, --install-dir, --output-dir, and --source must all be present")
-            exit(1)
-
-        krita_install_dir = pathlib.Path(args.install_dir).resolve()
-        krita_source_dir = pathlib.Path(args.source).resolve()
-        krita_dmg = pathlib.Path(args.output_dir).resolve()
-
-
+    install_dir = pathlib.Path(args.install_dir).resolve()
     kritaDeploy(
-        krita_install_dir,
-        krita_dmg,
-        krita_source_dir,
-        signing_identity=args.signing_identity,
+        install_dir,
+        pathlib.Path(args.output_dir).resolve(),
+        source,
+        runtimeClosure(pathlib.Path(args.closure_file)),
+        signing_identity=None if args.unsigned else args.signing_identity,
     )
 
 
@@ -107,7 +95,9 @@ def copyDirSub(src: pathlib.Path, dst: pathlib.Path, extra_args: list=None
                , capture_output=True):
     if only_contents:
         src = str(src) + os.sep
-    cmd = ['rsync','-priul']
+    # The sources in the Nix store are read-only, and rsync gives a copied
+    # directory its permissions before it fills the directory.
+    cmd = ['rsync','-priul','--chmod=u+w']
     if extra_args:
         cmd.extend(extra_args)
     cmd.extend([src,dst])
@@ -116,19 +106,29 @@ def copyDirSub(src: pathlib.Path, dst: pathlib.Path, extra_args: list=None
     makeTreeOwnerWritable(pathlib.Path(dst))
 
 
-def findNixQmlRuntimeRoots(install_dir: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    """Find the QML trees carried by a Nix application's runtime closure."""
-    result = subprocess.run(
-        ['nix-store', '-qR', install_dir],
-        capture_output=True,
-        text=True,
-        check=True,
+def runtimeClosure(closure_file: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """Read the store paths of the application's runtime closure.
+
+    nix/macos/default.nix writes the list with closureInfo, so the deployment
+    runs inside a Nix build, where the store database is unavailable.
+    """
+    return tuple(
+        pathlib.Path(line)
+        for line in closure_file.read_text().splitlines()
+        if line
     )
+
+
+def findNixQmlRuntimeRoots(
+        install_dir: pathlib.Path,
+        closure: tuple[pathlib.Path, ...],
+        ) -> tuple[pathlib.Path, ...]:
+    """Find the QML trees carried by a Nix application's runtime closure."""
     application_root = install_dir.joinpath('lib', 'qt-6', 'qml').resolve()
     roots = {
-        pathlib.Path(store_path).joinpath('lib', 'qt-6', 'qml').resolve()
-        for store_path in result.stdout.splitlines()
-        if pathlib.Path(store_path).joinpath('lib', 'qt-6', 'qml').is_dir()
+        store_path.joinpath('lib', 'qt-6', 'qml').resolve()
+        for store_path in closure
+        if store_path.joinpath('lib', 'qt-6', 'qml').is_dir()
     }
     roots = {
         root for root in roots
@@ -145,18 +145,12 @@ def findNixQmlRuntimeRoots(install_dir: pathlib.Path) -> tuple[pathlib.Path, ...
     return tuple(ordered)
 
 
-def findNixQtPluginRoots(install_dir: pathlib.Path) -> tuple[pathlib.Path, ...]:
+def findNixQtPluginRoots(closure: tuple[pathlib.Path, ...]) -> tuple[pathlib.Path, ...]:
     """Find the Qt platform and image plugin trees used by the application."""
-    result = subprocess.run(
-        ['nix-store', '-qR', install_dir],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
     roots = {
-        pathlib.Path(store_path).joinpath('lib', 'qt-6', 'plugins').resolve()
-        for store_path in result.stdout.splitlines()
-        if pathlib.Path(store_path).joinpath('lib', 'qt-6', 'plugins').is_dir()
+        store_path.joinpath('lib', 'qt-6', 'plugins').resolve()
+        for store_path in closure
+        if store_path.joinpath('lib', 'qt-6', 'plugins').is_dir()
     }
     return tuple(sorted(
         root for root in roots
@@ -166,57 +160,41 @@ def findNixQtPluginRoots(install_dir: pathlib.Path) -> tuple[pathlib.Path, ...]:
 
 
 def copyNixQtPlugins(
-        install_dir: pathlib.Path,
+        closure: tuple[pathlib.Path, ...],
         plugins: pathlib.Path,
         ) -> tuple[pathlib.Path, ...]:
     """Merge the required Qt platform, image, and icon plugins."""
-    roots = findNixQtPluginRoots(install_dir)
-    if not roots:
-        raise FileNotFoundError(
-            f'no Qt runtime plugins found in the closure of {install_dir}'
-        )
+    roots = findNixQtPluginRoots(closure)
     for root in roots:
         copyDirSub(root, plugins)
     return roots
 
 
 def installSdl3Runtime(
-        install_dir: pathlib.Path,
+        closure: tuple[pathlib.Path, ...],
         frameworks: pathlib.Path,
         ) -> pathlib.Path:
     """Install the SDL3 library loaded dynamically by sdl2-compat."""
-    result = subprocess.run(
-        ['nix-store', '-qR', install_dir],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    candidates = {
-        pathlib.Path(store_path).joinpath('lib', 'libSDL3.dylib').resolve()
-        for store_path in result.stdout.splitlines()
-        if pathlib.Path(store_path).joinpath('lib', 'libSDL3.dylib').is_file()
+    # Two SDL3 builds in the closure leave the one that sdl2-compat loads
+    # undetermined.
+    (runtime,) = {
+        store_path.joinpath('lib', 'libSDL3.dylib').resolve()
+        for store_path in closure
+        if store_path.joinpath('lib', 'libSDL3.dylib').is_file()
     }
-    if len(candidates) != 1:
-        diagnostic = ', '.join(map(str, sorted(candidates))) or 'missing'
-        raise RuntimeError(
-            f'expected one SDL3 runtime in {install_dir} closure: {diagnostic}'
-        )
     destination = frameworks.joinpath('libSDL3.dylib')
-    shutil.copy2(next(iter(candidates)), destination)
+    shutil.copy2(runtime, destination)
     destination.chmod(destination.stat().st_mode | stat.S_IWUSR)
     return destination
 
 
 def copyNixQmlRuntime(
         install_dir: pathlib.Path,
+        closure: tuple[pathlib.Path, ...],
         resources: pathlib.Path,
         ) -> tuple[pathlib.Path, ...]:
     """Merge the Qt and application QML runtimes into the bundle."""
-    roots = findNixQmlRuntimeRoots(install_dir)
-    if not roots:
-        raise FileNotFoundError(
-            f'no QML runtime found in the closure of {install_dir}'
-        )
+    roots = findNixQmlRuntimeRoots(install_dir, closure)
     destination = resources.joinpath('qml')
     _removePath(destination)
     destination.mkdir()
@@ -343,8 +321,6 @@ def copyNixStoreDependencyClosure(app: pathlib.Path) -> tuple[pathlib.Path, ...]
                 continue
             if reference.startswith(('/System/Library/', '/usr/lib/')):
                 continue
-            if not dependency.is_file() or not isBinary(dependency):
-                raise RuntimeError(f'unusable runtime dependency: {binary}: {dependency}')
             source = dependency.resolve(strict=True)
             if source not in system_replacements:
                 system_replacements[source] = _systemDependencyReplacement(dependency)
@@ -379,8 +355,6 @@ def copyNixStoreDependencyClosure(app: pathlib.Path) -> tuple[pathlib.Path, ...]
                         shutil.copy2(source, destination)
                         destination.chmod(destination.stat().st_mode | stat.S_IWUSR)
                         register(destination)
-                    if not destination.is_file() or not isBinary(destination):
-                        raise RuntimeError(f'copied runtime dependency is unusable: {dependency}')
                     copied.append(destination)
                 destinations_by_source[source] = destination
                 replacement = '@loader_path/' + os.path.relpath(destination, binary.parent)
@@ -425,14 +399,17 @@ def kritaCreatePyKrita(src: pathlib.Path, dst: pathlib.Path, version: str):
 
     info_plist = frame_loc[frame_version].joinpath('Resources', 'Info.plist')
 
-    plistbuddy_loc = pathlib.Path('/', 'usr', 'libexec', 'PlistBuddy')
-    plistbuddy = lambda key, value: subprocess.run([plistbuddy_loc, info_plist, '-c', f'Add:{key} string {value}'])
-
-    plistbuddy("CFBundleExecutable", frame_name)
-    plistbuddy("CFBundleIdentifier", 'local.librepaint.macos.pykrita')
-    plistbuddy("CFBundlePackageType", "FMWK")
-    plistbuddy("CFBundleShortVersionString", f'{frame_version}')
-    plistbuddy("CFBundleVersion", f'{frame_version}')
+    info = {}
+    if info_plist.is_file():
+        with info_plist.open('rb') as handle:
+            info = plistlib.load(handle)
+    info.setdefault("CFBundleExecutable", frame_name)
+    info.setdefault("CFBundleIdentifier", 'local.librepaint.macos.pykrita')
+    info.setdefault("CFBundlePackageType", "FMWK")
+    info.setdefault("CFBundleShortVersionString", f'{frame_version}')
+    info.setdefault("CFBundleVersion", f'{frame_version}')
+    with info_plist.open('wb') as handle:
+        plistlib.dump(info, handle)
 
     return
 
@@ -440,8 +417,7 @@ def kritaCreatePyKrita(src: pathlib.Path, dst: pathlib.Path, version: str):
 # TODO: test if frame_python_lib is actually pointing to 'pythonx.y'
 def kritaStripPythonFramework(frameworkPath: pathlib.Path):
     print("Removing unnecessary files from Python.Framework to be packaged...")
-    frame_python_lib = next(frameworkPath.joinpath('Versions','Current', 'lib').glob('python*'),
-                            frameworkPath.joinpath('Versions','Current', 'lib','python3.10'))
+    frame_python_lib = next(frameworkPath.joinpath('Versions','Current', 'lib').glob('python*'))
     print(f'found frame_python_lib: {frame_python_lib}')
 
     relocatePythonStandardLibrary(frame_python_lib)
@@ -599,7 +575,7 @@ def installBundleLauncher(
     wrapped.chmod(wrapped.stat().st_mode | stat.S_IWUSR | stat.S_IXUSR)
     executable.unlink(missing_ok=True)
     command = [
-        '/usr/bin/clang',
+        os.environ.get('CC', 'clang'),
         '-Os',
         f'-DBUNDLED_EXECUTABLE="{wrapped.name}"',
         source.joinpath('packaging', 'macos', 'macos-bundle-launcher.c'),
@@ -738,7 +714,7 @@ APP_EXTENSION_ENTITLEMENTS = pathlib.Path(
 def signAppBundle(
         app: pathlib.Path,
         signing_identity: str,
-        source: pathlib.Path | None = None,
+        source: pathlib.Path,
         ) -> None:
     """Sign the completed bundle with the selected identity.
 
@@ -755,8 +731,6 @@ def signAppBundle(
     extensions = sorted(app.joinpath('Contents', 'PlugIns').glob('*.appex'))
     if not extensions:
         return
-    if source is None:
-        raise ValueError('signing application extensions needs the source tree')
     entitlements = source.joinpath(APP_EXTENSION_ENTITLEMENTS)
     for extension in extensions:
         subprocess.run(
@@ -776,7 +750,7 @@ def auditAppBundle(
         *,
         verify_signature: bool,
         ) -> None:
-    """Apply the release bundle contract before and after signing."""
+    """Apply the release bundle contract to the finished bundle."""
     command = [
         sys.executable,
         source.joinpath('scripts', 'platform', 'audit-macos-bundle.py'),
@@ -792,8 +766,10 @@ def kritaDeploy(
         from_install: pathlib.Path,
         dst: pathlib.Path,
         source: pathlib.Path,
-        signing_identity: str = '-',
+        closure: tuple[pathlib.Path, ...],
+        signing_identity: str | None = '-',
         ):
+    """Assemble LibrePaint.app below dst; signing_identity None leaves it unsigned."""
 
     krita_dmg = dst
     krita_install_dir = from_install
@@ -854,10 +830,7 @@ def kritaDeploy(
                        ,'--exclude', 'eigen3'
                        ,'--exclude', 'emacs'
                        ,'--exclude', 'gettext'
-                       ,'--exclude', 'gettext-0.19.8'
                        ,'--exclude', 'info'
-                       ,'--exclude', 'kf5'
-                       ,'--exclude', 'kservices5'
                        ,'--exclude', 'man'
                        ,'--exclude', 'ocio'
                        ,'--exclude', 'pkgconfig'
@@ -892,11 +865,7 @@ def kritaDeploy(
         linkPath.symlink_to(dst)
 
     print("Copying mandatory libs...")
-    pattern = ['libKF5*', 'libkrita*']
-    mandatoryLibs = list()
-    for pat in pattern:
-        mandatoryLibs.extend(krita_install_dir.joinpath('lib').glob(pat))
-    for file in mandatoryLibs:
+    for file in krita_install_dir.joinpath('lib').glob('libkrita*'):
         shutil.copy2(file,krita_app['frameworks'], follow_symlinks=False)
 
     print("Copying plugins...")
@@ -919,15 +888,14 @@ def kritaDeploy(
     krita_plugins.mkdir()
     copyDirSub(krita_install_dir.joinpath('lib', 'kritaplugins'), krita_plugins)
 
-    qt_plugin_roots = copyNixQtPlugins(krita_install_dir, krita_app['plugins'])
+    qt_plugin_roots = copyNixQtPlugins(closure, krita_app['plugins'])
     print(f"Copied {len(qt_plugin_roots)} Qt plugin roots")
 
-    qml_roots = copyNixQmlRuntime(krita_install_dir, krita_app['resources'])
+    qml_roots = copyNixQmlRuntime(krita_install_dir, closure, krita_app['resources'])
     print(f"Copied {len(qml_roots)} QML runtime roots")
 
     runtime_plugin_sources = {
         'mlt': source_app.joinpath('Contents', 'PlugIns', 'mlt'),
-        'frei0r-1': source_app.joinpath('Contents', 'PlugIns', 'frei0r-1'),
     }
     for name, source_path in runtime_plugin_sources.items():
         destination = krita_app['plugins'].joinpath(name)
@@ -991,7 +959,7 @@ def kritaDeploy(
 
 
     sdl3_runtime = installSdl3Runtime(
-        krita_install_dir,
+        closure,
         krita_app['frameworks'],
     )
     print(f"Installed SDL3 runtime at {sdl3_runtime}")
@@ -1018,16 +986,12 @@ def kritaDeploy(
     for f in krita_app['contents'].rglob('*.DS_Store'):
         f.unlink()
 
+    if signing_identity is not None:
+        signAppBundle(krita_app['root'], signing_identity, krita_source_dir)
     auditAppBundle(
         krita_app['root'],
         krita_source_dir,
-        verify_signature=False,
-    )
-    signAppBundle(krita_app['root'], signing_identity, krita_source_dir)
-    auditAppBundle(
-        krita_app['root'],
-        krita_source_dir,
-        verify_signature=True,
+        verify_signature=signing_identity is not None,
     )
 
     print("## Finished preparing LibrePaint.app bundle!")

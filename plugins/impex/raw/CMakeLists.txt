@@ -28,6 +28,6 @@ else()
     target_link_libraries(krita_raw_import KF5::KDcraw)
 endif()
 
-install(TARGETS krita_raw_import  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS krita_raw_import  ${KRITA_PLUGIN_INSTALL_ARGS})
 
-install(FILES librepaint_raw.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_raw.desktop)

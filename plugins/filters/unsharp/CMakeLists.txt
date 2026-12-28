@@ -16,4 +16,4 @@ kis_add_library(kritaunsharpfilter MODULE ${kritaunsharpfilter_SOURCES})
 
 target_link_libraries(kritaunsharpfilter kritaapplicationui)
 
-install(TARGETS kritaunsharpfilter  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaunsharpfilter  ${KRITA_PLUGIN_INSTALL_ARGS})

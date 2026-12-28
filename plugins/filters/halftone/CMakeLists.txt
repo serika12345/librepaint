@@ -12,7 +12,7 @@ ki18n_wrap_ui(kritahalftone_SOURCES
 
 kis_add_library(kritahalftone MODULE ${kritahalftone_SOURCES})
 target_link_libraries(kritahalftone kritaapplicationui)
-install(TARGETS kritahalftone DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritahalftone ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES
     halftone.action
 DESTINATION  ${KDE_INSTALL_DATADIR}/krita/actions)

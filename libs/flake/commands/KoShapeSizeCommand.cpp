@@ -39,7 +39,6 @@ const ShapeAccess defaultShapeAccess{updateShape, setShapeSize};
 ShapeAccess activeShapeAccess = defaultShapeAccess;
 } // namespace
 
-#if defined(KRITAFLAKE_SHAPE_SIZE_COMMAND_CONTRACT_TESTING)
 namespace KoShapeSizeCommandTesting
 {
 Q_DECL_HIDDEN void setShapeAccessForTesting(ShapeUpdater updater, ShapeSizeSetter sizeSetter)
@@ -52,7 +51,6 @@ Q_DECL_HIDDEN void resetShapeAccessForTesting()
     activeShapeAccess = defaultShapeAccess;
 }
 } // namespace KoShapeSizeCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoShapeSizeCommand::Private
 {

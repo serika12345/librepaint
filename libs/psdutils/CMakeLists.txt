@@ -129,7 +129,7 @@ set_target_properties(kritapsdutils PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritapsdutils  ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritapsdutils  ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

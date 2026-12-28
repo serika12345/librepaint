@@ -27,7 +27,7 @@ target_link_libraries(kritaselectiontools
     kritapainting
 )
 
-install(TARGETS kritaselectiontools  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaselectiontools  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 
 install( FILES

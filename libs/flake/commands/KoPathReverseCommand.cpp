@@ -36,7 +36,6 @@ const PathAccess defaultPathAccess{readSubpathCount, reverseSubpath};
 PathAccess activePathAccess = defaultPathAccess;
 } // namespace
 
-#if defined(KRITAFLAKE_PATH_REVERSE_COMMAND_CONTRACT_TESTING)
 namespace KoPathReverseCommandTesting
 {
 Q_DECL_HIDDEN void setPathAccessForTesting(SubpathCountReader countReader, SubpathReverser reverser)
@@ -49,7 +48,6 @@ Q_DECL_HIDDEN void resetPathAccessForTesting()
     activePathAccess = defaultPathAccess;
 }
 } // namespace KoPathReverseCommandTesting
-#endif
 
 class Q_DECL_HIDDEN KoPathReverseCommand::Private
 {

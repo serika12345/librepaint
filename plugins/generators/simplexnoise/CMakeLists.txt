@@ -9,4 +9,4 @@ ki18n_wrap_ui(kritasimplexnoisegenerator_SOURCES
 
 kis_add_library(kritasimplexnoisegenerator MODULE ${kritasimplexnoisegenerator_SOURCES})
 target_link_libraries(kritasimplexnoisegenerator kritaapplicationui)
-install(TARGETS kritasimplexnoisegenerator  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritasimplexnoisegenerator  ${KRITA_PLUGIN_INSTALL_ARGS})

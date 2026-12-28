@@ -11,4 +11,4 @@ kis_add_library(kritaqmlexport MODULE ${kritaqmlexport_SOURCES})
 
 target_link_libraries(kritaqmlexport kritaapplicationui kritaimpex)
 
-install(TARGETS kritaqmlexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaqmlexport  ${KRITA_PLUGIN_INSTALL_ARGS})

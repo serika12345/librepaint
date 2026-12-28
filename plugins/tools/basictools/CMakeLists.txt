@@ -67,7 +67,7 @@ generate_export_header(kritadefaulttools BASE_NAME kritadefaulttools)
 
 target_link_libraries(kritadefaulttools kritadefaulttools_static)
 
-install(TARGETS kritadefaulttools  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritadefaulttools  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 
 ########### install files ###############

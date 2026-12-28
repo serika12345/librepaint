@@ -6,14 +6,13 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo_root=$(cd "$here/../../../.." && pwd -P)
-profile=${ANDROID_INCREMENTAL_PROFILE:-$repo_root/build/nix-profiles/android-incremental/profile}
+profile=${ANDROID_INCREMENTAL_PROFILE:-$(python3 "$repo_root/scripts/platform/incremental-profile.py" android librepaint-android)}
 pkg=io.github.serika12345.librepaint.blank
 activity=$pkg/.BlankActivity
 serial=${ANDROID_SERIAL:-}
 
 if [ ! -r "$profile" ]; then
     echo "error: cannot read the Nix profile at $profile" >&2
-    echo "hint: run 'build-incremental android configure' first" >&2
     exit 1
 fi
 

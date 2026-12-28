@@ -107,7 +107,7 @@ set_target_properties(kritapaintingmetadata PROPERTIES
     SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritapaintingmetadata ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritapaintingmetadata ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

@@ -73,7 +73,6 @@ config_short="${LIBREPAINT_ANDROID_CONFIG_ID:0:16}"
 build_dir="${LIBREPAINT_ANDROID_BUILD_DIR:-$repo_root/build/android/$ANDROID_ABI/$config_short}"
 install_dir="$build_dir/install"
 marker_path="$build_dir/.librepaint-incremental-config"
-cache_root="${LIBREPAINT_CACHE_ROOT:-$repo_root/.cache/librepaint}"
 target="${1:-all}"
 boundary_checker="$repo_root/scripts/architecture/check_package_boundaries.py"
 android_test_package="org.librepaint.tests"
@@ -91,33 +90,41 @@ cleanup_android_test() {
 
 if [[ "$build_dir" != /* ]]; then
     build_dir="$repo_root/$build_dir"
-    install_dir="$build_dir/install"
-    marker_path="$build_dir/.librepaint-incremental-config"
 fi
+# build/ is a symbolic link into the state root. AUTOMOC writes moc include
+# paths relative to the logical build directory, which the compiler resolves
+# through the link; the physical paths keep them valid and keep the compiler
+# arguments below CCACHE_BASEDIR.
+build_dir="$(realpath -m -- "$build_dir")"
+install_dir="$build_dir/install"
+marker_path="$build_dir/.librepaint-incremental-config"
 if [[ "$build_dir" == "/" || "$build_dir" == "$repo_root" ]]; then
     echo "unsafe Android build tree: $build_dir" >&2
     exit 1
 fi
 
 prepare_environment() {
-    export ANDROID_USER_HOME="$cache_root/android/user-home"
-    export GRADLE_USER_HOME="$cache_root/android/gradle"
-    if [[ "$ANDROID_ABI" == "arm64-v8a" ]]; then
-        export CCACHE_DIR="$cache_root/ccache/android"
-    else
-        export CCACHE_DIR="$cache_root/ccache/android-$ANDROID_ABI"
-    fi
-    export CCACHE_BASEDIR="$repo_root"
-    export CCACHE_COMPILERCHECK=content
-    export CCACHE_NOHASHDIR=true
+    local build_environment
+    # The compiler cache, the Gradle and Android user homes and the test
+    # signing key are shared by all worktrees.
+    build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
+        --print-environment "$environment_platform")"
+    eval "$build_environment"
     export KRITA_INSTALL_PREFIX="$install_dir"
-    export KRITA_UNSTABLE_PACKAGE_SUFFIX=""
     export NINJA_STATUS='[%f/%t] '
     mkdir -p \
         "$ANDROID_USER_HOME" \
         "$GRADLE_USER_HOME" \
+        "$LIBREPAINT_ANDROID_TEST_SIGNING_DIR" \
         "$CCACHE_DIR" \
         "$install_dir"
+}
+
+# The tree must resolve the configuration of the Nix package of its ABI; the
+# comparison reads files of the tree and takes under a second.
+check_configuration() {
+    python3 "$repo_root/scripts/check-build-configuration.py" \
+        --platform "$environment_platform" --build-tree "$build_dir"
 }
 
 configure_tree() {
@@ -131,20 +138,15 @@ configure_tree() {
 
     python3 "$boundary_checker" --prepare-query "$build_dir"
     mapfile -t cmake_args <"$LIBREPAINT_ANDROID_CMAKE_FLAGS_FILE"
-    # The native build derivation only compiles the shared library, so its
-    # CMake flags name Qt's template APK. The incremental tree also packages
-    # the product APK, which needs LibrePaint's own manifest, activity and
-    # Gradle configuration.
-    cmake_args+=("-DANDROID_APK_DIR:PATH=$repo_root/packaging/android/apk")
-    # build/ is a symbolic link into the state root. AUTOMOC writes moc include
-    # paths relative to the logical build directory, which the compiler resolves
-    # through the link; configuring with the physical path keeps them valid.
-    cmake -S "$repo_root" -B "$(realpath -m -- "$build_dir")" -G Ninja \
+    # The source link sits next to the build tree in the state directory, so
+    # the compiler arguments relative to CCACHE_BASEDIR are the same in every
+    # worktree. --fresh drops the package paths that an earlier configuration
+    # found, so the cache holds only what the current environment provides.
+    cmake -S "$LIBREPAINT_SOURCE_LINK" -B "$build_dir" -G Ninja --fresh \
         "${cmake_args[@]}" \
         -DCMAKE_INSTALL_PREFIX:PATH="$install_dir" \
         -DCMAKE_FIND_ROOT_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$install_dir" \
         -DCMAKE_PREFIX_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$install_dir" \
-        -DECM_ADDITIONAL_FIND_ROOT_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$install_dir" \
         -DCMAKE_C_COMPILER_LAUNCHER:FILEPATH="$(command -v ccache)" \
         -DCMAKE_CXX_COMPILER_LAUNCHER:FILEPATH="$(command -v ccache)" \
         -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=ON
@@ -157,10 +159,12 @@ configure_tree() {
     grep -Fq 'kritawebpimport' "$build_dir/build.ninja"
     grep -Fq 'kritawebpexport' "$build_dir/build.ninja"
     grep -Fxq '#define HAVE_JPEG_TURBO 1' "$build_dir/config-jpeg.h"
+    check_configuration
     {
-        printf 'schema=1\n'
+        printf 'schema=2\n'
         printf 'platform=android-%s\n' "$ANDROID_ABI"
         printf 'config=%s\n' "$LIBREPAINT_ANDROID_CONFIG_ID"
+        printf 'source=%s\n' "$LIBREPAINT_SOURCE_LINK"
     } >"$marker_path.tmp"
     mv "$marker_path.tmp" "$marker_path"
 }
@@ -169,7 +173,8 @@ ensure_tree() {
     prepare_environment
     if [[ ! -f "$build_dir/build.ninja" ]] \
         || [[ ! -f "$marker_path" ]] \
-        || ! grep -Fxq "config=$LIBREPAINT_ANDROID_CONFIG_ID" "$marker_path"; then
+        || ! grep -Fxq "config=$LIBREPAINT_ANDROID_CONFIG_ID" "$marker_path" \
+        || ! grep -Fxq "source=$LIBREPAINT_SOURCE_LINK" "$marker_path"; then
         configure_tree
     fi
 }
@@ -183,54 +188,32 @@ validate_test_target() {
 }
 
 package_android_product() {
-    local package_prefix="$build_dir/product-package-prefix"
-    local product_apk
-    local product_aab
+    local product_dir="$build_dir/product-package"
+    local product_apk="$product_dir/out/LibrePaint-$ANDROID_ABI.apk"
+    local product_aab="$product_dir/out/LibrePaint-$ANDROID_ABI.aab"
 
     ensure_tree
     cmake --build "$build_dir" --target all --parallel
+    check_configuration
     cmake --install "$build_dir"
-    cmake -E remove_directory "$package_prefix"
-    mkdir -p "$package_prefix"
-    for runtime_prefix in "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" "$install_dir" \
-        "$LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN"; do
-        for runtime_tree in lib share etc translations jar plugins qml; do
-            if [[ -e "$runtime_prefix/$runtime_tree" ]]; then
-                mkdir -p "$package_prefix/$runtime_tree"
-                cp -aL --reflink=auto \
-                    "$runtime_prefix/$runtime_tree/." "$package_prefix/$runtime_tree/"
-                chmod -R u+w "$package_prefix/$runtime_tree"
-            fi
-        done
-    done
-    export KRITA_INSTALL_PREFIX="$package_prefix"
-    if [[ -d "$build_dir/krita/android-build" ]]; then
-        chmod -R u+w "$build_dir/krita/android-build"
-    fi
-    cmake --build "$build_dir" --target create-apk-krita --parallel
-    chmod -R u+w "$build_dir/krita/android-build"
-    cmake --build "$build_dir" --target create-aab-krita --parallel
-
-    product_apk="$(find "$build_dir/krita/android-build/build/outputs/apk/release" \
-        -type f -name '*-release-unsigned.apk' -print -quit)"
-    product_aab="$(find "$build_dir/krita/android-build/build/outputs/bundle/release" \
-        -type f -name '*.aab' -print -quit)"
-    if [[ ! -s "$product_apk" || ! -s "$product_aab" ]]; then
-        echo "Android product APK or AAB was not produced" >&2
-        exit 1
-    fi
+    "$repo_root/packaging/android/package-product" \
+        --abi "$ANDROID_ABI" \
+        --native-prefix "$install_dir" \
+        --dependency-prefix "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" \
+        --runtime-prefix "$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX" \
+        --runtime-prefix "$install_dir" \
+        --runtime-prefix "$LIBREPAINT_ANDROID_QT_PLATFORM_PLUGIN" \
+        --cmake-flags-file "$LIBREPAINT_ANDROID_PACKAGE_CMAKE_FLAGS_FILE" \
+        --work-dir "$product_dir/work" \
+        --output-dir "$product_dir/out" \
+        --channel dev \
+        --version "$(sed -n 's/^set(LIBREPAINT_VERSION_STRING "\(.*\)")$/\1/p' \
+            "$repo_root/cmake/LibrePaintVersion.cmake")"
 
     "$repo_root/scripts/platform/audit-android-package" \
         "$product_apk" \
         "$ANDROID_ABI" \
         "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-        "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" \
-        product
-    "$repo_root/scripts/platform/audit-android-package" \
-        "$product_aab" \
-        "$ANDROID_ABI" \
-        "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-        "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" \
         product
     printf '%s\n%s\n' "$product_apk" "$product_aab"
 }
@@ -247,6 +230,7 @@ package_android_test() {
     validate_test_target "$test_target"
     ensure_tree
     cmake --build "$build_dir" --target "$test_target" --parallel
+    check_configuration
 
     test_library="$build_dir/lib/lib${test_target}_${ANDROID_ABI}.so"
     if [[ ! -s "$test_library" ]]; then
@@ -284,13 +268,11 @@ package_android_test() {
     cmake -S "$repo_root/packaging/android/testrunner" \
         -B "$package_dir/build" -G Ninja \
         "${cmake_args[@]}" \
-        -DANDROIDDEPLOYQT_EXTRA_ARGS:STRING= \
         -DANDROID_TEST_APK_DIR:PATH="$apk_template_dir" \
         -DANDROID_TEST_LIBRARY:FILEPATH="$test_library" \
         -DCMAKE_FIND_ROOT_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$build_dir" \
         -DCMAKE_INSTALL_PREFIX:PATH="$build_dir" \
         -DCMAKE_PREFIX_PATH:PATH="$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX;$build_dir" \
-        -DECM_ADDITIONAL_FIND_ROOT_PATH:PATH="$build_dir;$LIBREPAINT_ANDROID_DEPENDENCY_PREFIX"
     cmake --build "$package_dir/build" \
         --target create-apk-librepaint_android_test --parallel
 
@@ -306,7 +288,6 @@ package_android_test() {
         "$apk_output" \
         "$ANDROID_ABI" \
         "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-        "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" \
         test
     packaged_apk="$apk_output"
 }
@@ -314,7 +295,7 @@ package_android_test() {
 sign_android_apk_for_runtime() {
     local unsigned_apk="$1"
     local signed_apk="$2"
-    local signing_dir="$cache_root/android/signing"
+    local signing_dir="$LIBREPAINT_ANDROID_TEST_SIGNING_DIR"
     local keystore="$signing_dir/librepaint-test.p12"
     local keytool="$JAVA_HOME/bin/keytool"
     local apksigner="$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner"
@@ -326,8 +307,12 @@ sign_android_apk_for_runtime() {
 
     mkdir -p "$signing_dir" "$(dirname -- "$signed_apk")"
     if [[ ! -s "$keystore" ]]; then
+        # Worktrees share the key; a hard link publishes a complete key store
+        # once, also when two worktrees create one at the same time.
+        local new_keystore="$keystore.$$"
+        rm -f "$new_keystore"
         "$keytool" -genkeypair -noprompt \
-            -keystore "$keystore" \
+            -keystore "$new_keystore" \
             -storetype PKCS12 \
             -storepass android \
             -keypass android \
@@ -336,6 +321,8 @@ sign_android_apk_for_runtime() {
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=LibrePaint Android Test, O=LibrePaint, C=JP"
+        ln "$new_keystore" "$keystore" 2>/dev/null || true
+        rm -f "$new_keystore"
     fi
 
     install -m 0644 "$unsigned_apk" "$signed_apk"
@@ -447,6 +434,14 @@ run_android_test() {
     fi
 }
 
+# shellcheck source=build-tree-lock.sh
+source "$repo_root/scripts/platform/build-tree-lock.sh"
+case "$operation" in
+    configure | plan | build | bootstrap | package-product | package-test | run-test)
+        lock_build_tree "$build_dir"
+        ;;
+esac
+
 case "$operation" in
     path)
         (( $# == 0 )) || usage
@@ -465,11 +460,13 @@ case "$operation" in
         (( $# <= 1 )) || usage
         ensure_tree
         cmake --build "$build_dir" --target "$target" --parallel
+        check_configuration
         ;;
     bootstrap)
         (( $# <= 1 )) || usage
         configure_tree
         cmake --build "$build_dir" --target "$target" --parallel
+        check_configuration
         ;;
     package-product)
         (( $# == 0 )) || usage

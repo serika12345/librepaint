@@ -41,4 +41,4 @@ kis_add_library(kritaprocreateimport MODULE KisProcreateImport.cpp)
 
 target_link_libraries(kritaprocreateimport kritaapplicationui kritaprocreatecommon)
 
-install(TARGETS kritaprocreateimport DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaprocreateimport ${KRITA_PLUGIN_INSTALL_ARGS})

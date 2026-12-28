@@ -5,6 +5,7 @@
  */
 
 #include "kis_assert.h"
+#include "KisSafeAsserts.h"
 
 #include <QString>
 #include <QMessageBox>
@@ -30,6 +31,11 @@
  * 4) Double-fault tolerance! Assert during emergency saving should not
  *    lead to an infinite loop.
  */
+
+bool kis_crash_on_safe_asserts()
+{
+    return qEnvironmentVariableIntValue("KRITA_CRASH_ON_SAFE_ASSERTS") != 0;
+}
 
 void kis_assert_common(const char *assertion, const char *file, int line, bool abort, bool isIgnorable)
 {
@@ -67,9 +73,7 @@ void kis_assert_common(const char *assertion, const char *file, int line, bool a
     shouldIgnoreAsserts |= HIDE_SAFE_ASSERTS;
 #endif
 
-#ifdef CRASH_ON_SAFE_ASSERTS
-    forceCrashOnSafeAsserts |= CRASH_ON_SAFE_ASSERTS;
-#endif
+    forceCrashOnSafeAsserts |= kis_crash_on_safe_asserts();
 
     disableAssertMsg |= shouldIgnoreAsserts || forceCrashOnSafeAsserts;
 

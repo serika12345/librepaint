@@ -432,11 +432,14 @@ GeneralTab::GeneralTab(QWidget *_parent, const KisImportExportPreferenceOptions 
     cmbFlowMode->setCurrentIndex((int)!cfg.readEntry<bool>("useCreamyAlphaDarken", true));
     cmbCmykBlendingMode->setCurrentIndex((int)!cfg.readEntry<bool>("useSubtractiveBlendingForCmykColorSpaces", true));
     m_chkSwitchSelectionCtrlAlt->setChecked(cfg.switchSelectionCtrlAlt());
-    cmbTouchPainting->addItem(
-        KoPointerEvent::tabletInputReceived() ? i18nc("touch painting", "Auto (Disabled)")
-                                              : i18nc("touch painting", "Auto (Enabled)"));
+    // The item index is the stored KisConfig::TouchPainting value.
+    const bool penInputReceived = KoPointerEvent::tabletInputReceived();
+    cmbTouchPainting->addItem(penInputReceived ? i18nc("touch painting", "Auto (Disabled for Drawing Tools)")
+                                               : i18nc("touch painting", "Auto (Enabled)"));
     cmbTouchPainting->addItem(i18nc("touch painting", "Enabled"));
     cmbTouchPainting->addItem(i18nc("touch painting", "Disabled"));
+    cmbTouchPainting->addItem(penInputReceived ? i18nc("touch painting", "Auto for All Tools (Disabled)")
+                                               : i18nc("touch painting", "Auto for All Tools (Enabled)"));
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting()));
     chkTouchPressureSensitivity->setChecked(cfg.readEntry("useTouchPressureSensitivity", true));
     connect(cmbTouchPainting, SIGNAL(currentIndexChanged(int)),

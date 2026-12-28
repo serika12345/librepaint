@@ -76,6 +76,9 @@ class RepositoryCase(unittest.TestCase):
             "store-guard.py",
         ):
             shutil.copy2(os.path.join(SCRIPTS, name), destination)
+        os.makedirs(os.path.join(destination, "platform"))
+        for name in ("incremental-profile.py", "nix-input-files.py"):
+            shutil.copy2(os.path.join(SCRIPTS, "platform", name), os.path.join(destination, "platform"))
 
     def git(self, cwd, *arguments, env=None, check=True):
         environment = dict(self.env)
@@ -120,7 +123,9 @@ class RepositoryCase(unittest.TestCase):
             "--quiet",
             "--allow-empty",
             "-m",
-            "old",
+            # The name keeps the commits of two worktrees apart; equal commits
+            # would let a pushed worktree carry an unpushed one.
+            "old " + os.path.basename(path),
             env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
         )
 
@@ -242,6 +247,24 @@ class NewWorktreeTests(RepositoryCase):
         self.assertEqual(record["name"], "adopted")
         self.assertEqual(record["purpose"], "adopted")
 
+    def test_default_root_is_next_to_the_main_worktree(self):
+        # A worktree that creates another one names the root after the main
+        # worktree, not after itself.
+        linked = self.create("linked")
+        environment = dict(self.env)
+        del environment["LIBREPAINT_WORKTREE_ROOT"]
+        result = subprocess.run(
+            [sys.executable, os.path.join(linked, "scripts", "new-worktree.py"), "second", "--purpose", "test"],
+            cwd=linked,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), os.path.join(self.tmp, "repo-wt", "second"))
+
     def test_adopt_rejects_a_path_outside_the_worktree_list(self):
         directory = os.path.join(self.tmp, "plain")
         os.makedirs(directory)
@@ -273,6 +296,13 @@ class WorktreeGcTests(RepositoryCase):
         self.assertEqual(entries[inside]["category"], "inside-repo")
         self.assertEqual(entries[prunable]["category"], "prunable")
 
+    def test_a_branch_merged_into_a_pushed_branch_counts_as_pushed(self):
+        merged = self.ready_worktree("merged", push=False)
+        self.git(self.repo, "merge", "--quiet", "--no-edit", "merged")
+        self.git(self.repo, "push", "--quiet", "origin", "main")
+
+        self.assertEqual(self.categories()[merged]["category"], "eligible")
+
     def test_recent_state_use_keeps_an_old_commit(self):
         used = self.ready_worktree("used")
         state = ensure_links.worktree_state_dir(used, self.env)
@@ -291,6 +321,20 @@ class WorktreeGcTests(RepositoryCase):
         entry = self.categories()[locked]
         self.assertEqual(entry["category"], "needs-review")
         self.assertIn("ロックあり", entry["reasons"])
+
+    def test_a_stash_keeps_no_worktree(self):
+        # Stashes belong to the repository and stay after a worktree is
+        # removed, so a stash made elsewhere keeps no detached worktree.
+        self.commit_old(self.repo)
+        self.git(self.repo, "push", "--quiet", "origin", "main")
+        with open(os.path.join(self.repo, "README"), "a", encoding="utf-8") as handle:
+            handle.write("stashed\n")
+        self.git(self.repo, "stash", "push", "--quiet", "-m", "unrelated")
+        detached = self.create("detached", "--detach", "main")
+        self.age_state(detached, 30)
+
+        entry = self.categories()[detached]
+        self.assertEqual(entry["category"], "eligible", entry["reasons"])
 
     def test_a_linked_worktree_is_not_inside_itself(self):
         # worktree-gc.py runs from a linked worktree during a build. Compared

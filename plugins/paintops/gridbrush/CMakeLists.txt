@@ -18,7 +18,7 @@ kis_add_library(kritagridpaintop MODULE ${kritagridpaintop_SOURCES})
 
 target_link_libraries(kritagridpaintop kritalibpaintop)
 
-install(TARGETS kritagridpaintop  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritagridpaintop  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES
     krita-grid.png DESTINATION ${KDE_INSTALL_DATADIR}/krita/images)
 

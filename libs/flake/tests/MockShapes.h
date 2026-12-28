@@ -16,11 +16,10 @@
 #include "KoSnapData.h"
 #include "KoUnit.h"
 
-#include "kritaflake_export.h"
 #include "kis_assert.h"
 
 
-class KRITAFLAKE_EXPORT MockShape : public KoShape
+class MockShape : public KoShape
 {
 public:
     MockShape() : paintedCount(0) {}
@@ -34,7 +33,7 @@ public:
 
 #include <SimpleShapeContainerModel.h>
 
-class KRITAFLAKE_EXPORT MockContainer : public KoShapeContainer
+class MockContainer : public KoShapeContainer
 {
 public:
     MockContainer(KoShapeContainerModel *model = new SimpleShapeContainerModel()) : KoShapeContainer(model), paintedCount(0) {}
@@ -66,7 +65,7 @@ public:
 
 };
 
-class KRITAFLAKE_EXPORT MockGroup : public KoShapeGroup
+class MockGroup : public KoShapeGroup
 {
     void paintComponent(QPainter &painter) const override {
         Q_UNUSED(painter);
@@ -82,7 +81,7 @@ public:
 
 class KoToolProxy;
 
-class KRITAFLAKE_EXPORT MockShapeController : public KoShapeControllerBase
+class MockShapeController : public KoShapeControllerBase
 {
 public:
     QRectF documentRectInPixels() const override {
@@ -94,7 +93,7 @@ public:
     }
 };
 
-class KRITAFLAKE_EXPORT MockCanvas : public KoCanvasBase
+class MockCanvas : public KoCanvasBase
 {
     Q_OBJECT
 public:
@@ -155,7 +154,7 @@ public:
         qreal m_vert;
 };
 
-class KRITAFLAKE_EXPORT MockContainerModel : public KoShapeContainerModel
+class MockContainerModel : public KoShapeContainerModel
 {
 public:
     MockContainerModel() {

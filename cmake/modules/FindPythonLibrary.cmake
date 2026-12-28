@@ -31,7 +31,13 @@ endif(APPLE)
 
 include(FindPackageHandleStandardArgs)
 
-if (WIN32 OR APPLE)
+if (WIN32 AND CMAKE_CROSSCOMPILING AND Python_EXECUTABLE)
+    # Python_EXECUTABLE names the interpreter of the build host; see the
+    # Python search in the top-level CMakeLists.txt.
+    set(Python_FIND_STRATEGY LOCATION)
+    find_package(Python 3.8 REQUIRED COMPONENTS Development)
+    set(Python_Interpreter_FOUND TRUE)
+elseif (WIN32 OR APPLE)
     set(Python_FIND_STRATEGY LOCATION)
     # on APPLE we search python using Python_ROOT_DIR set by the toolchain file
     find_package(Python 3.8 REQUIRED COMPONENTS Development Interpreter)

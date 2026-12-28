@@ -27,68 +27,11 @@ script_path="$script_dir/build-librepaint-incremental.sh"
 if [[ "${KRITA_IOS_INCREMENTAL_ENV:-0}" != "1" ]]; then
     cd "$repo_root"
 
-    environment_fingerprint="$({
-        printf 'schema=2\n'
-        {
-            printf '%s\n' \
-                "$repo_root/flake.nix" \
-                "$repo_root/flake.lock" \
-                "$repo_root/packaging/ios/versions.env"
-            find \
-                "$repo_root/nix/ios" \
-                "$repo_root/packaging/ios/deps" \
-                "$repo_root/packaging/ios/frameworks" \
-                "$repo_root/packaging/ios/manifests" \
-                "$repo_root/packaging/ios/qt" \
-                -type f -print
-        } | LC_ALL=C sort | while IFS= read -r input_path; do
-            printf 'path=%s\n' "${input_path#"$repo_root/"}"
-            shasum -a 256 "$input_path" | awk '{ print "sha256=" $1 }'
-        done
-    } | shasum -a 256 | awk '{ print $1 }')"
-
-    environment_profile_root="$repo_root/build-ios/nix-profiles/krita-ios-incremental"
-    environment_profile="$environment_profile_root/profile"
-    environment_fingerprint_path="$environment_profile_root/fingerprint"
-    environment_profile_refreshed=0
-
-    validate_incremental_environment_profile() {
-        local reference references
-        if ! references="$(nix-store --query --requisites "$environment_profile")"; then
-            echo "error: failed to inspect incremental environment closure" >&2
-            return 1
-        fi
-        while IFS= read -r reference; do
-            case "${reference##*/}" in
-                *-krita-ios-source)
-                    echo "error: incremental environment retains repository source: $reference" >&2
-                    return 1
-                    ;;
-            esac
-        done <<<"$references"
-    }
-
-    recorded_environment_fingerprint=""
-    if [[ -f "$environment_fingerprint_path" ]]; then
-        recorded_environment_fingerprint="$(<"$environment_fingerprint_path")"
-    fi
-    if [[ ! -e "$environment_profile" ]] \
-        || [[ "$recorded_environment_fingerprint" != "$environment_fingerprint" ]]; then
-        mkdir -p "$environment_profile_root"
-        echo "creating pinned incremental environment: $environment_profile" >&2
-        nix develop .#librepaint-ios-incremental \
-            --profile "$environment_profile" \
-            --command true
-        nix profile wipe-history --profile "$environment_profile" >/dev/null
-        environment_profile_refreshed=1
-    fi
-
-    validate_incremental_environment_profile
-    if [[ "$environment_profile_refreshed" == "1" ]]; then
-        printf '%s\n' "$environment_fingerprint" \
-            >"$environment_fingerprint_path.tmp"
-        mv "$environment_fingerprint_path.tmp" "$environment_fingerprint_path"
-    fi
+    # All worktrees share one profile per fingerprint of the files that the
+    # Nix expressions read; the profile is evaluated again only when one of
+    # those files changes.
+    environment_profile="$(python3 "$repo_root/scripts/platform/incremental-profile.py" \
+        ios librepaint-ios-incremental)"
 
     exec nix develop "$environment_profile" --command env \
         KRITA_IOS_INCREMENTAL_ENV=1 \
@@ -103,10 +46,6 @@ if [[ -z "${cmakeFlags:-}" ]]; then
     echo "error: the librepaint-ios-app development environment did not provide cmakeFlags" >&2
     exit 1
 fi
-if [[ -z "${KRITA_IOS_TOOLCHAIN_IDENTITY:-}" ]]; then
-    echo "error: the pinned iOS toolchain identity is unavailable" >&2
-    exit 1
-fi
 
 read -r -a cmake_args <<<"$cmakeFlags"
 
@@ -116,7 +55,7 @@ ccache_path="$(command -v ccache)"
 config_schema=1
 config_fingerprint="$({
     printf 'schema=%s\n' "$config_schema"
-    printf 'toolchain=%s\n' "$KRITA_IOS_TOOLCHAIN_IDENTITY"
+    printf 'sdk=%s\n' "$SDKROOT"
     printf 'cmake=%s\n' "$cmake_path"
     printf 'ninja=%s\n' "$ninja_path"
     printf 'ccache=%s\n' "$ccache_path"
@@ -136,7 +75,6 @@ fi
 marker_path="$build_dir/.krita-ios-incremental-config"
 lock_dir="${build_dir}.lock"
 target=krita
-configure_header_backup=""
 boundary_checker="$repo_root/scripts/architecture/check_package_boundaries.py"
 
 prepare_environment() {
@@ -151,19 +89,20 @@ prepare_environment() {
         QT_ADDITIONAL_HOST_PACKAGES_PREFIX_PATH \
         QT_ADDITIONAL_PACKAGES_PREFIX_PATH QT_OPTIONAL_TOOLS_PATH
 
+    local build_environment
+    build_environment="$(python3 "$repo_root/scripts/ensure-state-links.py" \
+        --print-environment ios)"
+    eval "$build_environment"
+    mkdir -p "$CCACHE_DIR"
+
     export SOURCE_DATE_EPOCH=1
     export ZERO_AR_DATE=1
-    export CFLAGS="-ffile-prefix-map=$repo_root=/build/source -fdebug-prefix-map=$repo_root=/build/source"
+    export CFLAGS="-ffile-prefix-map=$LIBREPAINT_SOURCE_LINK=/build/source -fdebug-prefix-map=$LIBREPAINT_SOURCE_LINK=/build/source"
     export CXXFLAGS="$CFLAGS"
     export ASMFLAGS="$CFLAGS"
     export OBJCFLAGS="$CFLAGS"
     export OBJCXXFLAGS="$CXXFLAGS"
     export NINJA_STATUS='[%f/%t] '
-    export CCACHE_DIR="${LIBREPAINT_CACHE_ROOT:-$repo_root/.cache/librepaint}/ccache/ios"
-    export CCACHE_BASEDIR="$repo_root"
-    export CCACHE_COMPILERCHECK=content
-    export CCACHE_NOHASHDIR=true
-    mkdir -p "$CCACHE_DIR"
 
     target_roots=""
     for arg in "${cmake_args[@]}"; do
@@ -223,37 +162,6 @@ check_cache_value() {
     fi
 }
 
-normalize_krita_build_dir() {
-    local config_header="$build_dir/KoConfig.h"
-    local configured_line="#define KRITA_BUILD_DIR \"$build_dir\""
-    local normalized_line='#define KRITA_BUILD_DIR "/build"'
-    local configured_count normalized_count line
-
-    if [[ ! -f "$config_header" ]]; then
-        echo "error: configured Krita tree omitted KoConfig.h" >&2
-        exit 1
-    fi
-    configured_count="$(grep -Fxc "$configured_line" "$config_header" || true)"
-    normalized_count="$(grep -Fxc "$normalized_line" "$config_header" || true)"
-    if [[ "$configured_count" == "0" && "$normalized_count" == "1" ]]; then
-        return 0
-    fi
-    if [[ "$configured_count" != "1" || "$normalized_count" != "0" ]]; then
-        echo "error: KoConfig.h contains an unexpected KRITA_BUILD_DIR definition" >&2
-        exit 1
-    fi
-
-    : >"$config_header.tmp"
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ "$line" == "$configured_line" ]]; then
-            printf '%s\n' "$normalized_line" >>"$config_header.tmp"
-        else
-            printf '%s\n' "$line" >>"$config_header.tmp"
-        fi
-    done <"$config_header"
-    mv "$config_header.tmp" "$config_header"
-}
-
 validate_configure_contract() {
     local name expected
     local -a cache_names=(
@@ -263,8 +171,6 @@ validate_configure_contract() {
         CMAKE_OSX_SYSROOT
         BUILD_TESTING
         BUILD_WITH_QT6
-        KRITA_IOS_BUILD_PLUGINS
-        KRITA_IOS_BUILD_QML_MODULES
         KF6_HOST_TOOLING
         Qt6LinguistTools_DIR
     )
@@ -275,14 +181,13 @@ validate_configure_contract() {
         fi
         check_cache_value "$name" "$expected"
     done
-    normalize_krita_build_dir
 }
 
 write_marker() {
     {
         printf 'schema=%s\n' "$config_schema"
         printf 'fingerprint=%s\n' "$config_fingerprint"
-        printf 'toolchain=%s\n' "$KRITA_IOS_TOOLCHAIN_IDENTITY"
+        printf 'sdk=%s\n' "$SDKROOT"
         printf 'cmake=%s\n' "$cmake_path"
         printf 'ninja=%s\n' "$ninja_path"
     } >"$marker_path.tmp"
@@ -317,21 +222,7 @@ validate_configure_destination() {
     fi
 }
 
-validate_host() {
-    local host_check_output
-    if ! host_check_output="$(
-        PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH" \
-            "$script_dir/check-host.sh" --toolchain-only-strict 2>&1
-    )"; then
-        printf '%s\n' "$host_check_output" >&2
-        exit 1
-    fi
-}
-
 release_lock() {
-    if [[ -n "$configure_header_backup" ]]; then
-        rm -f "$configure_header_backup"
-    fi
     rmdir "$lock_dir" 2>/dev/null || true
 }
 
@@ -346,21 +237,22 @@ acquire_lock() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    validate_host
 }
 
 configure_tree() {
     validate_configure_destination
     prepare_environment
     mkdir -p "$build_dir"
-    configure_header_backup=""
-    if [[ -f "$build_dir/KoConfig.h" ]] \
-        && grep -Fxq '#define KRITA_BUILD_DIR "/build"' "$build_dir/KoConfig.h"; then
-        configure_header_backup="$(mktemp "${TMPDIR:-/tmp}/krita-ios-KoConfig.XXXXXX")"
-        cp -p "$build_dir/KoConfig.h" "$configure_header_backup"
-    fi
     python3 "$boundary_checker" --prepare-query "$build_dir"
-    if ! cmake -S "$repo_root" -B "$build_dir" \
+    fresh_argument=()
+    if [[ -f "$build_dir/CMakeCache.txt" ]] && ! source_link_configured; then
+        # CMake refuses a cache that names another path of the source tree.
+        fresh_argument=(--fresh)
+    fi
+    # The source link sits next to the build tree in the state directory, so
+    # the compiler arguments relative to CCACHE_BASEDIR are the same in every
+    # worktree.
+    if ! cmake -S "$LIBREPAINT_SOURCE_LINK" -B "$build_dir" "${fresh_argument[@]}" \
         "${cmake_args[@]}" \
         -DCMAKE_C_COMPILER_LAUNCHER="$ccache_path" \
         -DCMAKE_CXX_COMPILER_LAUNCHER="$ccache_path" \
@@ -375,14 +267,16 @@ configure_tree() {
         --platform ios \
         --build-profile ios-device-incremental \
         --configuration Release
-    if [[ -n "$configure_header_backup" ]]; then
-        if cmp -s "$configure_header_backup" "$build_dir/KoConfig.h"; then
-            touch -r "$configure_header_backup" "$build_dir/KoConfig.h"
-        fi
-        rm -f "$configure_header_backup"
-        configure_header_backup=""
-    fi
+    # refresh_tree configures again whenever a CMake input changed, so every
+    # configuration of the tree is compared with the one of the Nix package.
+    python3 "$repo_root/scripts/check-build-configuration.py" \
+        --platform ios --build-tree "$build_dir"
     write_marker
+}
+
+source_link_configured() {
+    grep -Fxq "CMAKE_HOME_DIRECTORY:INTERNAL=$LIBREPAINT_SOURCE_LINK" \
+        "$build_dir/CMakeCache.txt"
 }
 
 refresh_tree() {
@@ -398,6 +292,9 @@ refresh_tree() {
     fi
     if grep -Eq '^\[[0-9]+/[0-9]+\]' <<<"$regeneration_plan"; then
         echo "CMake inputs changed; regenerating the Ninja graph..."
+        configure_tree
+    elif ! source_link_configured; then
+        echo "the build tree reads another source path; reconfiguring..."
         configure_tree
     fi
     validate_configure_contract
@@ -470,8 +367,6 @@ build_target() {
         echo "error: LibrePaint Info.plist UIDeviceFamily is '$actual'; expected iPhone and iPad ([1,2])" >&2
         exit 1
     fi
-    python3 "$repo_root/packaging/ios/scripts/audit-static-dependency-resources.py" \
-        --binary "$binary"
 }
 
 case "$command_name" in

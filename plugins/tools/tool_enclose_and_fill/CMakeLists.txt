@@ -19,6 +19,6 @@ target_link_libraries(kritatoolencloseandfill
     kritapainting
 )
 
-install(TARGETS kritatoolencloseandfill  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritatoolencloseandfill  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 install( FILES KisToolEncloseAndFill.action DESTINATION  ${KDE_INSTALL_DATADIR}/krita/actions)

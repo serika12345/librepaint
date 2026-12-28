@@ -24,6 +24,7 @@
 #include <QByteArray>
 #include <QDate>
 #include <QDir>
+#include <QFileInfo>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QMessageBox>
@@ -164,6 +165,21 @@ namespace
 {
 
 void installTranslators(KisApplication &app);
+
+// The top of a CMake build tree holds CMakeCache.txt and an installation does
+// not, so the executable finds out at run time whether it runs from a build
+// tree. The build path then stays out of the program, and the incremental build
+// and the packages compile the same main.cc.
+bool runsFromBuildTree(const QString &applicationDir)
+{
+    QDir directory(applicationDir);
+    do {
+        if (QFileInfo::exists(directory.filePath(QStringLiteral("CMakeCache.txt")))) {
+            return true;
+        }
+    } while (directory.cdUp());
+    return false;
+}
 
 #ifdef Q_OS_IOS
 void persistKisIOSCanvasSuccessMarker()
@@ -1113,7 +1129,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     dbgKrita << "PATH" << qgetenv("PATH");
 #endif
 
-    if (KisApplication::applicationDirPath().contains(KRITA_BUILD_DIR)) {
+    if (runsFromBuildTree(KisApplication::applicationDirPath())) {
         qFatal("FATAL: You're trying to run LibrePaint from the build location. You can only run LibrePaint from the installation location.");
     }
 

@@ -41,5 +41,5 @@ static void *run(void*arg){(void)arg;const char*o=getenv("SAMPLE_OUT");double d=
  for(size_t i=0;i<m;i++){if(i&&u[i]==u[i-1])continue;Dl_info di;void*a=(void*)u[i];if(dladdr(a,&di)&&di.dli_fname)fprintf(f,"m,%p,%s,%lx,%s\n",a,di.dli_fname,(unsigned long)((char*)a-(char*)di.dli_fbase),di.dli_sname?di.dli_sname:"?");}
  fclose(f);atomic_store(&done_flag,1);return 0;}
 extern char *program_invocation_short_name;
-__attribute__((constructor)) static void init(void){if(!getenv("SAMPLE_OUT")||strcmp(program_invocation_short_name,"krita"))return;main_tid=syscall(SYS_gettid);samples=calloc(MAXS,sizeof(Sample));void*b[2];backtrace(b,2);
+__attribute__((constructor)) static void init(void){if(!getenv("SAMPLE_OUT")||strcmp(program_invocation_short_name,"LibrePaint"))return;main_tid=syscall(SYS_gettid);samples=calloc(MAXS,sizeof(Sample));void*b[2];backtrace(b,2);
  struct sigaction sa;memset(&sa,0,sizeof sa);sa.sa_sigaction=handler;sa.sa_flags=SA_SIGINFO|SA_RESTART;sigaction(SIGPROF,&sa,0);signal(SIGTERM,on_term);pthread_t t;pthread_create(&t,0,run,0);pthread_detach(t);}

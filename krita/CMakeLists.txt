@@ -111,18 +111,21 @@ elseif(NOT IOS)
     ecm_add_app_icon(krita_SRCS ICONS ${ICON_SRCS})
 endif()
 
-# Install the mimetype icons
-ecm_install_icons(ICONS
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/16-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/22-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/32-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/48-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/64-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/128-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/256-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/512-mimetypes-application-x-krita.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/1024-mimetypes-application-x-krita.png"
-    DESTINATION ${KDE_INSTALL_ICONDIR} THEME hicolor)
+# Install the mimetype icons of the freedesktop.org icon theme. The iPadOS
+# installation is the application bundle, which no icon theme reads.
+if(NOT IOS)
+    ecm_install_icons(ICONS
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/16-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/22-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/32-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/48-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/64-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/128-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/256-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/512-mimetypes-application-x-krita.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/pics/mimetypes/1024-mimetypes-application-x-krita.png"
+        DESTINATION ${KDE_INSTALL_ICONDIR} THEME hicolor)
+endif()
 
 # Android has a different splash screen.
 if(ANDROID)
@@ -174,6 +177,7 @@ elseif(IOS)
     qt_add_executable(krita MACOSX_BUNDLE ${krita_SRCS})
 else()
     add_executable(krita ${krita_SRCS})
+    set_target_properties(krita PROPERTIES OUTPUT_NAME "LibrePaint")
 endif()
 target_link_libraries(krita
     PRIVATE
@@ -285,6 +289,9 @@ if(IOS)
         MACOSX_BUNDLE_BUNDLE_VERSION ${LIBREPAINT_VERSION_STRING}
         XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+        # The build tree links the installed runtime path, which is empty,
+        # so the install copies the bundle without changing the executable.
+        BUILD_WITH_INSTALL_RPATH TRUE
     )
 endif()
 
@@ -298,11 +305,10 @@ if (NOT ANDROID AND NOT IOS)
   )
 
   if(APPLE)
-      set_target_properties(krita_version PROPERTIES INSTALL_RPATH "@loader_path/../Frameworks;@executable_path/../lib;@executable_path/../Frameworks")
       set_property(TARGET krita_version PROPERTY MACOSX_BUNDLE OFF)
   endif ()
-
-  install(TARGETS krita_version ${INSTALL_TARGETS_DEFAULT_ARGS})
+  # No package ships krita_version, which prints the version from the build
+  # tree.
 endif()
 
 
@@ -325,15 +331,17 @@ if(APPLE AND NOT IOS)
     endif()
     target_sources(krita PRIVATE ${KRITA_ASSET_KRZ_ICNS})
 
-    install(TARGETS krita ${INSTALL_TARGETS_DEFAULT_ARGS} BUNDLE DESTINATION bin)
+    install(TARGETS krita BUNDLE DESTINATION bin)
 elseif(IOS)
-    install(TARGETS krita ${INSTALL_TARGETS_DEFAULT_ARGS} BUNDLE DESTINATION bin)
+    # The data directories of the top-level CMakeLists.txt point into this
+    # bundle.
+    install(TARGETS krita BUNDLE DESTINATION ${KDE_INSTALL_BUNDLEDIR})
 elseif(ANDROID)
     install(TARGETS krita LIBRARY DESTINATION ${KDE_INSTALL_LIBDIR})
 else()
-    install(TARGETS krita ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS krita ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 endif()
-install(FILES io.github.serika12345.librepaint.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(io.github.serika12345.librepaint.desktop)
 
 set(actions_files krita.action kritamenu.action)
 if (ANDROID)
@@ -344,7 +352,9 @@ if (ANDROID)
 endif()
 install(FILES ${actions_files} DESTINATION ${KDE_INSTALL_DATADIR}/krita/actions)
 
-install(FILES  io.github.serika12345.librepaint.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR} )
+if(NOT APPLE)
+    install(FILES io.github.serika12345.librepaint.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
+endif()
 
 install(DIRECTORY DESTINATION ${KDE_INSTALL_DATADIR}/krita/shortcuts)
 
@@ -378,12 +388,12 @@ if (WIN32)
     set_target_properties(krita_windows_stub_exe
         PROPERTIES
             ARCHIVE_OUTPUT_NAME "krita_stub_exe"
-            OUTPUT_NAME "krita"
+            OUTPUT_NAME "LibrePaint"
     )
     if (MSVC)
         target_link_options(krita_windows_stub_exe PRIVATE "/DEBUG:NONE")
     endif()
-    install(TARGETS krita_windows_stub_exe ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS krita_windows_stub_exe ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 
     add_executable(krita_windows_stub_com
         windows_stub_main.cpp
@@ -395,16 +405,16 @@ if (WIN32)
         PROPERTIES
             ARCHIVE_OUTPUT_NAME "krita_stub_com"
             WIN32_EXECUTABLE false
-            OUTPUT_NAME "krita"
+            OUTPUT_NAME "LibrePaint"
             SUFFIX ".com"
     )
     if (MSVC)
         target_link_options(krita_windows_stub_com PRIVATE "/DEBUG:NONE")
         # If MSVC uses incremental linking, it will race the database
-        # for krita.exe with the one for krita.com.
+        # for LibrePaint.exe with the one for LibrePaint.com.
         add_dependencies(krita_windows_stub_com krita_windows_stub_exe)
     endif()
-    install(TARGETS krita_windows_stub_com ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS krita_windows_stub_com ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 endif (WIN32)
 
 if (BUILD_TESTING)
@@ -420,14 +430,8 @@ if(UNIX AND NOT APPLE AND NOT ANDROID)
 endif()
 
 if(ANDROID)
-    set_target_properties(krita PROPERTIES
-        PREFIX "lib"
-        QT_ANDROID_PACKAGE_SOURCE_DIR "${ANDROID_APK_DIR}"
-    )
-    if(ANDROID_EXTRA_LIBS)
-        set_target_properties(krita PROPERTIES
-            QT_ANDROID_EXTRA_LIBS "${ANDROID_EXTRA_LIBS}"
-        )
-    endif()
+    # packaging/android/package-product builds the APK from the installed
+    # library.
+    set_target_properties(krita PROPERTIES PREFIX "lib")
     qt_finalize_executable(krita)
 endif()

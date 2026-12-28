@@ -13,7 +13,7 @@ kis_add_library(kritagifexport MODULE ${kritagifexport_SOURCES})
 
 target_link_libraries(kritagifexport kritaapplicationui kritaimpex GIF::GIF)
 
-install(TARGETS kritagifexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritagifexport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
 set(kritagifimport_SOURCES
     kis_gif_import.cpp
@@ -26,6 +26,6 @@ kis_add_library(kritagifimport MODULE ${kritagifimport_SOURCES})
 
 target_link_libraries(kritagifimport kritaapplicationui GIF::GIF)
 
-install(TARGETS kritagifimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritagifimport  ${KRITA_PLUGIN_INSTALL_ARGS})
 
-install(FILES librepaint_gif.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+kis_install_desktop_entries(librepaint_gif.desktop)

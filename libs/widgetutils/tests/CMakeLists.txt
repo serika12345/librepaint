@@ -183,6 +183,15 @@ kis_add_test(
 )
 target_compile_definitions(KisDoubleParseSpinBoxContractTest PRIVATE kritawidgetutils_EXPORTS)
 
+kis_add_test(
+    KisSliderSpinBoxInputMethodContractTest.cpp
+    LINK_LIBRARIES
+        kritawidgetutils
+        Qt${QT_MAJOR_VERSION}::Test
+        Qt${QT_MAJOR_VERSION}::Widgets
+        Qt${QT_MAJOR_VERSION}::GuiPrivate
+)
+
 
 
 

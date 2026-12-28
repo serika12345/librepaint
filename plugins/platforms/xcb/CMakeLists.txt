@@ -15,4 +15,4 @@ endif()
 
 target_link_libraries(kritaplatformpluginxcb PRIVATE ${X11_X11_LIB})
 
-install(TARGETS kritaplatformpluginxcb DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritaplatformpluginxcb ${KRITA_PLUGIN_INSTALL_ARGS})

@@ -10,5 +10,5 @@ ki18n_wrap_ui(kritawaveletdecompose_SOURCES
 
 kis_add_library(kritawaveletdecompose MODULE ${kritawaveletdecompose_SOURCES})
 target_link_libraries(kritawaveletdecompose kritaapplicationui)
-install(TARGETS kritawaveletdecompose  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritawaveletdecompose  ${KRITA_PLUGIN_INSTALL_ARGS})
 install( FILES  waveletdecompose.xmlgui  DESTINATION ${KDE_INSTALL_DATADIR}/kritaplugins)

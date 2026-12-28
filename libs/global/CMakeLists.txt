@@ -904,11 +904,6 @@ if (UNIX AND NOT IOS)
     )
 endif()
 
-# KisBuildChannel.cpp reads the channel chosen by LIBREPAINT_CHANNEL.
-if(LIBREPAINT_CHANNEL_DEV)
-    set_source_files_properties(KisBuildChannel.cpp PROPERTIES COMPILE_DEFINITIONS LIBREPAINT_CHANNEL_DEV=1)
-endif()
-
 set(kritaglobal_LIB_SRCS
     kis_assert.cpp
     kis_algebra_2d.cpp
@@ -1023,4 +1018,4 @@ set_target_properties(kritaglobal PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION} SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}
 )
 
-install(TARGETS kritaglobal  ${INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kritaglobal  ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})

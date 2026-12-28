@@ -51,7 +51,10 @@ if (MINGW)
     target_compile_definitions(kritarunner PRIVATE _hypot=hypot)
 endif (MINGW)
 
-install(TARGETS kritarunner ${INSTALL_TARGETS_DEFAULT_ARGS})
+# The Linux package ships the application without development tools.
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(TARGETS kritarunner ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
+endif()
 
 if (WIN32)
     add_executable(kritarunner_com ${kritarunner_SRCS})
@@ -81,5 +84,5 @@ if (WIN32)
         target_link_options(kritarunner_com PRIVATE "/DEBUG:NONE")
     endif()
 
-    install(TARGETS kritarunner_com ${INSTALL_TARGETS_DEFAULT_ARGS})
+    install(TARGETS kritarunner_com ${KRITA_INSTALL_TARGETS_DEFAULT_ARGS})
 endif (WIN32)

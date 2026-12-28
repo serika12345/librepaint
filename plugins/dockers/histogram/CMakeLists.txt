@@ -6,4 +6,4 @@ set(KRITA_HISTOGRAMDOCKER_SOURCES
 
 kis_add_library(kritahistogramdocker MODULE ${KRITA_HISTOGRAMDOCKER_SOURCES})
 target_link_libraries(kritahistogramdocker kritaapplicationui)
-install(TARGETS kritahistogramdocker  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
+install(TARGETS kritahistogramdocker  ${KRITA_PLUGIN_INSTALL_ARGS})
