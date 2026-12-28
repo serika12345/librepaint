@@ -890,7 +890,7 @@ build-incremental ios plan
 build-incremental ios build
 ```
 
-クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査はIPAの派生物で実行される。検査の対象は、リンクに成功しても欠けうる静的プラグインのシンボル、動的ライブラリーの混入、`share`の必須ファイルと権利表示、IPAのファイルモード、`installed-asset-licenses.json`と同梱資産の照合である。必須ファイルと権利表示の検査には、増分構築の配備スクリプト`deploy-altstore.sh`と同じ`inspect-runtime-data.sh`が使われる。検査スクリプトを編集した場合は、IPAだけが構築し直される。
+クリーンな`.app`バンドルと未署名IPAは次のコマンドで構築する。`librepaint-ios-app`の派生物ではアプリがコンパイルとインストールだけを経て作られ、アプリの検査はIPAの派生物で実行される。検査の対象は、リンクに成功しても欠けうる静的プラグインのシンボル、動的ライブラリーの混入、`share`の必須ファイルと権利表示、IPAのファイルモード、`installed-asset-licenses.json`と同梱資産の照合である。必須ファイルと権利表示の検査には、増分構築の配備スクリプト`deploy-altstore.sh`と同じ`inspect-runtime-data.sh`が使われる。検査スクリプトを編集した場合は、IPAだけが構築し直される。IPAの派生物では、`nix/ios/ipa-entitlements.py`でInfo.plistのバンドルIDからエンタイトルメントが作られ、`rcodesign`で主実行ファイルだけがアドホック署名される。TrollStoreでは埋め込んだエンタイトルメントのまま署名し直されるため、`application-identifier`がバンドルIDと一致し、ファイルの選択画面からアプリにファイルが渡される。AltStore、SideStore、AltServerではプロビジョニングプロファイルのエンタイトルメントで署名し直され、LiveContainerではエンタイトルメントが適用されない。最終パッケージの検査では、主実行ファイルの`application-identifier`がバンドルIDと一致することが確かめられる。
 
 ```sh
 nix build .#librepaint-ios-app --out-link build-ios/nix-results/librepaint-ios-app

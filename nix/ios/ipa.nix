@@ -3,6 +3,7 @@
   krita-ios-app,
   lib,
   python3,
+  rcodesign,
   stdenvNoCC,
   unzip,
   zip,
@@ -43,6 +44,7 @@ stdenvNoCC.mkDerivation {
   nativeBuildInputs = [
     cctools
     python3
+    rcodesign
     unzip
     zip
   ];
@@ -57,6 +59,14 @@ stdenvNoCC.mkDerivation {
     # The store modes 0555 and 0444 must not reach the IPA.
     # packaging/ios/scripts/deploy-altstore.sh stages its bundle the same way.
     python3 ${./ipa-permissions.py} normalize-app "$stage/${appArchiveRoot}"
+    # Ad-hoc sign the main executable with the entitlements that TrollStore
+    # keeps; other installers replace the signature.
+    bundle_id="$(python3 ${./ipa-entitlements.py} write \
+      "$stage/${appArchiveRoot}" "$NIX_BUILD_TOP/entitlements.plist")"
+    rcodesign sign \
+      --entitlements-xml-file "$NIX_BUILD_TOP/entitlements.plist" \
+      --binary-identifier "$bundle_id" \
+      "$stage/${appArchiveRoot}/${executableName}"
     find "$stage" -exec touch -h -t 198001010000 {} +
 
     entry_list="$NIX_BUILD_TOP/ipa-entries"
@@ -103,6 +113,9 @@ stdenvNoCC.mkDerivation {
     fi
 
     python3 ${./ipa-permissions.py} check-ipa "$app" "$ipa"
+    # An application-identifier that does not match the bundle ID leaves the
+    # Files picker of a TrollStore installation without a file to hand over.
+    python3 ${./ipa-entitlements.py} check-ipa "$ipa"
     python3 ${../../packaging/ios/scripts/check-ipa-assets.py} \
       "$ipa" --source ${krita-ios-app.src}
 
