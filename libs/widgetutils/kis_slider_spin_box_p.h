@@ -18,6 +18,7 @@
 #include <QEvent>
 #include <QInputMethodQueryEvent>
 #include <QApplication>
+#include <QInputMethod>
 #include <QMouseEvent>
 #include <QTimer>
 #include <QStyleHints>
@@ -95,6 +96,19 @@ public:
         m_q->selectAll();
         m_lineEdit->setFocus(Qt::OtherFocusReason);
         m_lineEdit->setCursor(KisCursor::ibeamCursor());
+        notifyInputMethodEnabledChanged();
+    }
+
+    // The line edit forwards its focus to the spin box, so the input method
+    // change that QLineEdit::setReadOnly() reports never leaves the line
+    // edit, and setFocus() does nothing while the spin box already has the
+    // focus. iPadOS shows and hides the software keyboard only on a focus
+    // change or on this notification.
+    void notifyInputMethodEnabledChanged()
+    {
+        if (QGuiApplication::focusObject() == m_q) {
+            QGuiApplication::inputMethod()->update(Qt::ImEnabled);
+        }
     }
 
     void endEditing(ValueUpdateMode updateMode = ValueUpdateMode_UseLastValidValue)
@@ -116,6 +130,7 @@ public:
         m_lineEdit->setCursor(KisCursor::splitHCursor());
         m_lineEdit->update();
         m_q->update();
+        notifyInputMethodEnabledChanged();
     }
     
     bool isEditModeActive() const
