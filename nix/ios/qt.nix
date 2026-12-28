@@ -33,6 +33,7 @@ let
   qtbase = module "qtbase" {
     patches = [
       ./patches/qtbase-accessibility-destroyed-objects.patch
+      ./patches/qtbase-shortcutmap-null-focus-object.patch
       ./patches/qtbase-relocatable-source-tree.patch
       ./patches/qtbase-optional-qmake-support-files.patch
     ];

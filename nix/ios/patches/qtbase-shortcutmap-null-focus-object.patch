@@ -1,0 +1,25 @@
+Do not follow the parents of a missing focus object
+
+On iOS, UIKit asks QIOSViewController for its key commands while a native
+document picker is shown. QShortcutMap::keySequences() then has no focus
+window: a shortcut whose owner has no window ancestor compares equal to the
+missing focus window, and a Qt::WidgetWithChildrenShortcut reads the parent of
+the null focus object. In the iOS 18.5 and 26.5 simulators LibrePaint ends
+about two seconds after it opens the Open or Import picker. The qtbase
+development branch still contains the unchecked read; remove the patch with the
+first Qt release that checks the focus object.
+
+--- a/src/gui/kernel/qshortcutmap.cpp
++++ b/src/gui/kernel/qshortcutmap.cpp
+@@ -628,8 +628,10 @@
+                     if (sequence.context == Qt::WindowShortcut) {
+                         addSequence = true;
+                     } else if (sequence.context == Qt::WidgetWithChildrenShortcut) {
++                        // Without a focus window there may be no focus object:
++                        // iOS asks for key commands while a native dialog is shown.
+                         QObject *possibleWidget = QGuiApplication::focusObject();
+-                        while (possibleWidget->parent()) {
++                        while (possibleWidget && possibleWidget->parent()) {
+                             possibleWidget = possibleWidget->parent();
+                             if (possibleWidget == sequence.owner) {
+                                 addSequence = true;
