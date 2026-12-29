@@ -12,6 +12,7 @@ set(small_color_selector_QRCS
     CACHE INTERNAL "small_color_selector_QRCS"
 )
 qt_add_resources(KRITA_smallCOLORSELECTOR_SOURCES ${small_color_selector_QRCS})
+krita_ios_add_static_resource(kis_gl_image_widget)
 
 kis_add_library(kritasmallcolorselector MODULE ${KRITA_smallCOLORSELECTOR_SOURCES})
 

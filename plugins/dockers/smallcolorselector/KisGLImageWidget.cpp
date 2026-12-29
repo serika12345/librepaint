@@ -27,6 +27,12 @@
 #include "KisGLImageF16.h"
 #include "KisQStringListFwd.h"
 
+// GL_RGBA16F of OpenGL 3.0 and OpenGL ES 3.0, which the OpenGL ES 2.0 headers
+// of the Android NDK leave out.
+#ifndef GL_RGBA16F
+#define GL_RGBA16F 0x881A
+#endif
+
 namespace {
 inline void rectToVertices(QVector3D* vertices, const QRectF &rc)
 {
