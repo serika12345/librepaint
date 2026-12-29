@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // UI tests that send synthesized Apple Pencil strokes on the iPad for the pen
-// latency measurement (run-ipad.sh).
+// latency measurement (run-ipad.sh), and testDrive, which performs the taps,
+// typing and screenshots that drive.sh sends for checks on the device.
 //
 // XCTest synthesizes only finger touches. The strokes are built with Recap,
 // the private event stream framework of the system, from its pencil
@@ -55,7 +56,9 @@ static void loadFrameworks(void)
     XCTAssertNotNil(NSClassFromString(@"RCPSyntheticEventStream"));
     // testPlayPlan draws into the measured application and testFlash starts
     // the probe in flash mode, so neither uses this default application.
-    if ([self.name containsString:@"testPlayPlan"] || [self.name containsString:@"testFlash"]) return;
+    // testDrive drives whichever application drive.sh names.
+    if ([self.name containsString:@"testPlayPlan"] || [self.name containsString:@"testFlash"] ||
+        [self.name containsString:@"testDrive"]) return;
     self.app = [XCUIApplication new];
     [self.app launch];
     XCTAssertTrue([self.app.staticTexts[@"status"] waitForExistenceWithTimeout:10]);
@@ -191,6 +194,79 @@ static void loadFrameworks(void)
         [self play:stream];
         NSLog(@"PencilProbe PLAN stroke %d events %lu touching %d", index++, (unsigned long)events.count, touching);
         [NSThread sleepForTimeInterval:gap];
+    }
+}
+
+// Performs the commands that drive.sh writes as tmp/drive/cmd-<n>.json, one
+// at a time from n = 1, and answers each with tmp/drive/done-<n> holding "ok"
+// or the failure. A screenshot goes to tmp/drive/shot-<n>.png. The test ends
+// at a quit command or after an hour.
+- (void)testDrive
+{
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"drive"];
+    // Answers left by an earlier run would reach drive.sh before this run acts.
+    [fm removeItemAtPath:dir error:NULL];
+    [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSString *(^path)(NSString *, long) = ^(NSString *kind, long n) {
+        return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%ld", kind, n]];
+    };
+    XCUIApplication *target = nil;
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3600];
+    for (long n = 1; deadline.timeIntervalSinceNow > 0;) {
+        NSString *cmdPath = [path(@"cmd", n) stringByAppendingString:@".json"];
+        NSData *json = [NSData dataWithContentsOfFile:cmdPath];
+        if (!json) {
+            [NSThread sleepForTimeInterval:0.2];
+            continue;
+        }
+        NSDictionary *cmd = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
+        NSString *op = cmd[@"op"];
+        NSString *result = @"ok";
+        BOOL quit = NO;
+        @try {
+            if (cmd[@"bundle"]) target = [[XCUIApplication alloc] initWithBundleIdentifier:cmd[@"bundle"]];
+            XCUICoordinate *origin = [target coordinateWithNormalizedOffset:CGVectorMake(0, 0)];
+            XCUICoordinate *(^at)(NSString *, NSString *) = ^(NSString *x, NSString *y) {
+                return [origin coordinateWithOffset:CGVectorMake([cmd[x] doubleValue], [cmd[y] doubleValue])];
+            };
+            if ([op isEqualToString:@"quit"]) {
+                quit = YES;
+            } else if ([op isEqualToString:@"shot"]) {
+                // The screenshot is in device pixels. The answer carries the
+                // screen size in points, which drive.sh scales the image to,
+                // because this bundle links only XCTest and cannot draw it.
+                NSData *png = XCUIScreen.mainScreen.screenshot.PNGRepresentation;
+                [png writeToFile:[path(@"shot", n) stringByAppendingString:@".png"] atomically:YES];
+                const CGSize size = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"].frame.size;
+                result = [NSString stringWithFormat:@"ok %.0f", MAX(size.width, size.height)];
+            } else if (!target) {
+                result = @"no application: send launch or activate with a bundle first";
+            } else if ([op isEqualToString:@"launch"]) {
+                if (cmd[@"args"]) target.launchArguments = cmd[@"args"];
+                [target launch];
+            } else if ([op isEqualToString:@"activate"]) {
+                [target activate];
+            } else if ([op isEqualToString:@"terminate"]) {
+                [target terminate];
+            } else if ([op isEqualToString:@"tap"]) {
+                [at(@"x", @"y") tap];
+            } else if ([op isEqualToString:@"press"]) {
+                [at(@"x", @"y") pressForDuration:[cmd[@"seconds"] doubleValue]];
+            } else if ([op isEqualToString:@"drag"]) {
+                [at(@"x", @"y") pressForDuration:0.1 thenDragToCoordinate:at(@"x2", @"y2")];
+            } else if ([op isEqualToString:@"type"]) {
+                [target typeText:cmd[@"text"]];
+            } else {
+                result = [NSString stringWithFormat:@"unknown op %@", op];
+            }
+        } @catch (NSException *e) {
+            result = [NSString stringWithFormat:@"exception %@", e.reason];
+        }
+        [fm removeItemAtPath:cmdPath error:NULL];
+        [result writeToFile:path(@"done", n) atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        if (quit) return;
+        n++;
     }
 }
 

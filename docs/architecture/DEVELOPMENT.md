@@ -941,6 +941,23 @@ python3 scripts/perf/pen-latency/capture_analyze.py <出力先>/<名前>-*
 
 またiPadOS上で達成可能な最小表示遅延の基準値を得るため、`PencilProbe`には`-reference <mode>`引数で起動できる6種類の参照描画モード`metal-immediate`、`metal-displaylink`、`metal-predicted`、`metal-lowlatency`、`metal-immediate-present`、`pencilkit`を組み込んでいる。集計には`scripts/perf/ipad-pen/ipad_reference.py`を使用する。
 
+### iPadの実機での操作確認
+
+ファイルを開く、保存するなどの操作をiPadの実機で確認するときは、`scripts/perf/ipad-pen/drive.sh`でMacからアプリを操作する。`start`を実行すると、遅延の計測と同じ`PencilProbe`のプロジェクトが構築され、UI試験`testDrive`が裏で起動する。`send`を実行するとJSONの命令が1件ずつUI試験へ送られ、結果の`ok`か失敗の理由が表示される。`stop`を実行するとUI試験が終了する。事前の準備は遅延の計測と同じで、iPadの設定でUI Automationを有効にし、署名チームIDを`IPAD_DEVELOPMENT_TEAM`に渡す。
+
+```sh
+IPAD_DEVELOPMENT_TEAM=<チームID> scripts/perf/ipad-pen/drive.sh start
+scripts/perf/ipad-pen/drive.sh send '{"op":"launch","bundle":"local.librepaint.ipad.xcodedev"}'
+scripts/perf/ipad-pen/drive.sh send '{"op":"shot"}'
+scripts/perf/ipad-pen/drive.sh send '{"op":"tap","x":148,"y":269}'
+scripts/perf/ipad-pen/drive.sh send '{"op":"type","text":"\b\bname"}'
+scripts/perf/ipad-pen/drive.sh stop
+```
+
+命令の種類は`launch`、`activate`、`terminate`、`tap`、`press`、`drag`、`type`、`shot`である。`launch`と`activate`では、`bundle`で操作の対象のアプリを指定する。`shot`を送ると画面のPNGが`build/perf/ipad-drive`に保存され、そのパスが表示される。PNGは画面のポイント単位に縮小されるので、画像上の位置をそのまま`tap`と`drag`の`x`と`y`に使える。`type`の文字列では、`\b`を1つ書くと1文字が削除される。確認に使うファイルは`xcrun devicectl device copy to`でアプリのコンテナの`Documents`に置き、保存されたファイルは`xcrun devicectl device copy from`でMacへ取り出す。
+
+UI試験が「Timed out while enabling automation mode」で失敗した場合は、`xcrun devicectl device process launch`でアプリを起動してiPadの画面を点け、`start`からやり直す。
+
 ### プラグインと実機検証
 
 iOSビルドに組み込む全依存ライブラリーの構築には次のコマンドを使用する。QtとKDE Frameworksを含む最終リンクは`krita-ios-app`の構築で検証される。
