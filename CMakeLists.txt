@@ -1600,6 +1600,8 @@ set_package_properties(QUAZIP PROPERTIES
 ##
 if (QT_MAJOR_VERSION STREQUAL "6")
     find_package(KDcrawQt6 5.0.0)
+    # The package configuration of a static KDcraw creates LibRaw::LibRaw.
+    link_static_pkg_config_dependencies(LibRaw::LibRaw libraw)
     set_package_properties(KDcrawQt6 PROPERTIES
         DESCRIPTION "A thread-safe wrapper around libraw"
         URL "https://invent.kde.org/graphics/libkdcraw"
@@ -1784,13 +1786,17 @@ if(KRITA_REQUIRE_DISTRIBUTION_FEATURES)
         FFTW3
         GIF
         GSL
+        HEIF
         JPEG
         JPEGXL
+        KDcrawQt6
         KSeExpr
         LibMyPaint
         Mlt7
+        OpenColorIO
         OpenEXR
         OpenJPEG
+        Poppler
         Qt6Quick
         Qt6QuickControls2
         Qt6QuickWidgets
@@ -1799,9 +1805,6 @@ if(KRITA_REQUIRE_DISTRIBUTION_FEATURES)
         WebP
         libjpeg-turbo
     )
-    if(NOT ANDROID)
-        list(APPEND required_packages HEIF KDcrawQt6 OpenColorIO Poppler)
-    endif()
     if(NOT ANDROID AND NOT IOS)
         list(APPEND required_packages PyQt6 PythonLibrary SIP)
     endif()

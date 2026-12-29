@@ -11,10 +11,9 @@ let
   cmake = cross.recipe { } cross.mkCMakePackage;
   autotools = cross.recipe { } cross.mkAutotoolsPackage;
   meson = cross.recipe { } cross.mkMesonPackage;
-  ecmFlag = "-DECM_DIR=${pkgs.kdePackages.extra-cmake-modules}/share/ECM/cmake";
 
   shared = import ../cross/dependencies.nix {
-    inherit cross pkgs;
+    inherit cross libintl pkgs;
     inherit (qt) qt5compat qtbase;
     extra = {
       # The static-library try_compile classifies the SDK iconv as part of the
@@ -182,199 +181,6 @@ let
     '';
   };
 
-  libde265 = cmake "libde265" pkgs.libde265 {
-    cmakeFlags = [
-      "-DBUILD_SHARED_LIBS=OFF"
-      "-DENABLE_DEC265=OFF"
-      "-DENABLE_SDL=OFF"
-    ];
-  };
-
-  x265 = cmake "x265" pkgs.x265 {
-    sourceRoot = "x265_${pkgs.x265.version}/source";
-    patches = pkgs.x265.patches or [ ];
-    postPatch = ''
-      substituteInPlace cmake/Version.cmake \
-        --replace-fail "unknown" "${pkgs.x265.version}" \
-        --replace-fail "0.0" "${pkgs.x265.version}"
-    '';
-    cmakeFlags = [
-      "-DENABLE_SHARED=OFF"
-      "-DENABLE_CLI=OFF"
-      "-DENABLE_ASSEMBLY=OFF"
-    ];
-  };
-
-  libaom = cmake "libaom" pkgs.libaom {
-    nativeBuildInputs = [
-      pkgs.perl
-      pkgs.python3
-      (pkgs.writeShellScriptBin "git" "echo v${pkgs.libaom.version}")
-    ];
-    cmakeFlags = [
-      "-DBUILD_SHARED_LIBS=OFF"
-      "-DENABLE_APPS=OFF"
-      "-DENABLE_TESTS=OFF"
-      "-DENABLE_DOCS=OFF"
-      "-DENABLE_EXAMPLES=OFF"
-      "-DENABLE_TOOLS=OFF"
-    ];
-  };
-
-  libheif = cmake "libheif" pkgs.libheif {
-    # The static library links the built-in AOM backend through AOM::aom. The
-    # patch installs a package configuration that loads the AOM package first.
-    patches = [ ./patches/libheif-static-config-dependencies.patch ];
-    dependencies = [
-      libde265
-      x265
-      libaom
-    ];
-    cmakeFlags = [
-      "-DBUILD_SHARED_LIBS=OFF"
-      "-DWITH_EXAMPLES=OFF"
-      "-DWITH_GDK_PIXBUF=OFF"
-      "-DWITH_LIBSHARPYUV=OFF"
-      "-DBUILD_DOCUMENTATION=OFF"
-      "-DENABLE_PLUGIN_LOADING=OFF"
-      "-DWITH_LIBDE265=ON"
-      "-DWITH_X265=ON"
-      "-DWITH_AOM_DECODER=ON"
-      "-DWITH_AOM_ENCODER=ON"
-    ];
-  };
-
-  libraw = autotools "libraw" pkgs.libraw {
-    dependencies = [ lcms2 ];
-    nativeBuildInputs = [ pkgs.autoreconfHook ];
-    configureFlags = [
-      "--disable-examples"
-      "--disable-jasper"
-      "--disable-jpeg"
-      "--disable-openmp"
-    ];
-    # Leaves out the copyright, license and changelog files.
-    installTargets = [
-      "install-libLTLIBRARIES"
-      "install-nobase_includeHEADERS"
-      "install-pkgconfigDATA"
-    ];
-  };
-
-  yaml-cpp = cmake "yaml-cpp" pkgs.yaml-cpp {
-    patches = pkgs.yaml-cpp.patches or [ ];
-    cmakeFlags = [
-      "-DBUILD_SHARED_LIBS=OFF"
-      "-DYAML_CPP_BUILD_TOOLS=OFF"
-      "-DYAML_CPP_BUILD_CONTRIB=OFF"
-    ];
-  };
-
-  pystring = meson "pystring" pkgs.pystring { };
-
-  minizip-ng = cmake "minizip-ng" pkgs.minizip-ng {
-    dependencies = [ zlib ];
-    cmakeFlags = [
-      "-DBUILD_SHARED_LIBS=OFF"
-      "-DMZ_COMPAT=OFF"
-      "-DMZ_FETCH_LIBS=OFF"
-      "-DMZ_BZIP2=OFF"
-      "-DMZ_LZMA=OFF"
-      "-DMZ_PPMD=OFF"
-      "-DMZ_ZSTD=OFF"
-      "-DMZ_OPENSSL=OFF"
-      "-DMZ_LIBCOMP=OFF"
-      "-DMZ_LIBBSD=OFF"
-      "-DMZ_PKCRYPT=OFF"
-      "-DMZ_WZAES=OFF"
-    ];
-  };
-
-  opencolorio = cmake "opencolorio" pkgs.opencolorio {
-    patches = (pkgs.opencolorio.patches or [ ]) ++ [
-      ./patches/opencolorio-ios-system-monitor.patch
-    ];
-    dependencies = [
-      expat
-      imath
-      yaml-cpp
-      pystring
-      minizip-ng
-      zlib
-    ];
-    cmakeFlags = [
-      "-DBUILD_SHARED_LIBS=OFF"
-      "-DOCIO_BUILD_APPS=OFF"
-      "-DOCIO_BUILD_DOCS=OFF"
-      "-DOCIO_BUILD_GPU_TESTS=OFF"
-      "-DOCIO_BUILD_NUKE=OFF"
-      "-DOCIO_BUILD_OPENFX=OFF"
-      "-DOCIO_BUILD_PYTHON=OFF"
-      "-DOCIO_BUILD_TESTS=OFF"
-      "-DOCIO_INSTALL_EXT_PACKAGES=NONE"
-      "-DOCIO_USE_SIMD=OFF"
-      "-Dminizip-ng_INCLUDE_DIR=${minizip-ng}/include/minizip-ng"
-    ];
-  };
-
-  poppler = cmake "poppler" pkgs.poppler {
-    dependencies = [
-      boost
-      fontconfig
-      freetype
-      lcms2
-      libintl
-      libjpeg-turbo
-      openjpeg
-      qtbase
-      zlib
-    ];
-    cmakeFlags = cross.platform.qtFlags qtbase ++ [
-      ecmFlag
-      "-DBUILD_SHARED_LIBS=OFF"
-      "-DBUILD_GTK_TESTS=OFF"
-      "-DBUILD_QT6_TESTS=OFF"
-      "-DBUILD_CPP_TESTS=OFF"
-      "-DBUILD_MANUAL_TESTS=OFF"
-      "-DENABLE_BOOST=ON"
-      "-DENABLE_BROTLI=OFF"
-      "-DENABLE_CPP=OFF"
-      "-DENABLE_GLIB=OFF"
-      "-DENABLE_GOBJECT_INTROSPECTION=OFF"
-      "-DENABLE_HARFBUZZ=OFF"
-      "-DENABLE_LIBCURL=OFF"
-      "-DENABLE_LIBOPENJPEG=openjpeg2"
-      "-DENABLE_LCMS=ON"
-      "-DENABLE_NSS3=OFF"
-      "-DENABLE_GPGME=OFF"
-      "-DENABLE_PGP_SIGNATURES=OFF"
-      "-DENABLE_QT5=OFF"
-      "-DENABLE_QT6=ON"
-      "-DENABLE_LIBTIFF=OFF"
-      "-DENABLE_UNSTABLE_API_ABI_HEADERS=ON"
-      "-DENABLE_UTILS=OFF"
-      "-DRUN_GPERF_IF_PRESENT=OFF"
-      "-DFONT_CONFIGURATION=fontconfig"
-      "-DLCMS2_INCLUDE_DIR=${lcms2}/include"
-      "-DLCMS2_LIBRARIES=${lcms2}/lib/liblcms2.a"
-    ];
-  };
-
-  libkdcraw = cmake "libkdcraw" pkgs.kdePackages.libkdcraw {
-    patches = [
-      ./patches/libkdcraw-static-libraw-config.patch
-      ./patches/libkdcraw-heap-libraw-decoder.patch
-    ];
-    dependencies = [
-      libraw
-      qtbase
-    ];
-    cmakeFlags = cross.platform.qtFlags qtbase ++ [
-      ecmFlag
-      "-DBUILD_SHARED_LIBS=OFF"
-    ];
-  };
-
   # nixpkgs provides SDL2 through sdl2-compat, which loads SDL3 at run time and
   # has no static form. MLT uses the audio subsystem of the last SDL2 series.
   sdl2 =
@@ -426,18 +232,7 @@ shared
 // {
   inherit
     fftw
-    libaom
-    libde265
-    libheif
     libintl
-    libkdcraw
-    libraw
-    minizip-ng
-    opencolorio
-    poppler
-    pystring
     sdl2
-    x265
-    yaml-cpp
     ;
 }

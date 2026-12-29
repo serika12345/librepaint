@@ -20,7 +20,7 @@ kis_add_library(kritalutdocker_static STATIC ${kritalutdocker_static_SRCS})
 
 target_link_libraries(kritalutdocker_static PUBLIC kritaapplication kritaapplicationui OpenColorIO::OpenColorIO)
 
-if(IOS)
+if(ANDROID OR IOS)
     # Krita's OCIO display filter uses this compatibility define to select its
     # existing OpenGL ES path. Qt 6 exposes the capability through QT_CONFIG
     # but no longer defines this legacy platform macro for consumers.

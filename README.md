@@ -25,7 +25,7 @@ The table below lists features unavailable on specific platforms. Features speci
 | Linux | File thumbnails when using the AppImage without system Python 3 |
 | Windows | File thumbnails when using the portable ZIP archive |
 | macOS | None |
-| Android | Python plugins, G'MIC filters, the small color selector docker, OpenColorIO display color management, PDF and camera RAW import, HEIF import and export, video import, video export in formats other than MP4, WebM, and GIF, and file thumbnails outside the LibrePaint documents folder |
+| Android | Python plugins, G'MIC filters, the small color selector docker, video import, video export in formats other than MP4, WebM, and GIF, and file thumbnails outside the LibrePaint documents folder |
 | iPadOS | Python plugins, G'MIC filters, the small color selector docker, video import, video export in formats other than MP4 and GIF, and file thumbnails for `.procreate` and `.clip` |
 
 ## Documentation

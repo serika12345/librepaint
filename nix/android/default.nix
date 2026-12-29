@@ -124,22 +124,31 @@ let
       json-c
       lager
       lcms2
+      libaom
+      libde265
       libdeflate
       libffi
+      libheif
       libhwy
       libintl
       libjpeg-turbo
       libjxl
       libmypaint
       libpng
+      libraw
       libtiff
       libunibreak
       libwebp
+      minizip-ng
+      opencolorio
       openexr
       openjpeg
       pcre2
+      pystring
       sqlite
+      x265
       xsimd
+      yaml-cpp
       zlib
       zug
     ];
@@ -175,7 +184,9 @@ let
     paths = with sourceDependencies; [
       ffmpeg
       kseexpr
+      libkdcraw
       mlt
+      poppler
       sdl2
       unwindstack
     ];
@@ -368,10 +379,6 @@ let
   };
 
   disabledFeatures = [
-    "HEIF"
-    "KDcrawQt6"
-    "OpenColorIO"
-    "Poppler"
     "PyQt6"
     "PythonLibrary"
     "SIP"
@@ -715,23 +722,34 @@ in
     json-c
     lager
     lcms2
+    libaom
+    libde265
     libdeflate
     libffi
+    libheif
     libhwy
     libintl
     libjpeg-turbo
     libjxl
+    libkdcraw
     libmypaint
     libpng
+    libraw
     libtiff
     libunibreak
     libwebp
+    minizip-ng
+    opencolorio
     openexr
     openjpeg
     pcre2
+    poppler
+    pystring
     quazip
     sqlite
+    x265
     xsimd
+    yaml-cpp
     zlib
     zug
     ;

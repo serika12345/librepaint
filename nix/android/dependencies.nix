@@ -18,6 +18,7 @@ let
   shared = import ../cross/dependencies.nix {
     inherit
       cross
+      libintl
       pkgs
       qt5compat
       qtbase
@@ -51,6 +52,10 @@ let
         '';
       };
       kseexpr.dependencies = [ kf6.ki18n ];
+      # The package configuration of libde265 matches find_package(LIBDE265)
+      # once configurations are preferred, and it leaves the variables empty
+      # that libheif reads, so libheif uses its own find module.
+      libheif.cmakeFlags = [ "-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=FALSE" ];
       ffmpeg = {
         nativeBuildInputs = lib.optional (android.abi == "x86_64") pkgs.nasm;
         platformFlags = [
