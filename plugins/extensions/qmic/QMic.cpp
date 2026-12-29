@@ -15,6 +15,7 @@
 
 #include <application/ui/workspace/KisViewManager.h>
 #include <KoJsonTrader.h>
+#include <KoResourcePaths.h>
 #include <application/ui/orchestration/kis_action.h>
 #include <kis_debug.h>
 #include <klocalizedstring.h>
@@ -36,10 +37,18 @@ K_PLUGIN_FACTORY_WITH_JSON(QMicFactory, "kritaqmic.json", registerPlugin<QMic>()
  * G'MIC looks for its color tables and networks in the user's folders, in
  * /usr/share/gmic and in GMIC_SYSTEM_PATH, and downloads them otherwise. Name
  * the copies installed next to the plugin. On Windows the plugin does this.
+ * Android extracts the packaged data below the installation prefix, and
+ * iPadOS links the plugin into the executable of the bundle that holds the
+ * data.
  */
 static void registerGmicDataDirectory(const QString &pluginFileName)
 {
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    Q_UNUSED(pluginFileName);
+    const QDir dataDir(KoResourcePaths::getApplicationRoot() + QStringLiteral("share/gmic"));
+#else
     const QDir dataDir(QFileInfo(pluginFileName).absoluteDir().absoluteFilePath(QStringLiteral("../../share/gmic")));
+#endif
     if (!qEnvironmentVariableIsSet("GMIC_SYSTEM_PATH") && dataDir.exists()) {
         qputenv("GMIC_SYSTEM_PATH", QFile::encodeName(QDir::cleanPath(dataDir.path())));
     }

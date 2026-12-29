@@ -378,6 +378,8 @@ let
     hash = "sha256-HdV3KRydtw94mtVn1ZXGmKPH5Qro33UZEj3KtPc1lj8=";
   };
 
+  gmicQtSource = import ../cross/gmic-qt-source.nix { pkgs = androidHost; };
+
   disabledFeatures = [
     "PyQt6"
     "PythonLibrary"
@@ -437,6 +439,7 @@ let
       "-DHIDE_SAFE_ASSERTS:BOOL=ON"
       "-DKF6_HOST_TOOLING:PATH=${lib.getDev androidHost.kdePackages.kconfig}/lib/cmake"
       "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES:BOOL=ON"
+      "-DLIBREPAINT_GMIC_SOURCE_DIR:PATH=${gmicQtSource}"
       "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
       "-DQT_HOST_PATH:PATH=${qtbase.hostQt}"
       "-DQT_NO_GLOBAL_APK_TARGET_PART_OF_ALL:BOOL=ON"

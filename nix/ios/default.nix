@@ -34,6 +34,7 @@ let
 
   krita-ios-app = lib.callPackageWith (pkgs // dependencies) ./krita.nix {
     inherit cross kfHostTooling kritaSource;
+    gmicQtSource = import ../cross/gmic-qt-source.nix { inherit pkgs; };
     qtXcrunShim = qt-xcrun-shim;
   };
 

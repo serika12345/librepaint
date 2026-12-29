@@ -1,5 +1,6 @@
 {
   gettext,
+  gmicQtSource,
   kcodecs-ios,
   kcolorscheme-ios,
   kcompletion-ios,
@@ -161,6 +162,7 @@ cross.mkCMakePackage {
     "-DKRITA_ENABLE_PCH:BOOL=OFF"
     "-DKRITA_IOS_PLATFORM:STRING=DEVICE"
     "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES:BOOL=ON"
+    "-DLIBREPAINT_GMIC_SOURCE_DIR:PATH=${gmicQtSource}"
     "-DPython3_EXECUTABLE:FILEPATH=${python3}/bin/python3"
     "-DPython_EXECUTABLE:FILEPATH=${python3}/bin/python3"
     "-DQT_HOST_PATH_CMAKE_DIR:PATH=${hostQt}/lib/cmake"
