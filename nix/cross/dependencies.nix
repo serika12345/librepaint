@@ -492,11 +492,47 @@ rec {
         --replace-fail "unknown" "${pkgs.x265.version}" \
         --replace-fail "0.0" "${pkgs.x265.version}"
     '';
+    # The HEIF export encodes 16-bit and floating-point images as 12-bit HEVC,
+    # which an 8-bit x265 rejects. As in Krita and nixpkgs, the 10-bit and
+    # 12-bit encoders are built first and linked into the 8-bit library.
+    preConfigure = ''
+      for depth in 10 12; do
+        main12=OFF
+        [ "$depth" = 12 ] && main12=ON
+        cmake -S . -B "_build$depth" $cmakeFlags -DHIGH_BIT_DEPTH=ON \
+          -DMAIN12="$main12" -DEXPORT_C_API=OFF
+        cmake --build "_build$depth" --parallel "$NIX_BUILD_CORES"
+      done
+      cmakeFlags="$cmakeFlags -DEXTRA_LIB=$PWD/_build10/libx265.a;$PWD/_build12/libx265.a"
+    '';
     cmakeFlags = [
       "-DENABLE_SHARED=OFF"
       "-DENABLE_CLI=OFF"
       "-DENABLE_ASSEMBLY=OFF"
+      "-DLINKED_10BIT=ON"
+      "-DLINKED_12BIT=ON"
     ];
+    # The static library of x265 holds only the 8-bit objects, and consumers
+    # link libx265 alone, so the 10-bit and 12-bit objects join that archive.
+    postInstall = ''
+      ar=$(sed -n 's/^CMAKE_AR:FILEPATH=//p' CMakeCache.txt)
+      ranlib=$(sed -n 's/^CMAKE_RANLIB:FILEPATH=//p' CMakeCache.txt)
+      mkdir _merge
+      (cd _merge && "$ar" x "$out/lib/libx265.a")
+      for depth in 10 12; do
+        mkdir "_merge$depth"
+        (cd "_merge$depth" && "$ar" x "../../_build$depth/libx265.a")
+        for object in "_merge$depth"/*; do
+          mv "$object" "_merge/x265_''${depth}bit_''${object##*/}"
+        done
+      done
+      # Apple ar extracts the symbol index as a member, and an archive that
+      # holds it again keeps none of the members after it.
+      rm -f _merge/__.SYMDEF* _merge/x265_*bit___.SYMDEF*
+      rm "$out/lib/libx265.a"
+      "$ar" qc "$out/lib/libx265.a" _merge/*
+      "$ranlib" "$out/lib/libx265.a"
+    '';
   };
 
   libaom = cmake "libaom" pkgs.libaom {
