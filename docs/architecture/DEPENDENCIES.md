@@ -37,7 +37,7 @@ Linuxの構築ホスト上で動作するビルドツール群はこの文書の
 | MLT 7 | アニメーション再生基盤。iPadOSでは`nix/ios/patches/mlt-static-modules.patch`によりモジュールを静的登録する | `CMakeLists.txt`の1353行に基づく |
 | sdl2-compatによるSDL2 | MLTの`sdl2_audio`を通じた音声出力 | `CMakeLists.txt`の1358行と`libs/ui/animation/KisPlaybackEngineMLT.cpp`の232行に基づく |
 | Python 3、PyQt6、PyQt6-sip、sip | Pythonプラグインの実行基盤 | `CMakeLists.txt`の1315〜1339行に基づく |
-| FFmpegの`ffmpeg`と`ffprobe`およびライブラリー | アニメーションの動画書き出しとMLTの動画読み込み。AndroidとiPadOSでは外部プロセスを起動できないため実行ファイルを省き、GIF・WebP・APNGの書き出しにライブラリーを直接リンクする | `libs/impex/animation/VideoExportOptionsDialog.cpp`のコーデック一覧と`libs/ui/animation/KisMLTProducerKrita.cpp`の`avformat`参照に基づく |
+| FFmpegの`ffmpeg`と`ffprobe`およびライブラリー | アニメーションの動画書き出しとMLTの動画読み込み。AndroidとiPadOSでは外部プロセスを起動できないため実行ファイルを省き、GIF・WebP・APNGの書き出しとOSで開けない動画の読み込みにライブラリーを直接リンクする | `libs/impex/animation/VideoExportOptionsDialog.cpp`のコーデック一覧、`libs/ui/animation/KisMLTProducerKrita.cpp`の`avformat`参照、`libs/impex/animation/KisLibavVideoDecoder.cpp`に基づく |
 
 ## 2. 直接依存ライブラリーの機能絞り込み
 
@@ -63,7 +63,7 @@ LibrePaintの配布物に含めるFFmpegでは、openSUSEの法務の確認を�
 | プロファイル | 対象 | 符号化器 | 復号器 |
 | --- | --- | --- | --- |
 | `desktop` | Linux、macOS、Windows | openSUSEの符号化器の一覧である。H.264はOpenH264で符号化する | openSUSEの復号器の一覧からMSS2を除いたものである。H.264の動画はOpenH264で復号し、HEVCの動画は読み込めない |
-| `mobile` | Android、iPadOS | アプリ内の書き出しで使うrawvideo、GIF、WebP、APNGに限る。動画はOSの符号化器で書き出す | MLTで音声を読み込むAAC、ALAC、FLAC、MP3、Opus、Vorbis、PCMに限る |
+| `mobile` | Android、iPadOS | アプリ内の書き出しで使うrawvideo、GIF、WebP、APNGに限る。動画はOSの符号化器で書き出す | MLTで音声を読み込むAAC、ALAC、FLAC、MP3、Opus、Vorbis、PCMと、動画の読み込みでWebM、Matroska、AVIの映像を復号するVP8、VP9、libaomのAV1、MPEG-4 Part 2、H.263、Motion JPEGに限る。H.264の動画はOSの復号器で読み込み、HEVCの動画はデスクトップ版と同じく読み込めない |
 
 デスクトップ版では、利用者が設定で指定した別の`ffmpeg`でも書き出しと読み込みを行える。その場合は、指定した`ffmpeg`で有効なコーデックを使える。
 

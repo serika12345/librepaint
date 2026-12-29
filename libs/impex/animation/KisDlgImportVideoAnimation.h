@@ -19,36 +19,12 @@
 #include "kis_properties_configuration.h"
 #include "kritaui_export.h"
 #include "ui_VideoImportDialog.h"
+#include "KisVideoImporter.h"
+
+#include <memory>
 
 class KisDocument;
 class KisMainWindow;
-
-struct KisBasicVideoInfo
-{
-    QString file;
-    int stream = -1;
-    int width = 0;
-    int height = 0;
-    float fps = 0;
-    int frames = 0;
-    float duration = 0;
-    QString encoding;
-    QString pixFormat;
-    bool hasOverriddenFPS = 0;
-    ColorPrimaries colorPrimaries = PRIMARIES_UNSPECIFIED;
-    TransferCharacteristics colorTransfer = TRC_UNSPECIFIED;
-    QString colorDepth = "";
-
-};
-
-struct RenderedFrames {
-public:
-    QStringList renderedFrameFiles = {};
-    QList<int> renderedFrameTargetTimes = {};
-    inline bool framesNeedRelocation() const { return !renderedFrameTargetTimes.empty(); }
-    inline bool isEmpty() const { return renderedFrameFiles.isEmpty(); }
-    inline size_t size() const { return renderedFrameFiles.size(); }
-};
 
 class KRITAUI_EXPORT KisDlgImportVideoAnimation : public KoDialog
 {
@@ -80,6 +56,7 @@ private:
     void updateVideoPreview();
     QStringList makeVideoMimeTypesList();
     KisBasicVideoInfo loadVideoInfo(const QString &inputFile);
+    KisVideoImporter *importer();
     KisPropertiesConfigurationSP loadLastUsedConfiguration(QString configurationID);
     void saveLastUsedConfiguration(QString configurationID, KisPropertiesConfigurationSP config);
 
@@ -93,6 +70,8 @@ private:
     int m_currentFrame;
 
     int m_ffmpegFindInput;
+
+    std::unique_ptr<KisVideoImporter> m_importer;
 
 
 };

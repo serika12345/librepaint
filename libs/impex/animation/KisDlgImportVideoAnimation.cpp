@@ -49,7 +49,13 @@
 #include <qstringview.h>
 #include <qtimer.h>
 
+#include "KisMediaEncoderPlatform.h"
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
+#include "KisInProcessVideoImporter.h"
+#else
+#include "KisFFMpegVideoImporter.h"
 #include "KisFFMpegWrapper.h"
+#endif
 #include "kis_debug.h"
 #include "kis_types.h"
 
@@ -68,6 +74,11 @@ KisDlgImportVideoAnimation::KisDlgImportVideoAnimation(KisMainWindow *mainWindow
 
     toggleInputControls(false);
 
+#ifdef KIS_ENCODES_VIDEO_IN_PROCESS
+    // The video is decoded inside the process, so no FFmpeg executable is chosen.
+    m_ui.optionsFFMpegGroup->hide();
+    m_importer.reset(new KisInProcessVideoImporter());
+#else
     KisPropertiesConfigurationSP config = loadLastUsedConfiguration("ANIMATION_EXPORT");
     QFileInfo ffmpegFileInfo(config->getPropertyLazy("ffmpeg_path",""));
     QFileInfo ffprobeFileInfo(config->getPropertyLazy("ffprobe_path",""));
@@ -94,6 +105,8 @@ KisDlgImportVideoAnimation::KisDlgImportVideoAnimation(KisMainWindow *mainWindow
         m_ui.cmbFFProbeLocation->addItem(ffprobeInfo["path"].toString(),ffprobeInfo);
 
     m_ui.cmbFFProbeLocation->addItem("[Disabled]",QJsonObject({{"path",""},{"enabled",false}}));
+
+#endif
 
     m_ui.fileLocation->setMode(KoFileDialog::OpenFile);
     m_ui.fileLocation->setMimeTypeFilters(makeVideoMimeTypesList());
@@ -187,15 +200,12 @@ float rerange(float value, float oldMin, float oldMax, float newMin, float newMa
 RenderedFrames KisDlgImportVideoAnimation::renderFrames(const QDir& directory)
 {
     RenderedFrames frames;
-    QStringList &frameFileList = frames.renderedFrameFiles;
-    QList<int> &frameTimeList = frames.renderedFrameTargetTimes;
 
     if ( !directory.mkpath(".") ) {
         QMessageBox::warning(this, i18nc("@title:window", "LibrePaint"), i18n("Failed to create a work directory, make sure you have write permission"));
         return frames;
     }
 
-    QStringList args;
     const float exportDuration = m_ui.exportDurationSpinbox->value();
     const float fps = m_ui.fpsSpinbox->value();
     const float nDuplicateSensitivity = m_ui.sensitivitySpinbox->value() / m_ui.sensitivitySpinbox->maximum();
@@ -211,29 +221,18 @@ RenderedFrames KisDlgImportVideoAnimation::renderFrames(const QDir& directory)
         }
     }
 
-    // Setup FFMpeg Command Args...
-    args << "-ss" << QString::number(m_ui.startExportingAtSpinbox->value())
-         << "-i" << m_videoInfo.file;
-
     const float sceneFiltrationFilterThreshold = rerange( 1 - nDuplicateSensitivity, 0.0f, 1.0f, 0.0005f, 0.2f);
 
-    if (m_ui.optionFilterDuplicates->isChecked()) {
-         args << "-filter:v" << QString("select=gt(scene\\,%1)+eq(n\\,0)").arg(sceneFiltrationFilterThreshold)
-              << "-vsync" << "0";
-    }
+    KisVideoImportSettings settings;
+    settings.start = m_ui.startExportingAtSpinbox->value();
+    settings.duration = exportDuration;
+    settings.fps = fps;
+    settings.size = QSize(m_ui.videoWidthSpinbox->value(), m_ui.videoHeightSpinbox->value());
+    settings.scaleFilter = m_ui.cmbVideoScaleFilter->currentData().toString();
+    settings.filterDuplicates = m_ui.optionFilterDuplicates->isChecked();
+    settings.sceneThreshold = sceneFiltrationFilterThreshold;
 
-    args << "-t" << QString::number(exportDuration)
-         << "-r" << QString::number(fps);
-
-    if ( m_videoInfo.width != m_ui.videoWidthSpinbox->value() || m_videoInfo.height != m_ui.videoHeightSpinbox->value() ) {
-        args << "-vf" <<  QString("scale=w=")
-                                    .append(QString::number(m_ui.videoWidthSpinbox->value()))
-                                    .append(":h=")
-                                    .append(QString::number(m_ui.videoHeightSpinbox->value()))
-                                    .append(":flags=")
-                                    .append(m_ui.cmbVideoScaleFilter->currentData().toString());
-    }
-
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     QJsonObject ffmpegInfo = m_ui.cmbFFMpegLocation->currentData().toJsonObject();
     QJsonObject ffprobeInfo = m_ui.cmbFFProbeLocation->currentData().toJsonObject();
 
@@ -243,71 +242,11 @@ RenderedFrames KisDlgImportVideoAnimation::renderFrames(const QDir& directory)
     config->setProperty("ffprobe_path", ffprobeInfo["path"].toString());
 
     saveLastUsedConfiguration("ANIMATION_EXPORT", config);
+#endif
 
-    {
-        KisFFMpegWrapperSettings ffmpegSettings;
+    frames = importer()->render(m_videoInfo, settings, directory, this);
 
-        ffmpegSettings.processPath = ffmpegInfo["path"].toString();
-        ffmpegSettings.args = args;
-        ffmpegSettings.outputFile = directory.filePath("output_%04d.png");
-        ffmpegSettings.logPath = QDir::tempPath() + QDir::separator() + "librepaint" + QDir::separator() + "ffmpeg.log";
-        ffmpegSettings.totalFrames = qCeil(exportDuration * fps);
-        ffmpegSettings.progressMessage = i18nc("FFMPEG animated video import message. arg1: frame progress number. arg2: file suffix."
-                                               , "Extracted %1 frames from %2 video.", "[progress]", "[suffix]");
-
-        QScopedPointer<KisFFMpegWrapper> ffmpeg(new KisFFMpegWrapper(this));
-
-        ffmpeg->startNonBlocking(ffmpegSettings);
-
-        bool ffmpegSuccess = ffmpeg->waitForFinished();
-        if (!ffmpegSuccess) {
-            return RenderedFrames();
-        }
-
-        frameFileList = directory.entryList(QStringList() << "output_*.png",QDir::Files);
-        frameFileList.replaceInStrings("output_", directory.absolutePath() + QDir::separator() + "output_");
-
-        dbgFile << "Import frames list:" << frameFileList;
-    }
-
-    if (m_ui.optionFilterDuplicates->isChecked()){
-        KisFFMpegWrapperSettings ffmpegSettings;
-        ffmpegSettings.defaultPrependArgs.clear();
-        ffmpegSettings.processPath = ffprobeInfo["path"].toString();
-
-        QString filter = "movie=" + m_videoInfo.file + QString(",setpts=N+1,select=gt(scene\\,%1)").arg(sceneFiltrationFilterThreshold);
-        ffmpegSettings.args = QStringList() << "-select_streams" << "v"
-                                            << "-show_entries" << "frame=pkt_pts"
-                                            << "-of" << "compact=p=0:nk=1"
-                                            << "-f" << "lavfi" << filter;
-
-
-        QScopedPointer<KisFFMpegWrapper> ffmpeg(new KisFFMpegWrapper(this));
-        frameTimeList = {0}; // We always have a frame 0 here...
-        connect(ffmpeg.data(), &KisFFMpegWrapper::sigReadSTDOUT, [&](QByteArray arr) {
-            QString out = QString(arr);
-
-            QStringList integerOuts = out.split("\n", Qt::SkipEmptyParts);
-            Q_FOREACH(const QString& str, integerOuts){
-                bool ok = false;
-                const int value = str.toUInt(&ok);
-                if (ok) {
-                    frameTimeList.push_back(value);
-                }
-            }
-        });
-
-        ffmpeg->startNonBlocking(ffmpegSettings);
-
-        bool ffmpegSuccess = ffmpeg->waitForFinished();
-        if (!ffmpegSuccess) {
-            return RenderedFrames();
-        }
-
-        dbgFile << "Assign to frames:" << ppVar(frameTimeList);
-    }
-
-    if ( frameFileList.isEmpty() ) {
+    if ( frames.isEmpty() ) {
          QMessageBox::critical(this, i18nc("@title:window", "LibrePaint"), i18n("Failed to export frames from video"));
     }
 
@@ -359,6 +298,8 @@ QStringList KisDlgImportVideoAnimation::makeVideoMimeTypesList()
     supportedMimeTypes << "video/mp4";
     supportedMimeTypes << "video/mpeg";
     supportedMimeTypes << "video/webm";
+    // The file dialogs of Android and iPadOS offer only the listed types.
+    supportedMimeTypes << "video/x-msvideo"; // AVI
 
     // All files
     supportedMimeTypes << "application/octet-stream";
@@ -451,26 +392,13 @@ void KisDlgImportVideoAnimation::loadVideoFile(const QString &filename)
 void KisDlgImportVideoAnimation::updateVideoPreview()
 {
     float currentDuration = ( m_videoInfo.stream != -1 ) ?  (m_currentFrame / m_videoInfo.fps):0;
-    QStringList args;
 
-    args << "-ss" << QString::number(currentDuration)
-         << "-i" << m_videoInfo.file
-         << "-v" << "quiet"
-         << "-vframes" << "1"
-         << "-vcodec" << "mjpeg"
-         << "-f" << "image2pipe"
-         << "pipe:1";
+    const QImage image = m_videoInfo.file.isEmpty() ? QImage() : importer()->frameAt(m_videoInfo, currentDuration);
 
-    struct KisFFMpegWrapperSettings ffmpegSettings;
-
-    QJsonObject ffmpegInfo = m_ui.cmbFFMpegLocation->currentData().toJsonObject();
-    QByteArray byteImage = KisFFMpegWrapper::runProcessAndReturn(ffmpegInfo["path"].toString(), args, FFMPEG_TIMEOUT);
-
-    if ( byteImage.isEmpty() ) {
+    if ( image.isNull() ) {
         m_ui.thumbnailImageHolder->setText( m_videoInfo.frames == m_currentFrame ? "End of Video":"No Preview" );
     } else {
-        QPixmap thumbnailPixmap;
-        thumbnailPixmap.loadFromData(byteImage,"JFIF");
+        const QPixmap thumbnailPixmap = QPixmap::fromImage(image);
 
         m_ui.thumbnailImageHolder->clear();
         const QSize previewSize =
@@ -572,6 +500,7 @@ void KisDlgImportVideoAnimation::slotFrameNumberChanged(int frame)
 
 void KisDlgImportVideoAnimation::slotFFProbeFile()
 {
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     KoFileDialog dialog(this, KoFileDialog::OpenFile, i18n("Open FFProbe"));
     dialog.setDefaultDir(QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation).last());
     dialog.setCaption(i18n("Open FFProbe"));
@@ -589,10 +518,12 @@ void KisDlgImportVideoAnimation::slotFFProbeFile()
         QMessageBox::warning(this, i18nc("@title:window", "LibrePaint"), i18n("FFProbe is invalid!"));
     }
 
+#endif
 }
 
 void KisDlgImportVideoAnimation::slotFFMpegFile()
 {
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
     KoFileDialog dialog(this, KoFileDialog::OpenFile, i18n("Open FFMpeg"));
     dialog.setDefaultDir(QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation).last());
     dialog.setCaption(i18n("Open FFMpeg"));
@@ -617,6 +548,7 @@ void KisDlgImportVideoAnimation::slotFFMpegFile()
         QMessageBox::critical(this, i18nc("@title:window", "LibrePaint"), i18n("No FFMpeg found!"));
     }
 
+#endif
 }
 
 void KisDlgImportVideoAnimation::slotDocumentHandlerChanged(int selectedIndex)
@@ -671,169 +603,23 @@ void KisDlgImportVideoAnimation::CurrentFrameChanged(int frame)
     m_ui.videoPreviewSliderValueLabel->setText( QString::number(currentSeconds, 'f', 2).append(i18nc("Second as a unit following a value, like 60 s", " s")) );
 }
 
+KisVideoImporter *KisDlgImportVideoAnimation::importer()
+{
+#ifndef KIS_ENCODES_VIDEO_IN_PROCESS
+    // The FFmpeg and FFprobe choices of the Advanced tab can change at any time.
+    m_importer.reset(new KisFFMpegVideoImporter(this,
+                                                m_ui.cmbFFMpegLocation->currentData().toJsonObject(),
+                                                m_ui.cmbFFProbeLocation->currentData().toJsonObject()));
+#endif
+    return m_importer.get();
+}
+
 KisBasicVideoInfo KisDlgImportVideoAnimation::loadVideoInfo(const QString &inputFile)
 {
-    QJsonObject ffmpegInfo = m_ui.cmbFFMpegLocation->currentData().toJsonObject();
-    QJsonObject ffprobeInfo = m_ui.cmbFFProbeLocation->currentData().toJsonObject();
-    struct KisBasicVideoInfo videoInfoData;
-
-    KisFFMpegWrapper *ffprobe = new KisFFMpegWrapper(this);
-    QJsonObject ffprobeJsonObj;
-
-    std::function<void(void)> warnFFmpegFormatSupport = [this](){
-        QMessageBox::warning(this, i18nc("@title:window", "LibrePaint"), i18n("Your FFMpeg version does not support this format"));
-    };
-
-    if (ffprobeInfo["enabled"].toBool()) {
-        ffprobeJsonObj = ffprobe->ffprobe(inputFile, ffprobeInfo["path"].toString());
+    QString error;
+    const KisBasicVideoInfo info = importer()->probe(inputFile, &error);
+    if (info.file.isEmpty() && !error.isEmpty()) {
+        QMessageBox::warning(this, i18nc("@title:window", "LibrePaint"), error);
     }
-
-    // Attempt manual probing with ffmpeg itself if ffprobe is disable or if something went wrong with ffprobe.
-    if ( !ffprobeInfo["enabled"].toBool() || ffprobeJsonObj["error"].toInt() == FFProbeErrorCodes::INVALID_JSON ) {
-        KisFFMpegWrapper *ffmpeg = new KisFFMpegWrapper(this);
-
-        ffprobeJsonObj = ffmpeg->ffmpegProbe(inputFile, ffmpegInfo["path"].toString(), false);
-
-        dbgFile << "ffmpeg probe1" << ffprobeJsonObj;
-
-        QJsonObject ffprobeProgress = ffprobeJsonObj["progress"].toObject();
-
-        videoInfoData.frames = ffprobeProgress["frame"].toString().toInt();
-    }
-
-    if ( ffprobeJsonObj["error"].toInt() == FFProbeErrorCodes::UNSUPPORTED_CODEC) {
-        // If, after all of that, we still don't determine a supported codec then we'll back out.
-        warnFFmpegFormatSupport();
-        return {};
-    } else if ( ffprobeJsonObj["error"].toInt() == FFProbeErrorCodes::NONE ) {
-
-        QJsonObject ffprobeFormat = ffprobeJsonObj["format"].toObject();
-        QJsonArray ffprobeStreams = ffprobeJsonObj["streams"].toArray();
-
-        videoInfoData.file = inputFile;
-        for (const QJsonValueRef &streamItemRef : ffprobeStreams) {
-            QJsonObject streamItemObj = streamItemRef.toObject();
-
-            if ( streamItemObj["codec_type"].toString() == "video" ) {
-                videoInfoData.stream = streamItemObj["index"].toInt();
-                break;
-            }
-        }
-
-        if ( videoInfoData.stream == -1 ) {
-            QMessageBox::warning(this, i18nc("@title:window", "LibrePaint"), i18n("No video stream could be found!"));
-            return {};
-        }
-
-        const QJsonObject ffprobeSelectedStream = ffprobeStreams[videoInfoData.stream].toObject();
-
-        const QJsonObject decoders = ffmpegInfo.value("codecs").toObject();
-
-        const QString codecName = ffprobeSelectedStream["codec_name"].toString();
-
-        const auto decoder = decoders.constFind(codecName);
-
-        if (decoder == decoders.constEnd() ) {
-            dbgFile << "Codec missing or unsupported:" << codecName;
-            warnFFmpegFormatSupport();
-            return {};
-        } else if (!decoder->toObject().value("decoding").toBool()) {
-            dbgFile << "Codec not supported for decoding:" << codecName;
-            warnFFmpegFormatSupport();
-            return {};
-        }
-
-        videoInfoData.width = ffprobeSelectedStream["width"].toInt();
-        videoInfoData.height = ffprobeSelectedStream["height"].toInt();
-        videoInfoData.encoding = ffprobeSelectedStream["codec_name"].toString();
-        videoInfoData.colorPrimaries = KisFFMpegWrapper::colorPrimariesFromName(ffprobeSelectedStream["color_primaries"].toString());
-        videoInfoData.colorTransfer = KisFFMpegWrapper::transferCharacteristicsFromName(ffprobeSelectedStream["color_transfer"].toString());
-
-        // bits_per_raw_sample was introduced in 2014.
-        if (ffprobeSelectedStream.value("bits_per_raw_sample").toInt() > 8) {
-            videoInfoData.colorDepth = Integer16BitsColorDepthID.id();
-        } else {
-            videoInfoData.colorDepth = Integer8BitsColorDepthID.id();
-        }
-
-        // frame rate comes back in odd format...so we need to do a bit of work so it is more usable.
-        // data will come back like "50/3"
-        QStringList rawFrameRate = ffprobeSelectedStream["r_frame_rate"].toString().split('/');
-
-        if (!rawFrameRate.isEmpty())
-            videoInfoData.fps = qCeil(rawFrameRate[0].toFloat() / rawFrameRate[1].toFloat());
-
-        if ( !ffprobeSelectedStream["nb_frames"].isNull() ) {
-            videoInfoData.frames = ffprobeSelectedStream["nb_frames"].toString().toInt();
-        }
-
-        // Get duration from stream, if it doesn't exist such as on VP8 and VP9, try to get it out of format
-        if ( !ffprobeSelectedStream["duration"].isNull() ) {
-            videoInfoData.duration = ffprobeSelectedStream["duration"].toString().toFloat();
-        } else if ( !ffprobeFormat["duration"].isNull() ) {
-            videoInfoData.duration = ffprobeFormat["duration"].toString().toFloat();
-        } else if ( videoInfoData.frames ) {
-            videoInfoData.duration = videoInfoData.frames / videoInfoData.fps;
-        }
-
-        dbgFile << "Initial video info from probe: "
-                << "stream:" << videoInfoData.stream
-                << "frames:" << videoInfoData.frames
-                << "duration:" << videoInfoData.duration
-                << "fps:" << videoInfoData.fps
-                << "encoding:" << videoInfoData.encoding;
-
-        if ( !videoInfoData.frames && !videoInfoData.duration ) {
-            KisFFMpegWrapper *ffmpeg = new KisFFMpegWrapper(this);
-
-            QJsonObject ffmpegJsonObj = ffmpeg->ffmpegProbe(inputFile, ffmpegInfo["path"].toString(), false);
-
-            dbgFile << "ffmpeg probe2" << ffmpegJsonObj;
-
-            if ( ffprobeJsonObj["error"].toInt() != FFProbeErrorCodes::NONE ) {
-                QMessageBox::warning(this, i18nc("@title:window", "LibrePaint"), i18n("Failed to load video information"));
-                return {};
-            }
-
-            QJsonObject ffmpegProgressJsonObj = ffmpegJsonObj["progress"].toObject();
-            float ffmpegFPS = ffmpegProgressJsonObj["ffmpeg_fps"].toString().toFloat();
-
-            videoInfoData.frames = ffmpegProgressJsonObj["frame"].toString().toInt();
-
-            if (ffmpegFPS > 0 && videoInfoData.frames) {
-                videoInfoData.duration = videoInfoData.frames / ffmpegFPS;
-                videoInfoData.fps = ffmpegFPS;
-            } else {
-                videoInfoData.duration = ffmpegProgressJsonObj["out_time_ms"].toString().toFloat() / 1000000;
-                if (videoInfoData.frames) videoInfoData.fps =  videoInfoData.frames / videoInfoData.duration;
-            }
-
-        }
-    }
-
-    // if there is no data on frames but duration and fps exists like OGV, try to estimate it
-    if ( videoInfoData.fps && videoInfoData.duration && !videoInfoData.frames ) {
-        videoInfoData.frames = qCeil( videoInfoData.fps * videoInfoData.duration );
-    }
-
-    dbgFile << "Final video info from probe: "
-            << "stream:" << videoInfoData.stream
-            << "frames:" << videoInfoData.frames
-            << "duration:" << videoInfoData.duration
-            << "fps:" << videoInfoData.fps
-            << "encoding:" << videoInfoData.encoding;
-
-    const float calculatedFrameRateByDuration = videoInfoData.frames / videoInfoData.duration;
-    const int frameRateDifference = qAbs(videoInfoData.fps - calculatedFrameRateByDuration);
-
-    if (frameRateDifference > 1) {
-        // something is not right with the frame rate with this file, so let's use our calculated value
-        // to make  sure we get the whole duration
-        videoInfoData.hasOverriddenFPS = true;
-        videoInfoData.fps = calculatedFrameRateByDuration;
-    } else {
-        videoInfoData.hasOverriddenFPS = false;
-    }
-
-    return videoInfoData;
+    return info;
 }

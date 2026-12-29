@@ -393,9 +393,12 @@ list(APPEND kritaimpexui_LIB_SRCS
     animation/KisVideoSaver.cpp
     animation/KisAnimationRender.cpp
     animation/KisDlgAnimationRenderer.cpp
+    animation/KisDlgImportVideoAnimation.cpp
+    animation/KisVideoFrameSampler.cpp
 )
 ki18n_wrap_ui(kritaimpexui_LIB_SRCS
     animation/wdg_animationrenderer.ui
+    animation/VideoImportDialog.ui
 )
 
 # Android and iPadOS encode videos inside the process; the other systems start
@@ -405,19 +408,23 @@ if(ANDROID OR IOS)
         animation/KisLibavMediaEncoderRunnable.cpp
         animation/KisMediaEncoderFormatPreferencesDialog.cpp
         animation/KisMediaEncoderWrapper.cpp
+        animation/KisInProcessVideoImporter.cpp
+        animation/KisLibavVideoDecoder.cpp
     )
 endif()
 if(ANDROID)
     list(APPEND kritaimpexui_LIB_SRCS
         animation/KisAndroidMediaEncoderRunnable.cpp
+        animation/KisAndroidVideoDecoder.cpp
     )
 endif()
 if(IOS)
     list(APPEND kritaimpexui_LIB_SRCS
         animation/KisAppleMediaEncoderRunnable.cpp
+        animation/KisAppleVideoDecoder.mm
         animation/KisAppleVideoWriter.mm
     )
-    set_source_files_properties(animation/KisAppleVideoWriter.mm
+    set_source_files_properties(animation/KisAppleVideoWriter.mm animation/KisAppleVideoDecoder.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 else()
     list(APPEND kritaimpexui_LIB_SRCS
@@ -425,12 +432,11 @@ else()
         animation/VideoExportOptionsDialog.cpp
         animation/VideoHDRMetadataOptionsDialog.cpp
         animation/KisHDRMetadataOptions.cpp
-        animation/KisDlgImportVideoAnimation.cpp
+        animation/KisFFMpegVideoImporter.cpp
     )
     ki18n_wrap_ui(kritaimpexui_LIB_SRCS
         animation/video_export_options_dialog.ui
         animation/VideoHDRMetadataOptionsDialog.ui
-        animation/VideoImportDialog.ui
     )
 endif()
 

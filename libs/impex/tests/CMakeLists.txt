@@ -127,6 +127,18 @@ target_include_directories(KisVideoFrameImportContractTest PRIVATE
 )
 
 kis_add_test(
+    KisVideoFrameSamplerContractTest.cpp
+    TEST_NAME KisVideoFrameSamplerContractTest
+    LINK_LIBRARIES
+        kritaapplicationui
+        Qt${QT_MAJOR_VERSION}::Test
+)
+target_include_directories(KisVideoFrameSamplerContractTest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../animation
+    ${CMAKE_BINARY_DIR}/libs/impex
+)
+
+kis_add_test(
     KisFFMpegWrapperContractTest.cpp
     TEST_NAME KisFFMpegWrapperContractTest
     LINK_LIBRARIES

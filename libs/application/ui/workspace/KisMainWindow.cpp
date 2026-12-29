@@ -173,9 +173,7 @@
 #include "theme/thememanager.h"
 #include "kis_animation_importer.h"
 #include "dialogs/kis_dlg_import_image_sequence.h"
-#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
 #include <KisDlgImportVideoAnimation.h>
-#endif
 #include "application/ui/workspace/KisWindowLayoutManager.h"
 #include <actions/KisUndoActionsUpdateManager.h>
 #include "application/ui/workspace/KisWelcomePageWidget.h"
@@ -2222,13 +2220,19 @@ void KisMainWindow::importAnimation()
 
 void KisMainWindow::importVideoAnimation()
 {
-    // Importing video requires ffmpeg and external processes.
-#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
     KisDocument *document;
     KisDlgImportVideoAnimation dlg(this, activeView());
 
     if (dlg.exec() == QDialog::Accepted) {
-        const QTemporaryDir outputLocation(QDir::tempPath() + QDir::separator() + "librepaint" + QDir::separator() + "import_files");
+        // QTemporaryDir needs the parent directory, which the FFmpeg log
+        // creates on the desktop and nothing creates on Android and iPadOS.
+        const QString outputParent = QDir::tempPath() + QDir::separator() + "librepaint";
+        QDir().mkpath(outputParent);
+        const QTemporaryDir outputLocation(outputParent + QDir::separator() + "import_files");
+        if (!outputLocation.isValid()) {
+            QMessageBox::critical(this, i18nc("@title:window", "LibrePaint"), i18n("Failed to create a work directory, make sure you have write permission"));
+            return;
+        }
         RenderedFrames renderedFrames = dlg.renderFrames(QDir(outputLocation.path()));
         dbgFile << "Frames rendered to directory: " << outputLocation.path();
         QStringList documentInfoList = dlg.documentInfo();
@@ -2299,7 +2303,6 @@ void KisMainWindow::importVideoAnimation()
         document->refreshProjectionAndWait();
 
     }
-#endif
 }
 
 void KisMainWindow::renderAnimation()
@@ -3099,11 +3102,8 @@ void KisMainWindow::createActions()
     d->importAnimation  = actionManager->createAction("file_import_animation");
     connect(d->importAnimation, SIGNAL(triggered()), this, SLOT(importAnimation()));
 
-    // Importing video requires ffmpeg, which is not available on Android.
-#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
     d->importVideoAnimation = actionManager->createAction("file_import_video_animation");
     connect(d->importVideoAnimation, SIGNAL(triggered()), this, SLOT(importVideoAnimation()));
-#endif
 
     d->renderAnimation = actionManager->createAction("render_animation");
     d->renderAnimation->setActivationFlags(KisAction::IMAGE_HAS_ANIMATION);

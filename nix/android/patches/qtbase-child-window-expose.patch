@@ -1,34 +1,88 @@
-Re-expose child windows when the application state changes
+Recreate the window Surfaces in stacking order after another activity
 
-QAndroidPlatformScreen::applicationStateChanged() sends a fresh expose only to
-the top-level windows of its window stack. A child QWindow, such as a canvas in
-QWidget::createWindowContainer(), gets its expose events from Surface changes
-that the Android thread posts while the application is still hidden, and
-QWindowSystemInterface records isExposed() when the event is created. After the
-application returns from another activity the child window can therefore stay
-unexposed, and it draws nothing until another expose arrives. Remove the patch
-with the first Qt release that re-exposes child windows on application state
-changes.
+QAndroidPlatformOpenGLWindow destroys its Surface when the application is
+hidden and creates a new one when it next paints. Android stacks the
+SurfaceViews of an activity in the order they are created, and
+QAndroidPlatformScreen::applicationStateChanged() sends the expose events from
+the top of its window stack downwards. After the application returns from
+another activity, such as the system file picker opened from a dialog, the
+main window therefore covers the dialog, which keeps the input.
 
+Child windows, such as a canvas in QWidget::createWindowContainer(), are not
+in the window stack and get no expose there. Their expose events come from
+Surface changes that the Android thread posts while the application is still
+hidden, and QWindowSystemInterface records isExposed() when the event is
+created, so a child window can stay unexposed and draw nothing.
+
+Send the expose from the bottom of the window stack to its top, each top-level
+window followed by its child windows.
+
+A window that paints while the Android thread waits for the Qt thread, as
+QAndroidInputContext::runOnQtThread() does when the input method queries a
+text field of the returning dialog, cannot take the deadlock protector to
+create its Surface, and eglSurface() aborts the application with qFatal().
+Paint such a window again from the event loop instead.
+
+Remove the patch with the first Qt release that restores the stacking of the
+windows, re-exposes child windows on application state changes and creates a
+Surface without aborting while the protector is taken.
+
+--- a/src/plugins/platforms/android/qandroidplatformopenglwindow.cpp
++++ b/src/plugins/platforms/android/qandroidplatformopenglwindow.cpp
+@@ -65,7 +65,17 @@
+         static constexpr char funcName[] = "QAndroidPlatformOpenGLWindow::eglSurface()";
+         QtAndroidPrivate::AndroidDeadlockProtector protector(funcName);
+         if (!protector.acquire()) {
+-            qFatal("Failed to acquire deadlock protector for %s.", funcName);
++            // The Android thread holds the protector while it waits for this
++            // thread, for example in QAndroidInputContext::runOnQtThread()
++            // when the input method queries a text field as the application
++            // returns from another activity. Creating the Surface would wait
++            // for the Android thread, so paint again from the event loop,
++            // which runs the call that the Android thread waits for first.
++            qCDebug(lcQpaWindow) << "Deadlock protector is taken, deferring the Surface.";
++            QMetaObject::invokeMethod(window(), [w = window()] {
++                if (w->handle())
++                    static_cast<QAndroidPlatformOpenGLWindow *>(w->handle())->sendExpose();
++            }, Qt::QueuedConnection);
+             return m_eglSurface;
+         }
+ 
 --- a/src/plugins/platforms/android/qandroidplatformscreen.cpp
 +++ b/src/plugins/platforms/android/qandroidplatformscreen.cpp
-@@ -286,6 +286,20 @@
+@@ -284,8 +284,34 @@
+ 
+ void QAndroidPlatformScreen::applicationStateChanged(Qt::ApplicationState state)
  {
-     for (QAndroidPlatformWindow *w : std::as_const(m_windowStack))
-         w->applicationStateChanged(state);
-+
+-    for (QAndroidPlatformWindow *w : std::as_const(m_windowStack))
+-        w->applicationStateChanged(state);
++    // A window that returns from the background creates its Surface while it
++    // paints the expose sent here, and Android stacks the SurfaceViews of an
++    // activity in the order they are created. Send the expose from the bottom
++    // of the window stack to its top, each top-level window followed by its
++    // child windows, so that the Surfaces keep the stacking of the windows.
 +    // Child windows are not in the window stack, and the expose events that
 +    // their Surface changes post from the Android thread record isExposed()
-+    // while the application is still hidden. Send each child window an expose
-+    // that records the new state, as the top-level windows get above. The base
-+    // implementation only sends the expose; the surface of a child window is
-+    // left to its SurfaceView.
++    // while the application is still hidden. They get an expose that records
++    // the new state, as the top-level windows do. The base implementation only
++    // sends the expose; the surface of a child window is left to its
++    // SurfaceView.
++    const QList<QAndroidPlatformWindow *> stack = m_windowStack;
 +    const auto windows = QGuiApplication::allWindows();
-+    for (QWindow *window : windows) {
-+        if (window->isTopLevel() || !window->handle())
-+            continue;
-+        static_cast<QAndroidPlatformWindow *>(window->handle())
-+                ->QAndroidPlatformWindow::applicationStateChanged(state);
++    for (auto it = stack.crbegin(); it != stack.crend(); ++it) {
++        QAndroidPlatformWindow *topLevel = *it;
++        topLevel->applicationStateChanged(state);
++        for (QWindow *window : windows) {
++            if (window->isTopLevel() || !window->handle())
++                continue;
++            QWindow *root = window;
++            while (root->parent())
++                root = root->parent();
++            if (root->handle() != topLevel)
++                continue;
++            static_cast<QAndroidPlatformWindow *>(window->handle())
++                    ->QAndroidPlatformWindow::applicationStateChanged(state);
++        }
 +    }
  }
  

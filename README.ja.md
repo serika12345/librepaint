@@ -25,8 +25,8 @@ LibrePaintはKritaから派生したクロスプラットフォームのデジ�
 | Linux | システムにPython 3がない環境でのAppImageによるファイルのサムネイル表示 |
 | Windows | ZIP版でのファイルのサムネイル表示 |
 | macOS | なし |
-| Android | Pythonプラグイン、G'MICフィルター、小型の色選択ドッカー、動画の読み込み、MP4・WebM・GIF以外の形式での動画の書き出し、LibrePaintの文書フォルダー外でのサムネイル表示 |
-| iPadOS | Pythonプラグイン、G'MICフィルター、小型の色選択ドッカー、動画の読み込み、MP4とGIF以外の形式での動画の書き出し、`.procreate`と`.clip`のサムネイル表示 |
+| Android | Pythonプラグイン、G'MICフィルター、小型の色選択ドッカー、MP4・WebM・GIF以外の形式での動画の書き出し、LibrePaintの文書フォルダー外でのサムネイル表示 |
+| iPadOS | Pythonプラグイン、G'MICフィルター、小型の色選択ドッカー、MP4とGIF以外の形式での動画の書き出し、`.procreate`と`.clip`のサムネイル表示 |
 
 ## ドキュメント
 

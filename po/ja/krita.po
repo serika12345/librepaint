@@ -25241,6 +25241,16 @@ msgstr "動画ストリームが見つかりませんでした!"
 msgid "Failed to load video information"
 msgstr "動画情報の読み込みに失敗しました"
 
+#: libs/impex/animation/KisInProcessVideoImporter.cpp:37
+#, kde-format
+msgid "This video's format cannot be read on this device."
+msgstr "この動画の形式はこのデバイスでは読み込めません。"
+
+#: libs/impex/animation/KisInProcessVideoImporter.cpp:78
+#, kde-format
+msgid "Extracting frames from the video..."
+msgstr "動画からフレームを取り出しています..."
+
 #: libs/ui/animation/KisFFMpegWrapper.cpp:360
 #, kde-format
 msgid "FFMpeg Crashed"

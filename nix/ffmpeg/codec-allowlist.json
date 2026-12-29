@@ -714,8 +714,12 @@
         "aac",
         "alac",
         "flac",
+        "h263",
+        "libaom_av1",
+        "mjpeg",
         "mp3",
         "mp3float",
+        "mpeg4",
         "opus",
         "pcm_alaw",
         "pcm_bluray",
@@ -752,7 +756,9 @@
         "pcm_u32le",
         "pcm_u8",
         "pcm_vidc",
-        "vorbis"
+        "vorbis",
+        "vp8",
+        "vp9"
       ]
     }
   }

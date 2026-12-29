@@ -709,10 +709,12 @@ rec {
 
   # MLT 7.38 reads AVCodec.sample_fmts and pix_fmts, which FFmpeg 9 removed.
   # Move to a newer FFmpeg together with MLT. The in-process encoder writes
-  # GIF, WebP and APNG and MLT reads audio, so only those codecs of the mobile
-  # allowlist are enabled; the system frameworks encode video.
+  # GIF, WebP and APNG, MLT reads audio, and the video import decodes the
+  # VP8, VP9, AV1, MPEG-4 Part 2 and Motion JPEG video of WebM, Matroska and
+  # AVI files; the system frameworks encode video and decode H.264.
   ffmpeg = autotools "ffmpeg" pkgs.ffmpeg_8 {
     dependencies = [
+      libaom
       libwebp
       zlib
     ];
@@ -739,6 +741,7 @@ rec {
         --disable-programs \
         --disable-avdevice \
         --enable-zlib \
+        --enable-libaom \
         --enable-libwebp \
         ${lib.escapeShellArgs (codecPolicy.configureFlags "mobile")} \
         $platformFlags

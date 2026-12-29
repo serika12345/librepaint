@@ -2612,7 +2612,10 @@ if (ANDROID)
     target_link_libraries(kritaapplicationui PUBLIC Qt${QT_MAJOR_VERSION}::Gui)
 endif()
 
-# Android and iPadOS encode videos inside the process.
+# Android and iPadOS encode and decode videos inside the process.
+if(ANDROID)
+    target_link_libraries(kritaapplicationui PRIVATE mediandk)
+endif()
 if(TARGET LibAV)
     target_link_libraries(kritaapplicationui PRIVATE LibAV)
 endif()
