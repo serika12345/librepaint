@@ -4,11 +4,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 try:
-    from PyQt6.QtCore import QSize
+    from PyQt6.QtCore import QSize, QFile, QIODevice
     from PyQt6.QtGui import QIcon, QPixmap, QAction
     from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QToolButton, QPushButton, QToolBar, QSizePolicy
 except:
-    from PyQt5.QtCore import QSize
+    from PyQt5.QtCore import QSize, QFile, QIODevice
     from PyQt5.QtGui import QIcon, QPixmap
     from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QToolButton, QPushButton, QToolBar, QAction, QSizePolicy
 from krita import Krita, DockWidget, DockWidgetFactory, DockWidgetFactoryBase, ManagedColor
@@ -198,7 +198,14 @@ class CustomButton(QToolButton):
         # run extra script
         if self.values["script"] != "":
             scriptPath = self.values["script"]
-            exec(open(scriptPath).read())
+            # The file dialog of Android returns a content URI, which only
+            # QFile opens.
+            scriptFile = QFile(scriptPath)
+            if not scriptFile.open(QIODevice.OpenModeFlag.ReadOnly | QIODevice.OpenModeFlag.Text):
+                raise OSError(scriptFile.errorString())
+            source = bytes(scriptFile.readAll()).decode('utf-8')
+            scriptFile.close()
+            exec(source)
 
 
 dock_widget_factory = DockWidgetFactory(DOCKER_ID,

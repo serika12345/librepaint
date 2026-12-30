@@ -20,7 +20,7 @@ try:
 except:
     from PyQt5.QtWidgets import QWizard, QWizardPage, QHBoxLayout, QFormLayout, QLineEdit, QPushButton, QCheckBox, QLabel, QDialog, QMessageBox
     from PyQt5.QtCore import QLocale, QUuid
-from krita import FileDialog
+from .file_dialog import FileDialog
 from builtins import i18n
 from . import comics_metadata_dialog
 

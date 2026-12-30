@@ -10,6 +10,7 @@ except:
     from PyQt5.QtWidgets import QAction
     from PyQt5.QtGui import QKeySequence
     from PyQt5.QtCore import Qt
+import os
 import sys
 import traceback
 import inspect
@@ -119,6 +120,15 @@ class RunAction(QAction):
         """ Loads and executes an external script using Python 3 specific operations
         and returns the loaded module for further execution if needed.
         """
+        if not os.path.isfile(document.filePath):
+            # An Android content URI has no file that importlib can read, so
+            # the script runs from the text that the document read.
+            spec = importlib.util.spec_from_loader(EXEC_NAMESPACE, loader=None, origin=document.filePath)
+            users_module = importlib.util.module_from_spec(spec)
+            users_module.__file__ = document.filePath
+            exec(compile(document.data, document.filePath, 'exec'), users_module.__dict__)
+            return users_module
+
         spec = importlib.util.spec_from_file_location(EXEC_NAMESPACE, document.filePath)
         try:
             users_module = importlib.util.module_from_spec(spec)

@@ -245,7 +245,11 @@ else()
         )
 
         # not sure if type MODULE could be usec anywhere, limit to cygwin for now
-        if (WIN32 OR CYGWIN OR APPLE)
+        if (IOS)
+            # iPadOS loads no native code from a file, so the executable links
+            # the module and registers it as a built-in module.
+            add_library(${_logical_name} STATIC ${_sip_output_files})
+        elseif (WIN32 OR CYGWIN OR APPLE)
             add_library(${_logical_name} MODULE ${_sip_output_files})
         else ()
             add_library(${_logical_name} SHARED ${_sip_output_files})
@@ -274,6 +278,15 @@ else()
         ENDIF ()
 
         install(FILES ${_complete_stubs} DESTINATION "${PYTHON_SITE_PACKAGES_INSTALL_DIR}/${_parent_module_path}" RENAME "${_child_module_name}.pyi")
-        install(TARGETS ${_logical_name} DESTINATION "${PYTHON_SITE_PACKAGES_INSTALL_DIR}/${_parent_module_path}")
+        if (IOS)
+            # The executable holds the module. A regular parent package lets
+            # the built-in importer resolve the dotted name of the module.
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/parent_package_init.py" "")
+            install(FILES "${CMAKE_CURRENT_BINARY_DIR}/parent_package_init.py"
+                DESTINATION "${PYTHON_SITE_PACKAGES_INSTALL_DIR}/${_parent_module_path}"
+                RENAME __init__.py)
+        else()
+            install(TARGETS ${_logical_name} DESTINATION "${PYTHON_SITE_PACKAGES_INSTALL_DIR}/${_parent_module_path}")
+        endif()
     endmacro()
 endif()

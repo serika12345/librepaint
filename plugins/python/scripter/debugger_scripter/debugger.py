@@ -6,7 +6,20 @@ SPDX-License-Identifier: GPL-2.0-or-later
 import bdb
 import multiprocessing
 import asyncio
+import sys
+from builtins import i18n
 from . import debuggerformatter
+from ..document_scripter.document import read_text
+
+# The debugger runs the script in a child process through multiprocessing,
+# which CPython does not support on Android and iOS.
+SUPPORTED = sys.platform not in ('android', 'ios')
+
+
+def unsupported_reason():
+    return i18n("The debugger runs the script in a separate process through the "
+                "multiprocessing module, which Python does not support on Android "
+                "and iPadOS.")
 
 
 class Debugger(bdb.Bdb):
@@ -21,17 +34,18 @@ class Debugger(bdb.Bdb):
         self.filePath = self.scripter.documentcontroller.activeDocument.filePath
         self.application_data = {}
         self.exception_data = {}
-        self.debugprocess = multiprocessing.Process(target=self._run, args=(self.filePath,))
+        # The parent reads the script, because a content URI of Android opens
+        # only through the QFile of the application.
+        self.debugprocess = multiprocessing.Process(target=self._run, args=(self.filePath, read_text(self.filePath)))
         self.currentLine = 0
 
         bdb.Bdb.reset(self)
 
-    def _run(self, filename):
+    def _run(self, filename, source):
         try:
             self.mainpyfile = self.canonic(filename)
-            with open(filename, "rb") as fp:
-                statement = "exec(compile(%r, %r, 'exec'))" % \
-                            (fp.read(), self.mainpyfile)
+            statement = "exec(compile(%r, %r, 'exec'))" % \
+                        (source, self.mainpyfile)
             self.run(statement)
         except Exception as e:
             raise e

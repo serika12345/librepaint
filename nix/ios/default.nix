@@ -32,8 +32,21 @@ let
     }
   );
 
+  python = import ./python.nix {
+    inherit cross pkgs toolchain;
+    expat = dependencies.expat-ios;
+    libffi = dependencies.libffi-ios;
+    qtbase = dependencies.qtbase-ios;
+    zlib = dependencies.zlib-ios;
+  };
+
   krita-ios-app = lib.callPackageWith (pkgs // dependencies) ./krita.nix {
-    inherit cross kfHostTooling kritaSource;
+    inherit
+      cross
+      kfHostTooling
+      kritaSource
+      python
+      ;
     gmicQtSource = import ../cross/gmic-qt-source.nix { inherit pkgs; };
     qtXcrunShim = qt-xcrun-shim;
   };
@@ -105,6 +118,7 @@ dependencies
     krita-ios-app
     krita-ios-incremental-env
     krita-ios-ipa
+    python
     qt-xcrun-shim
     ;
 }

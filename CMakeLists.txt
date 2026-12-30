@@ -422,13 +422,6 @@ include(MacroJPEG)
 ## so we should request the correct version in advance  ##
 #########################################################
 
-if(IOS)
-    # Python extensions are not part of the initial iPadOS build. Keep the
-    # host interpreter available for build-time scripts without looking for
-    # or linking a target Python runtime.
-    find_package(Python 3.8 REQUIRED COMPONENTS Interpreter)
-    set(PYTHON_EXECUTABLE ${Python_EXECUTABLE})
-else()
 function(TestCompileLinkPythonLibs OUTPUT_VARNAME)
     include(CheckCXXSourceCompiles)
     set(CMAKE_REQUIRED_INCLUDES ${Python_INCLUDE_DIRS})
@@ -484,7 +477,6 @@ if(WIN32)
 else(WIN32)
     find_package(PythonLibrary 3.8)
 endif(WIN32)
-endif()
 
  ########################
 #########################
@@ -1341,29 +1333,22 @@ set_package_properties(OpenColorIO PROPERTIES
 macro_bool_to_01(OpenColorIO_FOUND HAVE_OCIO)
 configure_file(cmake/config/config-ocio.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config-ocio.h)
 
-if(IOS)
-    set(HAVE_PYTHONLIBS 0)
-    set(HAVE_SIP 0)
-    set(HAVE_PYQT5 0)
-    set(HAVE_PYQT6 0)
-else()
-    set_package_properties(PythonLibrary PROPERTIES
-        DESCRIPTION "Python Library"
-        URL "https://www.python.org"
-        TYPE OPTIONAL
-        PURPOSE "Required by the Krita PyQt plugin")
-    macro_bool_to_01(Python_Development_FOUND HAVE_PYTHONLIBS)
+set_package_properties(PythonLibrary PROPERTIES
+    DESCRIPTION "Python Library"
+    URL "https://www.python.org"
+    TYPE OPTIONAL
+    PURPOSE "Required by the Krita PyQt plugin")
+macro_bool_to_01(Python_Development_FOUND HAVE_PYTHONLIBS)
 
-    find_package(SIP "4.19.13")
-    set_package_properties(SIP PROPERTIES
-        DESCRIPTION "Support for generating SIP Python bindings"
-        URL "https://github.com/Python-SIP/sip"
-        TYPE OPTIONAL
-        PURPOSE "Required by the Krita PyQt plugin")
-    macro_bool_to_01(SIP_FOUND HAVE_SIP)
-endif()
+find_package(SIP "4.19.13")
+set_package_properties(SIP PROPERTIES
+    DESCRIPTION "Support for generating SIP Python bindings"
+    URL "https://github.com/Python-SIP/sip"
+    TYPE OPTIONAL
+    PURPOSE "Required by the Krita PyQt plugin")
+macro_bool_to_01(SIP_FOUND HAVE_SIP)
 
-if (QT_MAJOR_VERSION STREQUAL "5" AND NOT IOS)
+if (QT_MAJOR_VERSION STREQUAL "5")
     find_package(PyQt5 "5.6.0")
     set_package_properties(PyQt5 PROPERTIES
         DESCRIPTION "Python bindings for Qt5."
@@ -1377,7 +1362,7 @@ if (QT_MAJOR_VERSION STREQUAL "5" AND NOT IOS)
     set(PYQT_SIP_TAGS ${PYQT5_SIP_TAGS})
     set(PYQT_SIP_DIR ${PYQT5_SIP_DIR})
 
-elseif (QT_MAJOR_VERSION STREQUAL "6" AND NOT IOS)
+elseif (QT_MAJOR_VERSION STREQUAL "6")
     find_package(PyQt6 "6.7.0")
     set_package_properties(PyQt6 PROPERTIES
         DESCRIPTION "Python bindings for Qt6."
@@ -1805,9 +1790,7 @@ if(KRITA_REQUIRE_DISTRIBUTION_FEATURES)
         WebP
         libjpeg-turbo
     )
-    if(NOT ANDROID AND NOT IOS)
-        list(APPEND required_packages PyQt6 PythonLibrary SIP)
-    endif()
+    list(APPEND required_packages PyQt6 PythonLibrary SIP)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         list(APPEND required_packages KF6Crash Qt6DBus Qt6WaylandClient)
     endif()

@@ -21,6 +21,7 @@ except:
     from PyQt5.QtWidgets import QMessageBox
 from krita import Palette, FileDialog
 from builtins import Application, i18n
+from .palette_file import write_text
 
 class inkscapeSVGExporter:
 
@@ -42,7 +43,6 @@ class inkscapeSVGExporter:
 
     def export(self):
         # open the appropriate file...
-        svgFile = open(self.fileName + "/" + self.paletteName + ".svg", "w")
         svgDoc = QDomDocument()
         svgBaseElement = svgDoc.createElement("svg")
         svgBaseElement.setAttribute(
@@ -160,5 +160,4 @@ class inkscapeSVGExporter:
                 cols=self.currentPalette.columnCount() * 20,
                 row=Row * 20))
         svgDoc.appendChild(svgBaseElement)
-        svgFile.write(svgDoc.toString())
-        svgFile.close()
+        write_text(self.fileName + "/" + self.paletteName + ".svg", svgDoc.toString())

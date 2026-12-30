@@ -75,6 +75,24 @@ install_pykrita_plugin(lastdocumentsdocker)
 install_pykrita_plugin(comics_project_management_tools)
 install_pykrita_plugin(krita_script_starter)
 install_pykrita_plugin(plugin_importer)
+
+# A distribution channel may forbid applications that download code, as the
+# App Review Guidelines 2.5.2 of the notarization of iPadOS applications do,
+# so the iPadOS package leaves the import from a URL out by default.
+if(IOS)
+    set(_plugin_download_default OFF)
+else()
+    set(_plugin_download_default ON)
+endif()
+option(LIBREPAINT_PYTHON_PLUGIN_DOWNLOAD "Offer importing Python plugins from a URL" ${_plugin_download_default})
+if(LIBREPAINT_PYTHON_PLUGIN_DOWNLOAD)
+    set(LIBREPAINT_PYTHON_PLUGIN_DOWNLOAD_VALUE True)
+else()
+    set(LIBREPAINT_PYTHON_PLUGIN_DOWNLOAD_VALUE False)
+endif()
+configure_file(plugin_importer/build_settings.py.in plugin_importer/build_settings.py @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/plugin_importer/build_settings.py
+    DESTINATION ${KDE_INSTALL_DATADIR}/krita/pykrita/plugin_importer)
 install_pykrita_plugin(mixer_slider_docker)
 install_pykrita_plugin(mutator)
 install_pykrita_plugin(channels2layers)

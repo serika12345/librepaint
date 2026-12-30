@@ -6,15 +6,13 @@ SPDX-License-Identifier: GPL-2.0-or-later
 try:
     from PyQt6.QtWidgets import QMessageBox
     from PyQt6.QtGui import QKeySequence, QAction
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import Qt, QFileInfo
 except:
     from PyQt5.QtWidgets import QAction, QMessageBox
     from PyQt5.QtGui import QKeySequence
-    from PyQt5.QtCore import Qt
+    from PyQt5.QtCore import Qt, QFileInfo
 from krita import FileDialog
 from builtins import i18n
-
-import os.path
 
 
 class OpenAction(QAction):
@@ -39,9 +37,9 @@ class OpenAction(QAction):
         selectedFile = dialog.filename()
         if selectedFile:
             try:
-                _, fileExtension = os.path.splitext(selectedFile)
-
-                if fileExtension == '.py':
+                # fileName() gives the display name of an Android content
+                # URI, while suffix() reads the URI itself.
+                if QFileInfo(selectedFile).fileName().endswith('.py'):
                     document = self.scripter.documentcontroller.openDocument(selectedFile)
                     self.scripter.uicontroller.setDocumentEditor(document)
                     self.scripter.uicontroller.setStatusBar(document.filePath)

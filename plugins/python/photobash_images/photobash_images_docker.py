@@ -22,12 +22,12 @@ import copy
 import math
 try:
     from PyQt6 import uic
-    from PyQt6.QtCore import Qt, QDirIterator, QMimeData, QUrl, QStandardPaths
+    from PyQt6.QtCore import Qt, QDirIterator, QFileInfo, QMimeData, QUrl, QStandardPaths
     from PyQt6.QtWidgets import QWidget, QSizePolicy, QApplication, QMessageBox
     from PyQt6.QtGui import QImage
 except:
     from PyQt5 import uic
-    from PyQt5.QtCore import Qt, QDirIterator, QMimeData, QUrl, QStandardPaths
+    from PyQt5.QtCore import Qt, QDirIterator, QFileInfo, QMimeData, QUrl, QStandardPaths
     from PyQt5.QtWidgets import QWidget, QSizePolicy, QApplication, QMessageBox
     from PyQt5.QtGui import QImage
 from .photobash_images_modulo import (
@@ -374,7 +374,8 @@ class PhotobashDocker(DockWidget):
         Krita.instance().activeDocument().refreshProjection()
 
     def checkPath(self, path):
-        if not os.path.isfile(path):
+        # QFileInfo also checks the content URIs of an Android folder.
+        if not QFileInfo(path).isFile():
             if path in self.foundImages:
                 self.foundImages.remove(path)
             if path in self.allImages:

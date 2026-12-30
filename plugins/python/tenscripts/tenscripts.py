@@ -3,12 +3,15 @@
 from krita import Extension
 from builtins import i18n, Application
 try:
+    from PyQt6.QtCore import QFile, QIODevice
     from PyQt6.QtGui import QIcon
 except:
+    from PyQt5.QtCore import QFile, QIODevice
     from PyQt5.QtGui import QIcon
 from . import uitenscripts
 
 import importlib
+import os
 
 
 class TenScriptsExtension(Extension):
@@ -64,10 +67,23 @@ class TenScriptsExtension(Extension):
 
         if script != "":
             try:
-                spec = importlib.util.spec_from_file_location(
-                    "users_script", script)
-                users_module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(users_module)
+                if os.path.isfile(script):
+                    spec = importlib.util.spec_from_file_location(
+                        "users_script", script)
+                    users_module = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(users_module)
+                else:
+                    # The file dialog of Android returns a content URI,
+                    # which only QFile opens.
+                    scriptFile = QFile(script)
+                    if not scriptFile.open(QIODevice.OpenModeFlag.ReadOnly | QIODevice.OpenModeFlag.Text):
+                        raise OSError(scriptFile.errorString())
+                    source = bytes(scriptFile.readAll()).decode('utf-8')
+                    scriptFile.close()
+                    spec = importlib.util.spec_from_loader("users_script", loader=None, origin=script)
+                    users_module = importlib.util.module_from_spec(spec)
+                    users_module.__file__ = script
+                    exec(compile(source, script, 'exec'), users_module.__dict__)
 
                 if (hasattr(users_module, 'main')
                         and callable(users_module.main)):

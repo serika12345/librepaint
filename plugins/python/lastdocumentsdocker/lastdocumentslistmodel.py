@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: CC0-1.0
 
 try:
-    from PyQt6.QtCore import QAbstractListModel, Qt, QSize
+    from PyQt6.QtCore import QAbstractListModel, Qt, QSize, QFile, QFileInfo, QIODevice
     from PyQt6.QtGui import QImage
 except:
-    from PyQt5.QtCore import QAbstractListModel, Qt, QSize
+    from PyQt5.QtCore import QAbstractListModel, Qt, QSize, QFile, QFileInfo, QIODevice
     from PyQt5.QtGui import QImage
 from krita import Krita
+import io
 import zipfile
-from pathlib import Path
 
 
 class LastDocumentsListModel(QAbstractListModel):
@@ -49,10 +49,17 @@ class LastDocumentsListModel(QAbstractListModel):
         for path in recentDocumentsPaths:
             if path:
                 thumbnail = None
-                extension = Path(path).suffix
+                # Android lists recent documents as content URIs, which
+                # only QFile and QFileInfo open. fileName() gives the display
+                # name of such a URI, while suffix() reads the URI itself.
+                extension = QFileInfo(QFileInfo(path).fileName()).suffix()
                 page = None
-                if extension == '.kra':
-                    page = zipfile.ZipFile(path, "r")
+                if extension == 'kra':
+                    documentFile = QFile(path)
+                    if not documentFile.open(QIODevice.OpenModeFlag.ReadOnly):
+                        continue
+                    page = zipfile.ZipFile(io.BytesIO(bytes(documentFile.readAll())), "r")
+                    documentFile.close()
                     thumbnail = QImage.fromData(page.read("mergedimage.png"))
                     if thumbnail.isNull():
                         thumbnail = QImage.fromData(page.read("preview.png"))

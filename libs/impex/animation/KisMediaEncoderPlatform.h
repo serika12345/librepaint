@@ -7,9 +7,10 @@
 
 #include <QtGlobal>
 
-/// Android and iPadOS do not let an application start the FFmpeg executable.
-/// They encode videos inside the process through KisMediaEncoderWrapper, and
-/// their file dialogs grant access to one chosen file or directory at a time.
+/// iPadOS does not let an application start another executable, so the
+/// packages for Android and iPadOS leave the FFmpeg executable out. Both
+/// encode videos inside the process through KisMediaEncoderWrapper, and their
+/// file dialogs grant access to one chosen file or directory at a time.
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
 #define KIS_ENCODES_VIDEO_IN_PROCESS
 #endif

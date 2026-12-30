@@ -18,9 +18,7 @@ add_subdirectory( buginfo )
 
 add_subdirectory( qmic )
 
-if (NOT IOS)
-    add_subdirectory( pykrita )
-endif()
+add_subdirectory( pykrita )
 
 if (ANDROID)
     add_subdirectory( spensettings )

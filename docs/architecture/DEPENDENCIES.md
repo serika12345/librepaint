@@ -37,7 +37,7 @@ Linuxの構築ホスト上で動作するビルドツール群はこの文書の
 | MLT 7 | アニメーション再生基盤。iPadOSでは`nix/ios/patches/mlt-static-modules.patch`によりモジュールを静的登録する | `CMakeLists.txt`の1353行に基づく |
 | sdl2-compatによるSDL2 | MLTの`sdl2_audio`を通じた音声出力 | `CMakeLists.txt`の1358行と`libs/ui/animation/KisPlaybackEngineMLT.cpp`の232行に基づく |
 | Python 3、PyQt6、PyQt6-sip、sip | Pythonプラグインの実行基盤 | `CMakeLists.txt`の1315〜1339行に基づく |
-| FFmpegの`ffmpeg`と`ffprobe`およびライブラリー | アニメーションの動画書き出しとMLTの動画読み込み。AndroidとiPadOSでは外部プロセスを起動できないため実行ファイルを省き、GIF・WebP・APNGの書き出しとOSで開けない動画の読み込みにライブラリーを直接リンクする | `libs/impex/animation/VideoExportOptionsDialog.cpp`のコーデック一覧、`libs/ui/animation/KisMLTProducerKrita.cpp`の`avformat`参照、`libs/impex/animation/KisLibavVideoDecoder.cpp`に基づく |
+| FFmpegの`ffmpeg`と`ffprobe`およびライブラリー | アニメーションの動画書き出しとMLTの動画読み込み。iPadOSではアプリが別の実行ファイルを起動できないため、AndroidとiPadOSの配布物では実行ファイルを省き、GIF・WebP・APNGの書き出しとOSで開けない動画の読み込みにライブラリーを直接リンクする | `libs/impex/animation/VideoExportOptionsDialog.cpp`のコーデック一覧、`libs/ui/animation/KisMLTProducerKrita.cpp`の`avformat`参照、`libs/impex/animation/KisLibavVideoDecoder.cpp`に基づく |
 
 ## 2. 直接依存ライブラリーの機能絞り込み
 
@@ -53,6 +53,10 @@ Linuxの構築ホスト上で動作するビルドツール群はこの文書の
 | OpenColorIO | 色変換ライブラリー本体 | Pythonバインディングとコマンドラインツール | 対象側のpython3、pybind11、scikit-build-core |
 | glib | なし | パッケージ全体の構築を行わない | glib、gettextの一部、libffi、pcre2、HarfBuzzのglib連携 |
 | zug、lager、xsimd | ヘッダーオンリーライブラリー本体 | 同梱テスト | catch2、doctest、cereal |
+| AndroidのPython 3 | 共有ライブラリーの`libpython`、標準ライブラリー、libffiによる`ctypes`、zlib、OpenSSLを静的にリンクした`ssl`と`hashlib`、SQLiteとbzip2を静的にリンクした`sqlite3`と`bz2` | `ensurepip`、試験のモジュール、`idlelib`、`tkinter`、`turtledemo`、実行ファイル | Tcl/Tk、ncurses、readline、xz、gdbm |
+| AndroidのPyQt6 | QtCore、QtGui、QtWidgets、QtXmlのバインディング | ほかのQtモジュールのバインディング、`pyuic6`などのツール、Designerのプラグイン、QMLのプラグイン | 対象側のQtの追加モジュール |
+| iPadOSのPython 3 | 拡張モジュールを含めて静的にリンクした`libpython`、標準ライブラリー、libffiによる`ctypes`、zlib、アプリと共有するexpat、SDKのSQLiteとbzip2 | `ensurepip`、試験のモジュール、`idlelib`、`tkinter`、`turtledemo`、実行ファイル、`ssl`と`_hashlib` | OpenSSL、Tcl/Tk、ncurses、readline、xz、gdbm |
+| iPadOSのPyQt6 | 静的ライブラリーにしたQtCore、QtGui、QtWidgets、QtXmlのバインディング | ほかのQtモジュールのバインディング、`pyuic6`などのツール、Designerのプラグイン、QMLのプラグイン、iPadOSのQtにない`QProcess`のバインディング | 対象側のQtの追加モジュール |
 
 ## 3. FFmpegのコーデックの方針
 

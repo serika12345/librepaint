@@ -12,6 +12,7 @@ except:
     from PyQt5.QtCore import Qt
 from krita import utils
 from builtins import i18n
+from ....debugger_scripter import debugger
 
 class DebugAction(QAction):
 
@@ -26,6 +27,10 @@ class DebugAction(QAction):
         self.setIcon(utils.getThemedIcon(":/icons/debug.svg"))
 
         self.setShortcut(QKeySequence(Qt.Modifier.CTRL | Qt.Key.Key_D))
+
+        if not debugger.SUPPORTED:
+            self.setEnabled(False)
+            self.setToolTip(debugger.unsupported_reason())
 
     @property
     def parent(self):

@@ -5,17 +5,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import html
+import io
 import os
 import tempfile
 
 from krita import Krita, Extension, FileDialog
 
 try:
+    from PyQt6.QtCore import QFile, QIODevice
     from PyQt6.QtWidgets import QMessageBox, QInputDialog
 except:
+    from PyQt5.QtCore import QFile, QIODevice
     from PyQt5.QtWidgets import QMessageBox, QInputDialog
 from builtins import i18n, Application
 
+from .build_settings import DOWNLOAD_ENABLED
 from .plugin_importer import PluginImporter, PluginImportError
 from .plugin_downloader import download_plugin, PluginDownloadError
 
@@ -35,11 +39,12 @@ class PluginImporterExtension(Extension):
             i18n('Import Python Plugin from File...'),
             'tools/scripts')
         action.triggered.connect(self.import_plugin_from_file)
-        action = window.createAction(
-            'plugin_importer_web',
-            i18n('Import Python Plugin from Web...'),
-            'tools/scripts')
-        action.triggered.connect(self.import_plugin_from_web)
+        if DOWNLOAD_ENABLED:
+            action = window.createAction(
+                'plugin_importer_web',
+                i18n('Import Python Plugin from Web...'),
+                'tools/scripts')
+            action.triggered.connect(self.import_plugin_from_web)
 
     def confirm_overwrite(self, plugin):
         reply = QMessageBox.question(
@@ -124,7 +129,15 @@ class PluginImporterExtension(Extension):
         if not zipfile:
             return
 
-        self.do_import(zipfile)
+        # The file dialog of Android returns a content URI, which QFile opens
+        # and the file functions of Python do not.
+        archive = QFile(zipfile)
+        if not archive.open(QIODevice.OpenModeFlag.ReadOnly):
+            self.display_errors(archive.errorString())
+            return
+        data = io.BytesIO(bytes(archive.readAll()))
+        archive.close()
+        self.do_import(data)
 
     def do_import(self, zipfile):
         try:

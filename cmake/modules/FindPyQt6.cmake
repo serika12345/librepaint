@@ -24,7 +24,8 @@ IF(EXISTS PYQT6_VERSION)
   SET(PYQT6_FOUND TRUE)
 ELSE(EXISTS PYQT6_VERSION)
 
-  FIND_FILE(_find_pyqt6_py FindPyQt6.py PATHS ${CMAKE_MODULE_PATH})
+  # The module path lies outside the target root of a cross build.
+  FIND_FILE(_find_pyqt6_py FindPyQt6.py PATHS ${CMAKE_MODULE_PATH} NO_CMAKE_FIND_ROOT_PATH)
 
 
   # A cross-compiled Windows build runs Python on its Linux host.

@@ -17,7 +17,7 @@ try:
 except:
     from PyQt5.QtWidgets import QWidget, QDialog, QDialogButtonBox, QHBoxLayout, QFormLayout, QLabel, QLineEdit, QToolButton, QFrame, QAction, QComboBox, QSizePolicy
     from PyQt5.QtCore import QDir, Qt, pyqtSignal
-from krita import FileDialog
+from .file_dialog import FileDialog
 from builtins import i18n, Application
 
 """

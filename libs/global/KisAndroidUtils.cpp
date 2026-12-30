@@ -6,6 +6,7 @@
 #include <kis_debug.h>
 
 #include <QFile>
+#include <QStringList>
 #include <QTemporaryFile>
 #include <QUrl>
 
@@ -135,13 +136,24 @@ QString androidDescriptorMode(QIODevice::OpenMode openMode)
     return QStringLiteral("r");
 }
 
+// The tree URI of a folder from the folder picker followed by the names of a
+// file below it, as scripts build the path of an exported file, names no
+// document that ContentResolver opens. The content file engine of Qt resolves
+// the names and creates a missing file.
+bool isPathBelowTreeUri(const QString &path)
+{
+    const QStringList segments = QUrl(path).path(QUrl::FullyEncoded).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    return segments.size() > 2 && segments.at(0) == QLatin1String("tree")
+        && !segments.contains(QLatin1String("document"));
+}
+
 bool openFile(QFile &file,
               const QString &path,
               QIODevice::OpenMode openMode,
               QString *outErrorMessage)
 {
     file.setFileName(path);
-    if (!path.startsWith(QLatin1String("content://"))) {
+    if (!path.startsWith(QLatin1String("content://")) || isPathBelowTreeUri(path)) {
         if (file.open(openMode)) {
             return true;
         }

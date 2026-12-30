@@ -2,14 +2,14 @@
 
 from . import exportlayersdialog
 try:
-    from PyQt6.QtCore import (Qt, QRect)
+    from PyQt6.QtCore import (Qt, QRect, QDir, QFileInfo)
     from PyQt6.QtWidgets import (QFormLayout, QListWidget, QHBoxLayout,
                                  QDialogButtonBox, QVBoxLayout, QFrame,
                                  QPushButton, QAbstractScrollArea, QLineEdit,
                                  QMessageBox, QCheckBox, QSpinBox,
                                  QComboBox, QListWidgetItem)
 except:
-    from PyQt5.QtCore import (Qt, QRect)
+    from PyQt5.QtCore import (Qt, QRect, QDir, QFileInfo)
     from PyQt5.QtWidgets import (QFormLayout, QListWidget, QHBoxLayout,
                                  QDialogButtonBox, QVBoxLayout, QFrame,
                                  QPushButton, QAbstractScrollArea, QLineEdit,
@@ -142,7 +142,7 @@ class UIExportLayers(object):
             if document.name(): #if you open a file that isn't a .kra file it won't have a name property...
                 shortName = document.name()
             else:
-                shortName = os.path.basename(document.fileName()) #... so just get the name from the file using os.path.basename()
+                shortName = QFileInfo(document.fileName()).fileName() #... so just get the name from the file using QFileInfo, which also reads the display name of an Android content URI
             newListItem= QListWidgetItem(shortName)
             newListItem.setToolTip(fullName) # ... show the full path as a ToolTip, rather than in the list, better UX
             if fullName == currentDoc:
@@ -175,21 +175,27 @@ class UIExportLayers(object):
         self.msgBox.exec()
 
     def mkdir(self, directory):
-        target_directory = self.directoryTextField.text() + directory
-        if (os.path.exists(target_directory)
-                and os.path.isdir(target_directory)):
-            return
-
-        try:
-            os.makedirs(target_directory)
-        except OSError as e:
-            raise e
+        # The folder dialog of Android returns a content URI. The file
+        # functions of Python cannot reach it, and QDir.mkpath reports success
+        # there without creating the folders, so each folder is made below its
+        # parent with QDir.mkdir.
+        path = self.directoryTextField.text().rstrip('/')
+        if not QFileInfo(path or '/').isDir():
+            # A typed folder on a local disk may not exist yet.
+            QDir().mkpath(path)
+        for name in directory.split('/'):
+            if not name:
+                continue
+            child = path + '/' + name
+            if not QFileInfo(child).isDir() and not QDir(path or '/').mkdir(name):
+                raise OSError("Cannot create the folder " + child)
+            path = child
 
     def export(self, document):
         Application.setBatchmode(self.batchmodeCheckBox.isChecked())
 
         documentName = document.fileName() if document.fileName() else 'Untitled'  # noqa: E501
-        fileName, extension = os.path.splitext(os.path.basename(documentName))
+        fileName = QFileInfo(documentName).completeBaseName()
         self.mkdir('/' + fileName)
 
         self._exportLayers(

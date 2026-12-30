@@ -35,6 +35,7 @@ PyQtPluginSettings::PyQtPluginSettings(PythonPluginManager *pluginManager, QWidg
     m_page->errorLabel->setVisible(is_visible);
     m_page->pluginsList->setEnabled(is_enabled);
     m_page->textBrowser->setEnabled(is_enabled);
+    m_page->brokenReasonLabel->setVisible(false);
 
     connect(m_page->pluginsList, SIGNAL(clicked(QModelIndex)), SLOT(updateManual(QModelIndex)));
 }
@@ -84,6 +85,13 @@ void PyQtPluginSettings::updateManual(const QModelIndex &index)
     QModelIndex unsortedIndex = static_cast<QSortFilterProxyModel*>(m_page->pluginsList->model())->mapToSource(index);
 
     PythonPlugin *plugin = m_pluginManager->model()->plugin(unsortedIndex);
+
+    // The list shows the reason of a broken plugin as a tooltip, which a touch
+    // screen does not show.
+    const bool broken = plugin && plugin->isBroken() && !plugin->errorReason().isEmpty();
+    m_page->brokenReasonLabel->setText(broken ? plugin->errorReason() : QString());
+    m_page->brokenReasonLabel->setVisible(broken);
+
     if (plugin && !plugin->manual().isEmpty()) {
         QString manual = plugin->manual();
         if (manual.startsWith("<html")) {

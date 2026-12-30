@@ -179,6 +179,11 @@ let
       "/share"
     ];
   };
+  python = import ./python.nix {
+    inherit android cross qtbase;
+    inherit (sourceDependencies) libffi sqlite zlib;
+    pkgs = androidHost;
+  };
   applicationDependencyPrefix = androidHost.buildEnv {
     name = "librepaint-android-${androidAbi}-application-dependencies";
     paths = with sourceDependencies; [
@@ -187,6 +192,9 @@ let
       libkdcraw
       mlt
       poppler
+      python.pyqt6
+      python.pyqt6Sip
+      python.python
       sdl2
       unwindstack
     ];
@@ -231,7 +239,9 @@ let
     # CMake resolves a directory that a find command searches and re-roots it
     # when its real path lies outside CMAKE_FIND_ROOT_PATH, so a header
     # directory that buildEnv links as a whole is not found. The prefix holds
-    # real directories and links only files.
+    # real directories and links only files. cp gives the directories that
+    # it creates the read-only mode of the store, and a directory link inside
+    # them is replaced in a later pass.
     postBuild = ''
       while true; do
         mapfile -d "" directory_links < <(find "$out" -type l -xtype d -print0)
@@ -241,6 +251,7 @@ let
           rm "$link"
           mkdir "$link"
           cp -rs "$target/." "$link/"
+          chmod -R u+w "$link"
         done
       done
     '';
@@ -380,12 +391,6 @@ let
 
   gmicQtSource = import ../cross/gmic-qt-source.nix { pkgs = androidHost; };
 
-  disabledFeatures = [
-    "PyQt6"
-    "PythonLibrary"
-    "SIP"
-  ];
-
   nativeBuild = pkgs.stdenv.mkDerivation {
     pname = "${packageName}-native";
     version = import ../version.nix;
@@ -402,8 +407,8 @@ let
       androidHost.jdk17_headless
       androidHost.ninja
       androidHost.pkg-config
-      androidHost.python3
       androidHost.unzip
+      python.hostPython
     ];
 
     cmakeGenerator = "Ninja";
@@ -443,8 +448,12 @@ let
       "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
       "-DQT_HOST_PATH:PATH=${qtbase.hostQt}"
       "-DQT_NO_GLOBAL_APK_TARGET_PART_OF_ALL:BOOL=ON"
-    ]
-    ++ map (name: "-DCMAKE_DISABLE_FIND_PACKAGE_${name}:BOOL=TRUE") disabledFeatures;
+      # The binding generators run with the interpreter of the build machine,
+      # and the krita module compiles against the target interpreter.
+      "-DPython_EXECUTABLE:FILEPATH=${python.hostPython}/bin/python3"
+      "-DPython_INCLUDE_DIR:PATH=${python.python}/include/python${lib.versions.majorMinor python.python.version}"
+      "-DPython_LIBRARY:FILEPATH=${python.python}/lib/libpython${lib.versions.majorMinor python.python.version}.so"
+    ];
 
     preConfigure = ''
       export KRITA_INSTALL_PREFIX="$out"
@@ -707,6 +716,7 @@ in
     qtshadertools
     qtsvg
     ;
+  inherit python;
   inherit (sourceDependencies)
     boost
     eigen

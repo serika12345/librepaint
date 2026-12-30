@@ -29,6 +29,16 @@
     </widget>
    </item>
    <item row="4" column="0">
+    <widget class="QLabel" name="brokenReasonLabel">
+     <property name="textFormat">
+      <enum>Qt::RichText</enum>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item row="5" column="0">
     <widget class="QTextBrowser" name="textBrowser"/>
    </item>
    <item row="0" column="0" colspan="2">
@@ -67,22 +77,6 @@
      <attribute name="headerShowSortIndicator" stdset="0">
       <bool>false</bool>
      </attribute>
-    </widget>
-   </item>
-   <item row="1" column="0">
-    <widget class="QLabel" name="label_2">
-     <property name="text">
-      <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Python scripting is an upstream compatibility feature and is not included in the LibrePaint iPadOS build.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-     </property>
-     <property name="wordWrap">
-      <bool>true</bool>
-     </property>
-     <property name="openExternalLinks">
-      <bool>true</bool>
-     </property>
-     <property name="textInteractionFlags">
-      <set>Qt::TextBrowserInteraction</set>
-     </property>
     </widget>
    </item>
   </layout>

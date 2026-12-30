@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# CMake writes this file from LIBREPAINT_PYTHON_PLUGIN_DOWNLOAD in
+# plugins/python/CMakeLists.txt.
+
+# True offers the import of plugins from a URL.
+DOWNLOAD_ENABLED = @LIBREPAINT_PYTHON_PLUGIN_DOWNLOAD_VALUE@

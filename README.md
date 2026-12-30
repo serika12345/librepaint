@@ -25,8 +25,8 @@ The table below lists features unavailable on specific platforms. Features speci
 | Linux | File thumbnails when using the AppImage without system Python 3 |
 | Windows | File thumbnails when using the portable ZIP archive |
 | macOS | None |
-| Android | Python plugins, video export in formats other than MP4, WebM, and GIF, and file thumbnails outside the LibrePaint documents folder |
-| iPadOS | Python plugins, video export in formats other than MP4 and GIF, and file thumbnails for `.procreate` and `.clip` |
+| Android | Comics Project Management Tools projects outside the LibrePaint documents folder, the Scripter debugger, video export in formats other than MP4, WebM, and GIF, and file thumbnails outside the LibrePaint documents folder |
+| iPadOS | The Scripter debugger, video export in formats other than MP4 and GIF, and file thumbnails for `.procreate` and `.clip` |
 
 ## Documentation
 

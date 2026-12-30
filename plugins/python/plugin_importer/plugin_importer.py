@@ -67,8 +67,8 @@ class PluginImporter:
 
         """Initialise the importer.
 
-        :param zip_filename: Filename of the zip archive containing the
-          plugin(s)
+        :param zip_filename: Filename or binary file object of the zip
+          archive containing the plugin(s)
         :param resources_dir: The Krita resources directory into which
           to extract the plugin(s)
         :param confirm_overwrite_callback: A function that gets called

@@ -15,6 +15,8 @@ except:
     from PyQt5.QtWidgets import QMessageBox
 from krita import Palette, FileDialog
 from builtins import Application, i18n
+import io
+from .palette_file import write_text
 
 
 class gimpPaletteExporter:
@@ -37,7 +39,7 @@ class gimpPaletteExporter:
 
     def export(self):
         # open the appropriate file...
-        gplFile = open(self.fileName + "/" + self.paletteName + ".gpl", "w")
+        gplFile = io.StringIO()
         gplFile.write("GIMP Palette\n")
         gplFile.write("Name: %s\n" % self.paletteName)
         gplFile.write("Columns: %s\n" % self.currentPalette.columnCount())
@@ -58,4 +60,4 @@ class gimpPaletteExporter:
                 gplFile.write(
                     "{red:>3} {green:>3} {blue:>3}    {name}\n".format(
                         red=red, green=green, blue=blue, name=name))
-        gplFile.close()
+        write_text(self.fileName + "/" + self.paletteName + ".gpl", gplFile.getvalue())

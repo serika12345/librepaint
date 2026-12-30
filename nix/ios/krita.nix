@@ -14,7 +14,7 @@
   kwidgetsaddons-ios,
   lib,
   cross,
-  python3,
+  python,
   qt5compat-ios,
   qtXcrunShim,
   qtbase-ios,
@@ -121,6 +121,9 @@ let
     ki18n-ios
     kitemviews-ios
     kcolorscheme-ios
+    python.python
+    python.pyqt6
+    python.pyqt6Sip
   ];
 in
 cross.mkCMakePackage {
@@ -131,7 +134,7 @@ cross.mkCMakePackage {
   dependencies = targetDependencies;
   nativeBuildInputs = [
     gettext
-    python3
+    python.hostPython
   ];
 
   ninjaFlags = [
@@ -163,8 +166,12 @@ cross.mkCMakePackage {
     "-DKRITA_IOS_PLATFORM:STRING=DEVICE"
     "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES:BOOL=ON"
     "-DLIBREPAINT_GMIC_SOURCE_DIR:PATH=${gmicQtSource}"
-    "-DPython3_EXECUTABLE:FILEPATH=${python3}/bin/python3"
-    "-DPython_EXECUTABLE:FILEPATH=${python3}/bin/python3"
+    # FindPyQt6 and the generator of the krita module run the interpreter of
+    # the build machine; the application links the static interpreter.
+    "-DPython3_EXECUTABLE:FILEPATH=${python.hostPython}/bin/python3"
+    "-DPython_EXECUTABLE:FILEPATH=${python.hostPython}/bin/python3"
+    "-DPython_INCLUDE_DIR:PATH=${python.python}/include/${python.pythonDirectory}"
+    "-DPython_LIBRARY:FILEPATH=${python.python}/lib/lib${python.pythonDirectory}.a"
     "-DQT_HOST_PATH_CMAKE_DIR:PATH=${hostQt}/lib/cmake"
     "-DQT_XCRUN:FILEPATH=${qtXcrunShim}/bin/xcrun"
     "-DQuaZip-Qt6_DIR:PATH=${quazip-ios}/lib/cmake/QuaZip-Qt6-1.5"

@@ -30,6 +30,21 @@ if (QT_MAJOR_VERSION STREQUAL "6")
     target_link_libraries(pykrita KF6::ColorScheme)
 endif()
 
+if (IOS)
+    # iPadOS loads no extension module from a file. The executable links the
+    # krita module, PyQt6 and the extension modules of the interpreter, and
+    # utilities.cpp registers the modules as built-in modules.
+    foreach(_module QtCore QtGui QtWidgets QtXml sip)
+        find_library(PYQT6_${_module}_LIBRARY PyQt6_${_module} REQUIRED)
+        target_link_libraries(pykrita ${PYQT6_${_module}_LIBRARY})
+    endforeach()
+    # The ctypes, zlib and bz2 modules of the interpreter call libffi, zlib
+    # and the libbz2 of the SDK.
+    find_library(LIBFFI_LIBRARY ffi REQUIRED)
+    target_link_libraries(pykrita python_module_PyKrita_krita ${LIBFFI_LIBRARY} ZLIB::ZLIB bz2)
+    target_compile_definitions(pykrita PRIVATE LIBREPAINT_PYTHON_BUILTIN_MODULES)
+endif()
+
 kis_add_library(kritapykrita MODULE
     plugin.cpp
     pyqtpluginsettings.cpp
@@ -55,6 +70,6 @@ install(TARGETS kritapykrita ${KRITA_PLUGIN_INSTALL_ARGS})
 # Install "built-in" api
 install(
     DIRECTORY krita
-    DESTINATION ${KDE_INSTALL_LIBDIR}/krita-python-libs
+    DESTINATION ${KRITA_PYTHON_LIBS_INSTALL_DIR}
     FILES_MATCHING PATTERN "*.py"
 )

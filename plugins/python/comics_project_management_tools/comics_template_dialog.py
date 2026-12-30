@@ -19,7 +19,8 @@ except:
     from PyQt5.QtWidgets import QDialog, QComboBox, QDialogButtonBox, QVBoxLayout, QFormLayout, QGridLayout, QWidget, QPushButton, QHBoxLayout, QLabel, QSpinBox, QDoubleSpinBox, QLineEdit, QTabWidget, QColorDialog, QProgressDialog, QApplication
     from PyQt5.QtCore import QLocale, Qt, QByteArray, QRectF
     from PyQt5.QtGui import QImage, QPainter, QPixmap, QColor
-from krita import FileDialog, InfoObject
+from krita import InfoObject
+from .file_dialog import FileDialog
 from builtins import i18n, Application
 """
 Quick and dirty QComboBox subclassing that handles unitconversion for us.

@@ -34,6 +34,19 @@
 
 #include "PykritaModule.h"
 
+#ifdef LIBREPAINT_PYTHON_BUILTIN_MODULES
+// The initialisation functions of the extension modules that the iPadOS
+// executable links.
+extern "C" {
+PyObject *PyInit_QtCore();
+PyObject *PyInit_QtGui();
+PyObject *PyInit_QtWidgets();
+PyObject *PyInit_QtXml();
+PyObject *PyInit_sip();
+PyObject *PyInit_krita();
+}
+#endif
+
 #define THREADED 1
 
 namespace PyKrita
@@ -66,6 +79,26 @@ namespace PyKrita
             initStatus = INIT_CANNOT_LOAD_PYKRITA_MODULE;
             return initStatus;
         }
+
+#ifdef LIBREPAINT_PYTHON_BUILTIN_MODULES
+        const struct {
+            const char *name;
+            PyObject *(*init)();
+        } builtinModules[] = {
+            {"PyQt6.sip", PyInit_sip},
+            {"PyQt6.QtCore", PyInit_QtCore},
+            {"PyQt6.QtGui", PyInit_QtGui},
+            {"PyQt6.QtWidgets", PyInit_QtWidgets},
+            {"PyQt6.QtXml", PyInit_QtXml},
+            {"PyKrita.krita", PyInit_krita},
+        };
+        for (const auto &module : builtinModules) {
+            if (0 != PyImport_AppendInittab(module.name, module.init)) {
+                initStatus = INIT_CANNOT_LOAD_PYKRITA_MODULE;
+                return initStatus;
+            }
+        }
+#endif
 
         Python::ensureInitialized();
         Python py = Python();
@@ -236,8 +269,9 @@ QString Python::lastTraceback() const
 
 bool Python::libraryLoad()
 {
-    // no-op on Windows
-#if defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
+    // no-op on Windows. On Android the system loads libpython as a dependency
+    // of this plugin, and the extension modules link libpython themselves.
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MAC) && !defined(Q_OS_ANDROID)
     if (!s_pythonLibrary) {
 
         QFileInfo fi(PYKRITA_PYTHON_LIBRARY);
@@ -306,8 +340,19 @@ bool Python::setPath(const QStringList& scriptPaths)
 
 #if defined Q_OS_WIN
     bool runningInBundle = false;
+#elif defined Q_OS_IOS
+    // The bundle carries the standard library in share/pythonX.Y.
+    bool runningInBundle = true;
 #elif defined Q_OS_MAC
     bool runningInBundle = KoResourcePaths::getApplicationRoot().toLower().contains(".app/contents");
+#elif defined Q_OS_ANDROID
+    // The package carries the standard library in share/pythonX.Y.
+    bool runningInBundle = true;
+    // The OpenSSL of the packaged Python reads the certificate authorities
+    // of the system, which Android 14 and later update in the Conscrypt APEX.
+    if (qEnvironmentVariableIsEmpty("SSL_CERT_DIR")) {
+        qputenv("SSL_CERT_DIR", "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts");
+    }
 #else
     bool runningInBundle = (!qgetenv("APPDIR").isNull() &&
                              KoResourcePaths::getApplicationRoot().contains(qgetenv("APPDIR")));
@@ -375,6 +420,17 @@ bool Python::setPath(const QStringList& scriptPaths)
     dbgScript << "Found site-packages at" << distToolsPath;
     paths.append(distToolsPath);
 #else
+#ifdef Q_OS_IOS
+    // The executable holds the extension modules, so the bundle holds no
+    // lib-dynload directory.
+    originalPath = findKritaPythonLibsPath(QStringLiteral("python%1.%2").arg(PY_MAJOR_VERSION).arg(PY_MINOR_VERSION));
+    if (originalPath.isEmpty()) {
+        errScript << "Bundled Python not found, cannot set Python library paths";
+        return false;
+    }
+    paths.append(originalPath + "/site-packages");
+    Q_UNUSED(runningInBundle);
+#else
     // If using a system Python install, respect the current PYTHONPATH
     if (runningInBundle) {
         // We're running from an appimage, so we need our local python
@@ -418,6 +474,7 @@ bool Python::setPath(const QStringList& scriptPaths)
         // Use the system path
         originalPath = QString::fromLocal8Bit(qgetenv("PYTHONPATH"));
     }
+#endif // Q_OS_IOS
 #endif
 
     QString joinedPaths = paths.join(pathSeparator);

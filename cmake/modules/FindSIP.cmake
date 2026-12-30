@@ -31,7 +31,8 @@ IF(SIP_VERSION)
   SET(SIP_FOUND TRUE)
 ELSE(SIP_VERSION)
 
-  FIND_FILE(_find_sip_py FindSIP.py PATHS ${CMAKE_MODULE_PATH})
+  # The module path lies outside the target root of a cross build.
+  FIND_FILE(_find_sip_py FindSIP.py PATHS ${CMAKE_MODULE_PATH} NO_CMAKE_FIND_ROOT_PATH)
 
   # TODO: we don't use cmake_path(CONVERT TO_NATIVE_PATH_LIST) here, because
   #       it is unknown if it is going to work on Windows. Currently, our paths

@@ -1,0 +1,19 @@
+PyQt6 disables its PyQt_Process feature for a Qt without QProcess, such as
+Qt for iOS, and guards QProcessEnvironment with that feature. The comparison
+operators of QProcessEnvironment follow the end of the guard, so sip-build
+stops on an undefined type when the feature is disabled.
+
+--- a/sip/QtCore/qprocess.sip	2026-12-30 02:43:12
++++ b/sip/QtCore/qprocess.sip	2026-12-30 02:43:12
+@@ -304,10 +304,10 @@
+ %End
+ };
+ 
+-%End
+ %If (Qt_6_8_0 -)
+ bool operator!=(const QProcessEnvironment &lhs, const QProcessEnvironment &rhs);
+ %End
+ %If (Qt_6_8_0 -)
+ bool operator==(const QProcessEnvironment &lhs, const QProcessEnvironment &rhs);
+ %End
++%End
