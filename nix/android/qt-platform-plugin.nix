@@ -1,6 +1,7 @@
-# Qt's Android platform plugin with the fixes LibrePaint needs. It replaces the
-# plugin of qtbase when the APK is assembled, so a fix in the plugin rebuilds
-# neither the Qt modules, the dependencies nor the application.
+# Qt's Android platform plugin and its Java classes with the fixes LibrePaint
+# needs. They replace the plugin and Qt6Android.jar of qtbase when the APK is
+# assembled, so a fix in either rebuilds neither the Qt modules, the
+# dependencies nor the application.
 { android, qtbase }:
 
 let
@@ -12,18 +13,21 @@ qtbase.overrideAttrs (old: {
   patches = (old.patches or [ ]) ++ [
     ./patches/qtbase-tablet-global-position.patch
     ./patches/qtbase-child-window-expose.patch
+    ./patches/qtbase-touch-focus-on-press.patch
   ];
 
   buildPhase = ''
     runHook preBuild
-    cmake --build . --parallel "$NIX_BUILD_CORES" --target QAndroidIntegrationPlugin
+    cmake --build . --parallel "$NIX_BUILD_CORES" --target QAndroidIntegrationPlugin Qt6Android
     runHook postBuild
   '';
 
-  # The Gradle copyLibs task copies lib/ over the files of androiddeployqt.
+  # The Gradle copyLibs and copyAndroidRuntimeJars tasks copy lib/ and jar/
+  # over the files of androiddeployqt.
   installPhase = ''
     runHook preInstall
     install -Dm 0755 "plugins/platforms/${pluginFile}" "$out/lib/${pluginFile}"
+    install -Dm 0644 jar/Qt6Android.jar "$out/jar/Qt6Android.jar"
     runHook postInstall
   '';
 })

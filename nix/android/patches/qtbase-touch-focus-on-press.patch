@@ -1,0 +1,36 @@
+Focus the window that a touch gesture starts in
+
+QtWindow.onTouchEvent() reports the window as focused for every event of a
+gesture. Android sends all events of a gesture to the view that received the
+first one, so when the press opens a popup, such as a combo box list, the
+release focuses the window under the popup again. The popup is deactivated
+and closes before the user sees it, and no combo box can be opened by touch.
+
+Report the focus only for the first event of the gesture. Touching outside
+an open popup still focuses the window under it on the press.
+
+Remove the patch with the first Qt release whose QtWindow.onTouchEvent() no
+longer changes the focus window on the release of a gesture.
+
+--- a/src/android/jar/src/org/qtproject/qt/android/QtWindow.java
++++ b/src/android/jar/src/org/qtproject/qt/android/QtWindow.java
+@@ -255,9 +255,16 @@
+             }
+         }
+ 
+-        windowFocusChanged(true, getId());
+-        if (m_editText != null && m_inputConnectionListener != null)
+-            m_inputConnectionListener.onEditTextChanged(m_editText);
++        // Android sends every event of a gesture to the view that received
++        // its first event. A popup that the press opens, such as a combo box
++        // list, is a new view, so focusing this window again on the release
++        // would deactivate the popup and close it. Focus the window that the
++        // gesture starts in.
++        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
++            windowFocusChanged(true, getId());
++            if (m_editText != null && m_inputConnectionListener != null)
++                m_inputConnectionListener.onEditTextChanged(m_editText);
++        }
+ 
+         QtInputDelegate.sendTouchEvent(event, getId());
+         if (m_gestureDetector != null)
