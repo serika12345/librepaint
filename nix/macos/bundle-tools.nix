@@ -17,6 +17,7 @@
 let
   inherit (pkgs) lib;
   qt = pkgs.qt6Packages;
+  qtTranslations = import ../qt-translations.nix { buildPkgs = pkgs; };
 
   # Enter the standard build environment with the given inputs.  A Nix build and
   # a user's shell both start from an empty environment.
@@ -107,6 +108,23 @@ let
       chmod -R u+w "$out"
       cp -a "$gmic/." "$out/"
       chmod -R u+w "$out"
+
+      # The libraries that the application links carry translation catalogs,
+      # which the application looks up next to its own below share/locale, as
+      # in upstream Krita's bundle, whose dependencies share one prefix. Qt
+      # keeps its catalogs in a package of their own. buildInputs holds the dev
+      # outputs of the libraries, and the catalogs are in their out outputs.
+      mkdir -p "$out/share/locale"
+      for input in ${toString (map (input: input.out or input) buildInputs)}; do
+          if [[ -d "$input/share/locale" ]]; then
+              cp -RLn "$input/share/locale/." "$out/share/locale/"
+              # The copied directories keep the read-only mode of the store,
+              # and the next library adds its catalogs to the same languages.
+              chmod -R u+w "$out/share/locale"
+          fi
+      done
+      cp -RL ${qtTranslations}/translations "$out/translations"
+      chmod -R u+w "$out/translations"
 
       app="$out/bin/LibrePaint.app"
       mkdir -p "$out/lib"

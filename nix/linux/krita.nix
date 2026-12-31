@@ -157,6 +157,26 @@ let
   librepaintGmic = pkgs.krita-plugin-gmic.override {
     krita-unwrapped = librepaintUnwrapped;
   };
+
+  # The libraries that LibrePaint links carry translation catalogs, which the
+  # application looks up next to its own below share/locale, as in upstream
+  # Krita's image, whose dependencies share one prefix.
+  # buildInputs holds the dev outputs of the libraries, and the catalogs are in
+  # their out outputs. Each language directory is a real directory, so that
+  # symlinkJoin merges it with the application's.
+  dependencyLocales =
+    pkgs.runCommand "librepaint-linux-dependency-locales"
+      {
+        localeSources = map (input: input.out or input) librepaintUnwrapped.buildInputs;
+      }
+      ''
+        mkdir -p "$out/share/locale"
+        for source in $localeSources; do
+          if test -d "$source/share/locale"; then
+            cp -rsf --no-preserve=mode "$source/share/locale/." "$out/share/locale/"
+          fi
+        done
+      '';
 in
 {
   inherit librepaintGmic librepaintUnwrapped;
@@ -182,6 +202,7 @@ in
     paths = [
       librepaintUnwrapped
       librepaintGmic
+      dependencyLocales
       (lib.getBin ffmpeg)
     ];
 

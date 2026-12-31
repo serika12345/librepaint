@@ -14,6 +14,7 @@
   kwidgetsaddons-ios,
   lib,
   cross,
+  pkgs,
   python,
   qt5compat-ios,
   qtXcrunShim,
@@ -172,6 +173,9 @@ cross.mkCMakePackage {
     "-DPython_EXECUTABLE:FILEPATH=${python.hostPython}/bin/python3"
     "-DPython_INCLUDE_DIR:PATH=${python.python}/include/${python.pythonDirectory}"
     "-DPython_LIBRARY:FILEPATH=${python.python}/lib/lib${python.pythonDirectory}.a"
+    "-DLIBREPAINT_QT_TRANSLATIONS_DIR:PATH=${
+      import ../qt-translations.nix { buildPkgs = pkgs; }
+    }/translations"
     "-DQT_HOST_PATH_CMAKE_DIR:PATH=${hostQt}/lib/cmake"
     "-DQT_XCRUN:FILEPATH=${qtXcrunShim}/bin/xcrun"
     "-DQuaZip-Qt6_DIR:PATH=${quazip-ios}/lib/cmake/QuaZip-Qt6-1.5"

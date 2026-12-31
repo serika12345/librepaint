@@ -470,7 +470,11 @@ rec {
       "-DBUILD_DEMOS=OFF"
       "-DBUILD_DOC=OFF"
       "-DBUILD_UTILS=OFF"
-      "-DBUILD_TRANSLATIONS=OFF"
+      # The catalogs of the expression editor, which upstream Krita ships.
+      # ECMPoQmTools converts them with the Linguist tools of the build
+      # machine.
+      "-DBUILD_TRANSLATIONS=ON"
+      "-DQt6LinguistTools_DIR=${pkgs.qt6.qttools}/lib/cmake/Qt6LinguistTools"
       "-DUSE_PREGENERATED_FILES=OFF"
       "-DECM_DIR=${pkgs.kdePackages.extra-cmake-modules}/share/ECM/cmake"
     ];

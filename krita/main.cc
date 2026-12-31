@@ -1371,7 +1371,12 @@ void installQtTranslations(KisApplication &app)
         localeList.append(defaultLocale);
     }
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#if defined(Q_OS_ANDROID)
+    // The APK carries the Qt catalogs with the other catalogs in its assets.
+    const QString translationsPath = QStringLiteral("assets:/locale");
+#elif defined(Q_OS_IOS)
+    const QString translationsPath = QCoreApplication::applicationDirPath() + QStringLiteral("/translations");
+#elif QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     QString translationsPath = QLibraryInfo::location(QLibraryInfo::TranslationsPath);
 #else
     QString translationsPath = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
@@ -1381,9 +1386,7 @@ void installQtTranslations(KisApplication &app)
     Q_FOREACH(const auto &localeToLoad, localeList) {
         Q_FOREACH(const auto &catalog, qtCatalogs) {
             QTranslator *translator = new QTranslator(&app);
-            // The macOS, iPadOS and Android packages contain no Qt catalogs.
-            if (translator->load(localeToLoad, catalog, QString(), translationsPath)
-                || translator->load(localeToLoad, catalog, QString(), QStringLiteral(":/bundled-translations"))) {
+            if (translator->load(localeToLoad, catalog, QString(), translationsPath)) {
                 dbgLocale << "Loaded Qt translations for" << localeToLoad << catalog;
                 translator->setObjectName(QStringLiteral("QTranslator.%1.%2").arg(localeToLoad.name(), catalog));
                 KisApplication::installTranslator(translator);
@@ -1469,16 +1472,12 @@ void installEcmTranslations(KisApplication &app)
                 fullPath = root + "/share/" + subPath;
             }
 #endif
-            QString catalogPath = fullPath;
-            if (!QFile::exists(catalogPath)) {
-                catalogPath = QStringLiteral(":/bundled-translations/") % catalog % QLatin1Char('_') % localeDirName % QStringLiteral(".qm");
-            }
-            if (!QFile::exists(catalogPath)) {
+            if (!QFile::exists(fullPath)) {
                 continue;
             }
 
             QTranslator *translator = new QTranslator(&app);
-            if (translator->load(catalogPath)) {
+            if (translator->load(fullPath)) {
                 dbgLocale << "Loaded ECM translations for" << localeDirName << catalog;
                 translator->setObjectName(QStringLiteral("QTranslator.%1.%2").arg(localeDirName, catalog));
                 KisApplication::installTranslator(translator);

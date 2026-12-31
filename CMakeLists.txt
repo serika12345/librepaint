@@ -1753,6 +1753,32 @@ if(IOS)
         endif()
         install(DIRECTORY "${LIBREPAINT_IOS_MLT_DATA_DIR}/" DESTINATION "${KDE_INSTALL_DATADIR}/mlt-7")
     endif()
+    # The frameworks and KSeExpr install their catalogs in their own prefixes;
+    # the application looks them up in its share/locale, as upstream Krita's
+    # packages carry them from the shared dependency prefix.
+    foreach(catalog_package
+            KF${KF_MAJOR}Codecs KF${KF_MAJOR}ColorScheme KF${KF_MAJOR}Completion
+            KF${KF_MAJOR}Config KF${KF_MAJOR}CoreAddons KF${KF_MAJOR}GuiAddons
+            KF${KF_MAJOR}I18n KF${KF_MAJOR}ItemViews KF${KF_MAJOR}WidgetsAddons
+            KSeExpr)
+        # find_package() caches the directory of the package configuration.
+        # kseexpr-config.cmake sets a plain KSeExpr_DIR to the prefix, which
+        # hides that cache entry from ${KSeExpr_DIR}.
+        if(DEFINED CACHE{${catalog_package}_DIR})
+            get_filename_component(catalog_locale_dir "$CACHE{${catalog_package}_DIR}/../../../share/locale" ABSOLUTE)
+            if(IS_DIRECTORY "${catalog_locale_dir}")
+                install(DIRECTORY "${catalog_locale_dir}/" DESTINATION "${KDE_INSTALL_LOCALEDIR}")
+            endif()
+        endif()
+    endforeach()
+    # Qt's catalogs are platform-independent data; nix/qt-translations.nix
+    # provides them. krita/main.cc loads them from the bundle's translations.
+    set(LIBREPAINT_QT_TRANSLATIONS_DIR "" CACHE PATH "Directory of the Qt translation catalogs the iPadOS application carries")
+    if(NOT IS_DIRECTORY "${LIBREPAINT_QT_TRANSLATIONS_DIR}")
+        message(FATAL_ERROR "Set LIBREPAINT_QT_TRANSLATIONS_DIR to the Qt translation catalogs")
+    endif()
+    install(DIRECTORY "${LIBREPAINT_QT_TRANSLATIONS_DIR}/" DESTINATION "LibrePaint.app/translations"
+        FILES_MATCHING PATTERN "qt_*.qm" PATTERN "qtbase_*.qm" PATTERN "qtdeclarative_*.qm")
     # The packages of the iPadOS application install the application with
     # this script.
     configure_file(packaging/ios/app-install.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/ios-app-install.cmake @ONLY)

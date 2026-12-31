@@ -24,15 +24,7 @@ let
     cp -a ${hostQtToolsPackage}/lib/cmake/Qt6LinguistTools \
       "$out/lib/cmake/Qt6LinguistTools"
   '';
-  # Qt translation catalogs are platform-independent.  Generate them with
-  # the native Linguist tools, then expose only the data directory to the
-  # Windows closure so no host Qt setup hook enters a target build.
-  hostQtTranslationsPackage = buildPkgs.qt6Packages.qttranslations;
-  qtTranslationsData = buildPkgs.runCommand "qttranslations-windows-data" { } ''
-    mkdir -p "$out/share/qt-6"
-    cp -a ${hostQtTranslationsPackage}/translations \
-      "$out/share/qt-6/translations"
-  '';
+  qtTranslationsData = import ../qt-translations.nix { inherit buildPkgs; };
   # The cross set's buildPackages.python3Packages.pyqt6 is a different
   # derivation from the native one and misses the binary cache; take the build
   # machine's Python tools from the native package set.
@@ -751,6 +743,7 @@ pkgs.stdenv.mkDerivation {
   passthru = {
     inherit
       buildPreparer
+      qtTranslationsData
       windowsRuntimeDependencies
       ;
     windowsGmicKdePackages = {

@@ -172,7 +172,21 @@ let
           fi
 
           copy_tree "$storePath/lib/qt-6/qml" "$out/bin/qml"
-          copy_tree "$storePath/share/qt-6/translations" "$out/bin/translations"
+          if test "$storePath" = ${lib.escapeShellArg (toString librepaintUnwrapped.qtTranslationsData)}; then
+            copy_tree "$storePath/translations" "$out/bin/translations"
+          fi
+          # The frameworks and KSeExpr carry translation catalogs that the
+          # application looks up next to its own, as upstream Krita's package
+          # collects them from the dependency prefix. The closure also holds
+          # the compiler, whose catalogs stay out.
+          if test -d "$storePath/share/locale"; then
+            while IFS= read -r -d "" catalog; do
+              relativeCatalog="''${catalog#"$storePath/share/locale"/}"
+              mkdir -p "$out/share/locale/$(dirname "$relativeCatalog")"
+              cp -fL "$catalog" "$out/share/locale/$relativeCatalog"
+            done < <(find -L "$storePath/share/locale" -type f \
+              \( -name '*6.mo' -o -name '*6_qt.qm' -o -name 'seexpr2_qt.qm' \) -print0)
+          fi
           copy_tree "$storePath/lib/mlt-7" "$out/lib/mlt-7"
           copy_tree "$storePath/share/mlt-7" "$out/share/mlt-7"
           copy_tree "$storePath/share/poppler" "$out/share/poppler"

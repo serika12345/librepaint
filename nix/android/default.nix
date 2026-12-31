@@ -169,7 +169,7 @@ let
     inherit (sourceDependencies) libintl;
     pkgs = androidHost;
     hostTooling = "${lib.getDev androidHost.kdePackages.kconfig}/lib/cmake";
-    platformFlags = [ "-DKF_SKIP_PO_PROCESSING=ON" ];
+    platformFlags = [ "-DKF_SKIP_PO_PROCESSING=OFF" ];
     extra.kguiaddons = import ./kguiaddons.nix {
       inherit android;
       pkgs = androidHost;
@@ -230,6 +230,7 @@ let
       sourceDependencies.quazip
       kf6Prefix
       applicationDependencyPrefix
+      (import ../qt-translations.nix { buildPkgs = androidHost; })
     ];
     pathsToLink = [
       "/etc"
