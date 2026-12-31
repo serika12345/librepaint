@@ -18,16 +18,15 @@ trap cleanup EXIT
 zipinfo -1 "$package_path" >"$audit_root/entries"
 
 # The application cannot start without the Qt core library and the platform
-# plugin.
+# plugin. scripts/platform/check-package-contents.py compares the product
+# with the Krita build, the Qt plugins and the QML modules.
 grep -Eq "(^|/)libQt6Core_${expected_abi}[.]so$" "$audit_root/entries"
-grep -Eq "(^|/)libplugins_platforms_qtforandroid_${expected_abi}[.]so$" "$audit_root/entries"
+if [[ "$package_scope" != product ]]; then
+    grep -Eq "(^|/)libplugins_platforms_qtforandroid_${expected_abi}[.]so$" "$audit_root/entries"
+fi
 if [[ "$package_scope" == product ]]; then
-    # The product loads the KDE Frameworks libraries and reads its resources
-    # from the assets.
+    # The product loads the KDE Frameworks libraries.
     grep -Eq "(^|/)libKF6ConfigCore(_${expected_abi})?[.]so$" "$audit_root/entries"
-    grep -Eq '(^|/)assets/' "$audit_root/entries"
-    # Qt finds the plugin of the WebP images at run time.
-    grep -Eq "(^|/)libplugins_imageformats_qwebp_${expected_abi}[.]so$" "$audit_root/entries"
     python3 "$repo_root/scripts/platform/audit-android-cross-library-rtti.py" \
         "$package_path" "$expected_abi" "$readelf_tool"
 fi

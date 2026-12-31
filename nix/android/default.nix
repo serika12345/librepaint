@@ -557,6 +557,7 @@ let
     fileset = lib.fileset.unions [
       ../../scripts/platform/audit-android-package
       ../../scripts/platform/audit-android-cross-library-rtti.py
+      (import ../package-contents-check.nix { inherit lib; } "android")
     ];
   };
 
@@ -664,6 +665,17 @@ let
         ${androidAbi} \
         ${android.toolBin}/llvm-readelf \
         product
+      python3 ${packageAudit}/scripts/platform/check-package-contents.py package \
+        --platform android \
+        --abi ${androidAbi} \
+        --package "$out/LibrePaint-${androidAbi}.apk" \
+        --exclusions ${packageAudit}/packaging/android/package-exclusions.json \
+        --install-prefix ${nativeBuild} \
+        --qt-plugins ${dependencyPrefix}/plugins \
+        --qt-plugins ${qtPlatformPlugin}/lib \
+        --qmlimportscanner ${qtdeclarative.hostQtModule}/libexec/qmlimportscanner \
+        --qml-import-path ${nativeBuild}/lib/qml \
+        --qml-import-path ${dependencyPrefix}/qml
       runHook postInstall
     '';
 

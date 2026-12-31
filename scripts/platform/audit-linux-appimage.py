@@ -32,21 +32,6 @@ INTERPRETER_PATTERN = re.compile(r"Requesting program interpreter: ([^]]+)\]")
 # x264 and Xvid enter the closure with an FFmpeg that is not limited to
 # nix/ffmpeg/codec-allowlist.json, such as one that another library links.
 FORBIDDEN_STORE_ITEMS = ("-x264-", "-xvidcore-")
-# The application loads these files by name at run time. No build or link
-# step fails without them: they reach the image through the closure.
-REQUIRED_FILES = (
-    "nix/store/*-librepaint-linux-unwrapped-*/share/locale/*/LC_MESSAGES/krita.mo",
-    "nix/store/*/lib/kritaplugins/krita_gmic_qt.so",
-    "nix/store/*/share/gmic/gmic_cluts.gmz",
-    "nix/store/*/bin/ffmpeg",
-    "nix/store/*/bin/ffprobe",
-    "nix/store/*/lib/mlt-*/libmltavformat.so",
-    "nix/store/*/lib/qt-6/plugins/platforms/libqxcb.so",
-    "nix/store/*/lib/qt-6/plugins/platforms/libqwayland.so",
-    "nix/store/*/share/icons/breeze/index.theme",
-    "nix/store/*/etc/fonts/fonts.conf",
-    "nix/store/*/bin/appimageupdatetool",
-)
 
 
 class AuditError(RuntimeError):
@@ -151,12 +136,6 @@ def inspect_root(root: Path, readelf: str) -> None:
             "codec libraries outside the FFmpeg codec allowlist: "
             + ", ".join(forbidden_store_items)
         )
-
-    missing_files = [
-        pattern for pattern in REQUIRED_FILES if not any(root.glob(pattern))
-    ]
-    if missing_files:
-        diagnostics.append("missing runtime files: " + ", ".join(missing_files))
 
     # The exclusions of nix/linux/appimage.nix can remove the target of a
     # link, such as the file behind a library's soname.

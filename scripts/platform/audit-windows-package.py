@@ -116,24 +116,6 @@ IMPORT_PATTERN = re.compile(r"^\s*DLL Name:\s*(\S+)\s*$", re.MULTILINE)
 UNALLOWED_CODEC_LIBRARY_PATTERN = re.compile(
     r"^(?:lib)?(?:x264|xvidcore)(?:-[0-9]+)?[.]dll$", re.IGNORECASE
 )
-# The application loads these files by name at run time. No build or link
-# step fails without them: the packaging copies the Qt plugins, the Python
-# packages, the MLT modules and the Fontconfig files that it finds in the
-# runtime closure, and no PE import names a plugin.
-REQUIRED_FILES = (
-    "bin/LibrePaint.exe",
-    "bin/plugins/platforms/qwindows.dll",
-    "bin/libmltcore.dll",
-    "bin/libmltavformat.dll",
-    "bin/libmltsdl2.dll",
-    "etc/fonts/fonts.conf",
-    "lib/site-packages/PyQt6/QtCore.pyd",
-    "lib/site-packages/PyQt6/QtGui.pyd",
-    "lib/site-packages/PyQt6/QtWidgets.pyd",
-    "lib/site-packages/PyQt6/sip.cpython-*.dll",
-    "share/gmic/gmic_cluts.gmz",
-    "lib/kritaplugins/krita_gmic_qt.dll",
-)
 
 
 class AuditError(RuntimeError):
@@ -161,14 +143,6 @@ def inspect_package(root: Path, objdump: str) -> int:
             "codec libraries outside the FFmpeg codec allowlist: "
             + ", ".join(codec_libraries)
         )
-
-    missing_files = [
-        pattern
-        for pattern in REQUIRED_FILES
-        if not any(path.is_file() for path in root.glob(pattern))
-    ]
-    if missing_files:
-        diagnostics.append("missing runtime files: " + ", ".join(missing_files))
 
     # A PE import names a DLL without a path, so the Nix closure does not
     # carry it. Packaging places shared DLL dependencies beside LibrePaint.exe

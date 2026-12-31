@@ -86,6 +86,12 @@ let
       ../../scripts/platform/audit-macos-bundle.py
     ];
   };
+  # Editing the check or its exclusions rebuilds the bundle and not Krita.
+  packageContentsCheck = lib.fileset.toSource {
+    root = ../..;
+    fileset = import ../package-contents-check.nix { inherit lib; } "macos";
+  };
+  qt = pkgs.qt6Packages;
   librepaintStandalone =
     pkgs.runCommandCC "librepaint-macos-standalone"
       {
@@ -104,6 +110,20 @@ let
           --output-dir "$out" \
           --source ${deploySource} \
           --unsigned
+        python3 ${packageContentsCheck}/scripts/platform/check-package-contents.py package \
+          --platform macos \
+          --package "$out/LibrePaint.app" \
+          --exclusions ${packageContentsCheck}/packaging/macos/package-exclusions.json \
+          --install-prefix ${librepaint} \
+          ${lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/lib/qt-6/plugins") [
+            qt.qtbase
+            qt.qtdeclarative
+            qt.qtsvg
+          ]} \
+          --qmlimportscanner ${qt.qtdeclarative}/libexec/qmlimportscanner \
+          --qml-import-path ${librepaint}/lib/qt-6/qml \
+          --qml-import-path ${qt.qtdeclarative}/lib/qt-6/qml \
+          --qml-import-path ${qt.qt5compat}/lib/qt-6/qml
       '';
   macosDependencyMembers = librepaintUnwrapped.macosDependencyMembers;
   # Keep a source-independent reference to every direct input used by the

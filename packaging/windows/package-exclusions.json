@@ -1,0 +1,14 @@
+{
+  "unavailable": [
+    {
+      "en": "File thumbnails when using the portable ZIP archive",
+      "ja": "ZIP版でのファイルのサムネイル表示"
+    }
+  ],
+  "exclusions": [
+    {
+      "match": "plugin:qmltooling/*",
+      "reason": "The QML debugging and profiling plugins serve development tools and are left out of the package."
+    }
+  ]
+}

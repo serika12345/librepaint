@@ -15,6 +15,9 @@ fi
 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 python3 scripts/architecture/check_package_boundaries.py
 python3 scripts/architecture/check_public_contracts.py
+# The README tables of unavailable features restate the package exclusions;
+# an edit of one side alone leaves them disagreeing without a build failure.
+python3 scripts/platform/check-package-contents.py readme
 # nix fmt formats with the formatter of the flake, the same nixfmt that the
 # test shell provides.
 find . -path ./.git -prune -o -name "*.nix" -print0 | xargs -0 nixfmt --check

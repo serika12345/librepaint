@@ -1,0 +1,9 @@
+{
+  "unavailable": [
+    {
+      "en": "File thumbnails when using the AppImage without system Python 3",
+      "ja": "システムにPython 3がない環境でのAppImageによるファイルのサムネイル表示"
+    }
+  ],
+  "exclusions": []
+}

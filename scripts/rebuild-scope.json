@@ -68,6 +68,10 @@
       "unchanged": ["compile", "dependencies", "shell"]
     },
     {
+      "path": "scripts/platform/check-package-contents.py",
+      "unchanged": ["compile", "dependencies", "shell"]
+    },
+    {
       "path": "packaging/android/apk/build.gradle",
       "unchanged": ["compile", "dependencies", "shell"]
     },

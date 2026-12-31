@@ -47,42 +47,7 @@ ICONV_API_SYMBOLS = frozenset(
         "_libiconv_open",
     }
 )
-PLUGINS = "Contents/PlugIns"
-RESOURCES = "Contents/Resources"
 PYTHON = "Contents/Frameworks/Python.framework/Versions/Current/lib/python*.*"
-# The application loads these files by name at run time. No build or link
-# step fails without them: the deployment copies what the runtime closure
-# holds.
-REQUIRED_FILES = (
-    f"{PLUGINS}/kritaplugins/krita_gmic_qt.so",
-    f"{PLUGINS}/kritaplugins/kritaqmic.so",
-    f"{PLUGINS}/mlt/libmltavformat.so",
-    f"{PLUGINS}/mlt/libmltsdl2.so",
-    f"{PLUGINS}/platforms/libqcocoa.dylib",
-    f"{PLUGINS}/LibrePaintThumbnail.appex/Contents/MacOS/LibrePaintThumbnail",
-    f"{PLUGINS}/LibrePaintPreview.appex/Contents/MacOS/LibrePaintPreview",
-    "Contents/Library/Spotlight/LibrePaintSpotlight.mdimporter/Contents/MacOS/LibrePaintSpotlight",
-    f"{RESOURCES}/mlt/profiles/atsc_1080p_25",
-    f"{RESOURCES}/share/gmic/gmic_cluts.gmz",
-    f"{RESOURCES}/share/locale/**/*.mo",
-    f"{RESOURCES}/share/icons/**/*",
-    *(
-        f"{RESOURCES}/qml/{module}/qmldir"
-        for module in (
-            "QtQml",
-            "QtQuick",
-            "QtQuick/Controls",
-            "QtQuick/Layouts",
-            "Qt5Compat/GraphicalEffects",
-            "org/krita/components",
-        )
-    ),
-    f"{PYTHON}/encodings/__init__.py",
-    *(
-        f"{PYTHON}/site-packages/PyQt6/{module}*.so"
-        for module in ("QtCore", "QtGui", "QtNetwork", "QtQml", "QtWidgets", "QtXml", "sip")
-    ),
-)
 # The deployment replaces the store paths in these files; a remaining one
 # names a file that is absent on the user's Mac.
 RELOCATED_FILES = (
@@ -370,12 +335,6 @@ def inspect_bundle(root: Path, *, verify_signature: bool = True) -> int:
     invalid_links = _invalid_symlinks(root)
     if invalid_links:
         diagnostics.append("invalid bundle symlinks: " + "; ".join(invalid_links))
-
-    missing_files = [
-        pattern for pattern in REQUIRED_FILES if not any(root.glob(pattern))
-    ]
-    if missing_files:
-        diagnostics.append("missing runtime files: " + ", ".join(missing_files))
 
     store_references = sorted(
         path.relative_to(root).as_posix()

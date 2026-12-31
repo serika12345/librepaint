@@ -1,0 +1,54 @@
+{
+  "unavailable": [
+    {
+      "en": "Comics Project Management Tools projects outside the LibrePaint documents folder",
+      "ja": "LibrePaintの文書フォルダー外でのマンガプロジェクト管理ツールのプロジェクト"
+    },
+    {
+      "en": "the Scripter debugger",
+      "ja": "スクリプターのデバッガー"
+    },
+    {
+      "en": "video export in formats other than MP4, WebM, and GIF",
+      "ja": "MP4・WebM・GIF以外の形式での動画の書き出し"
+    },
+    {
+      "en": "file thumbnails outside the LibrePaint documents folder",
+      "ja": "LibrePaintの文書フォルダー外でのサムネイル表示"
+    }
+  ],
+  "exclusions": [
+    {
+      "match": "plugin:qmltooling/*",
+      "reason": "The QML debugging and profiling plugins serve development tools and are left out of the package."
+    },
+    {
+      "match": "qml:QML",
+      "reason": "The QML builtins module is part of libQt6Qml and has no plugin library."
+    },
+    {
+      "match": "install:lib/qml/*/qmldir",
+      "reason": "androiddeployqt packs the QML module files other than the plugin library into assets/android_rcc_bundle.rcc."
+    },
+    {
+      "match": "install:lib/qml/*.qmltypes",
+      "reason": "androiddeployqt packs the QML module files other than the plugin library into assets/android_rcc_bundle.rcc."
+    },
+    {
+      "match": "install:lib/qml/*/kde-qmlmodule.version",
+      "reason": "androiddeployqt packs the QML module files other than the plugin library into assets/android_rcc_bundle.rcc."
+    },
+    {
+      "match": "install:lib/qml/*.so",
+      "reason": "TODO: packaging/android/package.cmake sets no QT_QML_ROOT_PATH or QT_QML_IMPORT_PATH, so the APK carries no QML module and the text properties docker is empty. Remove this entry when the fix on work/mobile-build-parity lands."
+    },
+    {
+      "match": "qml:Qt*",
+      "reason": "TODO: the APK carries no Qt QML module for the reason of the entry above. Remove this entry with it."
+    },
+    {
+      "match": "qml:org.krita.*",
+      "reason": "TODO: the APK carries no LibrePaint QML module for the reason of the entry above. Remove this entry with it."
+    }
+  ]
+}

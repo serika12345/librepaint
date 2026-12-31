@@ -324,7 +324,7 @@ LIBREPAINT_CLIP_SAMPLE=<ファイル> QT_QPA_PLATFORM=offscreen \
 | 入力、描画、OS統合境界の変更 | 実機または対象環境での入力・保存・復帰確認、画像契約テスト、性能計測を実行する |
 | リリース配布定義の変更 | 名前付き`nix build`出力の生成、成果物監査スクリプト、対象OSでの起動と主要操作の確認を行う |
 
-`verify-quick`ではストア衛生検査、`scripts/verify-policy`の検査、構築のソースの未追跡ファイルの検査を一括実行する。`verify-policy`では`scripts/tests/`のPython単体テスト群、パッケージ境界検査、公開ヘッダーおよびプラグイン登録契約検査、Nixファイルの書式検査を実行する。書式検査ではFlakeの`formatter`と同じ`nixfmt`が使われるので、`nix fmt`で整形したファイルが通る。
+`verify-quick`ではストア衛生検査、`scripts/verify-policy`の検査、構築のソースの未追跡ファイルの検査を一括実行する。`verify-policy`では`scripts/tests/`のPython単体テスト群、パッケージ境界検査、公開ヘッダーおよびプラグイン登録契約検査、READMEの利用できない機能の表とパッケージの除外の許可リストの照合、Nixファイルの書式検査を実行する。書式検査ではFlakeの`formatter`と同じ`nixfmt`が使われるので、`nix fmt`で整形したファイルが通る。
 
 `run-test`の第1引数にはCMakeターゲット名を渡し、省略可能な第2引数にはCTest名の正規表現を渡す。宣言済みの依存ターゲットだけがビルドされ、同じ構築木の`bin/`から製品プラグインが読み込まれる。実行時に動的ロードされるプラグインを必要とするテストでは、該当プラグインモジュールをテストのCMake依存へ明記する。
 
@@ -341,6 +341,12 @@ ctest --test-dir "$(build-incremental native path)" \
 ```sh
 CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 ./scripts/verify
 ```
+
+### パッケージ内容の照合
+
+各プラットフォームの最終パッケージの派生物では、`scripts/platform/check-package-contents.py`でパッケージの内容がKritaの構築と照合される。期待する内容は、Kritaのインストール接頭辞の全ファイル、構築で使うQtモジュールのプラグイン、リポジトリのQMLの読み込みを`qmlimportscanner`で走査して得たQMLモジュールから導かれる。インストール接頭辞の内容は`install_manifest.txt`の一覧と一致する。Linux、Windows、macOS、Androidでは各項目がパッケージ内の経路へ写され、iPadOSではプラグインごとのQtの静的プラグインのシンボルと`share`配下のデータへ写される。iPadOSのKritaプラグインとデータの期待値には、macOSのデスクトップ版のインストール接頭辞を用いる。
+
+パッケージにない項目は、プラットフォームごとの許可リストに理由とともに載っている場合に限って許される。許可リストは`packaging/linux`、`packaging/windows`、`packaging/macos`、`packaging/android`、`packaging/ios`の`package-exclusions.json`である。どの欠落にも当たらない項目が許可リストに残ると、検査は失敗する。同じファイルの`unavailable`にはREADMEの「プラットフォームごとに利用できない機能」の表の行を英語と日本語で記録し、`verify-policy`でREADME.mdとREADME.ja.mdの表と照合する。
 
 ### 性能計測
 
@@ -607,7 +613,7 @@ nix build .#librepaint-macos
 open result/bin/LibrePaint.app
 ```
 
-`nix build .#librepaint-macos`の出力はNixストア上の依存ライブラリーを参照する開発用バンドルである。配布用のスタンドアロン`.app`は`nix build .#librepaint-macos-standalone`で作成する。この派生物では`macos-deploy.py`が実行され、依存Mach-OとPython／PyQt6内蔵Framework、プラグイン、データ資産がバンドル内部へ収集されて相対パス参照へ書き換えられ、`audit-macos-bundle.py`で依存閉包、iconv ABI、実行時に名前で読み込むファイルの収録、コーデックの許可リストの外のライブラリーの混入が監査される。Developer ID署名には発行者の鍵が要るため、Nixの出力は未署名のまま残し、作業ディレクトリーへ複製してから`macos-deploy.py --sign-app`で署名と署名状態の監査を行う。
+`nix build .#librepaint-macos`の出力はNixストア上の依存ライブラリーを参照する開発用バンドルである。配布用のスタンドアロン`.app`は`nix build .#librepaint-macos-standalone`で作成する。この派生物では`macos-deploy.py`が実行され、依存Mach-OとPython／PyQt6内蔵Framework、プラグイン、データ資産がバンドル内部へ収集されて相対パス参照へ書き換えられ、`audit-macos-bundle.py`で依存閉包、iconv ABI、コーデックの許可リストの外のライブラリーの混入が監査され、`check-package-contents.py`でパッケージの内容がKritaの構築と照合される。Developer ID署名には発行者の鍵が要るため、Nixの出力は未署名のまま残し、作業ディレクトリーへ複製してから`macos-deploy.py --sign-app`で署名と署名状態の監査を行う。
 
 ```sh
 nix build .#librepaint-macos-standalone
@@ -687,7 +693,7 @@ scripts/platform/sign-appimage LibrePaint-<版番号>-x86_64.AppImage <GPG鍵ID>
 scripts/platform/sign-appimage --verify LibrePaint-<版番号>-x86_64.AppImage
 ```
 
-AppImage生成時には`scripts/platform/audit-linux-appimage.py`が自動実行され、全ELFバイナリーのインタープリターと共有ライブラリーの解決、同梱ファイルから参照されるNixストアの項目の収録、実行時に名前で読み込むプラグインとデータの収録、コーデックの許可リストの外のライブラリーの混入が検査される。
+AppImage生成時には`scripts/platform/audit-linux-appimage.py`が自動実行され、全ELFバイナリーのインタープリターと共有ライブラリーの解決、同梱ファイルから参照されるNixストアの項目の収録、コーデックの許可リストの外のライブラリーの混入が検査される。続いて`check-package-contents.py`でパッケージの内容がKritaの構築と照合される。
 
 なおLinuxの色管理モジュール`libs/color`ではQt DBusの検出有無によって`kritacolord`とダミー実装が切り替わるため、検出条件を変更した際は標準構成と`-DHAVE_DBUS=ON`構成の双方で`KisColorManagerPublicApiTest`および`KisColordPublicApiTest`を実行する。
 
@@ -729,7 +735,7 @@ systemd-run --user --unit=librepaint-win-build --collect --wait \
   bash -lc 'CMAKE_BUILD_PARALLEL_LEVEL=5 ./scripts/build-incremental windows build'
 ```
 
-配布用ツリーの作成時には`scripts/platform/audit-windows-package.py`が自動実行され、全PEバイナリーのDLLのインポート解決、実行時に名前で読み込むファイルの収録、コーデックの許可リストの外のライブラリーの混入が検査される。
+配布用ツリーの作成時には`scripts/platform/audit-windows-package.py`が自動実行され、全PEバイナリーのDLLのインポート解決、コーデックの許可リストの外のライブラリーの混入が検査される。続いて`check-package-contents.py`でパッケージの内容がKritaの構築と照合される。
 
 Windowsビルドでは標準のQt 6パッケージをMinGWクロスビルドして使用し、デスクトップOpenGL経路を用いる。なおMinGW向け`libjxl`では[Issue #68](https://github.com/serika12345/librepaint/issues/68)の暫定回避としてAVX2・AVX-512経路を無効化しSSE経路を使用している。実機でJPEG XLの往復変換をコマンドライン検証する際はコンソール入口の`bin\LibrePaint.com`を使用する。
 

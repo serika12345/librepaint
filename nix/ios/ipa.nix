@@ -1,8 +1,13 @@
 {
   cctools,
+  desktopKrita,
   krita-ios-app,
   lib,
   python3,
+  qt6Packages,
+  qtbase-ios,
+  qtdeclarative-ios,
+  qtsvg-ios,
   rcodesign,
   stdenvNoCC,
   unzip,
@@ -13,27 +18,11 @@ let
   inherit (krita-ios-app) appBundleName executableName;
   appArchiveRoot = "Payload/${appBundleName}";
 
-  # The link succeeds without any of these symbols, and the feature of each
-  # group is then absent from the application.
-  requiredSymbols = [
-    # SVG images and icons
-    "qt_static_plugin_QSvgIconPlugin"
-    "qt_static_plugin_QSvgPlugin"
-    # QML modules of the text tool, which the import scan links in
-    "qt_static_plugin_QtQuick2Plugin"
-    "qt_static_plugin_QtQuickControls2Plugin"
-    "qt_static_plugin_QtQuickControls2FusionStylePlugin"
-    "qt_static_plugin_QtQuickLayoutsPlugin"
-    "qt_static_plugin_QmlShapesPlugin"
-    "qt_static_plugin_QtQuick_WindowPlugin"
-    "qt_static_plugin_org_krita_componentsPlugin"
-    # Dockers, the text tool and the touch interface
-    "qt_static_plugin_kritabuginfo_factory"
-    "qt_static_plugin_kritastoryboarddocker_factory"
-    "qt_static_plugin_kritatextproperties_factory"
-    "qt_static_plugin_krita_tool_svgtext_factory"
-    "qt_static_plugin_kritaiostouchui_factory"
-  ];
+  # Editing the check or its exclusions rebuilds the IPA and not Krita.
+  packageContentsCheck = lib.fileset.toSource {
+    root = ../..;
+    fileset = import ../package-contents-check.nix { inherit lib; } "ipados";
+  };
 in
 stdenvNoCC.mkDerivation {
   pname = "krita-ios-unsigned-ipa";
@@ -93,12 +82,22 @@ stdenvNoCC.mkDerivation {
     bash ${../../packaging/ios/scripts/inspect-runtime-data.sh} "$app"
 
     nm -U "$app/${executableName}" > "$NIX_BUILD_TOP/symbols"
-    for symbol in ${lib.escapeShellArgs requiredSymbols}; do
-      if ! grep -Fq "$symbol" "$NIX_BUILD_TOP/symbols"; then
-        echo "error: ${executableName} does not define $symbol" >&2
-        exit 1
-      fi
-    done
+    # A static plugin that the executable does not register links without
+    # an error, and its feature is then absent from the application.
+    python3 ${packageContentsCheck}/scripts/platform/check-package-contents.py package \
+      --platform ipados \
+      --package "$app" \
+      --executable ${executableName} \
+      --exclusions ${packageContentsCheck}/packaging/ios/package-exclusions.json \
+      --install-prefix ${desktopKrita} \
+      ${lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/plugins") [
+        qtbase-ios
+        qtdeclarative-ios
+        qtsvg-ios
+      ]} \
+      --qmlimportscanner ${qt6Packages.qtdeclarative}/libexec/qmlimportscanner \
+      --qml-import-path ${desktopKrita}/lib/qt-6/qml \
+      --qml-import-path ${qtdeclarative-ios}/qml
     # A dependency built as a dynamic library links as well, and the
     # application then fails to start on the device.
     if otool -L "$app/${executableName}" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib|/System)/'; then

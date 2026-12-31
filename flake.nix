@@ -535,6 +535,8 @@
         inherit pkgs;
         versionsFile = ./packaging/ios/versions.env;
         kritaSource = iosBuildSource;
+        # The IPA check compares the application with the desktop build.
+        desktopKrita = macosPackages.librepaint;
       };
       macosPackages = import ./nix/macos {
         inherit pkgs;

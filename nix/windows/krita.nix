@@ -757,6 +757,7 @@ pkgs.stdenv.mkDerivation {
       qttools = gmicQtTools;
       qtbase = qt.qtbase;
     };
+    windowsQt = qt;
     windowsPython = targetPython;
     windowsPythonPackages = [
       targetPyQt6

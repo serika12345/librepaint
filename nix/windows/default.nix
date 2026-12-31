@@ -89,6 +89,12 @@ let
         ];
         cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-DENABLE_CURL=OFF" ];
       });
+  # Editing the check or its exclusions rebuilds the package and not Krita.
+  packageContentsCheck = lib.fileset.toSource {
+    root = ../..;
+    fileset = import ../package-contents-check.nix { inherit lib; } "windows";
+  };
+  windowsQt = librepaintUnwrapped.windowsQt;
   pythonVersion = librepaintUnwrapped.windowsPython.pythonVersion;
   pythonCompactVersion = lib.replaceStrings [ "." ] [ "" ] pythonVersion;
   pythonSitePackages = librepaintUnwrapped.windowsPython.sitePackages;
@@ -321,6 +327,21 @@ let
 
         ${buildPkgs.python3}/bin/python3 ${auditWindowsPackage} "$out" \
           --objdump ${pkgs.stdenv.cc.bintools.bintools}/bin/${pkgs.stdenv.cc.targetPrefix}objdump
+        ${buildPkgs.python3}/bin/python3 ${packageContentsCheck}/scripts/platform/check-package-contents.py package \
+          --platform windows \
+          --package "$out" \
+          --exclusions ${packageContentsCheck}/packaging/windows/package-exclusions.json \
+          --install-prefix ${librepaintUnwrapped} \
+          --install-prefix ${librepaintGmic} \
+          ${lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/lib/qt-6/plugins") [
+            windowsQt.qtbase
+            windowsQt.qtdeclarative
+            windowsQt.qtsvg
+          ]} \
+          --qmlimportscanner ${buildPkgs.qt6Packages.qtdeclarative}/libexec/qmlimportscanner \
+          --qml-import-path ${windowsQt.qtdeclarative}/lib/qt-6/qml \
+          --qml-import-path ${windowsQt.qt5compat}/lib/qt-6/qml \
+          --qml-import-path ${librepaintUnwrapped}/lib/qt-6/qml
       '';
 
   librepaintArchive =

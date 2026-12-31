@@ -8,6 +8,13 @@
 }:
 
 let
+  inherit (librepaint) librepaintUnwrapped;
+  qt = pkgs.qt6;
+  # Editing the check or its exclusions rebuilds the image and not Krita.
+  packageContentsCheck = pkgs.lib.fileset.toSource {
+    root = ../..;
+    fileset = import ../package-contents-check.nix { inherit (pkgs) lib; } "linux";
+  };
   name = "LibrePaint-${librepaint.version}-x86_64.AppImage";
   # AppImageUpdate reads this from the image, finds the newest GitHub release
   # and downloads only the changed blocks through its .zsync file.
@@ -144,6 +151,29 @@ let
         done
 
         python3 ${auditLinuxAppImage} root
+        python3 ${packageContentsCheck}/scripts/platform/check-package-contents.py package \
+          --platform linux \
+          --package root \
+          --exclusions ${packageContentsCheck}/packaging/linux/package-exclusions.json \
+          ${pkgs.lib.concatMapStringsSep " " (prefix: "--install-prefix ${prefix}") [
+            librepaintUnwrapped
+            librepaint.librepaintGmic
+            (pkgs.lib.getBin librepaint.ffmpeg)
+            librepaint.mlt
+            pkgs.appimageupdate
+            pkgs.kdePackages.breeze-icons
+            pkgs.fontconfig.out
+          ]} \
+          ${pkgs.lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/lib/qt-6/plugins") [
+            qt.qtbase
+            qt.qtdeclarative
+            qt.qtsvg
+            qt.qtwayland
+          ]} \
+          --qmlimportscanner ${qt.qtdeclarative}/libexec/qmlimportscanner \
+          --qml-import-path ${librepaintUnwrapped}/lib/qt-6/qml \
+          --qml-import-path ${qt.qtdeclarative}/lib/qt-6/qml \
+          --qml-import-path ${qt.qt5compat}/lib/qt-6/qml
 
         mksquashfs root "$out" -noappend -all-root -comp zstd -Xcompression-level 19 \
           -processors "$NIX_BUILD_CORES" -offset $(stat -L -c%s ${appImageRuntime})

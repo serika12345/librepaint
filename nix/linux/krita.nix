@@ -220,7 +220,12 @@ in
     '';
 
     passthru = {
-      inherit librepaintGmic librepaintUnwrapped;
+      inherit
+        ffmpeg
+        librepaintGmic
+        librepaintUnwrapped
+        mlt
+        ;
       linuxDependencyMembers = librepaintUnwrapped.linuxDependencyMembers;
     };
   };

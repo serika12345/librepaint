@@ -1,0 +1,25 @@
+{
+  "unavailable": [],
+  "exclusions": [
+    {
+      "match": "plugin:qmltooling/*",
+      "reason": "The QML debugging and profiling plugins serve development tools and are left out of the package."
+    },
+    {
+      "match": "install:include/*",
+      "reason": "The G'MIC plugin interface headers serve building the plugin and are left out of the bundle."
+    },
+    {
+      "match": "plugin:permissions/*.a",
+      "reason": "Qt builds the permission plugins as static archives, which link into an executable and have no file of their own in the bundle."
+    },
+    {
+      "match": "plugin:qmllint/*",
+      "reason": "The qmllint plugins serve the QML development tools."
+    },
+    {
+      "match": "plugin:qmlls/*",
+      "reason": "The QML language server plugin serves the QML development tools."
+    }
+  ]
+}

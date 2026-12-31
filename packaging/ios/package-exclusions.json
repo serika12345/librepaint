@@ -1,0 +1,74 @@
+{
+  "unavailable": [
+    {
+      "en": "The Scripter debugger",
+      "ja": "スクリプターのデバッガー"
+    },
+    {
+      "en": "video export in formats other than MP4 and GIF",
+      "ja": "MP4とGIF以外の形式での動画の書き出し"
+    },
+    {
+      "en": "file thumbnails for `.procreate` and `.clip`",
+      "ja": "`.procreate`と`.clip`のサムネイル表示"
+    }
+  ],
+  "exclusions": [
+    {
+      "match": "qml:QML",
+      "reason": "The QML builtins module is part of QtQml and registers no static plugin."
+    },
+    {
+      "match": "install:lib/krita-python-libs/PyKrita/krita.so",
+      "reason": "The PyKrita extension module is linked statically into the executable."
+    },
+    {
+      "match": "install:share/icons/hicolor/*",
+      "reason": "packaging/ios/app-install.cmake.in leaves out the freedesktop.org icon theme; iPadOS shows the icon of the application bundle."
+    },
+    {
+      "match": "install:share/krita/dtd/*",
+      "reason": "packaging/ios/app-install.cmake.in leaves out the DTDs, which no code loads at run time."
+    },
+    {
+      "match": "install:share/krita/osx.stylesheet",
+      "reason": "The stylesheet styles macOS desktop widgets, and libs/ui installs no data into the iPadOS bundle."
+    },
+    {
+      "match": "install:share/krita/predictor/*",
+      "reason": "krita/data/CMakeLists.txt leaves out the motion predictor model because iPadOS predicts the touches itself."
+    },
+    {
+      "match": "install:share/krita/windowlayouts/*",
+      "reason": "The window layouts detach or create windows, which the single-window iPadOS application does not offer."
+    },
+    {
+      "match": "install:share/krita/bundles/Krita_3_Default_Resources.bundle",
+      "reason": "krita/data/bundles/CMakeLists.txt installs only the Krita 4 default resources on iPadOS."
+    },
+    {
+      "match": "plugin:generic/*",
+      "reason": "iPadOS delivers touch input to the platform plugin; the TUIO network input plugin has no use on the device."
+    },
+    {
+      "match": "plugin:permissions/*",
+      "reason": "LibrePaint requests none of the Bluetooth, calendar, camera, contacts, location or microphone permissions."
+    },
+    {
+      "match": "plugin:platforms/libqminimal.a:*",
+      "reason": "The minimal and offscreen platform plugins serve tests; the application runs on the iOS platform plugin."
+    },
+    {
+      "match": "plugin:platforms/libqoffscreen.a:*",
+      "reason": "The minimal and offscreen platform plugins serve tests; the application runs on the iOS platform plugin."
+    },
+    {
+      "match": "plugin:platforms/darwin/libqiosnsphotolibrarysupport.a:*",
+      "reason": "LibrePaint opens images through the Files picker and does not read the photo library."
+    },
+    {
+      "match": "plugin:tls/*",
+      "reason": "LibrePaint opens no TLS connection on iPadOS."
+    }
+  ]
+}
