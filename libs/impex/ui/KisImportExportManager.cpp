@@ -369,6 +369,12 @@ KisImportExportManager::ConversionResult KisImportExportManager::convert(KisImpo
 
 
         if (!batchMode() && !askUser) {
+#ifdef Q_OS_ANDROID
+            // The system file picker has already created the document.
+            if (KisAndroidUtils::isEmptyDocument(location)) {
+                KisAndroidUtils::removeDocument(location);
+            }
+#endif
             return KisImportExportErrorCode(ImportExportCodes::Cancelled);
         }
 
@@ -713,8 +719,22 @@ KisImportExportErrorCode KisImportExportManager::doExport(const QString &locatio
                                                           KisPropertiesConfigurationSP exportConfiguration,
                                                           const QString alsoAsKraLocation)
 {
+#ifdef Q_OS_ANDROID
+    // A save through the system file picker writes into a document that the
+    // picker created empty. Remove it again when the export fails, so a failed
+    // save leaves no zero-byte file behind; a document that already had
+    // contents stays.
+    const bool destinationWasEmpty = KisAndroidUtils::isEmptyDocument(location);
+#endif
+
     KisImportExportErrorCode status =
             doExportImpl(location, filter, exportConfiguration);
+
+#ifdef Q_OS_ANDROID
+    if (!status.isOk() && destinationWasEmpty && KisAndroidUtils::isEmptyDocument(location)) {
+        KisAndroidUtils::removeDocument(location);
+    }
+#endif
 
     if (!alsoAsKraLocation.isNull() && status.isOk()) {
         QByteArray mime = m_document->nativeFormatMimeType();

@@ -1489,7 +1489,13 @@ bool KisMainWindow::saveDocument(KisDocument *document, bool saveas, bool isExpo
 
             QByteArray outputFormat = nativeFormat;
 
-            QString outputFormatString = KisMimeDatabase::mimeTypeForFile(newFilePath, false);
+            // The file dialog decides the format from the chosen name, or on
+            // Android from the format chosen before the picker when the
+            // document provider drops the extension.
+            QString outputFormatString = dialog.selectedMimeType();
+            if (outputFormatString.isEmpty()) {
+                outputFormatString = KisMimeDatabase::mimeTypeForFile(newFilePath, false);
+            }
             outputFormat = outputFormatString.toLatin1();
 
 

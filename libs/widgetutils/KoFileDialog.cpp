@@ -344,6 +344,7 @@ QString KoFileDialog::filename()
     createFileDialog();
 
 #ifdef Q_OS_ANDROID
+    QString selectedSaveSuffix;
     if (d->type == SaveFile) {
         QString extension = ".kra";
         QInputDialog mimeSelector;
@@ -364,6 +365,7 @@ QString KoFileDialog::filename()
                 extension = "." + extension;
             }
             d->fileDialog->selectNameFilter(selectedFilter);
+            selectedSaveSuffix = extension.mid(1);
 
             const QString proposedFileBaseName = QFileInfo(d->proposedFileName).baseName();
             // HACK: discovered by looking into the code
@@ -444,6 +446,14 @@ QString KoFileDialog::filename()
 
     if (!url.isEmpty()) {
         d->mimeType = KisMimeDatabase::mimeTypeForFile(url, d->type == KoFileDialog::SaveFile ? false : true);
+#ifdef Q_OS_ANDROID
+        // Some document providers, such as Downloads, drop the extension from
+        // the display name. The format chosen before the picker opened then
+        // decides what is written.
+        if (!selectedSaveSuffix.isEmpty() && QFileInfo(QFileInfo(url).fileName()).suffix().isEmpty()) {
+            d->mimeType = KisMimeDatabase::mimeTypeForSuffix(selectedSaveSuffix);
+        }
+#endif
         saveUsedDir(url, d->dialogName);
     }
     return url;

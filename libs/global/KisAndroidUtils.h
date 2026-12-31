@@ -48,6 +48,16 @@ copyFile(const QString &inputPath, const QString &outputPath, QString *outErrorM
 KRITAGLOBAL_EXPORT bool
 copyFileToTemporary(const QString &inputPath, QTemporaryFile &outputFile, QString *outErrorMessage = nullptr);
 
+// A system file picker creates the document for a save before the export
+// writes it. Report whether the provider holds that document with zero bytes,
+// so a failed or cancelled export can remove what the picker created without
+// touching a document that already had contents.
+KRITAGLOBAL_EXPORT bool isEmptyDocument(const QString &uri);
+
+// Deletes a document through its provider. Returns false when the provider
+// refuses or the URI does not name a document.
+KRITAGLOBAL_EXPORT bool removeDocument(const QString &uri);
+
 } // namespace KisAndroidUtils
 
 #endif // __KISANDROIDUTILS_H_

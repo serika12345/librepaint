@@ -13,8 +13,6 @@
 #include <QJniEnvironment>
 #include <QJniObject>
 
-#include <unistd.h>
-
 namespace KisAndroidUtils
 {
 
@@ -147,22 +145,10 @@ bool isPathBelowTreeUri(const QString &path)
         && !segments.contains(QLatin1String("document"));
 }
 
-bool openFile(QFile &file,
-              const QString &path,
-              QIODevice::OpenMode openMode,
-              QString *outErrorMessage)
+// Looks up the ContentResolver of the activity and parses a content URI for
+// the calls that address a document directly.
+bool resolveContentUri(const QString &path, QJniObject *outResolver, QJniObject *outUri, QString *outErrorMessage)
 {
-    file.setFileName(path);
-    if (!path.startsWith(QLatin1String("content://")) || isPathBelowTreeUri(path)) {
-        if (file.open(openMode)) {
-            return true;
-        }
-        if (outErrorMessage) {
-            *outErrorMessage = QStringLiteral("failed to open file '%1': %2").arg(path).arg(file.errorString());
-        }
-        return false;
-    }
-
     const QJniObject activity = QJniObject::callStaticObjectMethod(
         "org/qtproject/qt/android/QtNative",
         "activity",
@@ -175,11 +161,11 @@ bool openFile(QFile &file,
         return false;
     }
 
-    const QJniObject resolver = activity.callObjectMethod(
+    *outResolver = activity.callObjectMethod(
         "getContentResolver",
         "()Landroid/content/ContentResolver;");
     if (clearPendingJniException(QStringLiteral("getting ContentResolver to open an Android content URI"))
-        || !resolver.isValid()) {
+        || !outResolver->isValid()) {
         if (outErrorMessage) {
             *outErrorMessage = QStringLiteral("failed to get Android ContentResolver for '%1'").arg(path);
         }
@@ -187,15 +173,62 @@ bool openFile(QFile &file,
     }
 
     const QJniObject javaPath = QJniObject::fromString(encodedContentUri(path));
-    const QJniObject uri = QJniObject::callStaticObjectMethod(
+    *outUri = QJniObject::callStaticObjectMethod(
         "android/net/Uri",
         "parse",
         "(Ljava/lang/String;)Landroid/net/Uri;",
         javaPath.object<jstring>());
-    if (clearPendingJniException(QStringLiteral("parsing an Android content URI")) || !uri.isValid()) {
+    if (clearPendingJniException(QStringLiteral("parsing an Android content URI")) || !outUri->isValid()) {
         if (outErrorMessage) {
             *outErrorMessage = QStringLiteral("failed to parse Android content URI '%1'").arg(path);
         }
+        return false;
+    }
+
+    return true;
+}
+
+// A file opened by path or, for a document URI, through the
+// ParcelFileDescriptor of its provider. The descriptor stays owned by the
+// ParcelFileDescriptor and is closed through it after the file, because a
+// provider such as MediaStore updates the recorded size of a document only
+// when the client closes the ParcelFileDescriptor; a detached descriptor
+// leaves the old size, and Qt then stops reading the document there.
+struct ContentFile
+{
+    QFile file;
+    QJniObject descriptor;
+
+    ~ContentFile()
+    {
+        file.close();
+        if (descriptor.isValid()) {
+            descriptor.callMethod<void>("close", "()V");
+            clearPendingJniException(QStringLiteral("closing an Android content URI"));
+        }
+    }
+};
+
+bool openFile(ContentFile &contentFile,
+              const QString &path,
+              QIODevice::OpenMode openMode,
+              QString *outErrorMessage)
+{
+    QFile &file = contentFile.file;
+    file.setFileName(path);
+    if (!path.startsWith(QLatin1String("content://")) || isPathBelowTreeUri(path)) {
+        if (file.open(openMode)) {
+            return true;
+        }
+        if (outErrorMessage) {
+            *outErrorMessage = QStringLiteral("failed to open file '%1': %2").arg(path).arg(file.errorString());
+        }
+        return false;
+    }
+
+    QJniObject resolver;
+    QJniObject uri;
+    if (!resolveContentUri(path, &resolver, &uri, outErrorMessage)) {
         return false;
     }
 
@@ -212,8 +245,9 @@ bool openFile(QFile &file,
         return false;
     }
 
-    const int fileDescriptor = descriptor.callMethod<jint>("detachFd", "()I");
-    if (clearPendingJniException(QStringLiteral("detaching an Android content URI file descriptor"))
+    contentFile.descriptor = descriptor;
+    const int fileDescriptor = descriptor.callMethod<jint>("getFd", "()I");
+    if (clearPendingJniException(QStringLiteral("getting an Android content URI file descriptor"))
         || fileDescriptor < 0) {
         if (outErrorMessage) {
             *outErrorMessage = QStringLiteral("failed to acquire a file descriptor for Android content URI '%1'")
@@ -222,8 +256,7 @@ bool openFile(QFile &file,
         return false;
     }
 
-    if (!file.open(fileDescriptor, openMode, QFileDevice::AutoCloseHandle)) {
-        ::close(fileDescriptor);
+    if (!file.open(fileDescriptor, openMode, QFileDevice::DontCloseHandle)) {
         if (outErrorMessage) {
             *outErrorMessage = QStringLiteral("failed to attach the file descriptor for Android content URI '%1': %2")
                                    .arg(path)
@@ -293,23 +326,23 @@ bool copyFileContents(const QString &inputPath,
 
 bool copyFile(const QString &inputPath, const QString &outputPath, QString *outErrorMessage)
 {
-    QFile inputFile;
-    if (!openFile(inputFile, inputPath, QIODevice::ReadOnly, outErrorMessage)) {
+    ContentFile input;
+    if (!openFile(input, inputPath, QIODevice::ReadOnly, outErrorMessage)) {
         return false;
     }
 
-    QFile outputFile;
-    if (!openFile(outputFile, outputPath, QIODevice::WriteOnly | QIODevice::Truncate, outErrorMessage)) {
+    ContentFile output;
+    if (!openFile(output, outputPath, QIODevice::WriteOnly | QIODevice::Truncate, outErrorMessage)) {
         return false;
     }
 
-    return copyFileContents(inputPath, outputPath, inputFile, outputFile, outErrorMessage);
+    return copyFileContents(inputPath, outputPath, input.file, output.file, outErrorMessage);
 }
 
 bool copyFileToTemporary(const QString &inputPath, QTemporaryFile &outputFile, QString *outErrorMessage)
 {
-    QFile inputFile;
-    if (!openFile(inputFile, inputPath, QIODevice::ReadOnly, outErrorMessage)) {
+    ContentFile input;
+    if (!openFile(input, inputPath, QIODevice::ReadOnly, outErrorMessage)) {
         return false;
     }
 
@@ -323,7 +356,61 @@ bool copyFileToTemporary(const QString &inputPath, QTemporaryFile &outputFile, Q
     if (outErrorMessage) {
         outErrorMessage->clear();
     }
-    return copyFileContents(inputPath, outputFile.fileName(), inputFile, outputFile, outErrorMessage);
+    return copyFileContents(inputPath, outputFile.fileName(), input.file, outputFile, outErrorMessage);
+}
+
+
+bool isEmptyDocument(const QString &uri)
+{
+    if (!uri.startsWith(QLatin1String("content://")) || isPathBelowTreeUri(uri)) {
+        return false;
+    }
+
+    QJniObject resolver;
+    QJniObject javaUri;
+    if (!resolveContentUri(uri, &resolver, &javaUri, nullptr)) {
+        return false;
+    }
+
+    const QJniObject javaMode = QJniObject::fromString(QStringLiteral("r"));
+    const QJniObject descriptor = resolver.callObjectMethod(
+        "openFileDescriptor",
+        "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+        javaUri.object<jobject>(),
+        javaMode.object<jstring>());
+    if (clearPendingJniException(QStringLiteral("opening an Android content URI to measure it"))
+        || !descriptor.isValid()) {
+        return false;
+    }
+
+    // getStatSize reports -1 for a pipe, whose length is unknown, so only a
+    // document that the provider reports as zero bytes counts as empty.
+    const jlong size = descriptor.callMethod<jlong>("getStatSize", "()J");
+    const bool sizeFailed = clearPendingJniException(QStringLiteral("measuring an Android content URI"));
+    descriptor.callMethod<void>("close", "()V");
+    clearPendingJniException(QStringLiteral("closing an Android content URI"));
+    return !sizeFailed && size == 0;
+}
+
+bool removeDocument(const QString &uri)
+{
+    QJniObject resolver;
+    QJniObject javaUri;
+    if (!resolveContentUri(uri, &resolver, &javaUri, nullptr)) {
+        return false;
+    }
+
+    const jboolean removed = QJniObject::callStaticMethod<jboolean>(
+        "android/provider/DocumentsContract",
+        "deleteDocument",
+        "(Landroid/content/ContentResolver;Landroid/net/Uri;)Z",
+        resolver.object<jobject>(),
+        javaUri.object<jobject>());
+    if (clearPendingJniException(QStringLiteral("deleting an Android document")) || !removed) {
+        warnKrita << "Could not delete the Android document" << uri;
+        return false;
+    }
+    return true;
 }
 
 } // namespace KisAndroidUtils

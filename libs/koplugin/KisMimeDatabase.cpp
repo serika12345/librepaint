@@ -29,6 +29,14 @@ QString KisMimeDatabase::mimeTypeForFile(const QString &file, bool checkExisting
     QString suffix = fi.suffix().toLower();
 
 #ifdef Q_OS_ANDROID
+    // A document URI from the system file picker, such as one ending in
+    // msf%3A64, carries no file name. The content file engine of Qt reports
+    // the display name of the document, which keeps the extension.
+    const QString displayName = fi.fileName();
+    if (file.startsWith(QLatin1String("content://"))) {
+        suffix = QFileInfo(displayName).suffix().toLower();
+    }
+
     // HACK: on Android we can save as .kra with no extension or as something like:
     // "untitled.kra (1)", (1) being added by the SAF because we can't overwrite the duplicate.
     // So, we need to be able to remove that number and get extension. If there is no extension,
@@ -56,7 +64,7 @@ QString KisMimeDatabase::mimeTypeForFile(const QString &file, bool checkExisting
     }
 
 #ifdef Q_OS_ANDROID
-    QString basename = fi.baseName();
+    QString basename = QFileInfo(displayName).baseName();
     // HACK: because we use sanitized suffix
     mime = db.mimeTypeForFile(basename + "." + suffix);
 #else
