@@ -536,7 +536,16 @@ public class MainActivity extends QtActivity {
             // Keep the service started so in an unfortunate case where we're not allowed to start a
             // foreground service, we can try to continue without it.
             Intent docSaverServiceIntent = new Intent(this, DocumentSaverService.class);
-            startService(docSaverServiceIntent);
+            try {
+                startService(docSaverServiceIntent);
+            } catch (IllegalStateException e) {
+                // Android 8 and later refuse to start a service while the app
+                // is in the background, which happens when the Activity is
+                // recreated with the screen off. Saving starts the service on
+                // demand in onPause, so retry here on the next onStart.
+                Log.w(TAG, "Could not start the document saver service: " + e);
+                serviceStarted = false;
+            }
         }
     }
 
