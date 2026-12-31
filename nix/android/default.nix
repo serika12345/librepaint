@@ -158,6 +158,7 @@ let
       zug
     ];
     pathsToLink = [
+      "/etc"
       "/include"
       "/lib"
       "/share"

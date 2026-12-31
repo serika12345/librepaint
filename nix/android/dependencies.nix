@@ -27,10 +27,19 @@ let
       # The NDK compiler links libm without -lm, so the probe of libwebp would
       # remove -lm from the pkg-config files that static consumers link with.
       libwebp.cmakeFlags = [ "-DHAVE_MATH_LIBRARY=OFF" ];
-      fontconfig.configureFlags = [
-        "--with-default-fonts=/system/fonts"
-        "--with-add-fonts=/system/fonts"
-      ];
+      fontconfig = {
+        configureFlags = [
+          "--with-default-fonts=/system/fonts"
+          "--with-add-fonts=/system/fonts"
+        ];
+        # krita/main.cc points Fontconfig at the fonts.conf and conf.d that
+        # the APK extracts, as upstream Krita's Android package carries them;
+        # without them the text tool lists no system font.
+        postInstall = ''
+          make install-data-local
+          make -C conf.d install
+        '';
+      };
       # GLib requires dcgettext(), which Android's libintl-lite does not
       # expose. Materialize GLib's pinned proxy-libintl fallback from a fixed
       # source archive so Meson never downloads it during the sandboxed build.
