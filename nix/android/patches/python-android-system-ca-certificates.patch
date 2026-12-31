@@ -1,0 +1,51 @@
+--- a/Lib/ssl.py
++++ b/Lib/ssl.py
+@@ -546,6 +546,14 @@
+             for storename in self._windows_cert_stores:
+                 self._load_windows_store_certs(storename, purpose)
+         self.set_default_verify_paths()
++
++    def set_default_verify_paths(self):
++        if sys.platform == "android":
++            cadata = _android_ca_certificates()
++            if cadata:
++                self.load_verify_locations(cadata=cadata)
++                return
++        super().set_default_verify_paths()
+ 
+     if hasattr(_SSLContext, 'minimum_version'):
+         @property
+@@ -693,6 +701,33 @@
+         super(SSLContext, SSLContext).verify_mode.__set__(self, value)
+ 
+ 
++_android_ca_data = None
++
++def _android_ca_certificates():
++    # Android starts applications with AT_SECURE set, so OpenSSL ignores
++    # SSL_CERT_FILE and SSL_CERT_DIR. The system also names its certificate
++    # files after the subject hash of OpenSSL 0.9.8, which the directory
++    # lookup of OpenSSL 1.0 and later does not find. Read the files of the
++    # system store instead. Android 14 and later update it in the Conscrypt
++    # APEX, and earlier releases keep it in /system.
++    global _android_ca_data
++    if _android_ca_data is None:
++        certificates = []
++        for directory in ("/apex/com.android.conscrypt/cacerts",
++                          "/system/etc/security/cacerts"):
++            try:
++                names = sorted(os.listdir(directory))
++            except OSError:
++                continue
++            for name in names:
++                with open(os.path.join(directory, name), encoding="latin-1") as f:
++                    certificates.append(f.read())
++            if certificates:
++                break
++        _android_ca_data = "\n".join(certificates)
++    return _android_ca_data
++
++
+ def create_default_context(purpose=Purpose.SERVER_AUTH, *, cafile=None,
+                            capath=None, cadata=None):
+     """Create a SSLContext object with default settings.

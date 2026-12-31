@@ -348,11 +348,6 @@ bool Python::setPath(const QStringList& scriptPaths)
 #elif defined Q_OS_ANDROID
     // The package carries the standard library in share/pythonX.Y.
     bool runningInBundle = true;
-    // The OpenSSL of the packaged Python reads the certificate authorities
-    // of the system, which Android 14 and later update in the Conscrypt APEX.
-    if (qEnvironmentVariableIsEmpty("SSL_CERT_DIR")) {
-        qputenv("SSL_CERT_DIR", "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts");
-    }
 #else
     bool runningInBundle = (!qgetenv("APPDIR").isNull() &&
                              KoResourcePaths::getApplicationRoot().contains(qgetenv("APPDIR")));

@@ -57,6 +57,11 @@ rec {
   # modules link libpython because the application loads it without making
   # its symbols global.
   python = autotools "python" pkgs.python3 {
+    # SSLContext.set_default_verify_paths reads the certificate authorities of
+    # the system store, which also serves load_default_certs and the default
+    # context. Remove the patch once a CPython release loads the Android
+    # system store there.
+    patches = [ ./patches/python-android-system-ca-certificates.patch ];
     dependencies = [
       bzip2
       libffi
