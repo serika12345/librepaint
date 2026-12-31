@@ -1367,7 +1367,13 @@ void installQtTranslations(KisApplication &app)
     // We always use English as the final fallback.
     localeList.append(QLocale(QLocale::English));
     QLocale defaultLocale;
-    if (defaultLocale.language() != QLocale::English) {
+    // The system locale follows the region, and its UI languages follow the
+    // language preferences, which installEcmTranslations() also reads: a
+    // device with an English region and Japanese as its first language needs
+    // the Japanese catalogs. QTranslator::load() tries those UI languages.
+    const QStringList defaultUiLanguages = defaultLocale.uiLanguages();
+    if (defaultLocale.language() != QLocale::English
+        || (!defaultUiLanguages.isEmpty() && QLocale(defaultUiLanguages.constFirst()).language() != QLocale::English)) {
         localeList.append(defaultLocale);
     }
 
