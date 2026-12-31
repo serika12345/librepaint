@@ -1,5 +1,6 @@
 {
   android,
+  openssl,
   pkgs,
 }:
 
@@ -37,6 +38,10 @@ pkgs.stdenv.mkDerivation {
       --replace-fail 'INCLUDE_JARS ''${arg_INCLUDE_JARS}' 'INCLUDE_JARS ''${arg_INCLUDE_JARS} ''${QT_ANDROID_JAR}'
   '';
 
+  # Qt Network on Android has OpenSSL as its only TLS backend, as in upstream
+  # Krita's Android build; without it HTTPS requests such as the update check
+  # fail. The static OpenSSL stays hidden inside Qt Network, and the system
+  # certificate authorities reach Qt through the Android key store.
   configurePhase = ''
     runHook preConfigure
 
@@ -61,11 +66,14 @@ pkgs.stdenv.mkDerivation {
       -release \
       -shared \
       -opengl es2 \
+      -openssl-linked \
       -nomake examples \
       -nomake tests \
       -- \
       -DANDROID_PLATFORM=android-${android.apiLevel} \
-      -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384 \
+      -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--exclude-libs,libssl.a:libcrypto.a" \
+      -DOPENSSL_ROOT_DIR=${openssl} \
+      -DOPENSSL_USE_STATIC_LIBS=ON \
       -DEGL_INCLUDE_DIR=${android.sysroot}/usr/include \
       -DEGL_LIBRARY=${android.platformLibDir}/libEGL.so \
       -DGLESv2_INCLUDE_DIR=${android.sysroot}/usr/include \

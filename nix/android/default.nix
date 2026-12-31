@@ -52,8 +52,13 @@ let
     clang = "${toolBin}/${triple}${apiLevel}-clang";
   };
 
-  qtbase = import ./qtbase.nix {
+  openssl = import ./openssl.nix {
     inherit android;
+    pkgs = androidHost;
+  };
+
+  qtbase = import ./qtbase.nix {
+    inherit android openssl;
     pkgs = androidHost;
   };
 
@@ -180,7 +185,12 @@ let
     ];
   };
   python = import ./python.nix {
-    inherit android cross qtbase;
+    inherit
+      android
+      cross
+      openssl
+      qtbase
+      ;
     inherit (sourceDependencies) libffi sqlite zlib;
     pkgs = androidHost;
   };

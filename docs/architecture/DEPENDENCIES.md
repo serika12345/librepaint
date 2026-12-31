@@ -15,6 +15,7 @@ Linuxの構築ホスト上で動作するビルドツール群はこの文書の
 | 依存ライブラリー | 用途 | 根拠 |
 | --- | --- | --- |
 | QtのCore、Gui、Widgets、Xml、Network、Svg、Test、Concurrent、Sql、Core5Compat、OpenGL、OpenGLWidgets、SvgWidgets、Quick、QuickWidgets | 画面描画とアプリケーション基盤 | `CMakeLists.txt`の556〜575行にある`KRITA_REQUIRED_QT_COMPONENTS`、723行のQt Quick検出、732行の`QuickWidget`検出に基づく。`nixpkgs`の`qtdeclarative`定義において`qtshadertools`と`qtlanguageserver`がビルド入力に指定されている。iPadOSではテキストツールとテキストプロパティドッカーで`qtdeclarative`を使うが、シェーダー変換は構築ホスト側の`qsb`で実行できるため対象側の`qtshadertools`構築を省いている |
+| AndroidのOpenSSL | Qt NetworkのHTTPSの通信と、Pythonの`ssl`と`hashlib` | Android版のQt NetworkでTLSを実装しているのはOpenSSLだけである。`libs/application/ui/update/KisManualUpdater.cpp`の更新の確認でHTTPSの要求を送る。`nix/android/openssl.nix`の静的ライブラリーをQt NetworkとPythonにリンクする |
 | KDE FrameworksのConfig、WidgetsAddons、Completion、CoreAddons、GuiAddons、I18n、ItemViews | 設定管理、入力補完、多言語翻訳、一覧表示 | `CMakeLists.txt`の544行における`KF6`検出に基づく。`kcodecs`は`kcompletion`の依存入力として含まれる |
 | extra-cmake-modules | KDE向けのCMake補助モジュール | `CMakeLists.txt`の466行における`ECM`検出に基づく |
 | Boost 1.69以上 | 数値計算とコンテナー | `CMakeLists.txt`の1137行に基づく |

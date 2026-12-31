@@ -8,6 +8,7 @@
   android,
   cross,
   libffi,
+  openssl,
   pkgs,
   qtbase,
   sqlite,
@@ -35,38 +36,8 @@ let
   linkFlags = "-Wl,-z,max-page-size=16384 -Wl,--no-undefined";
 in
 rec {
-  # The ssl and hashlib modules of Python link OpenSSL statically. Python
-  # reads the certificate authorities of the system from SSL_CERT_DIR, which
-  # plugins/extensions/pykrita sets.
-  openssl = pkgs.stdenv.mkDerivation {
-    pname = "openssl-android-${android.abi}";
-    inherit (pkgs.openssl) version src;
-    strictDeps = true;
-    dontPatchELF = true;
-    dontStrip = true;
-    nativeBuildInputs = [ pkgs.perl ];
-    configurePhase = ''
-      runHook preConfigure
-      export ANDROID_NDK_ROOT=${android.ndkRoot}
-      export PATH="${android.toolBin}:$PATH"
-      perl ./Configure android-${if android.cpu == "aarch64" then "arm64" else android.cpu} \
-        -D__ANDROID_API__=${android.apiLevel} -fPIC \
-        no-shared no-apps no-docs no-tests \
-        --prefix="$out" --libdir=lib
-      runHook postConfigure
-    '';
-    buildPhase = ''
-      runHook preBuild
-      make -j"$NIX_BUILD_CORES" build_libs
-      runHook postBuild
-    '';
-    installPhase = ''
-      runHook preInstall
-      make install_dev
-      runHook postInstall
-    '';
-    meta = { inherit (pkgs.openssl.meta) license; };
-  };
+  # The ssl and hashlib modules of Python link OpenSSL statically.
+  inherit openssl;
 
   # The bz2 module of Python links libbz2 statically.
   bzip2 = cmake "bzip2" pkgs.bzip2 {
