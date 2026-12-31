@@ -9,5 +9,6 @@ kis_add_tests(
     TestManagedColor.cpp
     TestNotifier.cpp
     TestAngleSelector.cpp
+    TestKritaRecentDocuments.cpp
     LINK_LIBRARIES kritalibkis kritatestsdk
     )

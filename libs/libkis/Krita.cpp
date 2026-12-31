@@ -317,12 +317,19 @@ QList<QDockWidget*> Krita::dockers() const
 
 QStringList Krita::recentDocuments() const
 {
+    // KisRecentFilesManager numbers the entries from File1 without gaps. The
+    // group also holds Name<n> and maxRecentFileItems, so the entries are read
+    // by number rather than counted from the keys.
     KConfigGroup grp = KSharedConfig::openConfig()->group(QString("RecentFiles"));
-    QStringList keys = grp.keyList();
     QStringList recentDocuments;
 
-    for(int i = 0; i <= keys.filter("File").count(); i++)
-        recentDocuments << grp.readEntry(QString("File%1").arg(i), QString(""));
+    for (int i = 1;; i++) {
+        const QString entry = grp.readPathEntry(QString("File%1").arg(i), QString());
+        if (entry.isEmpty()) {
+            break;
+        }
+        recentDocuments << entry;
+    }
 
     return recentDocuments;
 }
