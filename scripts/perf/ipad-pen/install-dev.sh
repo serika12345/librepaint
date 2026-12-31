@@ -43,12 +43,27 @@ find_profile() {
     [ -n "$profile" ]
 }
 
+# Prints the SHA-1 of a signing identity in the keychain whose certificate the
+# decoded profile lists; a Mac with identities of several teams or people has
+# to sign with one that the profile accepts. IPAD_DEV_SIGN_IDENTITY overrides
+# the choice.
+profile_identity() {
+    local index=0 sha identities
+    if [ -n "${IPAD_DEV_SIGN_IDENTITY:-}" ]; then echo "$IPAD_DEV_SIGN_IDENTITY"; return 0; fi
+    identities=$(security find-identity -v -p codesigning)
+    while plutil -extract "DeveloperCertificates.$index" raw -o - "$1" > "$work/certificate.b64" 2> /dev/null; do
+        sha=$(base64 -D -i "$work/certificate.b64" | shasum -a 1 | awk '{ print toupper($1) }')
+        if grep -q "$sha" <<< "$identities"; then echo "$sha"; return 0; fi
+        index=$((index + 1))
+    done
+    return 1
+}
+
 find_profile "$bundle_id" || { echo "error: no unexpired provisioning profile for $bundle_id" >&2; exit 1; }
 security cms -D -i "$profile" > "$work/profile.plist"
 plutil -extract Entitlements xml1 -o "$work/entitlements.plist" "$work/profile.plist"
-team=$(plutil -extract TeamIdentifier.0 raw -o - "$work/profile.plist")
-identity=$(security find-identity -v -p codesigning | awk -v team="$team" '/Apple Development/ { print $2; exit }')
-[ -n "$identity" ] || { echo "error: no Apple Development signing identity" >&2; exit 1; }
+identity=$(profile_identity "$work/profile.plist") ||
+    { echo "error: no signing identity in the keychain matches a certificate of $profile" >&2; exit 1; }
 echo "profile expires $newest"
 
 (cd "$work" && unzip -q "$ipa")
@@ -70,9 +85,10 @@ for extension in "$app"/PlugIns/*.appex; do
     fi
     security cms -D -i "$profile" > "$work/extension-profile.plist"
     plutil -extract Entitlements xml1 -o "$work/extension-entitlements.plist" "$work/extension-profile.plist"
+    extension_identity=$(profile_identity "$work/extension-profile.plist") || extension_identity=$identity
     plutil -replace CFBundleIdentifier -string "$extension_id" "$extension/Info.plist"
     cp "$profile" "$extension/embedded.mobileprovision"
-    codesign --force --sign "$identity" --entitlements "$work/extension-entitlements.plist" "$extension"
+    codesign --force --sign "$extension_identity" --entitlements "$work/extension-entitlements.plist" "$extension"
     echo "signed $(basename "$extension"), profile expires $newest"
 done
 codesign --force --sign "$identity" --entitlements "$work/entitlements.plist" "$app"

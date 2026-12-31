@@ -916,7 +916,7 @@ LiveContainerへ導入する場合は`build-ios/nix-results/librepaint-ios-ipa/L
 
 iPadOSの「ファイル」アプリにおける`.kra`、`.krz`、`.ora`のサムネイル表示は、macOSと実装を共有する`PlugIns/LibrePaintThumbnail.appex`で提供する。iPadOSでは同一のUTIを宣言する拡張が複数あると選択結果が不定になり、また`UTImportedTypeDeclarations`の宣言だけでも既存アプリの型解決を上書きする挙動が確認されているため、ProcreateおよびCLIP STUDIO PAINTが所有する`.procreate`と`.clip`はiPadOSのサムネイル拡張および型宣言の対象から完全に外し、アプリ本体からのファイル読み込みだけに対応している。
 
-実機へサムネイル拡張込みで署名導入する際は、本体バンドルIDの末尾に`.thumbnail`を付けた別個のプロビジョニングプロファイルが必要である。`install-dev.sh`実行時に該当プロファイルが存在しない場合は警告を出して拡張を除外した本体のみを導入する。Xcodeの自動署名で同識別子の拡張を含むターゲットを一度実機ビルドするとApple IDへApp IDとプロファイルが作成される。iOSシミュレーターでは署名プロファイルなしで単体検証できる。
+実機へサムネイル拡張込みで署名導入する際は、本体バンドルIDの末尾に`.thumbnail`を付けた別個のプロビジョニングプロファイルが必要である。`install-dev.sh`実行時に該当プロファイルが存在しない場合は警告を出して拡張を除外した本体のみを導入する。署名の鍵には、キーチェーンの鍵のうちプロファイルの開発者証明書とSHA-1が一致するものが選ばれる。別の鍵で署名する場合は、その名前かSHA-1を`IPAD_DEV_SIGN_IDENTITY`に渡す。Xcodeの自動署名で同識別子の拡張を含むターゲットを一度実機ビルドするとApple IDへApp IDとプロファイルが作成される。iOSシミュレーターでは署名プロファイルなしで単体検証できる。
 
 ### 予測タッチとペン表示遅延の実機計測
 
@@ -954,7 +954,7 @@ scripts/perf/ipad-pen/drive.sh send '{"op":"type","text":"\b\bname"}'
 scripts/perf/ipad-pen/drive.sh stop
 ```
 
-命令の種類は`launch`、`activate`、`terminate`、`tap`、`press`、`drag`、`type`、`shot`である。`launch`と`activate`では、`bundle`で操作の対象のアプリを指定する。`shot`を送ると画面のPNGが`build/perf/ipad-drive`に保存され、そのパスが表示される。PNGは画面のポイント単位に縮小されるので、画像上の位置をそのまま`tap`と`drag`の`x`と`y`に使える。`type`の文字列では、`\b`を1つ書くと1文字が削除される。確認に使うファイルは`xcrun devicectl device copy to`でアプリのコンテナの`Documents`に置き、保存されたファイルは`xcrun devicectl device copy from`でMacへ取り出す。
+命令の種類は`launch`、`activate`、`terminate`、`tap`、`press`、`drag`、`type`、`shot`である。`launch`と`activate`では、`bundle`で操作の対象のアプリを指定する。`shot`を送ると画面のPNGが`build/perf/ipad-drive`に保存され、そのパスが表示される。PNGはiPadの向きに合わせて回転され、画面のポイント単位に縮小されるので、画像上の位置をそのまま`tap`と`drag`の`x`と`y`に使える。`type`を送ると、画面のキーボードのキーが1文字ずつ押される。先に入力欄を`tap`してキーボードを表示しておく。文字列では、`\b`を1つ書くと1文字が削除され、`\n`でReturnのキーが押される。確認に使うファイルは`xcrun devicectl device copy to`でアプリのコンテナの`Documents`に置き、保存されたファイルは`xcrun devicectl device copy from`でMacへ取り出す。
 
 UI試験が「Timed out while enabling automation mode」で失敗した場合は、`xcrun devicectl device process launch`でアプリを起動してiPadの画面を点け、`start`からやり直す。
 

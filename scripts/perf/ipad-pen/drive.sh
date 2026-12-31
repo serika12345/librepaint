@@ -80,8 +80,11 @@ send | stop)
   *'"shot"'*)
     # The answer gives the longer screen side in points; scaling the image to
     # it makes its pixels the coordinates that tap and drag take.
+    # The second number is the clockwise turn that shows the screen upright.
+    read -r _ side degrees <<< "$result"
     copy from "tmp/drive/shot-$n.png" "$work/shot-$n.png"
-    sips -Z "${result#ok }" "$work/shot-$n.png" > /dev/null
+    [ "${degrees:-0}" = 0 ] || sips -r "$degrees" "$work/shot-$n.png" > /dev/null
+    sips -Z "$side" "$work/shot-$n.png" > /dev/null
     echo "$work/shot-$n.png"
     result=ok
     ;;

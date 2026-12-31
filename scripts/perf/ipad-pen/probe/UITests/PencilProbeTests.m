@@ -46,6 +46,50 @@ static void loadFrameworks(void)
 @property XCUIApplication *app;
 @end
 
+// Qt's text input is no accessibility element with keyboard focus, so
+// typeText: finds nothing to type into. Press the keys of the software
+// keyboard instead, which shows once the text field has been tapped. A
+// character that the current plane of the keyboard lacks is looked up after
+// switching through the shift and number planes. "\b" deletes and "\n"
+// presses return.
+static XCUIElement *keyboardKey(XCUIElement *keyboard, NSString *label)
+{
+    XCUIElement *key = keyboard.keys[label];
+    if (key.exists) return key;
+    key = keyboard.buttons[label];
+    return key.exists ? key : nil;
+}
+
+static NSString *typeOnKeyboard(XCUIApplication *app, NSString *text)
+{
+    XCUIElement *keyboard = app.keyboards.firstMatch;
+    if (!keyboard.exists) return @"no keyboard: tap the text field first";
+    NSArray<NSString *> *planeKeys = @[@"shift", @"more", @"shift", @"more"];
+    __block NSString *failure = nil;
+    [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
+                             options:NSStringEnumerationByComposedCharacterSequences
+                          usingBlock:^(NSString *character, NSRange, NSRange, BOOL *stop) {
+        NSString *label = character;
+        if ([character isEqualToString:@"\b"]) label = @"delete";
+        else if ([character isEqualToString:@"\n"]) label = @"Return";
+        else if ([character isEqualToString:@" "]) label = @"space";
+        XCUIElement *key = keyboardKey(keyboard, label);
+        for (NSUInteger i = 0; !key && i < planeKeys.count; ++i) {
+            XCUIElement *plane = keyboardKey(keyboard, planeKeys[i]);
+            if (!plane) continue;
+            [plane tap];
+            key = keyboardKey(keyboard, label);
+        }
+        if (!key) {
+            failure = [NSString stringWithFormat:@"no key %@ on the keyboard", label];
+            *stop = YES;
+            return;
+        }
+        [key tap];
+    }];
+    return failure ?: @"ok";
+}
+
 @implementation PencilProbeTests
 
 - (void)setUp
@@ -236,10 +280,21 @@ static void loadFrameworks(void)
                 // The screenshot is in device pixels. The answer carries the
                 // screen size in points, which drive.sh scales the image to,
                 // because this bundle links only XCTest and cannot draw it.
-                NSData *png = XCUIScreen.mainScreen.screenshot.PNGRepresentation;
-                [png writeToFile:[path(@"shot", n) stringByAppendingString:@".png"] atomically:YES];
+                // PNGRepresentation keeps the pixels in the panel's own
+                // orientation and drops the image orientation, so the answer
+                // also carries the clockwise turn that shows the screen
+                // upright.
+                XCUIScreenshot *shot = XCUIScreen.mainScreen.screenshot;
+                [shot.PNGRepresentation writeToFile:[path(@"shot", n) stringByAppendingString:@".png"] atomically:YES];
                 const CGSize size = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"].frame.size;
-                result = [NSString stringWithFormat:@"ok %.0f", MAX(size.width, size.height)];
+                int degrees = 0;
+                switch (shot.image.imageOrientation) {
+                case UIImageOrientationRight: degrees = 90; break;
+                case UIImageOrientationDown: degrees = 180; break;
+                case UIImageOrientationLeft: degrees = 270; break;
+                default: break;
+                }
+                result = [NSString stringWithFormat:@"ok %.0f %d", MAX(size.width, size.height), degrees];
             } else if (!target) {
                 result = @"no application: send launch or activate with a bundle first";
             } else if ([op isEqualToString:@"launch"]) {
@@ -256,7 +311,7 @@ static void loadFrameworks(void)
             } else if ([op isEqualToString:@"drag"]) {
                 [at(@"x", @"y") pressForDuration:0.1 thenDragToCoordinate:at(@"x2", @"y2")];
             } else if ([op isEqualToString:@"type"]) {
-                [target typeText:cmd[@"text"]];
+                result = typeOnKeyboard(target, cmd[@"text"]);
             } else {
                 result = [NSString stringWithFormat:@"unknown op %@", op];
             }
