@@ -21,6 +21,8 @@ target_link_libraries(kritaqmlwidgets
         Qt::QuickControls2
 )
 
+target_compile_definitions(kritaqmlwidgets PRIVATE KRITA_QML_INSTALL_DIR="${KRITA_QML_INSTALL_DIR}")
+
 set_target_properties(kritaqmlwidgets PROPERTIES
     VERSION ${GENERIC_KRITA_LIB_VERSION}
     SOVERSION ${GENERIC_KRITA_LIB_SOVERSION}

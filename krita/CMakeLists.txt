@@ -214,6 +214,22 @@ if(IOS AND TARGET kritaqmlcomponents)
         kritaqmlcomponents
     )
 endif()
+if(ANDROID)
+    # The APK is assembled by a separate project from the installed prefix,
+    # without this source tree. Install the QML that the import scan of
+    # androiddeployqt reads, and where the QML modules of LibrePaint are, to a
+    # directory that the APK does not take its files from.
+    foreach(KRITA_QML_SOURCE_ROOT IN LISTS KRITA_QML_SOURCE_ROOTS)
+        file(GLOB_RECURSE KRITA_QML_SOURCES RELATIVE "${CMAKE_SOURCE_DIR}" "${KRITA_QML_SOURCE_ROOT}/*.qml")
+        foreach(KRITA_QML_SOURCE IN LISTS KRITA_QML_SOURCES)
+            cmake_path(GET KRITA_QML_SOURCE PARENT_PATH KRITA_QML_SOURCE_DIR)
+            install(FILES "${CMAKE_SOURCE_DIR}/${KRITA_QML_SOURCE}" DESTINATION "qml-scan/${KRITA_QML_SOURCE_DIR}")
+        endforeach()
+    endforeach()
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/LibrePaintQml.cmake"
+        CONTENT "set(LIBREPAINT_QML_INSTALL_DIR \"${KRITA_QML_INSTALL_DIR}\")\n")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/LibrePaintQml.cmake" DESTINATION qml-scan)
+endif()
 if(IOS AND QT_MAJOR_VERSION STREQUAL "6")
     target_link_libraries(krita PRIVATE
         Qt6::QSvgIconPlugin

@@ -68,6 +68,12 @@ KisQQuickWidget::KisQQuickWidget(QWidget *parent): QQuickWidget(parent)
     engine()->addPluginPath(KoResourcePaths::getApplicationRoot() + "/lib/qml/");
     engine()->addPluginPath(KoResourcePaths::getApplicationRoot() + "/lib64/qml/");
 
+    // Where the build installed the QML modules of LibrePaint.
+    const QString installedQmlDir =
+        KoResourcePaths::getApplicationRoot() + QLatin1Char('/') + QStringLiteral(KRITA_QML_INSTALL_DIR) + QLatin1Char('/');
+    engine()->addImportPath(installedQmlDir);
+    engine()->addPluginPath(installedQmlDir);
+
     QQmlFileSelector* selector = new QQmlFileSelector(engine());
     QStringList extraSelectors;
     /*

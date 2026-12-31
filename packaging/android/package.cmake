@@ -47,6 +47,17 @@ target_link_libraries(krita INTERFACE
   Qt6::Xml
 )
 
+# The native build installs the QML that LibrePaint embeds in its resources,
+# and names where its own QML modules are. androiddeployqt scans that QML and
+# bundles the QML modules that it imports, from LibrePaint and from Qt
+# Declarative, which has a prefix of its own.
+include("${NATIVE_PREFIX}/qml-scan/LibrePaintQml.cmake")
+cmake_path(SET LIBREPAINT_QT_QML_DIRECTORY NORMALIZE "${Qt6Qml_DIR}/../../../qml")
+set_target_properties(krita PROPERTIES
+  QT_QML_ROOT_PATH "${NATIVE_PREFIX}/qml-scan"
+  QT_QML_IMPORT_PATH "${NATIVE_PREFIX}/${LIBREPAINT_QML_INSTALL_DIR};${LIBREPAINT_QT_QML_DIRECTORY}"
+)
+
 if(ANDROID_EXTRA_LIBS)
   set_target_properties(krita PROPERTIES
     QT_ANDROID_EXTRA_LIBS "${ANDROID_EXTRA_LIBS}"

@@ -1701,6 +1701,24 @@ if(BUILD_TESTING)
     add_subdirectory(sdk/tests)
 endif()
 
+# The QML modules of LibrePaint install below KDE_INSTALL_QMLDIR, which some
+# packages move from the default lib/qml to follow their Qt; the QML engine
+# looks there relative to the application root.
+if(IS_ABSOLUTE "${KDE_INSTALL_QMLDIR}")
+    file(RELATIVE_PATH KRITA_QML_INSTALL_DIR "${CMAKE_INSTALL_PREFIX}" "${KDE_INSTALL_QMLDIR}")
+else()
+    set(KRITA_QML_INSTALL_DIR "${KDE_INSTALL_QMLDIR}")
+endif()
+# LibrePaint embeds its QML in resources. The deployment of Qt scans these
+# source directories, which hold all code of the application, for the QML
+# modules to bundle, so QML added anywhere in them is covered.
+set(KRITA_QML_SOURCE_ROOTS
+    ${CMAKE_SOURCE_DIR}/libs
+    ${CMAKE_SOURCE_DIR}/plugins
+    ${CMAKE_SOURCE_DIR}/qmlmodules
+    ${CMAKE_SOURCE_DIR}/krita
+)
+
 add_subdirectory(libs)
 if(NOT IOS OR KRITA_IOS_BUILD_QML_MODULES)
     add_subdirectory(qmlmodules)
