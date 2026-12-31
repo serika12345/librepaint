@@ -20,6 +20,8 @@
 #include <QFileInfo>
 #include <QFile>
 #include <QApplication>
+#include <QGuiApplication>
+#include <QStyleHints>
 #include <QPalette>
 #include <QColor>
 #include <QActionGroup>
@@ -154,9 +156,24 @@ void ThemeManager::setCurrentTheme(const QString& name)
     slotChangePalette();
 }
 
+namespace
+{
+// Qt 6 styles take part of their colors from the color scheme of the platform
+// instead of the palette: Fusion draws the outline of a check box lighter only
+// in a dark scheme. Report the scheme of the theme's palette, so a dark theme
+// on a system in light mode keeps the outlines visible against dark rows.
+void syncColorSchemeWithPalette(const QPalette &palette)
+{
+    const QColor window = palette.color(QPalette::Active, QPalette::Window);
+    QGuiApplication::styleHints()->setColorScheme(window.lightnessF() < 0.5 ? Qt::ColorScheme::Dark
+                                                                            : Qt::ColorScheme::Light);
+}
+} // namespace
+
 void ThemeManager::slotChangePalette()
 {
     if (currentThemeName() == "System") {
+        QGuiApplication::styleHints()->unsetColorScheme();
         qApp->setPalette(QPalette());
         Q_EMIT signalThemeChanged();
         return;
@@ -212,6 +229,7 @@ void ThemeManager::slotChangePalette()
     //qDebug() << ">>>>>>>>>>>>>>>>>> going to set palette on app" << theme;
     // hint for the style to synchronize the color scheme with the window manager/compositor
     qApp->setProperty("KDE_COLOR_SCHEME_PATH", filename);
+    syncColorSchemeWithPalette(palette);
     qApp->setPalette(palette);
     KisConfigNotifier::instance()->notifyColorThemeChanged(filename);
 
