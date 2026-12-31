@@ -97,7 +97,9 @@ let
   # Arguments: <application prefix> <G'MIC prefix> <new output prefix>
   assembleApp = stdenvProgram "librepaint-macos-assemble-app" {
     nativeBuildInputs = [ qt.wrapQtAppsHook ];
-    inherit buildInputs;
+    # The image format plugins of Qt beyond qtbase, which upstream Krita builds
+    # with its Qt; QImageReader reads TIFF patterns through them.
+    buildInputs = buildInputs ++ [ qt.qtimageformats ];
     variables = ''
       export qtWrapperArgs="--set FONTCONFIG_FILE ${pkgs.fontconfig.out}/etc/fonts/fonts.conf --prefix PYTHONPATH : ${pythonSearchPath}"
     '';

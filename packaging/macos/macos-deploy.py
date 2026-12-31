@@ -146,17 +146,17 @@ def findNixQmlRuntimeRoots(
 
 
 def findNixQtPluginRoots(closure: tuple[pathlib.Path, ...]) -> tuple[pathlib.Path, ...]:
-    """Find the Qt platform and image plugin trees used by the application."""
-    roots = {
+    """Find the Qt plugin trees of the application's runtime closure.
+
+    The closure holds the Qt modules that the application and its wrapper
+    name, so every plugin tree in it belongs to the bundle, as upstream Krita
+    copies the whole plugin directory of its Qt.
+    """
+    return tuple(sorted({
         store_path.joinpath('lib', 'qt-6', 'plugins').resolve()
         for store_path in closure
         if store_path.joinpath('lib', 'qt-6', 'plugins').is_dir()
-    }
-    return tuple(sorted(
-        root for root in roots
-        if root.joinpath('platforms', 'libqcocoa.dylib').is_file()
-        or root.joinpath('imageformats', 'libqsvg.dylib').is_file()
-    ))
+    }))
 
 
 def copyNixQtPlugins(
@@ -433,22 +433,6 @@ def kritaStripPythonFramework(frameworkPath: pathlib.Path):
         files_for_rm.append(frame_python_lib.joinpath(name))
     for pattern in "pip* PyQt_builder* setuptools* sip* easy-install.pth".split():
         files_for_rm.extend(frame_python_lib.joinpath('site-packages').glob(pattern))
-
-    runtime_pyqt_modules = {
-        'QtCore',
-        'QtGui',
-        'QtNetwork',
-        'QtQml',
-        'QtWidgets',
-        'QtXml',
-        'sip',
-    }
-    pyqt_root = frame_python_lib.joinpath('site-packages', 'PyQt6')
-    files_for_rm.extend(
-        path
-        for path in pyqt_root.glob('*.so')
-        if path.name.split('.', 1)[0] not in runtime_pyqt_modules
-    )
 
     # removal of Python.app
     files_for_rm.append(frameworkPath.joinpath('Versions','Current', 'Resources','Python.app'))
