@@ -163,7 +163,11 @@ in
 
   librepaint = pkgs.symlinkJoin {
     pname = "librepaint-linux";
-    inherit (librepaintUnwrapped) version buildInputs;
+    inherit (librepaintUnwrapped) version;
+    # The image format plugins of Qt beyond qtbase, which upstream Krita builds
+    # with its Qt; QImageReader reads TIFF patterns through them. The wrapper
+    # adds their plugin path, so the application does not rebuild for them.
+    buildInputs = librepaintUnwrapped.buildInputs ++ [ pkgs.qt6.qtimageformats ];
 
     meta = librepaintUnwrapped.meta // {
       mainProgram = "LibrePaint";

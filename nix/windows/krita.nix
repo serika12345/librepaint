@@ -160,6 +160,23 @@ let
         qtdeclarative = final.qtdeclarative;
       };
 
+      # The image format plugins of Qt beyond qtbase, which upstream Krita
+      # builds with its Qt; QImageReader reads TIFF patterns through them.
+      # The JPEG 2000 plugin stays out: the application reads JPEG 2000
+      # through its own OpenJPEG import filter, and the jasper build for
+      # mingw pulls in freeglut and the X11 libraries for its viewer.
+      qtimageformats =
+        (previous.qtimageformats.override {
+          qtbase = final.qtbase;
+        }).overrideAttrs
+          (old: {
+            propagatedBuildInputs = map (
+              input: if lib.hasPrefix "qtbase" (lib.getName input) then final.qtbase else input
+            ) (old.propagatedBuildInputs or [ ]);
+            buildInputs = lib.filter (input: lib.getName input != "jasper") (old.buildInputs or [ ]);
+            cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-DFEATURE_jasper=OFF" ];
+          });
+
     }
   );
   # qmake validates its compiler while loading the Windows mkspec, before it
@@ -676,6 +693,7 @@ let
     drmingw
     pkgs.poppler_data
     pkgs.stdenv.cc.cc
+    qt.qtimageformats
     qtTranslationsData
   ];
   buildPreparer = buildPkgs.writeText "librepaint-windows-prepare-build" ''
