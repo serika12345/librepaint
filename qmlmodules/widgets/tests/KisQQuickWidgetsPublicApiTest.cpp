@@ -11,6 +11,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QHBoxLayout>
 #include <QQuickItem>
 #include <QTest>
 
@@ -27,6 +28,7 @@ private Q_SLOTS:
     void widgetParentedLifetimeIsSafe();
     void popupLoadsRootAndManagesMargins();
     void popupParentedLifetimeIsSafe();
+    void qmlPopupClosesOnPressOutsideAndEscape();
 };
 
 void KisQQuickWidgetsPublicApiTest::widgetConfiguresQuickRendering()
@@ -124,6 +126,57 @@ void KisQQuickWidgetsPublicApiTest::popupParentedLifetimeIsSafe()
     delete popup;
 
     QVERIFY(guard.isNull());
+}
+
+void KisQQuickWidgetsPublicApiTest::qmlPopupClosesOnPressOutsideAndEscape()
+{
+    // Consumer: dockers that open QML menus, such as the tag menu of the text
+    // style presets. Observable result: the menu closes when the user presses
+    // another widget of the window or presses Escape, as a widget menu does.
+    QWidget window;
+    auto *layout = new QHBoxLayout(&window);
+    auto *widget = new KisQQuickWidget(&window);
+    auto *sibling = new QWidget(&window);
+    layout->addWidget(widget);
+    layout->addWidget(sibling);
+    window.resize(400, 200);
+
+    QQmlComponent component(widget->engine());
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        Item {
+            property alias popup: popup
+            Popup {
+                id: popup
+                width: 50
+                height: 50
+                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+            }
+        }
+    )",
+                      QUrl(QStringLiteral("inline:/PopupRoot.qml")));
+    QTRY_VERIFY_WITH_TIMEOUT(component.isReady() || component.isError(), 1000);
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QObject *createdObject = component.create();
+    QVERIFY2(createdObject, qPrintable(component.errorString()));
+    widget->setContent(component.url(), &component, createdObject);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QObject *popup = widget->rootObject()->property("popup").value<QObject *>();
+    QVERIFY(popup);
+
+    QMetaObject::invokeMethod(popup, "open");
+    QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(), 1000);
+    QTest::mousePress(sibling, Qt::LeftButton, Qt::NoModifier, QPoint(10, 10));
+    QTest::mouseRelease(sibling, Qt::LeftButton, Qt::NoModifier, QPoint(10, 10));
+    QTRY_VERIFY_WITH_TIMEOUT(!popup->property("opened").toBool(), 1000);
+
+    QMetaObject::invokeMethod(popup, "open");
+    QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(), 1000);
+    QTest::keyClick(widget, Qt::Key_Escape);
+    QTRY_VERIFY_WITH_TIMEOUT(!popup->property("opened").toBool(), 1000);
 }
 
 QTEST_MAIN(KisQQuickWidgetsPublicApiTest)

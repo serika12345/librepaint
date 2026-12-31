@@ -6,7 +6,10 @@
 #include "KisQQuickWidget.h"
 
 
+#include <QApplication>
+#include <QKeyEvent>
 #include <QQmlEngine>
+#include <QQuickWindow>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickItem>
@@ -87,6 +90,19 @@ KisQQuickWidget::KisQQuickWidget(QWidget *parent): QQuickWidget(parent)
 
 
     setResizeMode(QQuickWidget::SizeRootObjectToView);
+
+    // QML popups are items of the offscreen window, so they never receive a
+    // press outside this widget, and Escape reaches the root item instead of
+    // the popup. Watch the overlay that Qt Quick Controls creates on the
+    // first popup and handle those two close requests here while a popup is
+    // open. The overlay joins the content item from inside its own
+    // constructor, where it does not yet report its class, so the scan runs
+    // from the event loop.
+    connect(quickWindow()->contentItem(),
+            &QQuickItem::childrenChanged,
+            this,
+            &KisQQuickWidget::trackPopupOverlay,
+            Qt::QueuedConnection);
 }
 
 KisQQuickWidget::~KisQQuickWidget()
@@ -131,4 +147,81 @@ void KisQQuickWidget::setMinimumWidthFromRoot()
     if (rootObject()) {
         setMinimumWidth(rootObject()->implicitWidth());
     }
+}
+
+void KisQQuickWidget::trackPopupOverlay()
+{
+    if (m_popupOverlay) {
+        return;
+    }
+    const QList<QQuickItem *> children = quickWindow()->contentItem()->childItems();
+    for (QQuickItem *child : children) {
+        if (child->inherits("QQuickOverlay")) {
+            m_popupOverlay = child;
+            connect(child, &QQuickItem::visibleChanged, this, &KisQQuickWidget::updatePopupEventFilter);
+            updatePopupEventFilter();
+            return;
+        }
+    }
+}
+
+void KisQQuickWidget::updatePopupEventFilter()
+{
+    // The overlay of Qt Quick Controls is visible exactly while it holds a
+    // popup, so the application-wide filter only runs while a popup is open.
+    const bool popupOpen = m_popupOverlay && m_popupOverlay->isVisible();
+    if (popupOpen == m_popupEventFilterInstalled) {
+        return;
+    }
+    if (popupOpen) {
+        qApp->installEventFilter(this);
+    } else {
+        qApp->removeEventFilter(this);
+    }
+    m_popupEventFilterInstalled = popupOpen;
+}
+
+bool KisQQuickWidget::closeOpenPopups(int closePolicyMask)
+{
+    if (!rootObject()) {
+        return false;
+    }
+    bool closed = false;
+    const QList<QObject *> objects = rootObject()->findChildren<QObject *>();
+    for (QObject *object : objects) {
+        if (!object->inherits("QQuickPopup") || !object->property("opened").toBool()) {
+            continue;
+        }
+        if (object->property("closePolicy").toInt() & closePolicyMask) {
+            QMetaObject::invokeMethod(object, "close");
+            closed = true;
+        }
+    }
+    return closed;
+}
+
+bool KisQQuickWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    const QEvent::Type type = event->type();
+    if ((type == QEvent::MouseButtonPress || type == QEvent::TouchBegin || type == QEvent::TabletPress)
+        && watched->isWidgetType()) {
+        QWidget *target = static_cast<QWidget *>(watched);
+        if (target != this && !isAncestorOf(target) && target->window() == window()) {
+            // Popup.CloseOnPressOutside | Popup.CloseOnPressOutsideParent
+            // | Popup.CloseOnReleaseOutside | Popup.CloseOnReleaseOutsideParent
+            closeOpenPopups(0x1 | 0x2 | 0x4 | 0x8);
+        }
+    }
+    return QQuickWidget::eventFilter(watched, event);
+}
+
+void KisQQuickWidget::keyPressEvent(QKeyEvent *event)
+{
+    const bool cancel = event->matches(QKeySequence::Cancel) || event->key() == Qt::Key_Back;
+    // Popup.CloseOnEscape
+    if (cancel && m_popupOverlay && m_popupOverlay->isVisible() && closeOpenPopups(0x10)) {
+        event->accept();
+        return;
+    }
+    QQuickWidget::keyPressEvent(event);
 }

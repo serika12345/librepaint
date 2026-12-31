@@ -6,6 +6,7 @@
 #ifndef KISQQUICKWIDGET_H
 #define KISQQUICKWIDGET_H
 
+#include <QPointer>
 #include <QQuickWidget>
 #include <kritaqmlwidgets_export.h>
 
@@ -39,11 +40,24 @@ public:
      * but then for width.
      */
     void connectMinimumWidthToRootObject();
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+
 private Q_SLOTS:
     void updatePaletteFromConfig();
+    void trackPopupOverlay();
+    void updatePopupEventFilter();
 
     void setMinimumHeightFromRoot();
     void setMinimumWidthFromRoot();
+
+private:
+    bool closeOpenPopups(int closePolicyMask);
+
+    QPointer<QQuickItem> m_popupOverlay;
+    bool m_popupEventFilterInstalled {false};
 };
 
 #endif // KISQQUICKWIDGET_H
