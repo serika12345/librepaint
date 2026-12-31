@@ -74,11 +74,13 @@ class UIExportLayers(object):
             QAbstractScrollArea.SizeAdjustPolicy.AdjustToContents)
 
     def initialize(self):
-        self.loadDocuments()
-
+        # Loading the documents selects the active one and copies its size
+        # into the spin boxes, which clamp it to their range.
         self.rectWidthSpinBox.setRange(1, 10000)
         self.rectHeightSpinBox.setRange(1, 10000)
         self.resSpinBox.setRange(20, 1200)
+
+        self.loadDocuments()
 
         self.formatsComboBox.addItem(i18n("JPEG"))
         self.formatsComboBox.addItem(i18n("PNG"))
