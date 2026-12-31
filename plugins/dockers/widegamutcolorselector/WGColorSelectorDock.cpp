@@ -460,6 +460,14 @@ void WGColorSelectorDock::slotColorInteraction(bool active)
             m_colorTooltip->show(m_mainWidget);
         }
     }
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    else {
+        // The preview stays up until the pointer leaves the docker, so that
+        // a mouse can compare the colors. A finger or pen on a tablet sends
+        // no leave event, which would keep the preview over the canvas.
+        m_colorTooltip->hide();
+    }
+#endif
 }
 
 void WGColorSelectorDock::slotFGColorUsed(const KoColor &color)
