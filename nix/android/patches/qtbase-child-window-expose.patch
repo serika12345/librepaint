@@ -17,6 +17,12 @@ created, so a child window can stay unexposed and draw nothing.
 Send the expose from the bottom of the window stack to its top, each top-level
 window followed by its child windows.
 
+A child window that kept its Surface while the application was hidden stays
+below the new SurfaceView of its top-level window, so the canvas disappears
+behind the main window after a few trips to another activity. Let child
+windows destroy their Surface on hiding as top-level windows do, so they
+create it again after their top-level window.
+
 A window that paints while the Android thread waits for the Qt thread, as
 QAndroidInputContext::runOnQtThread() does when the input method queries a
 text field of the returning dialog, cannot take the deadlock protector to
@@ -64,9 +70,9 @@ Surface without aborting while the protector is taken.
 +    // Child windows are not in the window stack, and the expose events that
 +    // their Surface changes post from the Android thread record isExposed()
 +    // while the application is still hidden. They get an expose that records
-+    // the new state, as the top-level windows do. The base implementation only
-+    // sends the expose; the surface of a child window is left to its
-+    // SurfaceView.
++    // the new state, as the top-level windows do. A child window destroys its
++    // Surface on hiding as a top-level window does, so it creates the Surface
++    // again after its top-level window and stays above it.
 +    const QList<QAndroidPlatformWindow *> stack = m_windowStack;
 +    const auto windows = QGuiApplication::allWindows();
 +    for (auto it = stack.crbegin(); it != stack.crend(); ++it) {
@@ -81,7 +87,7 @@ Surface without aborting while the protector is taken.
 +            if (root->handle() != topLevel)
 +                continue;
 +            static_cast<QAndroidPlatformWindow *>(window->handle())
-+                    ->QAndroidPlatformWindow::applicationStateChanged(state);
++                    ->applicationStateChanged(state);
 +        }
 +    }
  }
