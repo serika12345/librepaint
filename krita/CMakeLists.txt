@@ -199,9 +199,7 @@ if(IOS AND TARGET kritaqmlcomponents)
     # executable. The import scan of the Qt finalizer reads these directories;
     # the application's own module is linked by name.
     set_property(TARGET krita PROPERTY QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS
-        ${CMAKE_SOURCE_DIR}/qmlmodules
-        ${CMAKE_SOURCE_DIR}/plugins/dockers/textproperties
-        ${CMAKE_SOURCE_DIR}/plugins/tools/svgtexttool
+        ${KRITA_QML_SOURCE_ROOTS}
     )
     # The scan looks for the modules of Qt below the prefix of QtBase, and Qt
     # Declarative is installed below its own prefix.
