@@ -16,6 +16,16 @@
 
 class KConfigGroup;
 
+/**
+ * The name that the recent documents list shows for @p url. An Android
+ * content URI ends in an encoded document ID such as
+ * primary%3ADocuments%2Fa.kra, so on Android the name is the display name
+ * that the document provider reports. When the provider does not answer, for
+ * example after the read permission ended, the name is the last part of the
+ * decoded document ID.
+ */
+KRITAWIDGETUTILS_EXPORT QString recentDocumentDisplayName(const QUrl &url);
+
 struct KRITAWIDGETUTILS_EXPORT KisRecentFilesEntry
 {
     QUrl m_url;

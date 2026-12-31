@@ -341,7 +341,7 @@ void KRecentFilesAction::fileAdded(const QUrl &url)
         delete removeAction(selectableActionGroup()->actions().first());
     }
 
-    const QString tmpName = name.isEmpty() ? url.fileName() : name;
+    const QString tmpName = name.isEmpty() ? recentDocumentDisplayName(url) : name;
     const QString pathOrUrl(url.toDisplayString(QUrl::PreferLocalFile));
 
 #ifdef Q_OS_WIN

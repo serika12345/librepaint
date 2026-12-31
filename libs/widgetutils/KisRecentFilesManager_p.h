@@ -79,11 +79,11 @@ void KisRecentFilesManager::loadEntries(const KConfigGroup &_config)
         }
 #endif
 
-        const QString nameKey = QString("Name%1").arg(i+1);
-        const QString nameValue = cg.readEntry(nameKey, url.fileName());
+        // The names saved by earlier versions for Android documents are
+        // encoded document IDs, so the name follows from the URL.
         m_d->m_entries.append(KisRecentFilesEntry {
             url, // m_url
-            nameValue, // m_displayName
+            recentDocumentDisplayName(url), // m_displayName
         });
     }
 
@@ -129,7 +129,7 @@ void KisRecentFilesManager::add(const QUrl &url)
     if (url.isLocalFile() && url.toLocalFile().startsWith(QDir::tempPath())) {
         return;
     }
-    const QString tmpName = name.isEmpty() ? url.fileName() : name;
+    const QString tmpName = name.isEmpty() ? recentDocumentDisplayName(url) : name;
     const QString pathOrUrl(url.toDisplayString(QUrl::PreferLocalFile));
 
 #ifdef Q_OS_WIN

@@ -299,6 +299,16 @@ kis_add_test(
 target_compile_definitions(KisRecentFilesManagerContractTest PRIVATE kritawidgetutils_EXPORTS)
 
 kis_add_test(
+    KisRecentDocumentDisplayNameContractTest.cpp
+    LINK_LIBRARIES
+        kritawidgetutilsrecentfilesmanagerobjects
+        Qt${QT_MAJOR_VERSION}::Test
+        Qt${QT_MAJOR_VERSION}::Widgets
+        KF${KF_MAJOR}::ConfigCore
+)
+target_compile_definitions(KisRecentDocumentDisplayNameContractTest PRIVATE kritawidgetutils_EXPORTS)
+
+kis_add_test(
     KRecentFilesActionContractTest.cpp
     LINK_LIBRARIES
         kritawidgetutilsrecentfilesactionobjects

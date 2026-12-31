@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <QTest>
 #include <QUrl>
-#include <simpletest.h>
 
-#include "utils/KisRecentDocumentsModelWrapper.h"
+#include "KisRecentFilesManager.h"
 
 // The recent documents list shows a file name, never the encoded document ID
 // at the end of an Android content URI. Android asks the provider first; these
@@ -55,6 +55,6 @@ private Q_SLOTS:
     }
 };
 
-SIMPLE_TEST_MAIN(KisRecentDocumentDisplayNameContractTest)
+QTEST_GUILESS_MAIN(KisRecentDocumentDisplayNameContractTest)
 
 #include "KisRecentDocumentDisplayNameContractTest.moc"

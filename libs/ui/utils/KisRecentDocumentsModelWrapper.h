@@ -17,16 +17,6 @@ class QIcon;
 class QUrl;
 
 /**
- * The name that the recent documents list shows for @p url. An Android
- * content URI ends in an encoded document ID such as
- * primary%3ADocuments%2Fa.kra, so on Android the name is the display name
- * that the document provider reports. When the provider does not answer, for
- * example after the read permission ended, the name is the last part of the
- * decoded document ID.
- */
-KRITAUI_EXPORT QString recentDocumentDisplayName(const QUrl &url);
-
-/**
  * This singleton class provides a `QStandardItemModel` representing the
  * recent files list and also supports lazy-loading of the file thumbnail
  * icons. Each recent file entry is represented as a QStandardItem. When
