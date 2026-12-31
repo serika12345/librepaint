@@ -8,6 +8,7 @@
 
 #include <QFile>
 
+#include "KisVideoColorCharacteristics.h"
 #include "KoColorModelStandardIds.h"
 #include "kis_debug.h"
 
@@ -106,6 +107,8 @@ public:
         m_info.height = m_codec->height;
         m_info.encoding = QString::fromLatin1(codec->name);
         m_info.colorDepth = Integer8BitsColorDepthID.id();
+        m_info.colorPrimaries = kisVideoColorPrimariesFromCodePoint(m_stream->codecpar->color_primaries);
+        m_info.colorTransfer = kisVideoTransferCharacteristicsFromCodePoint(m_stream->codecpar->color_trc);
 
         const AVRational rate = av_guess_frame_rate(m_format, m_stream, nullptr);
         m_info.fps = rate.num > 0 && rate.den > 0 ? float(av_q2d(rate)) : 0.0f;
@@ -210,4 +213,19 @@ std::unique_ptr<KisVideoDecoder> kisOpenLibavVideoDecoder(const QString &file)
     std::unique_ptr<KisLibavVideoDecoder> decoder(new KisLibavVideoDecoder());
     if (!decoder->open(file)) return nullptr;
     return decoder;
+}
+
+// ffprobe on the desktop reports these code points by the same names.
+ColorPrimaries kisVideoColorPrimariesFromCodePoint(int codePoint)
+{
+    const char *name = av_color_primaries_name(AVColorPrimaries(codePoint));
+    return name ? KisVideoColorCharacteristics::colorPrimariesFromName(QString::fromLatin1(name))
+                : PRIMARIES_UNSPECIFIED;
+}
+
+TransferCharacteristics kisVideoTransferCharacteristicsFromCodePoint(int codePoint)
+{
+    const char *name = av_color_transfer_name(AVColorTransferCharacteristic(codePoint));
+    return name ? KisVideoColorCharacteristics::transferCharacteristicsFromName(QString::fromLatin1(name))
+                : TRC_UNSPECIFIED;
 }

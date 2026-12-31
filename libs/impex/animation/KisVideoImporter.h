@@ -33,6 +33,10 @@ struct KisBasicVideoInfo
     ColorPrimaries colorPrimaries = PRIMARIES_UNSPECIFIED;
     TransferCharacteristics colorTransfer = TRC_UNSPECIFIED;
     QString colorDepth = "";
+    /// The YUV matrix and range of the stream in the names of the scale
+    /// filter of FFmpeg. The desktop importer reads them from ffprobe.
+    QString colorMatrix;
+    QString colorRange;
 };
 
 struct RenderedFrames {

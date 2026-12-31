@@ -8,7 +8,9 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "KisFFMpegVideoImporter.h"
+#include "KisVideoColorCharacteristics.h"
 
+#include <QFile>
 #include <QJsonArray>
 #include <QScopedPointer>
 #include <QtMath>
@@ -17,7 +19,37 @@
 
 #include "KoColorModelStandardIds.h"
 #include "KisFFMpegWrapper.h"
+#include "KisVideoFrameSampler.h"
 #include "kis_debug.h"
+
+namespace
+{
+// The YUV matrix that ffprobe reports, in the names of the scale filter. A
+// stream without one uses the matrix of its resolution, as the libav decoder
+// of Android and iPadOS does.
+QString scaleFilterMatrix(const QString &colorSpace, int height)
+{
+    if (colorSpace == QLatin1String("bt709")) {
+        return QStringLiteral("bt709");
+    } else if (colorSpace == QLatin1String("smpte170m") || colorSpace == QLatin1String("bt470bg")) {
+        return QStringLiteral("bt601");
+    } else if (colorSpace == QLatin1String("bt2020nc") || colorSpace == QLatin1String("bt2020c")) {
+        return QStringLiteral("bt2020");
+    } else if (colorSpace == QLatin1String("fcc") || colorSpace == QLatin1String("smpte240m")) {
+        return colorSpace;
+    }
+    return height >= 720 ? QStringLiteral("bt709") : QStringLiteral("bt601");
+}
+
+// The automatic conversion of FFmpeg 8 to RGB uses the BT.601 matrix whatever
+// the stream reports, so the scale filter names the matrix of the stream.
+QString colorConversionFilter(const KisBasicVideoInfo &info)
+{
+    return QStringLiteral("scale=in_color_matrix=%1:in_range=%2")
+        .arg(info.colorMatrix.isEmpty() ? scaleFilterMatrix(QString(), info.height) : info.colorMatrix,
+             info.colorRange.isEmpty() ? QStringLiteral("tv") : info.colorRange);
+}
+} // namespace
 
 KisFFMpegVideoImporter::KisFFMpegVideoImporter(QObject *parent, const QJsonObject &ffmpegInfo, const QJsonObject &ffprobeInfo)
     : m_parent(parent)
@@ -99,8 +131,11 @@ KisBasicVideoInfo KisFFMpegVideoImporter::probe(const QString &inputFile, QStrin
         videoInfoData.width = ffprobeSelectedStream["width"].toInt();
         videoInfoData.height = ffprobeSelectedStream["height"].toInt();
         videoInfoData.encoding = ffprobeSelectedStream["codec_name"].toString();
-        videoInfoData.colorPrimaries = KisFFMpegWrapper::colorPrimariesFromName(ffprobeSelectedStream["color_primaries"].toString());
-        videoInfoData.colorTransfer = KisFFMpegWrapper::transferCharacteristicsFromName(ffprobeSelectedStream["color_transfer"].toString());
+        videoInfoData.colorPrimaries = KisVideoColorCharacteristics::colorPrimariesFromName(ffprobeSelectedStream["color_primaries"].toString());
+        videoInfoData.colorTransfer = KisVideoColorCharacteristics::transferCharacteristicsFromName(ffprobeSelectedStream["color_transfer"].toString());
+        videoInfoData.colorMatrix = scaleFilterMatrix(ffprobeSelectedStream["color_space"].toString(), videoInfoData.height);
+        videoInfoData.colorRange = ffprobeSelectedStream["color_range"].toString() == QLatin1String("pc")
+            ? QStringLiteral("pc") : QStringLiteral("tv");
 
         // bits_per_raw_sample was introduced in 2014.
         if (ffprobeSelectedStream.value("bits_per_raw_sample").toInt() > 8) {
@@ -199,12 +234,13 @@ QImage KisFFMpegVideoImporter::frameAt(const KisBasicVideoInfo &info, double sec
          << "-i" << info.file
          << "-v" << "quiet"
          << "-vframes" << "1"
-         << "-vcodec" << "mjpeg"
+         << "-vf" << colorConversionFilter(info)
+         << "-vcodec" << "png"
          << "-f" << "image2pipe"
          << "pipe:1";
 
     const QByteArray byteImage = KisFFMpegWrapper::runProcessAndReturn(m_ffmpegInfo["path"].toString(), args, FFMPEG_TIMEOUT);
-    return byteImage.isEmpty() ? QImage() : QImage::fromData(byteImage, "JFIF");
+    return byteImage.isEmpty() ? QImage() : QImage::fromData(byteImage, "PNG");
 }
 
 RenderedFrames KisFFMpegVideoImporter::render(const KisBasicVideoInfo &info,
@@ -223,22 +259,19 @@ RenderedFrames KisFFMpegVideoImporter::render(const KisBasicVideoInfo &info,
     args << "-ss" << QString::number(settings.start)
          << "-i" << info.file;
 
-    if (settings.filterDuplicates) {
-         args << "-filter:v" << QString("select=gt(scene\\,%1)+eq(n\\,0)").arg(settings.sceneThreshold)
-              << "-vsync" << "0";
+    QString scale = colorConversionFilter(info);
+    if (info.width != settings.size.width() || info.height != settings.size.height()) {
+        scale.append(":w=")
+            .append(QString::number(settings.size.width()))
+            .append(":h=")
+            .append(QString::number(settings.size.height()))
+            .append(":flags=")
+            .append(settings.scaleFilter);
     }
 
     args << "-t" << QString::number(settings.duration)
-         << "-r" << QString::number(settings.fps);
-
-    if (info.width != settings.size.width() || info.height != settings.size.height()) {
-        args << "-vf" <<  QString("scale=w=")
-                                    .append(QString::number(settings.size.width()))
-                                    .append(":h=")
-                                    .append(QString::number(settings.size.height()))
-                                    .append(":flags=")
-                                    .append(settings.scaleFilter);
-    }
+         << "-r" << QString::number(settings.fps)
+         << "-vf" << scale;
 
     {
         KisFFMpegWrapperSettings ffmpegSettings;
@@ -266,39 +299,23 @@ RenderedFrames KisFFMpegVideoImporter::render(const KisBasicVideoInfo &info,
         dbgFile << "Import frames list:" << frameFileList;
     }
 
+    // The duplicate filter runs on the extracted frames, as on Android and
+    // iPadOS, so both keep the same frames. The select filter of FFmpeg
+    // cannot run in the extraction because FFmpeg 8 refuses a
+    // fixed frame rate together with the variable rate that it produces.
     if (settings.filterDuplicates) {
-        KisFFMpegWrapperSettings ffmpegSettings;
-        ffmpegSettings.defaultPrependArgs.clear();
-        ffmpegSettings.processPath = m_ffprobeInfo["path"].toString();
-
-        QString filter = "movie=" + info.file + QString(",setpts=N+1,select=gt(scene\\,%1)").arg(settings.sceneThreshold);
-        ffmpegSettings.args = QStringList() << "-select_streams" << "v"
-                                            << "-show_entries" << "frame=pkt_pts"
-                                            << "-of" << "compact=p=0:nk=1"
-                                            << "-f" << "lavfi" << filter;
-
-
-        QScopedPointer<KisFFMpegWrapper> ffmpeg(new KisFFMpegWrapper(m_parent));
-        frameTimeList = {0}; // We always have a frame 0 here...
-        QObject::connect(ffmpeg.data(), &KisFFMpegWrapper::sigReadSTDOUT, [&](QByteArray arr) {
-            QString out = QString(arr);
-
-            QStringList integerOuts = out.split("\n", Qt::SkipEmptyParts);
-            Q_FOREACH(const QString& str, integerOuts){
-                bool ok = false;
-                const int value = str.toUInt(&ok);
-                if (ok) {
-                    frameTimeList.push_back(value);
-                }
+        KisVideoSceneFilter sceneFilter(settings.sceneThreshold);
+        QStringList keptFiles;
+        for (int index = 0; index < frameFileList.size(); ++index) {
+            const QString &file = frameFileList.at(index);
+            if (sceneFilter.keep(QImage(file))) {
+                keptFiles.append(file);
+                frameTimeList.append(index);
+            } else {
+                QFile::remove(file);
             }
-        });
-
-        ffmpeg->startNonBlocking(ffmpegSettings);
-
-        bool ffmpegSuccess = ffmpeg->waitForFinished();
-        if (!ffmpegSuccess) {
-            return RenderedFrames();
         }
+        frameFileList = keptFiles;
 
         dbgFile << "Assign to frames:" << ppVar(frameTimeList);
     }

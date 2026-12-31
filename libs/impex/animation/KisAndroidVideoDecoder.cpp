@@ -130,6 +130,7 @@ public:
         m_info.height = turned ? width : height;
         m_info.encoding = QString::fromLatin1(mime);
         m_info.colorDepth = Integer8BitsColorDepthID.id();
+        readColorCharacteristics();
 
         int64_t durationUs = 0;
         AMediaFormat_getInt64(m_format, AMEDIAFORMAT_KEY_DURATION, &durationUs);
@@ -175,6 +176,39 @@ public:
         }
 
         return true;
+    }
+
+    /// MediaFormat names the color characteristics with its own constants;
+    /// they map to the H.273 code points that the desktop reads.
+    void readColorCharacteristics()
+    {
+        int32_t standard = 0;
+        int32_t transfer = 0;
+        AMediaFormat_getInt32(m_format, "color-standard", &standard);
+        AMediaFormat_getInt32(m_format, "color-transfer", &transfer);
+
+        int primariesCode = 2;
+        switch (standard) {
+        case 1: primariesCode = 1; break; // COLOR_STANDARD_BT709
+        case 2: primariesCode = 5; break; // COLOR_STANDARD_BT601_PAL
+        case 4: primariesCode = 6; break; // COLOR_STANDARD_BT601_NTSC
+        case 6: primariesCode = 9; break; // COLOR_STANDARD_BT2020
+        default: break;
+        }
+
+        int transferCode = 2;
+        switch (transfer) {
+        case 1: transferCode = 8; break; // COLOR_TRANSFER_LINEAR
+        case 3: // COLOR_TRANSFER_SDR_VIDEO: BT.709 and BT.601 share the curve
+            transferCode = (standard == 2 || standard == 4) ? 6 : 1;
+            break;
+        case 6: transferCode = 16; break; // COLOR_TRANSFER_ST2084
+        case 7: transferCode = 18; break; // COLOR_TRANSFER_HLG
+        default: break;
+        }
+
+        m_info.colorPrimaries = kisVideoColorPrimariesFromCodePoint(primariesCode);
+        m_info.colorTransfer = kisVideoTransferCharacteristicsFromCodePoint(transferCode);
     }
 
     KisBasicVideoInfo info() const override

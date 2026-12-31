@@ -395,6 +395,7 @@ list(APPEND kritaimpexui_LIB_SRCS
     animation/KisDlgAnimationRenderer.cpp
     animation/KisDlgImportVideoAnimation.cpp
     animation/KisVideoFrameSampler.cpp
+    animation/KisVideoColorCharacteristics.cpp
 )
 ki18n_wrap_ui(kritaimpexui_LIB_SRCS
     animation/wdg_animationrenderer.ui

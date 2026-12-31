@@ -41,4 +41,12 @@ std::unique_ptr<KisVideoDecoder> kisOpenSystemVideoDecoder(const QString &file);
 /// read the file either.
 std::unique_ptr<KisVideoDecoder> kisOpenLibavVideoDecoder(const QString &file);
 
+/// The color characteristics for the H.273 code points that a container or
+/// codec reports. The in-process decoders convert only the YUV matrix, as the
+/// desktop's FFmpeg does, so the frames keep these primaries and transfer
+/// characteristics and the import dialog picks the document profile from
+/// them. Values that the desktop does not accept become unspecified.
+ColorPrimaries kisVideoColorPrimariesFromCodePoint(int codePoint);
+TransferCharacteristics kisVideoTransferCharacteristicsFromCodePoint(int codePoint);
+
 #endif

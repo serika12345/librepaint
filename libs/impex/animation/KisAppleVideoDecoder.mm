@@ -170,6 +170,17 @@ private:
             : 0;
         const char name[5] = {char(code >> 24), char(code >> 16), char(code >> 8), char(code), 0};
         m_info.encoding = QString::fromLatin1(name);
+        if (descriptions.count > 0) {
+            const CMFormatDescriptionRef description = (__bridge CMFormatDescriptionRef)descriptions.firstObject;
+            const CFStringRef primaries = static_cast<CFStringRef>(
+                CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_ColorPrimaries));
+            const CFStringRef transfer = static_cast<CFStringRef>(
+                CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_TransferFunction));
+            m_info.colorPrimaries = kisVideoColorPrimariesFromCodePoint(
+                primaries ? CVColorPrimariesGetIntegerCodePointForString(primaries) : 2);
+            m_info.colorTransfer = kisVideoTransferCharacteristicsFromCodePoint(
+                transfer ? CVTransferFunctionGetIntegerCodePointForString(transfer) : 2);
+        }
         // The desktop reads H.264 through OpenH264 and the other codecs that
         // AVFoundation decodes, such as HEVC and ProRes, not at all. The
         // codecs that the desktop's FFmpeg decodes go to FFmpeg here too.
