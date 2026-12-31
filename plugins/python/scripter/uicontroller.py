@@ -259,6 +259,16 @@ class UIController(object):
 
         # Window Geometry
         rect = self.scripter.settings.value(KEY_GEOMETRY, DEFAULT_GEOMETRY)
+        # setGeometry() marks the window as placed, so Qt no longer moves it
+        # into the screen when it is shown. Fit the default or the saved
+        # geometry to the screen, which on a tablet is smaller than the
+        # desktop screen the geometry was made for.
+        screen = self.mainWidget.screen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            rect = QRect(rect.topLeft(), rect.size().boundedTo(available.size()))
+            rect.moveLeft(max(available.left(), min(rect.left(), available.right() - rect.width() + 1)))
+            rect.moveTop(max(available.top(), min(rect.top(), available.bottom() - rect.height() + 1)))
         self.mainWidget.setGeometry(rect)
 
         self.scripter.settings.endGroup()
