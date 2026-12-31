@@ -11,6 +11,10 @@
 #include <QTest>
 #include <QThread>
 
+#include <kconfig.h>
+#include <kconfiggroup.h>
+#include <ksharedconfig.h>
+
 class KisRecentFilesManagerContractTest : public QObject
 {
     Q_OBJECT
@@ -25,6 +29,7 @@ private Q_SLOTS:
     void addPreservesOrderNamesAndLatestFirstView();
     void duplicateMovesTheEntryAndReportsReplacement();
     void removeReportsOnlyExistingEntries();
+    void addedEntryReachesTheConfigurationFile();
 
 private:
     KisRecentFilesManager *manager() const;
@@ -155,6 +160,19 @@ void KisRecentFilesManagerContractTest::removeReportsOnlyExistingEntries()
     const QVector<KisRecentFilesEntry> entries = manager()->recentFiles();
     QCOMPARE(entries.size(), 1);
     QCOMPARE(entries.at(0).m_url, retained);
+}
+
+// Android stops applications in the background without letting them exit,
+// so an entry that stays in memory leaves the list.
+void KisRecentFilesManagerContractTest::addedEntryReachesTheConfigurationFile()
+{
+    const QUrl url(QStringLiteral("https://example.invalid/paintings/kept-entry.kra"));
+    manager()->add(url);
+    drainPendingSave();
+
+    const KConfig onDisk(KSharedConfig::openConfig()->name(), KConfig::SimpleConfig);
+    const QString stored = onDisk.group(QStringLiteral("RecentFiles")).readEntry(QStringLiteral("File1"), QString());
+    QCOMPARE(QUrl::fromUserInput(stored), url);
 }
 
 KisRecentFilesManager *KisRecentFilesManagerContractTest::manager() const

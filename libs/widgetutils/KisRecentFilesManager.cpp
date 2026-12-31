@@ -74,6 +74,9 @@ KisRecentFilesManager::Private::Private(KisRecentFilesManager *q)
     m_saveOnIdleTimer.setInterval(0);
     m_q->connect(&m_saveOnIdleTimer, &QTimer::timeout, [this]() {
         m_q->saveEntries(KSharedConfig::openConfig()->group("RecentFiles"));
+        // Android stops applications in the background without letting them
+        // exit, so a saved document would otherwise leave the list.
+        KSharedConfig::openConfig()->sync();
     });
 }
 
