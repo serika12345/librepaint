@@ -9,8 +9,13 @@ set(KRITA_MACOS_BUNDLE_ICON_FILE "LibrePaint")
 if (IOS)
     set(KRITA_IOS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/pics/branding/${BRANDING}/1024-apps-librepaint.png")
     set_source_files_properties(${KRITA_IOS_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    # iOS bundles have no Resources directory, so the manifest lands at the
+    # root of the bundle, where App Store Connect expects it.
+    set(KRITA_IOS_PRIVACY_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/PrivacyInfo.xcprivacy")
+    set_source_files_properties(${KRITA_IOS_PRIVACY_MANIFEST} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     list(APPEND krita_SRCS
         ${KRITA_IOS_ICON}
+        ${KRITA_IOS_PRIVACY_MANIFEST}
         KisIOSCaptureHeartbeat.mm
         KisIOSLifecycleHandler.mm
         KisIOSMemoryWarningHandler.mm

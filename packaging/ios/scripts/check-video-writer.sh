@@ -22,7 +22,7 @@ mkdir -p "$build_dir"
 
 case "$platform" in
 macos) target=(--sdk macosx clang++) ;;
-simulator) target=(--sdk iphonesimulator clang++ -target arm64-apple-ios17.0-simulator) ;;
+simulator) target=(--sdk iphonesimulator clang++ -target arm64-apple-ios18.0-simulator) ;;
 *) usage ;;
 esac
 

@@ -3,5 +3,7 @@
 <qresource prefix="/bundled-translations">
     <file>qtbase_ja.qm</file>
     <file>kwidgetsaddons6_qt_ja.qm</file>
+    <file>qtbase_ru.qm</file>
+    <file>kwidgetsaddons6_qt_ru.qm</file>
 </qresource>
 </RCC>

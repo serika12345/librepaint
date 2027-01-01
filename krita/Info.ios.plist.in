@@ -2,8 +2,50 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- System panels inside the application follow the language of the user
+         even where CFBundleLocalizations does not list it. -->
+    <key>CFBundleAllowMixedLocalizations</key>
+    <true/>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
+    <!-- The KI18n catalogs are not .lproj directories, so iPadOS learns the
+         languages from this list. Without it the locale of the process keeps
+         the language en, and Qt loads no translation for its own strings.
+         The list names the catalogs of po/ that are at least half complete. -->
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>ar</string>
+        <string>ca</string>
+        <string>en-GB</string>
+        <string>eo</string>
+        <string>es</string>
+        <string>eu</string>
+        <string>fi</string>
+        <string>fr</string>
+        <string>ga</string>
+        <string>gl</string>
+        <string>he</string>
+        <string>hi</string>
+        <string>hu</string>
+        <string>it</string>
+        <string>ja</string>
+        <string>ka</string>
+        <string>ko</string>
+        <string>nl</string>
+        <string>nn</string>
+        <string>pl</string>
+        <string>pt-BR</string>
+        <string>pt-PT</string>
+        <string>ru</string>
+        <string>sk</string>
+        <string>sl</string>
+        <string>sv</string>
+        <string>tr</string>
+        <string>uk</string>
+        <string>zh-Hans</string>
+        <string>zh-Hant</string>
+    </array>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -16,6 +58,18 @@
             <key>LSItemContentTypes</key>
             <array>
                 <string>org.krita.kra</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>LibrePaint compressed document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>org.krita.krz</string>
             </array>
         </dict>
         <dict>
@@ -75,6 +129,10 @@
     <string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
     <key>CFBundleVersion</key>
     <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+    <!-- The iOS dependencies contain no cryptographic library; HTTPS goes
+         through the Secure Transport of the system. -->
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>LSSupportsOpeningDocumentsInPlace</key>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  SPDX-FileCopyrightText: 2026 LibrePaint contributors
+  SPDX-License-Identifier: GPL-2.0-or-later
+
+  Privacy manifest of the iPadOS application. The executable links its
+  libraries statically, so the entries cover them as well.
+-->
+<plist version="1.0">
+<dict>
+    <key>NSPrivacyTracking</key>
+    <false/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <!-- KisAutoSaveRecoveryDialog shows the time of each recovery file. -->
+                <string>DDA9.1</string>
+                <!-- The resource storages and the font cache in the container. -->
+                <string>C617.1</string>
+                <!-- KisSafeDocumentLoader watches the files that the user
+                     linked as file layers; clipfile.cpp reads the size of an
+                     opened .clip document with fstat. -->
+                <string>3B52.1</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <!-- The iOS platform plugin of Qt reads systemUptime for the
+                     time stamps of its input events (quiview.mm). -->
+                <string>35F9.1</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -6,13 +6,17 @@
 #ifndef KIS_IOS_PENCIL_INTERACTION_H
 #define KIS_IOS_PENCIL_INTERACTION_H
 
-enum class KisIOSPencilTapAction {
-    SwitchEraser,
-    SwitchPrevious
-};
+#include <QPointF>
 
-using KisIOSPencilTapHandler = void (*)(KisIOSPencilTapAction action);
+#include <optional>
 
-void installKisIOSPencilInteraction(void *nativeView, KisIOSPencilTapHandler handler);
+#include "KisIOSPencilAction.h"
+
+/// \p globalPosition is the point below the hovering pen, in the global
+/// coordinates of Qt. It is empty when the pen is too far from the screen.
+using KisIOSPencilActionHandler = void (*)(KisIOSPencilAction action,
+                                           std::optional<QPointF> globalPosition);
+
+void installKisIOSPencilInteraction(void *nativeView, KisIOSPencilActionHandler handler);
 
 #endif

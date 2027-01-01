@@ -1,0 +1,153 @@
+# Builds the unsigned iPadOS IPA on GitHub's Apple Silicon runners.
+#
+# A job may run for six hours, which the first build of Qt, KDE Frameworks and
+# the other static dependencies can exceed. The dependencies job therefore
+# saves every finished package, also when it stops early, and the next run
+# continues from there.
+name: Build iPadOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      dependency_minutes:
+        # macOS minutes are billed in a private repository.
+        description: Time limit for building the dependencies, in minutes
+        default: "290"
+        type: string
+  push:
+    branches:
+      - ipad-build
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipados-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Outside the checkout, so that the flake source stays clean.
+  NIX_CACHE_DIR: /Users/runner/nix-binary-cache
+
+jobs:
+  dependencies:
+    runs-on: macos-26
+    timeout-minutes: 355
+    outputs:
+      complete: ${{ steps.build.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - &xcode
+        name: Put the pinned Xcode at /Applications/Xcode.app
+        # Nix exposes only this path to the builds, so it must be the real
+        # bundle and not a link to a versioned one.
+        run: |
+          sudo rm /Applications/Xcode.app
+          sudo mv /Applications/Xcode_26.6.app /Applications/Xcode.app
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          sudo rm -rf /Applications/Xcode_*.app
+          xcodebuild -version
+          df -h /
+
+      - &nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            sandbox = true
+            sandbox-fallback = false
+            extra-allowed-impure-host-deps = /Applications/Xcode.app
+            max-jobs = 2
+            cores = 2
+
+      - name: Check the build host
+        run: nix develop .#librepaint-ios --command packaging/ios/scripts/check-host.sh
+
+      - &restore
+        name: Restore finished dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NIX_CACHE_DIR }}
+          key: ipados-deps-${{ hashFiles('flake.lock', 'nix/ios/**', 'packaging/ios/versions.env', 'packaging/ios/frameworks/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ipados-deps-${{ hashFiles('flake.lock', 'nix/ios/**', 'packaging/ios/versions.env', 'packaging/ios/frameworks/**') }}-
+            ipados-deps-
+
+      - &import
+        name: Import them into the Nix store
+        run: |
+          if [[ -f "$NIX_CACHE_DIR/nix-cache-info" ]]; then
+            nix copy --all --no-check-sigs --from "file://$NIX_CACHE_DIR"
+          fi
+
+      - name: Build the dependencies
+        id: build
+        # Leaves time to save the finished packages before the job limit.
+        timeout-minutes: ${{ fromJSON(inputs.dependency_minutes || '290') }}
+        continue-on-error: true
+        run: nix build .#ios-dependencies --no-link --keep-going --print-build-logs
+
+      - name: Export the finished dependencies
+        id: export
+        if: ${{ !cancelled() }}
+        run: |
+          # Fresh directory: packages of older recipes must not pile up.
+          rm -rf "$NIX_CACHE_DIR"
+          nix path-info --all --json > "$RUNNER_TEMP/paths.json"
+          # The JSON layout differs between Nix releases: entries sit at the
+          # top level or under "info", with or without the store directory.
+          jq -r '(.info? // .) | to_entries[]
+                 | select(.value != null and .value.ultimate == true)
+                 | .key | if startswith("/") then . else "/nix/store/" + . end' \
+            "$RUNNER_TEMP/paths.json" \
+            | grep -Ev '\.drv$|-source$' > "$RUNNER_TEMP/built.txt" || true
+          echo "locally built paths: $(wc -l < "$RUNNER_TEMP/built.txt")"
+          if [[ -s "$RUNNER_TEMP/built.txt" ]]; then
+            nix copy --to "file://$NIX_CACHE_DIR?compression=zstd" --stdin < "$RUNNER_TEMP/built.txt"
+            du -sh "$NIX_CACHE_DIR"
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save the finished dependencies
+        if: ${{ !cancelled() && steps.export.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NIX_CACHE_DIR }}
+          key: ipados-deps-${{ hashFiles('flake.lock', 'nix/ios/**', 'packaging/ios/versions.env', 'packaging/ios/frameworks/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Report an incomplete build
+        if: ${{ !cancelled() && steps.build.outcome != 'success' }}
+        run: |
+          echo "::error::The dependencies are incomplete. See the build step; if it ran out of time, run the workflow again to continue."
+          exit 1
+
+  ipa:
+    needs: dependencies
+    runs-on: macos-26
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *xcode
+      - *nix
+      - *restore
+      - *import
+
+      - name: Build and inspect the IPA
+        run: |
+          nix build .#librepaint-ios-ipa --out-link "$RUNNER_TEMP/ipa" --print-build-logs \
+            --max-jobs 1 --cores 3
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$RUNNER_TEMP/ipa/"*.ipa "$RUNNER_TEMP/out/"
+          cd "$RUNNER_TEMP/out"
+          shasum -a 256 *.ipa | tee SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: LibrePaint-iPadOS-unsigned
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 30
