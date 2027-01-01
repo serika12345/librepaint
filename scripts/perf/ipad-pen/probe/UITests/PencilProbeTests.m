@@ -280,21 +280,13 @@ static NSString *typeOnKeyboard(XCUIApplication *app, NSString *text)
                 // The screenshot is in device pixels. The answer carries the
                 // screen size in points, which drive.sh scales the image to,
                 // because this bundle links only XCTest and cannot draw it.
-                // PNGRepresentation keeps the pixels in the panel's own
-                // orientation and drops the image orientation, so the answer
-                // also carries the clockwise turn that shows the screen
-                // upright.
-                XCUIScreenshot *shot = XCUIScreen.mainScreen.screenshot;
-                [shot.PNGRepresentation writeToFile:[path(@"shot", n) stringByAppendingString:@".png"] atomically:YES];
+                // The PNG keeps the pixels in the panel's own orientation and
+                // records the turn to the screen's orientation in its EXIF
+                // data, which viewers and sips apply.
+                NSData *png = XCUIScreen.mainScreen.screenshot.PNGRepresentation;
+                [png writeToFile:[path(@"shot", n) stringByAppendingString:@".png"] atomically:YES];
                 const CGSize size = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"].frame.size;
-                int degrees = 0;
-                switch (shot.image.imageOrientation) {
-                case UIImageOrientationRight: degrees = 90; break;
-                case UIImageOrientationDown: degrees = 180; break;
-                case UIImageOrientationLeft: degrees = 270; break;
-                default: break;
-                }
-                result = [NSString stringWithFormat:@"ok %.0f %d", MAX(size.width, size.height), degrees];
+                result = [NSString stringWithFormat:@"ok %.0f", MAX(size.width, size.height)];
             } else if (!target) {
                 result = @"no application: send launch or activate with a bundle first";
             } else if ([op isEqualToString:@"launch"]) {

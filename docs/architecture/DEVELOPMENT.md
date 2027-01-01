@@ -954,7 +954,7 @@ scripts/perf/ipad-pen/drive.sh send '{"op":"type","text":"\b\bname"}'
 scripts/perf/ipad-pen/drive.sh stop
 ```
 
-命令の種類は`launch`、`activate`、`terminate`、`tap`、`press`、`drag`、`type`、`shot`である。`launch`と`activate`では、`bundle`で操作の対象のアプリを指定する。`shot`を送ると画面のPNGが`build/perf/ipad-drive`に保存され、そのパスが表示される。PNGはiPadの向きに合わせて回転され、画面のポイント単位に縮小されるので、画像上の位置をそのまま`tap`と`drag`の`x`と`y`に使える。`type`を送ると、画面のキーボードのキーが1文字ずつ押される。先に入力欄を`tap`してキーボードを表示しておく。文字列では、`\b`を1つ書くと1文字が削除され、`\n`でReturnのキーが押される。確認に使うファイルは`xcrun devicectl device copy to`でアプリのコンテナの`Documents`に置き、保存されたファイルは`xcrun devicectl device copy from`でMacへ取り出す。
+命令の種類は`launch`、`activate`、`terminate`、`tap`、`press`、`drag`、`type`、`shot`である。`launch`と`activate`では、`bundle`で操作の対象のアプリを指定する。`shot`を送ると画面のPNGが`build/perf/ipad-drive`に保存され、そのパスが表示される。PNGには画面の向きがEXIFで記録され、画面のポイント単位に縮小されるので、画像上の位置をそのまま`tap`と`drag`の`x`と`y`に使える。`type`を送ると、画面のキーボードのキーが1文字ずつ押される。先に入力欄を`tap`してキーボードを表示しておく。文字列では、`\b`を1つ書くと1文字が削除され、`\n`でReturnのキーが押される。確認に使うファイルは`xcrun devicectl device copy to`でアプリのコンテナの`Documents`に置き、保存されたファイルは`xcrun devicectl device copy from`でMacへ取り出す。
 
 UI試験が「Timed out while enabling automation mode」で失敗した場合は、`xcrun devicectl device process launch`でアプリを起動してiPadの画面を点け、`start`からやり直す。
 
