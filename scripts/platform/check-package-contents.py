@@ -53,6 +53,11 @@ def map_entry(platform: str, kind: str, root: Path, rel: str, extra: dict, abi: 
         # The AppImage holds the Nix store paths of the closure as they are.
         return str(root / rel).lstrip("/") if kind != "qml" else f"{str(root).lstrip('/')}/{rel}/qmldir"
     if platform == "windows":
+        if kind == "qml" and "installDir" in extra:
+            # KisQQuickWidget adds KRITA_QML_INSTALL_DIR below the application
+            # root to the QML import paths, so the modules of the install
+            # prefix stay where the install put them.
+            return f"{extra['installDir']}/{rel}/qmldir"
         return {"install": rel, "plugin": f"bin/plugins/{rel}", "qml": f"bin/qml/{rel}/qmldir"}[kind]
     if platform == "macos":
         if kind == "plugin":
@@ -145,6 +150,9 @@ def expected_entries(options) -> dict[str, str | None]:
             if module.get("type") != "module" or not module.get("path"):
                 continue
             root = Path(module["path"]).parents[len(PurePosixPath(module["relativePath"]).parts) - 1]
+            for prefix in options.install_prefix:
+                if root.is_relative_to(prefix.resolve()):
+                    module = {**module, "installDir": root.relative_to(prefix.resolve()).as_posix()}
             entries[f"qml:{module['name']}"] = map_entry(
                 options.platform, "qml", root, module["relativePath"], module, options.abi)
     return entries

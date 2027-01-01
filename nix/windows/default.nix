@@ -333,14 +333,16 @@ let
           --exclusions ${packageContentsCheck}/packaging/windows/package-exclusions.json \
           --install-prefix ${librepaintUnwrapped} \
           --install-prefix ${librepaintGmic} \
-          ${lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/lib/qt-6/plugins") [
-            windowsQt.qtbase
-            windowsQt.qtdeclarative
-            windowsQt.qtsvg
-          ]} \
+          ${
+            lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/lib/qt-6/plugins") [
+              windowsQt.qtbase
+              windowsQt.qtdeclarative
+              windowsQt.qtimageformats
+              windowsQt.qtsvg
+            ]
+          } \
           --qmlimportscanner ${buildPkgs.qt6Packages.qtdeclarative}/libexec/qmlimportscanner \
           --qml-import-path ${windowsQt.qtdeclarative}/lib/qt-6/qml \
-          --qml-import-path ${windowsQt.qt5compat}/lib/qt-6/qml \
           --qml-import-path ${librepaintUnwrapped}/lib/qt-6/qml
       '';
 

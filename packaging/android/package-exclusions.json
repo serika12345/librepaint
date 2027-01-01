@@ -19,10 +19,6 @@
   ],
   "exclusions": [
     {
-      "match": "plugin:qmltooling/*",
-      "reason": "The QML debugging and profiling plugins serve development tools and are left out of the package."
-    },
-    {
       "match": "qml:QML",
       "reason": "The QML builtins module is part of libQt6Qml and has no plugin library."
     },
@@ -39,16 +35,8 @@
       "reason": "androiddeployqt packs the QML module files other than the plugin library into assets/android_rcc_bundle.rcc."
     },
     {
-      "match": "install:lib/qml/*.so",
-      "reason": "TODO: packaging/android/package.cmake sets no QT_QML_ROOT_PATH or QT_QML_IMPORT_PATH, so the APK carries no QML module and the text properties docker is empty. Remove this entry when the fix on work/mobile-build-parity lands."
-    },
-    {
-      "match": "qml:Qt*",
-      "reason": "TODO: the APK carries no Qt QML module for the reason of the entry above. Remove this entry with it."
-    },
-    {
-      "match": "qml:org.krita.*",
-      "reason": "TODO: the APK carries no LibrePaint QML module for the reason of the entry above. Remove this entry with it."
+      "match": "install:qml-scan/*",
+      "reason": "The QML sources and the QML install directory in qml-scan feed the import scan of androiddeployqt; the libraries carry the QML compiled into their resources."
     }
   ]
 }

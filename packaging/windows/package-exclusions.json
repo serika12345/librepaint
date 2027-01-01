@@ -7,6 +7,18 @@
   ],
   "exclusions": [
     {
+      "match": "install:include/*",
+      "reason": "The headers of the G'MIC plugin interface serve building the G'MIC plugin and are left out of the package."
+    },
+    {
+      "match": "install:installer/*",
+      "reason": "The NSIS installer takes the shell extension icons from the Krita build and installs them into shellex, beside the packaged tree."
+    },
+    {
+      "match": "install:lib/*.dll.a",
+      "reason": "The import libraries serve linking against the LibrePaint libraries and have no use at run time."
+    },
+    {
       "match": "plugin:qmltooling/*",
       "reason": "The QML debugging and profiling plugins serve development tools and are left out of the package."
     }

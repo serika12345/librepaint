@@ -5,5 +5,30 @@
       "ja": "システムにPython 3がない環境でのAppImageによるファイルのサムネイル表示"
     }
   ],
-  "exclusions": []
+  "exclusions": [
+    {
+      "match": "install:include/*",
+      "reason": "The AppImageUpdate headers serve building the updater into the application and are left out of the image."
+    },
+    {
+      "match": "install:lib/cmake/*",
+      "reason": "The AppImageUpdate CMake package files serve building the updater into the application and are left out of the image."
+    },
+    {
+      "match": "install:lib/libappimageupdate.a",
+      "reason": "The AppImageUpdate static library links into the updater, which the image carries, and has no file of its own at run time."
+    },
+    {
+      "match": "install:share/doc/*",
+      "reason": "The Fontconfig manuals serve readers of the library documentation and are left out of the image."
+    },
+    {
+      "match": "install:share/man/*",
+      "reason": "The manual pages of the melt program serve a terminal manual reader, which the image does not install pages for."
+    },
+    {
+      "match": "plugin:qmllint/*",
+      "reason": "The qmllint plugins serve the QML development tools."
+    }
+  ]
 }

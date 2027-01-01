@@ -115,11 +115,14 @@ let
           --package "$out/LibrePaint.app" \
           --exclusions ${packageContentsCheck}/packaging/macos/package-exclusions.json \
           --install-prefix ${librepaint} \
-          ${lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/lib/qt-6/plugins") [
-            qt.qtbase
-            qt.qtdeclarative
-            qt.qtsvg
-          ]} \
+          ${
+            lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/lib/qt-6/plugins") [
+              qt.qtbase
+              qt.qtdeclarative
+              qt.qtimageformats
+              qt.qtsvg
+            ]
+          } \
           --qmlimportscanner ${qt.qtdeclarative}/libexec/qmlimportscanner \
           --qml-import-path ${librepaint}/lib/qt-6/qml \
           --qml-import-path ${qt.qtdeclarative}/lib/qt-6/qml \

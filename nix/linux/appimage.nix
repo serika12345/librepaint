@@ -155,21 +155,26 @@ let
           --platform linux \
           --package root \
           --exclusions ${packageContentsCheck}/packaging/linux/package-exclusions.json \
-          ${pkgs.lib.concatMapStringsSep " " (prefix: "--install-prefix ${prefix}") [
-            librepaintUnwrapped
-            librepaint.librepaintGmic
-            (pkgs.lib.getBin librepaint.ffmpeg)
-            librepaint.mlt
-            pkgs.appimageupdate
-            pkgs.kdePackages.breeze-icons
-            pkgs.fontconfig.out
-          ]} \
-          ${pkgs.lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/lib/qt-6/plugins") [
-            qt.qtbase
-            qt.qtdeclarative
-            qt.qtsvg
-            qt.qtwayland
-          ]} \
+          ${
+            pkgs.lib.concatMapStringsSep " " (prefix: "--install-prefix ${prefix}") [
+              librepaintUnwrapped
+              librepaint.librepaintGmic
+              (pkgs.lib.getBin librepaint.ffmpeg)
+              librepaint.mlt
+              pkgs.appimageupdate
+              pkgs.kdePackages.breeze-icons
+              pkgs.fontconfig.out
+            ]
+          } \
+          ${
+            pkgs.lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/lib/qt-6/plugins") [
+              qt.qtbase
+              qt.qtdeclarative
+              qt.qtimageformats
+              qt.qtsvg
+              qt.qtwayland
+            ]
+          } \
           --qmlimportscanner ${qt.qtdeclarative}/libexec/qmlimportscanner \
           --qml-import-path ${librepaintUnwrapped}/lib/qt-6/qml \
           --qml-import-path ${qt.qtdeclarative}/lib/qt-6/qml \

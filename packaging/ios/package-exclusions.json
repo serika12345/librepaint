@@ -69,6 +69,14 @@
     {
       "match": "plugin:tls/*",
       "reason": "LibrePaint opens no TLS connection on iPadOS."
+    },
+    {
+      "match": "install:share/locale/*/LC_MESSAGES/libmypaint.mo",
+      "reason": "LibrePaint shows no translated string of libmypaint: the MyPaint brush engine reads the setting identifiers, and the iPadOS libmypaint is built without gettext."
+    },
+    {
+      "match": "install:share/locale/*/LC_MESSAGES/exiv2.mo",
+      "reason": "The messages of Exiv2 go only to the debug log of the metadata plugins, and the iPadOS Exiv2 is built without gettext."
     }
   ]
 }

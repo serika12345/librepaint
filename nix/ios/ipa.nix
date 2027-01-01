@@ -90,11 +90,13 @@ stdenvNoCC.mkDerivation {
       --executable ${executableName} \
       --exclusions ${packageContentsCheck}/packaging/ios/package-exclusions.json \
       --install-prefix ${desktopKrita} \
-      ${lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/plugins") [
-        qtbase-ios
-        qtdeclarative-ios
-        qtsvg-ios
-      ]} \
+      ${
+        lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/plugins") [
+          qtbase-ios
+          qtdeclarative-ios
+          qtsvg-ios
+        ]
+      } \
       --qmlimportscanner ${qt6Packages.qtdeclarative}/libexec/qmlimportscanner \
       --qml-import-path ${desktopKrita}/lib/qt-6/qml \
       --qml-import-path ${qtdeclarative-ios}/qml
