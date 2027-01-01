@@ -127,7 +127,7 @@ const QString PanelStyle = QStringLiteral(
     "QSlider::handle:vertical {"
     "  background: #d9d9d9;"
     "  height: 28px;"
-    "  margin: 0 -8px;"
+    "  margin: 0 -18px;"
     "  border-radius: 12px;"
     "}"
 );
@@ -503,7 +503,8 @@ private:
                                            i18n("Close document"));
         galleryButton->setText(i18n("Gallery"));
         galleryButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        galleryButton->setFixedWidth(94);
+        // Translations of the label can be longer than the English text.
+        galleryButton->setFixedWidth(qMax(94, galleryButton->sizeHint().width()));
         connect(galleryButton, &QToolButton::clicked, this, [this] {
             hidePanels();
             triggerAction(QStringLiteral("file_close"));
@@ -645,6 +646,8 @@ private:
         sizeSlider->setTracking(true);
         sizeSlider->setInvertedAppearance(false);
         sizeSlider->setToolTip(i18n("Brush Size"));
+        // The width of the slider limits the touch target of its handle.
+        sizeSlider->setFixedWidth(ToolButtonExtent);
         layout->addWidget(sizeSlider, 1, Qt::AlignHCenter);
 
         opacityLabel = new QLabel(sideBar);
@@ -657,6 +660,7 @@ private:
         opacitySlider->setTracking(true);
         opacitySlider->setInvertedAppearance(false);
         opacitySlider->setToolTip(i18n("Brush Opacity"));
+        opacitySlider->setFixedWidth(ToolButtonExtent);
         layout->addWidget(opacitySlider, 1, Qt::AlignHCenter);
 
         layout->addSpacing(3);
@@ -1026,6 +1030,7 @@ private:
             if (brushPanel) {
                 refreshCanvasAndLayout();
                 setOverlayVisible(brushPanel, true);
+                popupAdapter->registerWith(viewManager->inputManager());
                 scheduleLayout();
             }
             return;
@@ -1131,7 +1136,9 @@ private:
             return;
         }
 
-        QPixmap swatch(34, 34);
+        const qreal pixelRatio = colorButton->devicePixelRatioF();
+        QPixmap swatch(QSize(34, 34) * pixelRatio);
+        swatch.setDevicePixelRatio(pixelRatio);
         swatch.fill(Qt::transparent);
         QPainter painter(&swatch);
         painter.setRenderHint(QPainter::Antialiasing, true);

@@ -71357,6 +71357,1161 @@ msgstr ""
 "Полный диапазон: [%1, %2]\n"
 "Поддиапазон: [%3, %4]"
 
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgctxt "touch painting"
+msgid "Auto (Disabled for Drawing Tools)"
+msgstr "Авто (выключено для инструментов рисования)"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgctxt "touch painting"
+msgid "Auto for All Tools (Disabled)"
+msgstr "Авто для всех инструментов (выключено)"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgctxt "touch painting"
+msgid "Auto for All Tools (Enabled)"
+msgstr "Авто для всех инструментов (включено)"
+
+#. i18n: ectx: property (toolTip), widget (QCheckBox, chkFileManagerThumbnails)
+#: libs/ui/forms/wdggeneralsettings.ui
+#, kde-format
+msgid "Adds an entry to your home folder that lets the file manager show the picture stored in a document. Formats that another application already handles stay as they are."
+msgstr "Добавляет в домашнюю папку запись, благодаря которой диспетчер файлов показывает изображение, сохранённое в документе. Форматы, которые уже обрабатывает другое приложение, не изменяются."
+
+#. i18n: ectx: property (text), widget (QCheckBox, chkFileManagerThumbnails)
+#: libs/ui/forms/wdggeneralsettings.ui
+#, kde-format
+msgid "Show thumbnails of documents in the file manager"
+msgstr "Показывать миниатюры документов в диспетчере файлов"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "LibrePaint could not add the thumbnails. Another application may already provide them."
+msgstr "LibrePaint не удалось добавить миниатюры. Возможно, их уже предоставляет другое приложение."
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "LibrePaint could not remove the thumbnails."
+msgstr "LibrePaint не удалось удалить миниатюры."
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid "LibrePaint could not add the thumbnails."
+msgstr "LibrePaint не удалось добавить миниатюры."
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid "Show thumbnails of your documents in the file manager?"
+msgstr "Показывать миниатюры ваших документов в диспетчере файлов?"
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid "LibrePaint adds an entry to your home folder. Formats that another application already handles stay as they are. You can change this later in the general settings."
+msgstr "LibrePaint добавит запись в домашнюю папку. Форматы, которые уже обрабатывает другое приложение, не изменятся. Это можно изменить позже в общих параметрах."
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "Show thumbnails of documents in the file manager, for the AppImage, and exit"
+msgstr "Включить миниатюры документов в диспетчере файлов (для AppImage) и завершить работу"
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "Remove what --add-thumbnails added and exit"
+msgstr "Удалить то, что было добавлено с помощью --add-thumbnails, и завершить работу"
+
+#: krita/main.cc
+#, kde-format
+msgid "LibrePaint"
+msgstr "LibrePaint"
+
+#: krita/main.cc
+#, kde-format
+msgid "LibrePaint is the free paint app"
+msgstr "LibrePaint — свободная программа для рисования"
+
+#: krita/main.cc
+#, kde-format
+msgctxt "@info:credit"
+msgid ""
+"© 1999–2026 The Krita Developers\n"
+"© 2026 LibrePaint contributors"
+msgstr "© Разработчики Krita, 1999–2026\n© Участники проекта LibrePaint, 2026"
+
+#: krita/main.cc
+#, kde-format
+msgctxt "@title:window"
+msgid "LibrePaint: Warning"
+msgstr "Предупреждение LibrePaint"
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid ""
+"LibrePaint configurations reset!\n"
+"\n"
+"Backup file was created at: %1\n"
+"\n"
+"Restart LibrePaint for changes to take effect."
+msgstr "Сброс параметров LibrePaint!\n\nРасположение файла резервной копии: %1\n\nЧтобы изменения вступили в силу, перезапустите LibrePaint."
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid ""
+"%1\n"
+"\n"
+"LibrePaint will quit now."
+msgstr "%1\n\nLibrePaint сейчас будет закрыта."
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "LibrePaint: Fatal error"
+msgstr "Критическая ошибка LibrePaint"
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid ""
+"\n"
+"\n"
+"LibrePaint will quit now."
+msgstr "\n\nLibrePaint сейчас будет закрыта."
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "LibrePaint"
+msgstr "LibrePaint"
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "LibrePaint:Warning"
+msgstr "Предупреждение LibrePaint"
+
+#: libs/application/ui/orchestration/KisApplication.cpp
+#, kde-format
+msgid ""
+"Cannot add the file layer: no document is open.\n"
+"\n"
+"You can create a new document using the --new-image option, or you can open an existing file.\n"
+"\n"
+"If you instead want to add the file layer to a document in an already running instance of LibrePaint, check the \"Allow only one instance of LibrePaint\" checkbox in the settings (Settings -> General -> Window)."
+msgstr "Не удалось добавить файловый слой: не обнаружено открытых документов.\n\nСоздайте новый документ с помощью опции создания изображения, либо откройте существующий файл.\n\nЕсли вместо этого нужно добавить файловый слой к документу в уже запущенном экземпляре LibrePaint, установите флажок «Разрешить только один экземпляр LibrePaint» в параметрах приложения (Настройка -> Общие -> Окно)."
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "A location that overrides the configured location for LibrePaint's resources"
+msgstr "Расположение, которое переопределяет настроенное расположение для ресурсов LibrePaint"
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "The name of the workspace to open LibrePaint with"
+msgstr "Название рабочего пространства используемого при открытии LibrePaint"
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "The name of the window layout to open LibrePaint with"
+msgstr "Название конфигурации окон, используемой при открытии LibrePaint"
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "The name of the session to open LibrePaint with"
+msgstr "Название сеанса, используемого при открытии LibrePaint"
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "Start LibrePaint in canvas-only mode"
+msgstr "Запускать LibrePaint в режиме «Только холст»"
+
+#: libs/application/ui/orchestration/KisApplicationArguments.cpp
+#, kde-format
+msgid "Start LibrePaint in full-screen mode"
+msgstr "Запускать LibrePaint в полноэкранном режиме"
+
+#: libs/application/ui/update/KisAppimageUpdater.cpp
+#, kde-format
+msgid "New AppImage was downloaded to %1. To complete the update, close LibrePaint and run the new AppImage."
+msgstr "Новый пакет AppImage был загружен в %1. Чтобы завершить обновление, закройте окно LibrePaint и запустите новый AppImage."
+
+#: libs/application/ui/workspace/KisMainWindow.cpp
+#, kde-format
+msgid "The LibrePaint LittleCMS color management plugin is not installed. LibrePaint will quit now."
+msgstr "Модуль LibrePaint LittleCMS для управления цветом не установлен. Работа LibrePaint будет завершена."
+
+#: libs/application/ui/workspace/KisTemplateCreateDia.cpp
+#, kde-format
+msgid "Use the new template every time LibrePaint starts"
+msgstr "Использовать новый шаблон при каждом запуске LibrePaint"
+
+#: libs/application/ui/workspace/KisWelcomePageWidget.cpp
+#, kde-format
+msgid "Check for new releases"
+msgstr "Проверять наличие новых выпусков"
+
+#: libs/application/ui/workspace/KisWelcomePageWidget.cpp
+#, kde-format
+msgid "Ask GitHub for the latest LibrePaint release when the application starts. This needs internet access."
+msgstr "При запуске приложения запрашивать на GitHub сведения о последнем выпуске LibrePaint. Требуется доступ к интернету."
+
+#: libs/application/ui/workspace/KisWelcomePageWidget.cpp
+#, kde-format
+msgid "A new version of LibrePaint is available."
+msgstr "Доступна новая версия LibrePaint."
+
+#: libs/application/ui/workspace/KisWelcomePageWidget.cpp
+#, kde-format
+msgid "Download LibrePaint %1"
+msgstr "Загрузить LibrePaint %1"
+
+#: libs/application/ui/workspace/kis_splash_screen.cpp
+#, kde-format
+msgid "<p><span style=\" color:%1;\"><b>Using LibrePaint</b></span></p>"
+msgstr "<p><span style=\" color:%1;\"><b>Работа с LibrePaint</b></span></p>"
+
+#: libs/application/ui/workspace/kis_splash_screen.cpp
+#, kde-format
+msgid "<p><span style=\" color:%1;\">LibrePaint is the free paint app.</span></p>"
+msgstr "<p><span style=\" color:%1;\">LibrePaint — свободная программа для рисования.</span></p>"
+
+#: libs/document/ui/info/KoDocumentInfoDlg.cpp
+#, kde-format
+msgid "Separate keywords with ';' (Example: Illustration;Landscape;Commission)"
+msgstr "Разделяйте ключевые слова знаком «;» (например: Иллюстрация;Пейзаж;Заказ)"
+
+#: libs/flake/text/KoOpenTypeFeatureInfoFactory.cpp
+#, kde-format
+msgctxt "@tooltip"
+msgid "Indicates how much the font is suitable for its current size. This does not affect LibrePaint."
+msgstr "Показывает, насколько шрифт подходит для текущего размера. Не влияет на LibrePaint."
+
+#: libs/flake/text/KoOpenTypeFeatureInfoFactory.cpp
+#, kde-format
+msgctxt "@tooltip"
+msgid "Adjusts glyphs so they align by their optical bounds. This does not affect LibrePaint."
+msgstr "Выравнивает глифы по их оптическим границам. Не влияет на LibrePaint."
+
+#: libs/global/kis_assert.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "LibrePaint: Internal Error"
+msgstr "Внутренняя ошибка LibrePaint"
+
+#: libs/impex/KisImportExportErrorCode.cpp
+#, kde-format
+msgid "Permission denied: LibrePaint is not allowed to read the file."
+msgstr "Отказано в доступе: У LibrePaint нет прав для чтения файлов."
+
+#: libs/impex/KisImportExportErrorCode.cpp
+#, kde-format
+msgid "Permission denied: LibrePaint is not allowed to write to the file."
+msgstr "Отказано в доступе: У LibrePaint нет прав для записи в файл."
+
+#: libs/impex/KisImportExportErrorCode.cpp
+#, kde-format
+msgid "LibrePaint does not support this file format."
+msgstr "LibrePaint не поддерживает этот формат файлов."
+
+#: libs/impex/KisImportExportErrorCode.cpp
+#, kde-format
+msgid "Permission denied. LibrePaint is not allowed to read or write to the file."
+msgstr "Отказано в доступе. У LibrePaint нет прав для чтения и записи в файл."
+
+#: libs/impex/animation/KisAppleMediaEncoderRunnable.cpp
+#, kde-format
+msgid "The video encoder does not support this size, frame rate or bitrate."
+msgstr "Видеокодировщик не поддерживает такой размер, частоту кадров или битрейт."
+
+#: libs/impex/animation/KisAppleMediaEncoderRunnable.cpp
+#, kde-format
+msgid "The audio encoder does not support this bitrate."
+msgstr "Аудиокодировщик не поддерживает такой битрейт."
+
+#: libs/impex/animation/KisAppleMediaEncoderRunnable.cpp
+#, kde-format
+msgid "Could not write the video file: %1"
+msgstr "Не удалось записать видеофайл: %1"
+
+#: libs/impex/animation/KisAppleMediaEncoderRunnable.cpp
+#, kde-format
+msgid "iPadOS: %1"
+msgstr "iPadOS: %1"
+
+#: libs/impex/animation/KisDlgImportVideoAnimation.cpp
+#, kde-format
+msgctxt "Title for a messagebox"
+msgid "LibrePaint"
+msgstr "LibrePaint"
+
+#: libs/impex/animation/KisDlgImportVideoAnimation.cpp
+#, kde-format
+msgid ""
+"Warning: you are trying to import more than 100 frames into LibrePaint.\n"
+"\n"
+"This means you might be overloading your system.\n"
+"If you want to edit a clip larger than 100 frames, consider using a real video editor, like Kdenlive (https://kdenlive.org)."
+msgstr "Внимание: выполняется попытка импортировать более 100 кадров.\n\nИз-за этого система может быть перегружена.\nЕсли требуется отредактировать видео, содержащее более 100 кадров, рекомендуется использовать настоящий видеоредактор (например, Kdenlive — https://kdenlive.org)."
+
+#: libs/impex/animation/KisDlgImportVideoAnimation.cpp
+#, kde-format
+msgctxt "part of warning in video importer."
+msgid "LibrePaint does not support the video transfer curve (%1), it will be loaded as linear."
+msgstr "LibrePaint не поддерживает кривую передачи видео (%1), будут загружены линейные данные."
+
+#: libs/impex/ui/KisImportExportManager.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "LibrePaint: Export Error"
+msgstr "Ошибка экспорта LibrePaint"
+
+#: libs/impex/ui/KisImportExportManager.cpp
+#, kde-format
+msgid "Also save your image as a native KRA file."
+msgstr "Также сохранить изображение в собственном формате KRA."
+
+#: libs/input/ui/kis_shortcut_configuration_text.cpp
+#, kde-format
+msgid "Three Finger Scrub"
+msgstr "Движение тремя пальцами туда-обратно"
+
+#: libs/input/ui/kis_shortcut_configuration_text.cpp
+#, kde-format
+msgid "Three Finger Swipe Down"
+msgstr "Смахивание вниз тремя пальцами"
+
+#: libs/input/ui/kis_shortcut_configuration_text.cpp
+#, kde-format
+msgid "Two Finger Hold"
+msgstr "Удержание двумя пальцами"
+
+#: libs/input/ui/kis_shortcut_configuration_text.cpp
+#, kde-format
+msgid "Three Finger Hold"
+msgstr "Удержание тремя пальцами"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint document"
+msgstr "Документ LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Brush Preset"
+msgstr "Профили кистей LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Assistant"
+msgstr "Помощник LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "Procreate Image"
+msgstr "Изображение Procreate"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "CLIP STUDIO PAINT Image"
+msgstr "Изображение CLIP STUDIO PAINT"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Color Palette"
+msgstr "Палитра цветов LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Resource Bundle"
+msgstr "Пакет ресурсов LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Workspace"
+msgstr "Рабочее пространство LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Window Layout"
+msgstr "Конфигурация окон LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Session"
+msgstr "Сеанс LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Taskset"
+msgstr "Набор заданий LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Reference Image Collection"
+msgstr "Коллекция эталонных изображений LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Gamut Mask"
+msgstr "Маска цветового охвата LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Shortcut Scheme"
+msgstr "Схема комбинаций клавиш LibrePaint"
+
+#: libs/koplugin/KisMimeDatabase.cpp
+#, kde-format
+msgctxt "description of a file type"
+msgid "LibrePaint Archival Image Format"
+msgstr "Формат изображения LibrePaint Archival"
+
+#: libs/painting/metadata/kis_meta_data_filter_p.cc
+#, kde-format
+msgid "LibrePaint %1"
+msgstr "LibrePaint %1"
+
+#: libs/resources/KisResourceCacheDb.cpp
+#, kde-format
+msgid "The resource database scheme has changed. LibrePaint will back up your database and create a new database."
+msgstr "Схема базы данных ресурсов изменилась. LibrePaint создаст резервную копию базы данных и новую базу данных."
+
+#: libs/resources/KisResourceLocator.cpp
+#, kde-format
+msgid "LibrePaint is running for the first time. Initialization will take some time."
+msgstr "LibrePaint запущена впервые. Инициализация займёт некоторое время."
+
+#: libs/tools/ui/KisPaletteEditor.cpp
+#, kde-format
+msgctxt "Palette File Type"
+msgid "KPL Palette"
+msgstr "Палитра KPL"
+
+#: libs/ui/actions/input/KisTouchGestureAction.cpp
+#, kde-format
+msgid "Clear Layer"
+msgstr "Очистить слой"
+
+#: libs/ui/actions/input/KisTouchGestureAction.cpp
+#, kde-format
+msgid "Cut, Copy and Paste Menu"
+msgstr "Меню вырезания, копирования и вставки"
+
+#: libs/ui/actions/input/KisTouchGestureAction.cpp
+#, kde-format
+msgid "Undo Repeatedly While Held"
+msgstr "Отменять многократно при удержании"
+
+#: libs/ui/actions/input/KisTouchGestureAction.cpp
+#, kde-format
+msgid "Redo Repeatedly While Held"
+msgstr "Повторять многократно при удержании"
+
+#: libs/ui/canvas/kis_canvas2.cpp
+#, kde-format
+msgid ""
+"WARNING: HDR mode was activated on surface working in 8-bit mode!\n"
+"Please activate 10-bit mode in LibrePaint's Preferences dialog and restart LibrePaint to avoid color banding!"
+msgstr "ВНИМАНИЕ: на поверхности, работающей в 8-битном режиме, активирован режим HDR!\nАктивируйте 10-битный режим в диалоге «Параметры» LibrePaint и перезапустите LibrePaint, чтобы предотвратить появление цветовых полос!"
+
+#: libs/ui/canvas/kis_statusbar.cc
+#, kde-format
+msgctxt "tooltip on statusbar memory reporting button"
+msgid ""
+"\n"
+"\n"
+"WARNING:\tOut of memory! Swapping has been started.\n"
+"\t\tPlease configure more RAM for LibrePaint in Settings dialog"
+msgstr "\n\nВнимание!\tЗакончилась оперативная память. Начато использование подкачки.\n\t\tПопробуйте выделить для LibrePaint больше памяти в диалоге настройки."
+
+#: libs/ui/dialogs/KisDlgConfigureCumulativeUndo.cpp
+#, kde-format
+msgid "Cumulative Undo allows LibrePaint to merge undo actions and make undo history cleaner. LibrePaint will still keep a few latest actions unmerged according to \"Wait before merging strokes\" and \"Exclude last strokes from merge\" options. Whenever an action gets outdated using the time limit and this action is not excluded using \"Exclude last strokes from merge\", LibrePaint will try  to merge this action into a group. The groups are formed using \"Max group strokes delay\" and \"Max group duration\" options."
+msgstr "Накопительная отмена позволяет программе LibrePaint объединять действия отмены и упрощать журнал действий. LibrePaint будет держать в памяти несколько последних действий без объединения, в соответствии с значениями параметров «Время ожидания перед объединением мазков» и «Исключить последние мазки из объединения». Когда действие становится устаревшим согласно ограничению времени и не исключается параметром «Исключить последние мазки из объединения», LibrePaint пытается добавить это действие в группу. Группы формируются на основе значений параметров «Максимальный интервал группировки мазков» и «Максимальная длительность группы»."
+
+#: libs/ui/dialogs/KisDlgConfigureCumulativeUndo.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "The amount of time during which the strokes will be kept unmerged. When a stroke becomes old enough, LibrePaint will try to merge it"
+msgstr "Количество времени, в течение которого мазки не будут объединяться. Когда мазок устаревает, LibrePaint выполняет попытку его объединения."
+
+#: libs/ui/dialogs/KisDlgConfigureCumulativeUndo.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "The number of last strokes that LibrePaint will not merge (even if they are old enough)"
+msgstr "Количество последних мазков, которые LibrePaint не будет объединять (даже если они достаточно старые)"
+
+#: libs/ui/dialogs/kis_about_application.cpp
+#, kde-format
+msgid "<html><head/><body><h1 align=\"center\">Upstream Krita Credits</h1><p>"
+msgstr "<html><head/><body><h1 align=\"center\">Благодарности исходного проекта Krita</h1><p>"
+
+#: libs/ui/dialogs/kis_about_application.cpp
+#, kde-format
+msgid ".</p><p><i>For supporting upstream Krita development with advice, icons, brush sets and more.</i></p></body></html>"
+msgstr ".</p><p><i>За поддержку разработки исходного проекта Krita советами, значками, наборами кистей и многим другим.</i></p></body></html>"
+
+#: libs/ui/dialogs/kis_about_application.cpp
+#, kde-format
+msgid "<html><head/><body><h1 align=\"center\"><b>Legal Notice</b></h1><p>LibrePaint is a modified work based on Krita.</p><p>LibrePaint is distributed under version 3 of the GNU General Public License, without any warranty.</p><p>Individual files, bundled assets, and third-party components remain subject to their own copyright and license notices.</p><p>The complete GNU General Public License version 3 follows.</p><hr/><pre>"
+msgstr "<html><head/><body><h1 align=\"center\"><b>Правовая информация</b></h1><p>LibrePaint — изменённая программа, основанная на Krita.</p><p>LibrePaint распространяется на условиях версии 3 GNU General Public License, без каких-либо гарантий.</p><p>На отдельные файлы, включённые в поставку ресурсы и сторонние компоненты распространяются их собственные уведомления об авторских правах и лицензиях.</p><p>Далее приводится полный текст GNU General Public License версии 3.</p><hr/><pre>"
+
+#: libs/ui/dialogs/kis_about_application.cpp
+#, kde-format
+msgid "<html><head/><body><h1 align=\"center\"><b>Third-party Software Reference</b></h1><p>The source tree and platform-specific builds use or may include components from the following projects. The exact component set and license terms are identified by the notices supplied with each distribution.</p><p><ul>"
+msgstr "<html><head/><body><h1 align=\"center\"><b>Сведения о стороннем ПО</b></h1><p>Исходный код и сборки для отдельных платформ используют или могут включать компоненты перечисленных ниже проектов. Точный набор компонентов и условия лицензий указаны в уведомлениях, прилагаемых к каждому дистрибутиву.</p><p><ul>"
+
+#: libs/ui/dialogs/kis_about_application.cpp
+#, kde-format
+msgid "About LibrePaint"
+msgstr "О LibrePaint"
+
+#: libs/ui/dialogs/kis_about_application.cpp
+#, kde-format
+msgid "<html><head/><body><h1 align=\"center\">Upstream Krita Developers</h1><p>"
+msgstr "<html><head/><body><h1 align=\"center\">Разработчики исходного проекта Krita</h1><p>"
+
+#: libs/ui/dialogs/kis_about_application.cpp
+#, kde-format
+msgid "<p>The translations bundled with LibrePaint are inherited from Krita and provided by KDE translation teams around the world.</p><p>For more information about KDE internationalization, visit <a href=\"https://l10n.kde.org\">https://l10n.kde.org</a>.</p>"
+msgstr "<p>Переводы, поставляемые с LibrePaint, унаследованы от Krita и подготовлены командами переводчиков KDE по всему миру.</p><p>Подробнее о локализации KDE: <a href=\"https://l10n.kde.org\">https://l10n.kde.org</a>.</p>"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "<p>Enabling canvas color management automatically creates a separate native surface for the canvas. It might cause performance issues on some systems.</p><p>If color management is disabled, LibrePaint will render the canvas into the surface of the main window, which is considered sRGB. It will cause two limitations:<ol>    <li>the color gamut will be limited to sRGB</li>    <li>color proofing mode will be limited to \"use global display settings\",         i.e. paper white proofing will become impossible</li></ol></p>"
+msgstr "<p>Включение цветового управления на холсте автоматически создаёт отдельную собственную поверхность на холсте. Это может привести к проблемам быстродействия в некоторых системах.</p><p>Если управление цветами отключено, LibrePaint будет обрабатывать холст до поверхности главного окна, где пространством цветов будет считаться sRGB. Это приведёт к двум ограничениям:<ol> <li>цветовая палитра будет ограничена sRGB</li> <li>режим цветопробы будет ограничен «использованием общих параметров дисплея», то есть имитация белизны бумаги станет недоступна</li></ol></p>"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "<p>If you are using LibrePaint on X11 or XWayland and experience slowness, try switching between EGL and GLX</p>"
+msgstr "<p>Если вы используете LibrePaint на X11 или XWayland и сталкиваетесь с замедлением работы, попробуйте переключиться между EGL и GLX</p>"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "HDR Settings (not available in this version)"
+msgstr "Параметры HDR (недоступны в этой версии)"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "Restore previous state"
+msgstr "Восстанавливать предыдущее состояние"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "Always show drawing controls"
+msgstr "Всегда показывать элементы управления рисованием"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "Always show clean canvas"
+msgstr "Всегда показывать чистый холст"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "Configure LibrePaint"
+msgstr "Настройка LibrePaint"
+
+#: libs/ui/dialogs/kis_dlg_preferences.cc
+#, kde-format
+msgid "You will need to restart LibrePaint for the changes to take effect."
+msgstr "Чтобы изменения вступили в силу, перезапустите LibrePaint."
+
+#: libs/ui/impex/KisImportExportColorSpaceDialog.cpp
+#, kde-format
+msgctxt "the argument is the ICC profile name"
+msgid "The image has a profile attached that LibrePaint cannot edit images in (\"%1\"), please select a space to convert to for editing: \n"
+msgstr "К изображению присоединён профиль, в котором LibrePaint не может редактировать изображения («%1»). Чтобы выполнить редактирование, выберите пространство для преобразования: \n"
+
+#: libs/ui/opengl/KisOpenGLCanvasRenderer.cpp
+#, kde-format
+msgid ""
+"LibrePaint could not initialize the OpenGL canvas:\n"
+"\n"
+"%1\n"
+"\n"
+"LibrePaint will disable OpenGL and close now."
+msgstr "LibrePaint не удалось инициализировать холст OpenGL:\n\n%1\n\nLibrePaint отключит OpenGL и завершит работу."
+
+#: libs/ui/tool/kis_tool_freehand.cc
+msgctxt "(qtundo-format)"
+msgid "Draw Shape"
+msgstr "Нарисовать фигуру"
+
+#: libs/ui/tool/kis_tool_freehand.cc
+#, kde-format
+msgctxt "button that returns a snapped shape to the drawn form"
+msgid "As Drawn"
+msgstr "Как нарисовано"
+
+#: libs/ui/tool/kis_tool_freehand.cc
+#, kde-format
+msgctxt "button that turns an ellipse into a circle"
+msgid "Circle"
+msgstr "Окружность"
+
+#: libs/ui/tool/kis_tool_freehand.cc
+#, kde-format
+msgctxt "button that evens out a triangle"
+msgid "Equilateral Triangle"
+msgstr "Равносторонний треугольник"
+
+#: libs/ui/tool/kis_tool_freehand.cc
+#, kde-format
+msgctxt "button that evens out a quadrilateral"
+msgid "Square"
+msgstr "Квадрат"
+
+#: libs/ui/tool/kis_tool_freehand.cc
+#, kde-format
+msgctxt "button that evens out a polygon"
+msgid "Regular Polygon"
+msgstr "Правильный многоугольник"
+
+#: libs/ui/tool/kis_tool_freehand.cc
+#, kde-format
+msgctxt "button that aligns a line or an arc with angle steps"
+msgid "Snap Angle"
+msgstr "Привязать угол"
+
+#: libs/ui/widgets/KisWarningWidget.cpp
+#, kde-format
+msgctxt "warning message when changing image color space"
+msgid "<html><body><p><b>WARNING:</b> the image will look different after changing the color profile because it contains either:<ul><li>more than one layer</li><li>one or more layers with transparent pixels</li><li>layers with blending modes other than \"Normal\"</li></ul></p></body></html>"
+msgstr "<html><body><p><b>ВНИМАНИЕ:</b> после смены цветового профиля изображение будет выглядеть иначе, так как оно содержит:<ul><li>более одного слоя</li><li>один или несколько слоёв с прозрачными пикселами</li><li>слои с режимами наложения, отличными от «Обычный»</li></ul></p></body></html>"
+
+#: libs/ui/widgets/kis_advanced_color_space_selector.cc
+#, kde-format
+msgctxt "If the selected model is CMYK"
+msgid "<b><a href=\"https://en.wikipedia.org/wiki/CMYK_color_model\">CMYK (Cyan, Magenta, Yellow, Key)</a></b>, is the model used by printers and other ink-based media.<br/>CMYK is a subtractive model, meaning that adding colors together will turn them darker. Because of CMYK profiles being very specific per printer, it is recommended to work in RGB space, and then later convert to a CMYK profile, preferably one delivered by your printer. <br/>CMYK is <b>not</b> recommended for painting.Unfortunately, LibrePaint cannot retrieve colorants or the TRC for this space."
+msgstr "<b><a href=\"https://ru.wikipedia.org/wiki/CMYK\">CMYK (Cyan, Magenta, Yellow, Key)</a></b> — цветовая модель, используемая принтерами и другими устройствами печати.<br/>Это субтрактивное цветовое пространство (смешивание цветов делает их темнее). Так как профили CMYK могут быть специфичны для конкретного принтера, рекомендуется работать в RGB, а потом конвертировать в профиль CMYK принтера. <br/>CMYK <b>не</b> рекомендовано для рисования. К сожалению, LibrePaint не позволяет извлекать пигменты и кривые отклика этого цветового пространства."
+
+#: libs/ui/widgets/kis_advanced_color_space_selector.cc
+#, kde-format
+msgctxt "If the selected model is Grayscale"
+msgid "<b><a href=\"https://en.wikipedia.org/wiki/Grayscale\">Grayscale</a></b> only allows for gray values and transparent values. Grayscale images use half the memory and disk space compared to an RGB image of the same bit-depth.<br/>Grayscale is useful for inking and grayscale images. In LibrePaint, you can mix Grayscale and RGB layers in the same image."
+msgstr "<b><a href=\"https://ru.wikipedia.org/wiki/Оттенки_серого\">Оттенки серого</a></b> — цветовое пространство, позволяющее работать только с градациями серого и значением прозрачности. Его плюсы — вдвое меньшее потребление оперативной памяти и дискового пространства по сравнению с RGB при одинаковой глубине цвета.<br/> Оттенки серого полезны для обводки и набросков в чёрно-белых тонах. В LibrePaint, можно использовать слои с Grayscale и RGB в одном изображении."
+
+#: libs/ui/widgets/kis_advanced_color_space_selector.cc
+#, kde-format
+msgctxt "If the selected model is LAB"
+msgid "<b><a href=\"https://en.wikipedia.org/wiki/Lab_color_space\">L*a*b</a></b>. <b>L</b> stands for Lightness, the <b>a</b> and <b>b</b> components represent color channels.<br/>L*a*b is a special model for color correction. It is based on human perception, meaning that it tries to encode the difference in lightness, red-green balance and yellow-blue balance. This makes it useful for color correction, but the vast majority of color maths in the blending modes do <b>not</b> work as expected here.<br/>Similarly, LibrePaint does not support HDR in LAB, meaning that HDR images converted to LAB lose color information. This colorspace is <b>not</b> recommended for painting, nor for export, but best as a space to do post-processing in. The TRC is assumed to be the L* TRC."
+msgstr "<b><a href=\"https://ru.wikipedia.org/wiki/LAB\">L*a*b</a></b>. <b>L</b> означает Lightness, компоненты <b>a</b> и <b>b</b> представляют цветовые каналы.<br/> L*a*b — специальное цветовое пространство для цветокоррекции. Оно базируется на человеческом восприятии (пытается передать разницу в светлоте, балансе красного-зелёного и жёлтого-синего). Это полезно для цветокоррекции, но математические процедуры, например наложение работают <b>не</b> всегда ожидаемо.<br/>Аналогично, LibrePaint не поддерживает HDR в LAB (HDR изображения, конвертированные в LAB теряют цветовую информацию).  Это пространство <b>не</b> рекомендовано для рисования или экспорта, но зато очень полезно для пост-процессинга. Кривая отклика примерно соответствует L*."
+
+#: libs/ui/widgets/kis_advanced_color_space_selector.cc
+#, kde-format
+msgctxt "When the selected Bitdepth is 64bit float, but this isn't actually available in LibrePaint at the moment."
+msgid "<b>64 bit float point</b>: 64 bit float is as precise as it gets in current technology, and this depth is used most of the time for images that are generated or used as an input for software. It being floating point is an absolute requirement for Scene Referred (HDR) images. This does take eight times as much space on the RAM and hard-drive than any given 8 bit image of the same properties, and for some devices it takes much more processing power. We recommend watching the RAM usage of the file carefully, or otherwise use 8 bit if your computer slows down."
+msgstr "<b>64 бита с плавающей точкой</b>: настолько шикарно, насколько позволяют современные технологии. Эта глубина цветности используется для генерированных изображений или используемых в качестве получаемых программами. Плавающая точка — обязательное требование для HDR изображений. Для работы требуется в восемь раз больше дискового пространства и оперативной памяти, чем при 8 битах с теми же параметрами, а на некоторых устройствах это сильно нагружает процессор. Внимательно следите за потреблением памяти и в случае потери быстродействия используйте 8 бит."
+
+#: libs/ui/widgets/kis_advanced_color_space_selector.cc
+#, kde-format
+msgctxt "These are Elle Stone's notes on her profiles that we ship."
+msgid "<p><b>Extra notes on profiles by Elle Stone:</b></p><p><i>LibrePaint comes with a number of high quality profiles created by <a href=\"https://ninedegreesbelow.com\">Elle Stone</a>. This is a summary. Please check <a href=\"https://ninedegreesbelow.com/photography/lcms-make-icc-profiles.html\">the full documentation</a> as well.</i></p>"
+msgstr "<p><b>Дополнительные комментарии к профилям от Elle Stone:</b></p><p><i>LibrePaint использует множество высококачественных профилей, созданных <a href=\"http://ninedegreesbelow.com\">Elle Stone</a>. Это краткая сводка. Смотрите также <a href=\"http://ninedegreesbelow.com/photography/lcms-make-icc-profiles.html\">полную версию документации</a>.</i></p>"
+
+#: libs/ui/widgets/kis_advanced_color_space_selector.cc
+#, kde-format
+msgctxt "From Elle's notes."
+msgid "<p>Use V4 profiles for editing images using high bit depth image editors that use LCMS as the Color Management Module. This includes LibrePaint, digiKam/showFoto, and GIMP 2.9.</p>"
+msgstr "<p>Используйте профили V4 для редактирования изображений в графических редакторах с большой глубиной цветности и LCMS в качестве модуля управления цветом. Это LibrePaint, digiKam/showFoto, и GIMP 2.9.</p>"
+
+#: libs/widgetutils/KoFileDialog.cpp
+#, kde-format
+msgid "Select File Format"
+msgstr "Выбор формата файла"
+
+#: libs/widgetutils/KoFileDialog.cpp
+#, kde-format
+msgid ""
+"The selected file name does not have a file extension that LibrePaint understands.\n"
+"Make sure the file name ends in '.%1' for example."
+msgstr "У выбранного названия нет суффикса, распознаваемого программой LibrePaint.\nНазвание файла, например, может завершаться суффиксом «.%1»."
+
+#: packaging/ios/frameworks/probe/main.cpp
+#, kde-format
+msgid "LibrePaint iOS Frameworks Probe"
+msgstr "LibrePaint iOS Frameworks Probe"
+
+#: plugins/dockers/animation/KisAnimTimelineDocker.cpp
+#, kde-format
+msgctxt "@item:inmenu Load audio file into LibrePaint from disk."
+msgid "Import Audio..."
+msgstr "Импорт аудио…"
+
+#: plugins/dockers/animation/KisAnimTimelineFramesModel.cpp
+#, kde-format
+msgid "Dropped frames are not available in this application instance"
+msgstr "Сведения о пропущенных кадрах недоступны в этом экземпляре приложения"
+
+#: plugins/dockers/palettedocker/palettedocker_dock.cpp
+#, kde-format
+msgctxt "@title:dialog"
+msgid "Edit Color Swatch"
+msgstr "Изменение образца цвета"
+
+#: plugins/dockers/palettedocker/palettedocker_dock.cpp
+#, kde-format
+msgctxt "@tooltip"
+msgid "Save palette explicitly; this also happens automatically when exiting LibrePaint."
+msgstr "Сохранить палитру сейчас; это также происходит автоматически при выходе из LibrePaint."
+
+#: plugins/dockers/recorder/recorderdocker_dock.cpp
+#, kde-format
+msgid "LibrePaint may have been unable to stop the recorder. Please try to restart LibrePaint."
+msgstr "Возможно, LibrePaint не удалось остановить запись. Попробуйте перезапустить LibrePaint."
+
+#: plugins/extensions/buginfo/DlgAndroidLogcatDumper.cpp
+#, kde-format
+msgctxt "Caption of the dialog with LibrePaint's Android system log for bug reports"
+msgid "LibrePaint Logcat Dump: please paste this information to the bug report"
+msgstr "Дамп logcat LibrePaint: вставьте эту информацию в отчёт об ошибке"
+
+#: plugins/extensions/buginfo/DlgColorManagementInfo.cpp
+#, kde-format
+msgctxt "Caption of the dialog with color management information for bug reports"
+msgid "LibrePaint Color Management Information: please paste this information to the bug report"
+msgstr "Информация об управлении цветом в LibrePaint: вставьте эту информацию в отчёт об ошибке"
+
+#: plugins/extensions/buginfo/DlgCrashLog.cpp
+#, kde-format
+msgctxt "Caption of the dialog with crash log for bug reports"
+msgid "LibrePaint Crash Log: please paste this information to the bug report"
+msgstr "Журнал сбоев LibrePaint: вставьте эту информацию в отчёт об ошибке"
+
+#: plugins/extensions/buginfo/DlgKritaLog.cpp
+#, kde-format
+msgctxt "Caption of the dialog with LibrePaint usage log for bug reports"
+msgid "LibrePaint Usage Log: please paste this information to the bug report"
+msgstr "Журнал использования LibrePaint: вставьте эту информацию в отчёт об ошибке"
+
+#: plugins/extensions/buginfo/DlgSysInfo.cpp
+#, kde-format
+msgctxt "Caption of the dialog with system information for bug reports"
+msgid "LibrePaint System Information: please paste this information to the bug report"
+msgstr "Системная информация LibrePaint: вставьте эту информацию в отчёт об ошибке"
+
+#: plugins/extensions/dbexplorer/DlgDbExplorer.cpp
+#, kde-format
+msgid "Application version"
+msgstr "Версия приложения"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "No Color Smudge preset is available"
+msgstr "Нет доступных профилей кисти «Цветное размазывание»"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgctxt "Brush size in pixels"
+msgid "%1 px"
+msgstr "%1 px"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgctxt "Brush opacity percentage"
+msgid "%1%"
+msgstr "%1%"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "Close document"
+msgstr "Закрыть документ"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "Gallery"
+msgstr "Галерея"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "Hide Drawing Controls"
+msgstr "Скрыть элементы управления рисованием"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "Adjustments"
+msgstr "Коррекция"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "Brush Library"
+msgstr "Библиотека кистей"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "Show Drawing Controls"
+msgstr "Показать элементы управления рисованием"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "Brush Size"
+msgstr "Размер кисти"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "Brush Opacity"
+msgstr "Непрозрачность кисти"
+
+#: plugins/extensions/iostouchui/iostouchui.cpp
+#, kde-format
+msgid "Touch UI"
+msgstr "Сенсорный интерфейс"
+
+#: plugins/extensions/qmic/QMic.cpp
+#, kde-format
+msgid "LibrePaint cannot launch the gmic-qt plugin. No bundled library found."
+msgstr "LibrePaint не удаётся найти дополнение gmic-qt. Привязанная библиотека не найдена."
+
+#: plugins/impex/exr/exr_converter.cc
+#, kde-format
+msgctxt "@info"
+msgid "The image contains pixels with zero alpha channel and non-zero color channels. LibrePaint has modified those pixels to have at least some alpha. The initial values will <i>not</i> be reverted on saving the image back.<br/><br/>This will hardly make any visual difference just keep it in mind."
+msgstr "Изображение содержит точки с нулевым каналом прозрачности, но ненулевым каналом цвета. LibrePaint изменила эти точки, чтобы они имели хотя бы минимальное значение прозрачности. Начальные значения <i>не</i> будут возвращены при сохранении изображения.<br/><br/>Визуальные отличия будет очень трудно обнаружить, имейте это в виду."
+
+#: plugins/impex/heif/HeifExport.cpp
+#, kde-format
+msgctxt "@tooltip"
+msgid "The image will be linearized first, and then encoded with SMPTE ST 428. LibrePaint always opens images like these as linear floating point, this option is there to reverse that"
+msgstr "Изображение сначала будет линеаризовано, а затем закодировано с помощью SMPTE ST 428. LibrePaint всегда открывает подобные изображения в виде линейной плавающей точки, эта опция позволяет изменить это"
+
+#: plugins/impex/libkra/kis_kra_loader.cpp
+#, kde-format
+msgid "Layer \"%1\" has blending mode \"%2\" that has changed its behavior for CMYK color in Krita 5.2. Please check the result and consider enabling legacy \"Additive\" algorithm in Settings->Configure LibrePaint->General->Tools->CMYK blending mode"
+msgstr "Для слоя «%1» установлен режим наложения «%2», который изменил поведение цветов CMYK в Krita 5.2. Проверьте результат и, если нужно, включите поддержку устаревшего алгоритма «Аддитивный» в разделе «Настройка->Настроить LibrePaint…->Общие->Инструменты->Режим наложения CMYK»"
+
+#: plugins/impex/libkra/kra_converter.cpp
+#, kde-format
+msgid "The file is too new for this version of LibrePaint (%1)."
+msgstr "Файл слишком новый для этой версии LibrePaint (%1)."
+
+#: plugins/impex/libkra/kra_converter.cpp
+#, kde-format
+msgid "Not a valid KRA file"
+msgstr "Недопустимый файл KRA"
+
+#: plugins/impex/procreate/KisProcreateConverter.cpp
+#, kde-format
+msgid "Procreate Image"
+msgstr "Изображение Procreate"
+
+#: plugins/impex/xcf/kis_xcf_import.cpp
+#, kde-format
+msgid "This XCF file is too new; LibrePaint cannot support XCF files written by GIMP 2.9 or newer."
+msgstr "Версия этого XCF-файла слишком новая; LibrePaint не поддерживает файлы XCF, созданные с помощью GIMP 2.9 и новее."
+
+#: plugins/python/comics_project_management_tools/comics_project_manager_docker.py
+msgid "LibrePaint doesn't have write access to this folder, so new files cannot be made. Please configure folder access or move the project to a writable folder."
+msgstr "У LibrePaint нет права записи в эту папку, поэтому создать новые файлы невозможно. Настройте доступ к папке или переместите проект в папку, доступную для записи."
+
+#: plugins/python/comics_project_management_tools/comics_project_settings_dialog.py
+msgid "The location for extra autocompletion keys in the metadata editor. Point this at a folder containing key_characters/key_format/key_genre/key_rating/key_author_roles/key_other with txt files (CSV for rating) containing the extra autocompletion keys, one per line. This path is stored in the application configuration, not the project configuration."
+msgstr "Расположение дополнительных ключей автодополнения для редактора метаданных. Укажите папку, содержащую key_characters/key_format/key_genre/key_rating/key_author_roles/key_other с файлами txt (CSV для рейтинга), в которых перечислены дополнительные ключи автодополнения, по одному в строке. Этот путь хранится в конфигурации приложения, а не проекта."
+
+#: plugins/python/comics_project_management_tools/comics_project_setup_wizard.py
+msgid "LibrePaint doesn't have write access to this folder, so files cannot be made. Please choose a different folder."
+msgstr "Не удаётся создать файлы, так как у LibrePaint нет доступа к этой папке. Выберите другую папку."
+
+#: plugins/python/comics_project_management_tools/comics_template_dialog.py
+msgid "KRA files"
+msgstr "Файлы KRA"
+
+#: plugins/python/mutator/mutator.py
+msgid "Controls how strongly mutation affects the global brush size."
+msgstr "Определяет, насколько сильно мутация влияет на общий размер кисти."
+
+#: plugins/python/mutator/mutator.py
+msgid "Controls how strongly mutation affects the global brush rotation."
+msgstr "Определяет, насколько сильно мутация влияет на общий поворот кисти."
+
+#: plugins/python/mutator/mutator.py
+msgid "Controls how strongly mutation affects the global brush opacity."
+msgstr "Определяет, насколько сильно мутация влияет на общую непрозрачность кисти."
+
+#: plugins/python/mutator/mutator.py
+msgid "Controls how strongly mutation affects the global brush flow."
+msgstr "Определяет, насколько сильно мутация влияет на общую плотность кисти."
+
+#: plugins/python/mutator/mutator.py
+msgid "Controls how strongly mutation affects the global foreground color hue."
+msgstr "Определяет, насколько сильно мутация влияет на тон общего цвета переднего плана."
+
+#: plugins/python/mutator/mutator.py
+msgid "Controls how strongly mutation affects the global foreground color saturation."
+msgstr "Определяет, насколько сильно мутация влияет на насыщенность общего цвета переднего плана."
+
+#: plugins/python/mutator/mutator.py
+msgid "Controls how strongly mutation affects the global foreground color value."
+msgstr "Определяет, насколько сильно мутация влияет на яркость общего цвета переднего плана."
+
+#: plugins/python/tenscripts/uitenscripts.py
+msgid "Shortcuts are configurable through the <i>Keyboard Shortcuts</i> interface in LibrePaint's settings."
+msgstr "Комбинации клавиш возможно настроить в параметрах LibrePaint в разделе <i>Клавиатурные сокращения</i>."
+
+#: plugins/tools/svgtexttool/SvgTextTool.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "LibrePaint - Edit Text"
+msgstr "LibrePaint — редактирование текста"
+
+#: plugins/tools/tool_transform2/kis_free_transform_strategy_gsl_helpers.cpp
+#, kde-format
+msgid "LibrePaint was built without the support of GNU Scientific Library, so you cannot scale the selection with handles. Please compile LibrePaint with GNU Scientific Library support, or use options widget for editing scale values manually."
+msgstr "LibrePaint была собрана без поддержки библиотеки GNU Scientific Library, поэтому масштабирование выделения манипуляторами недоступно. Соберите LibrePaint с поддержкой GNU Scientific Library или используйте окно параметров для редактирования размеров вручную."
+
+#, kde-format
+msgid ""
+"<html>\n"
+"<p><b>Painting mode</b>: LibrePaint offers a choice between two painting modes: <i>buildup</i> and <i>wash</i>. The first choice builds up color while painting in one stroke, the second choices gives you an even color in one stroke even if you go over the same place again and again.</p></html>"
+msgstr "<html>\n<p><b>Режим рисования</b>: LibrePaint предоставляет выбор между двумя режимами рисования: <i>Накопление</i> — цвет добавляется к предыдущему цвету на холсте. <i>Равномерный</i> — цвет ложится равномерно, даже если наносить его на одно и то же место несколько раз.</p></html>"
+
+#, kde-format
+msgid "BBD's LibrePaint Script Starter"
+msgstr "Создание сценариев LibrePaint BBD"
+
+#, kde-format
+msgid "<html><head/><body><p>This will appear in the &quot;comment&quot; entry in the dialog where a user can enable or disable scripts for LibrePaint. </p></body></html>"
+msgstr "<html><head/><body><p>Этот текст появится в поле &quot;комментарий&quot; окна, в котором пользователь может включать и отключать сценарии LibrePaint. </p></body></html>"
+
+#, kde-format
+msgid "<html><head/><body><p>If this is checked your script will be automatically enabled in LibrePaint. That is, it will show up in the Scripts menu or docker list. If not, you will need to manually enable the script through LibrePaint's Settings menu. </p></body></html>"
+msgstr "<html><head/><body><p>Если флажок установлен, сценарий будет автоматически включён в LibrePaint, то есть появится в меню «Сценарии» или в списке панелей. В противном случае сценарий потребуется включить вручную в меню «Настройка» LibrePaint. </p></body></html>"
+
+#, kde-format
+msgid "<html><head/><body><p>Hybrid Log Gamma needs an extra conversion step in between, as LibrePaint currently cannot send HLG data directly to the display. Therefore we apply the HLG opto-optical curve to convert from display to scene linear.</p></body></html>"
+msgstr "<html><head/><body><p>Hybrid Log Gamma требует дополнительного промежуточного шага преобразования, так как LibrePaint в настоящее время не может отправлять данные HLG непосредственно на дисплей. Поэтому используется опто-оптическая кривая HLG для преобразования отображения в линейную сцену.</p></body></html>"
+
+#, kde-format
+msgid "<html><head/><body><p>Not all encoders for AV1 and by extension avif support saving to monochrome and use a YCbCr fallback. LibrePaint will be able to open these files just fine, but not all programs do. Converting to sRGB first before saving solves this at the cost of larger file size.</p></body></html>"
+msgstr "<html><head/><body><p>Не все кодировщики для AV1 и avid поддерживают сохранение в монохромном режиме и используют резервный вариант YCbCr. LibrePaint сможет открыть эти файлы, но не все приложения могут с этим справиться. Преобразование в sRGB перед сохранением решает эту проблему за счёт увеличения размера файла.</p></body></html>"
+
+#, kde-format
+msgid "<html><head/><body><p><span style=\" font-weight:600;\">Note:</span> you need to restart LibrePaint to enable or disable plugins.</p></body></html>"
+msgstr "<html><head/><body><p><span style=\" font-weight:600;\">Примечание:</span> для включения или отключения модулей требуется перезапуск LibrePaint.</p></body></html>"
+
+#, kde-format
+msgid "<html><head/><body><p>Python scripting is an upstream compatibility feature and is not included in the LibrePaint iPadOS build.</p></body></html>"
+msgstr "<html><head/><body><p>Сценарии Python — функция совместимости с исходным проектом; в сборку LibrePaint для iPadOS она не входит.</p></body></html>"
+
+#, kde-format
+msgid "Application version:"
+msgstr "Версия приложения:"
+
+#, kde-format
+msgid "Make a backup of all your tags in the resource folder so they won't get lost when upgrading LibrePaint"
+msgstr "Создайте резервную копию всех меток в папке ресурсов, чтобы не потерять их при обновлении LibrePaint"
+
+#, kde-format
+msgid "New File"
+msgstr "Создать файл"
+
+#, kde-format
+msgid "Project"
+msgstr "Проект"
+
+#, kde-format
+msgid "When Pasting Into LibrePaint From Other Applications"
+msgstr "При вставке в LibrePaint из других программ"
+
+#, kde-format
+msgid "Note: When copying/pasting inside LibrePaint, color info is always preserved."
+msgstr "Примечание: при копировании и вставке внутри LibrePaint информация о цвете всегда сохраняется."
+
+#, kde-format
+msgid "<html><head/><body><p>Warning: LibrePaint uses a relative path to store the location of the file in the .kra. If you move the .kra but not the file, the file layer may be broken.</p></body></html>"
+msgstr "<html><head/><body><p>Внимание: LibrePaint использует относительный путь для хранения расположения файла .kra. Если переместить .kra, не трогая файл, слой файла может быть повреждён.</p></body></html>"
+
+#, kde-format
+msgid "Select which parts of LibrePaint will be hidden in canvas-only mode."
+msgstr "Выберите части интерфейса LibrePaint, которые следует скрывать в режиме холста."
+
+#, kde-format
+msgid "Titlebar (hiding the titlebar will make LibrePaint go full-screen)"
+msgstr "Заголовок (если скрыть заголовок, LibrePaint перейдёт в полноэкранный режим)"
+
+#, kde-format
+msgid "Drawing controls"
+msgstr "Элементы управления рисованием"
+
+#, kde-format
+msgid "When entering canvas-only mode:"
+msgstr "При переходе в режим «Только холст»:"
+
+#, kde-format
+msgid "Tablet Input API (changing this requires restarting LibrePaint)"
+msgstr "API ввода планшета (для изменения требуется перезапуск LibrePaint)"
+
+#, kde-format
+msgid "<html><head/><body><p>Some tablet devices don't pass barrel-button clicks via tablet API. If you have such a device, you can try activate this workaround. LibrePaint will try to read right- and middle-button clicks from the mouse events stream. It may or may not work on your device (depends on the tablet driver implementation).</p><p><br/></p><p>After changing this option LibrePaint should be restarted.</p></body></html>"
+msgstr "<html><head/><body><p>Некоторые планшетные устройства не передают данные о щелчках большой кнопки с помощью программного интерфейса. Если вы являетесь владельцем такого устройства, вы можете воспользоваться этим исправлением. LibrePaint попытается прочитать сообщения о щелчке правой и средней кнопками из потока сообщений о событиях мыши. Это может сработать или не сработать для устройства (зависит от версии драйвера планшета).</p><p><br/></p><p>После изменения этого параметра LibrePaint следует перезапустить.</p></body></html>"
+
+#, kde-format
+msgid "Amount of smoothing LibrePaint should apply to the speed sensor. This value is very hardware-dependent"
+msgstr "Степень сглаживания, которую LibrePaint применяет к датчику скорости. Это значение сильно зависит от оборудования"
+
+#, kde-format
+msgid "LibrePaint tries to automatically check or uncheck this based on the information it can get from the profile you are converting from and the profile you are converting to."
+msgstr "LibrePaint пытается автоматически включить или выключить эту опцию, основываясь на данных профиля, из которого вы конвертируете, и профиля, в который вы конвертируете."
+
+#, kde-format
+msgid "Draws the line a little ahead of the pen to reduce the visible lag. Only the screen is affected: the image, its history and the saved file are not."
+msgstr "Рисует линию чуть впереди пера, чтобы уменьшить видимую задержку. Затрагивается только изображение на экране: рисунок, его история и сохранённый файл не меняются."
+
+#, kde-format
+msgid "Predict pen movement and draw the line a little ahead"
+msgstr "Предсказывать движение пера и рисовать линию с небольшим опережением"
+
+#, kde-format
+msgid "With the freehand brush, draw a line or a closed ellipse and hold the pen still before lifting it. Keep the pen down to adjust the shape, and tap with a finger to switch between an ellipse and a circle."
+msgstr "Инструментом «Кисть» нарисуйте линию или замкнутый эллипс и, не поднимая пера, задержите его на месте. Не отрывая пера, можно изменить фигуру, а касание пальцем переключает эллипс и окружность."
+
+#, kde-format
+msgid "Hold the pen still to turn the stroke into a line or an ellipse"
+msgstr "Превращать мазок в линию или эллипс при удержании пера на месте"
+
+#, kde-format
+msgid "Draws the held shape with the brush itself, so that it looks the same before and after lifting the pen. When off, a sample of the brush follows the outline."
+msgstr "Рисует удерживаемую фигуру самой кистью, чтобы она выглядела одинаково до и после отрыва пера. Если выключено, вдоль контура накладывается образец кисти."
+
+#, kde-format
+msgid "Draw the held shape with the brush texture"
+msgstr "Рисовать удерживаемую фигуру текстурой кисти"
+
+#, kde-format
+msgid "Draws the shape again while it moves, so that the width and the grain of the line stay as the brush sets them. When off, they grow and shrink with the shape."
+msgstr "Перерисовывает фигуру при её изменении, чтобы ширина и зернистость линии оставались такими, как задано кистью. Если выключено, они увеличиваются и уменьшаются вместе с фигурой."
+
+#, kde-format
+msgid "Keep the line width while the held shape changes its size"
+msgstr "Сохранять ширину линии при изменении размера удерживаемой фигуры"
+
+#, kde-format
+msgid "When LibrePaint starts:"
+msgstr "При запуске LibrePaint:"
+
+#, kde-format
+msgid "Save session when LibrePaint closes"
+msgstr "Сохранять сеанс при закрытии LibrePaint"
+
+#, kde-format
+msgid ""
+"In some Krita versions before 5.0 text size could be dependent on the current display DPI (which was a bug).\n"
+"In Krita 5.0 this bug has been fixed, which may cause files created in previous versions look different. \n"
+"\n"
+"When loading old files LibrePaint will try to adjust font size to the DPI of the current screen.\n"
+"If the file has been created on a different display, try adjusting this value manually.\n"
+"\n"
+"After saving the file in Krita 5.0 at least once, no conversions will be needed anymore."
+msgstr "В некоторых версиях Krita до версии 5.0 размер шрифта мог зависеть от текущего разрешения дисплея (это была ошибка).\nВ Krita 5.0 эта ошибка была исправлена. Исправление может привести к изменениям изображений, которые были сохранены в предыдущих версиях приложения. \n\nПри загрузке старых файлов LibrePaint попытается настроить размер шрифта под текущее разрешение экрана.\nЕсли файл был создан с использованием другого дисплея, попробуйте скорректировать это значение вручную.\n\nПосле сохранения файла в Krita версии от 5.0 по крайней мере один раз потребности в преобразованиях уже не будет."
+
+#, kde-format
+msgid ""
+"In some versions of Krita before 4.4.3 text size could be dependent on the current display DPI (which was a bug).\n"
+"In Krita 4.4.3 this bug has been fixed, which may cause files created in previous versions look different.\n"
+"To restore the old behavior you can force LibrePaint to use Display DPI for fonts by entering it in this field."
+msgstr "В некоторых версиях Krita до 4.4.3 размер текста мог зависеть от текущего разрешения экрана (что было ошибкой).\nВ версии Krita 4.4.3 эта ошибка была устранена, из-за чего некоторые файлы, созданные в более ранних версиях, могут выглядеть иначе.\nЧтобы восстановить прежнее поведение, возможно настроить LibrePaint на использование разрешения экрана для шрифтов, введя значение разрешения в это поле."
+
+#, kde-format
+msgid "Some applications may emulate presses of function keys with high numbers (e.g. F22) to bring themselves to the foreground. This may break LibrePaint's shortcuts and actions system. If you have a keyboard with F13 or higher function keys, and you wish to use them, try disabling this option, but take this potential problem into account."
+msgstr "Некоторые приложения могут эмулировать нажатие функциональных клавиш с высокими номерами (например, F22), чтобы вывести себя на первый план. Это может нарушить работу системы горячих клавиш и действий LibrePaint. Если имеется клавиатура с функциональными клавишами F13 или выше, которые требуется использовать, попробуйте отключить этот параметр, но примите во внимание эту потенциальную проблему."
+
+#, kde-format
+msgid "Note: LibrePaint will need to be restarted for changes to take effect"
+msgstr "Примечание: для применения изменений требуется перезагрузка LibrePaint"
+
+#, kde-format
+msgid "LibrePaint will not use more memory than this limit."
+msgstr "Используемый LibrePaint объём памяти не будет превышать данного предела."
+
+#, kde-format
+msgid "<html><head/><body><p>LibrePaint will not use more CPU cores than selected by this limit</p></body></html>"
+msgstr "<html><head/><body><p>Используемое LibrePaint количество ядер процессора не будет превышать установленное значение.</p></body></html>"
+
+#, kde-format
+msgid "<html><head/><body><p>When rendering animation frames (into files or during animation cache regeneration), LibrePaint will make the specified number of copies of your image and will work on them in parallel. Each copy will demand more RAM for its storage (about 20% of the size of you image), so raise this limit only if you have enough RAM installed.</p><p><br/></p><p><span style=\" font-weight:600;\">Recommended value:</span> set Clones Limit to the number of <span style=\" text-decoration: underline;\">physical</span> (non-hyperthreaded) cores your CPU has</p></body></html>"
+msgstr "<html><head/><body><p>При визуализации кадров анимации (в файлы или во время создания кэша анимации) LibrePaint создаст указанное количество копий изображения и будет работать с ними параллельно основному процессу. Для хранения каждой копии потребуется больше ОЗУ (около 20% от размера изображения), поэтому увеличивать это ограничение целесообразно только если установлено достаточно ОЗУ.</p><p><br/></p><p><span style=\" font-weight:600;\">Рекомендованное значение:</span> установите ограничение количества копий на количество <span style=\" text-decoration: underline;\">физических</span> (не гиперпоточных) ядер процессора</p></body></html>"
+
+#, kde-format
+msgid "<html><head/><body><p>LibrePaint will try to limit the number of screen updates per second to the given number. A lower number will decrease visual responsiveness but increase stylus precision on some systems like macOS.<p></body></html>"
+msgstr "<html><head/><body><p>LibrePaint постарается ограничить количество обновляющихся кадров в секунду до указанного числа. Меньшее число снизит визуальную отзывчивость, но увеличит точность стилуса в некоторых системах, таких как macOS.<p></body></html>"
+
+#, kde-format
+msgid "<html><head/><body><p>When performance logging is enabled, LibrePaint saves timing information into the <tt>&lt;working_dir&gt;/log</tt> folder. If you experience performance problems, enable this option and include the directory contents with a bug report.</p></body></html>"
+msgstr "<html><head/><body><p>Когда включён журнал производительности, LibrePaint сохраняет данные о времени выполнения в папке <tt>&lt;working_dir&gt;/log</tt>. При проблемах с быстродействием включите этот параметр и приложите содержимое папки к отчёту об ошибке.</p></body></html>"
+
+#, kde-format
+msgid "The image data you want to paste does not have an ICM profile associated with it. If you do not select a profile, LibrePaint will assume that the image data is encoded in the import profile defined in the Settings dialog."
+msgstr "Вставляемое изображение не содержит профиль соответствия цветов (ICM, Image Color Matching). Если профиль не будет выбран, LibrePaint воспользуется профилем, определённым в параметрах программы."
+
+#, kde-format
+msgid "<html><head/><body><p>This is an Hybrid Log Gamma image. LibrePaint does not support sending HLG to the monitor, so for import it is recommended to convert from scene linear to display linear.</p></body></html>"
+msgstr "<html><head/><body><p>Это изображение Hybrid Log Gamma. LibrePaint не поддерживает отправку HLG на монитор, поэтому для импорта рекомендуется преобразовать из линейной сцены в линейное изображение.</p></body></html>"
+
+#, kde-format
+msgid ""
+"How sensitive should the duplicate frame filter be when determining\n"
+"which frames are added to LibrePaint.\n"
+"The higher the sensitivity, the more frames are added to LibrePaint."
+msgstr "Насколько чувствительным должен быть фильтр дубликатов кадров при определении того,\nкакие кадры следует добавить в LibrePaint.\nЧем выше чувствительность, тем больше кадров будет добавлено в LibrePaint."
+
+#, kde-format
+msgid "Delete the selected canvas input shortcut"
+msgstr "Удалить выбранное сокращение ввода на холсте"
+
+#, kde-format
+msgctxt "action"
+msgid "Opens a file browser at the location LibrePaint saves resources such as brushes to."
+msgstr "Открыть в диспетчере файлов папку, где LibrePaint хранит ресурсы, такие как кисти."
+
+#, kde-format
+msgctxt "action"
+msgid "Show the application log for bug reports."
+msgstr "Показать журнал приложения для отчётов об ошибках."
+
+#, kde-format
+msgctxt "action"
+msgid "&Configure LibrePaint..."
+msgstr "&Настроить LibrePaint..."
+
+#, kde-format
+msgctxt "action"
+msgid "Configure LibrePaint"
+msgstr "Настройка LibrePaint"
+
+#, kde-format
+msgctxt "action"
+msgid "&About LibrePaint"
+msgstr "&О LibrePaint"
+
+#, kde-format
+msgctxt "action"
+msgid "About LibrePaint"
+msgstr "О LibrePaint"
+
+#, kde-format
+msgctxt "action"
+msgid "Show Drawing Controls"
+msgstr "Показать элементы управления рисованием"
+
+#, kde-format
+msgctxt "action"
+msgid "Show the drawing controls in Canvas-only mode"
+msgstr "Показать элементы управления рисованием в режиме «Только холст»"
+
 #~ msgctxt "action"
 #~ msgid "Convert to &Animated Layer"
 #~ msgstr "Преобразовать в &анимированный слой"

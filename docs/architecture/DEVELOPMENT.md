@@ -860,7 +860,7 @@ gradle_update_script="$(nix build --no-link --print-out-paths .#librepaint-andro
 
 ### MacとXcodeの準備
 
-Apple Silicon Mac上にNix 2.31以降と、[packaging/ios/versions.env](../../packaging/ios/versions.env)に書いたバージョンのiPhoneOS SDKを含む`/Applications/Xcode.app`を用意する。出力されるIPAはarm64、iOS／iPadOS 17以降のiPhoneおよびiPadに対応し、iPhone上でもiPad向けのタッチ画面構成を使用する。
+Apple Silicon Mac上にNix 2.31以降と、[packaging/ios/versions.env](../../packaging/ios/versions.env)に書いたバージョンのiPhoneOS SDKを含む`/Applications/Xcode.app`を用意する。出力されるIPAはarm64、iOS／iPadOS 18以降のiPhoneおよびiPadに対応し、iPhone上でもiPad向けのタッチ画面構成を使用する。
 
 Nixデーモンには次の設定を行い、`__impureHostDeps`を明示宣言した派生物だけにXcodeへのアクセスを許可する。全派生物へ無制限に公開される`sandbox-paths`へXcodeを追加してはならない。
 
@@ -898,6 +898,10 @@ nix build .#librepaint-ios-ipa --out-link build-ios/nix-results/librepaint-ios-i
 ```
 
 アプリは、構成の段階で構築木に書き出される`ios-app-install.cmake`でインストールされる。このスクリプトは`packaging/ios/app-install.cmake.in`から作られ、インストール先の直下に`LibrePaint.app`を置き、実行時データをバンドル内の`LibrePaint.app/share`へ置く。最上位の`CMakeLists.txt`において、ECMの`KDE_INSTALL_BUNDLEDIR`をインストール先の直下に向け、`KDE_INSTALL_DATADIR`と`KDE_INSTALL_LOCALEDIR`をバンドル内の`share`に向けている。インストールでは既定の部品だけが入る。プラグインと本体のライブラリーは、最上位の`CMakeLists.txt`で定義する`KRITA_PLUGIN_INSTALL_ARGS`と`KRITA_INSTALL_TARGETS_DEFAULT_ARGS`でインストールされ、静的アーカイブは部品`Devel`に属する。このため、実行ファイルにリンクされたアーカイブはインストール先に置かれない。Nixのパッケージと`build-incremental ios deploy`の両方がこのスクリプトを実行するので、2つのIPAは同じバンドルを含む。
+
+### GitHub ActionsでのIPA構築
+
+Macがない場合は`.github/workflows/ipados-ipa.yml`で未署名IPAを構築できる。`ipad-build`ブランチへのプッシュ、または手動実行で起動する。依存ライブラリーの構築が制限時間を超えた場合も完成分はキャッシュに保存され、再実行すると続きから構築される。IPAは成果物`LibrePaint-iPadOS-unsigned`として出力される。
 
 ### AltStore経由の実機配備
 

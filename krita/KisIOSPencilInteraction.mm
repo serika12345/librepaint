@@ -11,33 +11,69 @@
 
 #include "KisIOSPencilInteraction.h"
 
-static KisIOSPencilTapHandler s_handler = nullptr;
+static KisIOSPencilActionHandler s_handler = nullptr;
 
-static void queueTapAction(KisIOSPencilTapAction action)
+static void queueAction(KisIOSPencilAction action, std::optional<QPointF> globalPosition)
 {
-    QMetaObject::invokeMethod(QCoreApplication::instance(), [action]() {
+    if (action == KisIOSPencilAction::None) {
+        return;
+    }
+    QMetaObject::invokeMethod(QCoreApplication::instance(), [action, globalPosition]() {
         if (s_handler) {
-            s_handler(action);
+            s_handler(action, globalPosition);
         }
     }, Qt::QueuedConnection);
 }
 
-static void handlePencilTap()
+static KisIOSPencilPreference pencilPreference(UIPencilPreferredAction action)
 {
-    switch (UIPencilInteraction.preferredTapAction) {
-    case UIPencilPreferredActionSwitchEraser:
-        queueTapAction(KisIOSPencilTapAction::SwitchEraser);
-        break;
-    case UIPencilPreferredActionSwitchPrevious:
-        queueTapAction(KisIOSPencilTapAction::SwitchPrevious);
-        break;
+    switch (action) {
     case UIPencilPreferredActionIgnore:
-        break;
+        return KisIOSPencilPreference::Ignore;
+    case UIPencilPreferredActionSwitchEraser:
+        return KisIOSPencilPreference::SwitchEraser;
+    case UIPencilPreferredActionSwitchPrevious:
+        return KisIOSPencilPreference::SwitchPrevious;
+    case UIPencilPreferredActionShowColorPalette:
+        return KisIOSPencilPreference::ShowColorPalette;
+    case UIPencilPreferredActionShowInkAttributes:
+        return KisIOSPencilPreference::ShowInkAttributes;
+    case UIPencilPreferredActionShowContextualPalette:
+        return KisIOSPencilPreference::ShowContextualPalette;
+    case UIPencilPreferredActionRunSystemShortcut:
+        return KisIOSPencilPreference::RunSystemShortcut;
     default:
-        qInfo() << "Apple Pencil double tap preference is not supported yet:"
-                << UIPencilInteraction.preferredTapAction;
+        qInfo() << "Unknown Apple Pencil preference:" << qint64(action);
+        return KisIOSPencilPreference::Unknown;
+    }
+}
+
+API_AVAILABLE(ios(17.5))
+static KisIOSPencilPhase pencilPhase(UIPencilInteractionPhase phase)
+{
+    switch (phase) {
+    case UIPencilInteractionPhaseBegan:
+        return KisIOSPencilPhase::Began;
+    case UIPencilInteractionPhaseChanged:
+        return KisIOSPencilPhase::Changed;
+    case UIPencilInteractionPhaseEnded:
+        return KisIOSPencilPhase::Ended;
+    case UIPencilInteractionPhaseCancelled:
         break;
     }
+    return KisIOSPencilPhase::Cancelled;
+}
+
+// The pose uses the coordinates of the view that holds the interaction. That is
+// the window, and the global coordinates of Qt iOS are those of its root view,
+// which fills the window.
+API_AVAILABLE(ios(17.5))
+static std::optional<QPointF> globalPosition(UIPencilHoverPose *pose)
+{
+    if (!pose) {
+        return std::nullopt;
+    }
+    return QPointF::fromCGPoint(pose.location);
 }
 
 @interface KritaIOSPencilInteractionDelegate : NSObject <UIPencilInteractionDelegate>
@@ -51,7 +87,8 @@ static void handlePencilTap()
 - (void)pencilInteractionDidTap:(UIPencilInteraction *)interaction
 {
     Q_UNUSED(interaction);
-    handlePencilTap();
+    queueAction(kisIOSPencilTapAction(pencilPreference(UIPencilInteraction.preferredTapAction)),
+                std::nullopt);
 }
 #pragma clang diagnostic pop
 
@@ -59,8 +96,17 @@ static void handlePencilTap()
              didReceiveTap:(UIPencilInteractionTap *)tap API_AVAILABLE(ios(17.5))
 {
     Q_UNUSED(interaction);
-    Q_UNUSED(tap);
-    handlePencilTap();
+    queueAction(kisIOSPencilTapAction(pencilPreference(UIPencilInteraction.preferredTapAction)),
+                globalPosition(tap.hoverPose));
+}
+
+- (void)pencilInteraction:(UIPencilInteraction *)interaction
+         didReceiveSqueeze:(UIPencilInteractionSqueeze *)squeeze API_AVAILABLE(ios(17.5))
+{
+    Q_UNUSED(interaction);
+    queueAction(kisIOSPencilSqueezeAction(pencilPreference(UIPencilInteraction.preferredSqueezeAction),
+                                          pencilPhase(squeeze.phase)),
+                globalPosition(squeeze.hoverPose));
 }
 
 @end
@@ -77,8 +123,9 @@ static id s_applicationDidBecomeActiveObserver = nil;
 
 static bool attachPencilInteraction()
 {
-    if (!s_applicationWindow && s_applicationView.window) {
-        s_applicationWindow = [s_applicationView.window retain];
+    if (UIWindow *current = s_applicationView.window; current && current != s_applicationWindow) {
+        [s_applicationWindow release];
+        s_applicationWindow = [current retain];
     }
     if (!s_applicationWindow) {
         return false;
@@ -93,11 +140,11 @@ static bool attachPencilInteraction()
     }
     [s_applicationWindow addInteraction:s_interaction];
 
-    qInfo() << "Attached Apple Pencil double-tap interaction to the main window";
+    qInfo() << "Attached Apple Pencil interaction to the main window";
     return true;
 }
 
-void installKisIOSPencilInteraction(void *nativeView, KisIOSPencilTapHandler handler)
+void installKisIOSPencilInteraction(void *nativeView, KisIOSPencilActionHandler handler)
 {
     UIView *view = reinterpret_cast<UIView *>(nativeView);
     s_handler = handler;

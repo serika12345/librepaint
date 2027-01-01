@@ -79,12 +79,21 @@
 #include <QAction>
 #include <QList>
 #include <QMetaObject>
+#include <QPointF>
 #include <QPointer>
 #include <QTimer>
 #include <QWindow>
 #include <KoToolManager.h>
+#include <application/ui/workspace/KisView.h>
+#include <application/ui/workspace/KisViewManager.h>
+#include <input/ui/kis_input_manager.h>
+#include <input/ui/kis_tool_proxy.h>
 #include <kactioncollection.h>
+#include <kis_canvas2.h>
 #include <kis_config_notifier.h>
+#include <resources/kis_popup_palette.h>
+
+#include <optional>
 
 #include "KisIOSCaptureHeartbeat.h"
 #include "KisIOSLifecycleHandler.h"
@@ -374,38 +383,88 @@ void handleKisIOSLifecycleTransition(KisIOSLifecycleEvent event)
     }
 }
 
-void handleKisIOSPencilTap(KisIOSPencilTapAction tapAction)
+// Opens the palette as KisPopupWidgetAction does, so that a press outside
+// closes it, and opens it for every tool.
+void toggleKisIOSPopupPalette(KisMainWindow *mainWindow, std::optional<QPointF> globalPosition)
 {
-    // A double tap proves that the Pencil is active even when it has not
+    KisView *view = mainWindow->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    KisPopupPalette *palette = canvas ? canvas->popupPalette() : nullptr;
+    if (!palette) {
+        return;
+    }
+    if (palette->onScreen()) {
+        palette->dismiss();
+        return;
+    }
+
+    // The palette keeps itself inside the canvas.
+    const QWidget *canvasWidget = canvas->canvasWidget();
+    const QPoint position = globalPosition
+        ? canvasWidget->mapFromGlobal(globalPosition->toPoint())
+        : canvasWidget->rect().center();
+    mainWindow->viewManager()->inputManager()->registerPopupWidget(palette);
+    palette->popup(position);
+}
+
+void handleKisIOSPencilAction(KisIOSPencilAction pencilAction, std::optional<QPointF> globalPosition)
+{
+    KisMainWindow *mainWindow = KisPart::instance()->currentMainwindow();
+    if (!mainWindow) {
+        return;
+    }
+
+    // A grip on the barrel can squeeze or tap the pen while it draws. QAction
+    // does not pass the event filter that blocks the brush controls during a
+    // stroke, so drop the gesture unless the tool hovers (KisTool::HOVER_MODE).
+    // The mode is negative for a tool that is not a KisTool.
+    const KisToolProxy *toolProxy = mainWindow->viewManager()->inputManager()->toolProxy();
+    if (toolProxy && toolProxy->activeToolMode() > 0) {
+        return;
+    }
+
+    // The gesture proves that the Pencil is active even when it has not
     // touched the screen yet. Establish the same device that Qt iOS uses for
     // tablet events so the first mouse-to-Pencil transition does not overwrite
-    // the preset selected by this tap.
+    // the preset selected by this gesture.
     KoToolManager *toolManager = KoToolManager::instance();
     if (toolManager->currentInputDevice().isMouse()) {
         toolManager->switchInputDeviceRequested(KoInputDevice::stylus());
     }
 
-    KisMainWindow *mainWindow = KisPart::instance()->currentMainwindow();
-
-    // The tap erases with the brush in use. When the eraser brush is in use,
-    // the tap returns to the paint brush instead.
-    QString actionName = QStringLiteral("previous_preset");
-    if (tapAction == KisIOSPencilTapAction::SwitchEraser) {
-        const QAction *eraserPreset = mainWindow
-            ? mainWindow->actionCollection()->action(QStringLiteral("eraser_preset_action")) : nullptr;
+    QString actionName;
+    switch (pencilAction) {
+    case KisIOSPencilAction::None:
+        return;
+    case KisIOSPencilAction::TogglePopupPalette:
+        toggleKisIOSPopupPalette(mainWindow, globalPosition);
+        return;
+    case KisIOSPencilAction::ToggleBrushEditor:
+        actionName = QStringLiteral("show_brush_editor");
+        break;
+    case KisIOSPencilAction::SwitchPrevious:
+        actionName = QStringLiteral("previous_preset");
+        break;
+    case KisIOSPencilAction::SwitchEraser: {
+        // The gesture erases with the brush in use. When the eraser brush is in
+        // use, the gesture returns to the paint brush instead.
+        const QAction *eraserPreset =
+            mainWindow->actionCollection()->action(QStringLiteral("eraser_preset_action"));
         actionName = eraserPreset && eraserPreset->isChecked()
             ? QStringLiteral("eraser_preset_action")
             : QStringLiteral("erase_action");
+        break;
+    }
     }
 
-    QAction *action = mainWindow ? mainWindow->actionCollection()->action(actionName) : nullptr;
+    QAction *action = mainWindow->actionCollection()->action(actionName);
     if (!action || !action->isEnabled()) {
-        qWarning() << "Apple Pencil double tap action is unavailable:" << actionName;
+        qWarning() << "Apple Pencil action is unavailable:" << actionName;
         return;
     }
 
     action->trigger();
-    qInfo() << "Apple Pencil double tap triggered:" << actionName;
+    qInfo() << "Apple Pencil triggered:" << actionName;
 }
 #endif
 
@@ -1267,7 +1326,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     KisMainWindow *mainWindow = KisPart::instance()->currentMainwindow();
     QWindow *window = mainWindow ? mainWindow->windowHandle() : nullptr;
     void *nativeView = window ? reinterpret_cast<void *>(window->winId()) : nullptr;
-    installKisIOSPencilInteraction(nativeView, handleKisIOSPencilTap);
+    installKisIOSPencilInteraction(nativeView, handleKisIOSPencilAction);
     installKisIOSPredictedTouches(nativeView);
     disableKisIOSEditingGestures(nativeView);
     installKisIOSCaptureHeartbeat(nativeView);
