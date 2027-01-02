@@ -165,8 +165,8 @@ let
     ];
   };
   kf6 = import ../cross/kf6.nix {
-    inherit cross qtbase;
-    inherit (sourceDependencies) libintl;
+    inherit cross qtbase qtdeclarative;
+    inherit (sourceDependencies) libintl zlib;
     pkgs = androidHost;
     hostTooling = "${lib.getDev androidHost.kdePackages.kconfig}/lib/cmake";
     platformFlags = [ "-DKF_SKIP_PO_PROCESSING=OFF" ];
@@ -178,10 +178,14 @@ let
   kf6Prefix = androidHost.buildEnv {
     name = "librepaint-android-${androidAbi}-kf6";
     paths = builtins.attrValues kf6;
+    # The image format plugins of KImageFormats, the ktranscript plugin and
+    # the QML module of KI18n reach the APK through the plugins and qml trees.
     pathsToLink = [
       "/include"
       "/lib"
       "/metatypes"
+      "/plugins"
+      "/qml"
       "/share"
     ];
   };
@@ -456,6 +460,8 @@ let
       "-DHIDE_SAFE_ASSERTS:BOOL=ON"
       "-DKF6_HOST_TOOLING:PATH=${lib.getDev androidHost.kdePackages.kconfig}/lib/cmake"
       "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES:BOOL=ON"
+      # The desktop packages bundle the Breeze color schemes.
+      "-DFOUNDATION_BUILD:BOOL=ON"
       "-DLIBREPAINT_GMIC_SOURCE_DIR:PATH=${gmicQtSource}"
       "-DQT_ADDITIONAL_PACKAGES_PREFIX_PATH:PATH=${dependencyPrefix}"
       "-DQT_HOST_PATH:PATH=${qtbase.hostQt}"
@@ -676,6 +682,19 @@ let
         --qmlimportscanner ${qtdeclarative.hostQtModule}/libexec/qmlimportscanner \
         --qml-import-path ${nativeBuild}/lib/qml \
         --qml-import-path ${dependencyPrefix}/qml
+      python3 ${packageAudit}/scripts/platform/check-package-contents.py qt-plugins \
+        --platform android \
+        --abi ${androidAbi} \
+        --exclusions ${packageAudit}/packaging/android/package-exclusions.json \
+        --qt-plugins ${dependencyPrefix}/plugins \
+        --qt-plugins ${qtPlatformPlugin}/lib \
+        ${lib.concatMapStringsSep " " (module: "--desktop-qt-plugins ${module}/lib/qt-6/plugins") [
+          pkgs.qt6.qtbase
+          pkgs.qt6.qtdeclarative
+          pkgs.qt6.qtimageformats
+          pkgs.qt6.qtsvg
+          (import ../kimageformats.nix { inherit (pkgs) lib kdePackages; })
+        ]}
       runHook postInstall
     '';
 

@@ -91,6 +91,8 @@ let
     "-DKDE_INSTALL_QMLDIR=lib/qt-6/qml"
     "-DKRITA_MACOS_USE_XCODE_TOOLS=OFF"
     "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES=ON"
+    # The official Krita packages bundle the Breeze color schemes.
+    "-DFOUNDATION_BUILD=ON"
     "-DMACOS_MINIMUM_VERSION=${deploymentTarget}"
   ];
 
@@ -155,6 +157,7 @@ let
   bundleTools = import ./bundle-tools.nix {
     inherit
       pkgs
+      frameworks
       ffmpeg
       mlt
       pythonRuntime

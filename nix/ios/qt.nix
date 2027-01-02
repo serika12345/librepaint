@@ -31,6 +31,11 @@ let
     );
 
   qtbase = module "qtbase" {
+    # The first two fix crashes that the application cannot avoid: the iOS
+    # accessibility bridge reads an object that Qt is destroying, and UIKit
+    # asks QShortcutMap for key commands while a native picker holds the
+    # focus, so Qt has no focus object.  The other two make the build of each
+    # module in its own prefix possible; they change no run-time behavior.
     patches = [
       ./patches/qtbase-accessibility-destroyed-objects.patch
       ./patches/qtbase-shortcutmap-null-focus-object.patch
@@ -152,6 +157,32 @@ in
     dependencies = [
       qtbase
       dependencies.zlib
+    ];
+  };
+
+  # The image formats of Qt Image Formats, which the desktop packages carry;
+  # QImageReader reads TIFF and WebP patterns through them.
+  qtimageformats = module "qtimageformats" {
+    dependencies = [
+      qtbase
+      dependencies.libtiff
+      dependencies.libwebp
+      dependencies.zlib
+    ];
+    # The package configuration of libtiff defines TIFF::tiff, while Qt links
+    # TIFF::TIFF of CMake's FindTIFF module.
+    cmakeFlags = [
+      "-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=FALSE"
+    ]
+    ++ features "ON" [
+      "system_tiff"
+      "system_webp"
+      "tiff"
+      "webp"
+    ]
+    ++ features "OFF" [
+      "jasper"
+      "mng"
     ];
   };
 

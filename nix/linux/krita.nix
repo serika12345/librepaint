@@ -109,6 +109,8 @@ let
     "-DBUILD_WITH_QT6=ON"
     "-DKDE_INSTALL_QMLDIR=lib/qt-6/qml"
     "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES=ON"
+    # The official Krita packages bundle the Breeze color schemes.
+    "-DFOUNDATION_BUILD=ON"
   ];
 
   librepaintUnwrapped = pkgs.stdenv.mkDerivation {
@@ -158,7 +160,18 @@ let
     krita-unwrapped = librepaintUnwrapped;
   };
 
-  # The libraries that LibrePaint links carry translation catalogs, which the
+  # The Qt plugins beyond qtbase that upstream Krita's image carries: the
+  # image formats of Qt Image Formats and KImageFormats, through which
+  # QImageReader reads patterns and reference images, and the Fcitx 5 input
+  # method. The wrapper adds their plugin paths, so the application does not
+  # rebuild for them.
+  runtimeQtPlugins = [
+    pkgs.qt6.qtimageformats
+    (import ../kimageformats.nix { inherit (pkgs) lib kdePackages; })
+    pkgs.qt6Packages.fcitx5-qt
+  ];
+
+  # The libraries that LibrePaint loads carry translation catalogs, which the
   # application looks up next to its own below share/locale, as in upstream
   # Krita's image, whose dependencies share one prefix.
   # buildInputs holds the dev outputs of the libraries, and the catalogs are in
@@ -167,7 +180,9 @@ let
   dependencyLocales =
     pkgs.runCommand "librepaint-linux-dependency-locales"
       {
-        localeSources = map (input: input.out or input) librepaintUnwrapped.buildInputs;
+        localeSources = map (input: input.out or input) (
+          librepaintUnwrapped.buildInputs ++ runtimeQtPlugins ++ [ pkgs.kdePackages.karchive ]
+        );
       }
       ''
         mkdir -p "$out/share/locale"
@@ -184,10 +199,7 @@ in
   librepaint = pkgs.symlinkJoin {
     pname = "librepaint-linux";
     inherit (librepaintUnwrapped) version;
-    # The image format plugins of Qt beyond qtbase, which upstream Krita builds
-    # with its Qt; QImageReader reads TIFF patterns through them. The wrapper
-    # adds their plugin path, so the application does not rebuild for them.
-    buildInputs = librepaintUnwrapped.buildInputs ++ [ pkgs.qt6.qtimageformats ];
+    buildInputs = librepaintUnwrapped.buildInputs ++ runtimeQtPlugins;
 
     meta = librepaintUnwrapped.meta // {
       mainProgram = "LibrePaint";

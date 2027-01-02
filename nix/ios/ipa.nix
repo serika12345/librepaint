@@ -1,12 +1,15 @@
 {
   cctools,
+  desktopKImageFormats,
   desktopKrita,
+  kimageformats-ios,
   krita-ios-app,
   lib,
   python3,
   qt6Packages,
   qtbase-ios,
   qtdeclarative-ios,
+  qtimageformats-ios,
   qtsvg-ios,
   rcodesign,
   stdenvNoCC,
@@ -94,12 +97,33 @@ stdenvNoCC.mkDerivation {
         lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/plugins") [
           qtbase-ios
           qtdeclarative-ios
+          qtimageformats-ios
           qtsvg-ios
         ]
       } \
+      --qt-plugins ${kimageformats-ios}/lib/plugins \
       --qmlimportscanner ${qt6Packages.qtdeclarative}/libexec/qmlimportscanner \
       --qml-import-path ${desktopKrita}/lib/qt-6/qml \
       --qml-import-path ${qtdeclarative-ios}/qml
+    python3 ${packageContentsCheck}/scripts/platform/check-package-contents.py qt-plugins \
+      --platform ipados \
+      --exclusions ${packageContentsCheck}/packaging/ios/package-exclusions.json \
+      ${
+        lib.concatMapStringsSep " " (module: "--qt-plugins ${module}/plugins") [
+          qtbase-ios
+          qtdeclarative-ios
+          qtimageformats-ios
+          qtsvg-ios
+        ]
+      } \
+      --qt-plugins ${kimageformats-ios}/lib/plugins \
+      ${lib.concatMapStringsSep " " (module: "--desktop-qt-plugins ${module}/lib/qt-6/plugins") [
+        qt6Packages.qtbase
+        qt6Packages.qtdeclarative
+        qt6Packages.qtimageformats
+        qt6Packages.qtsvg
+        desktopKImageFormats
+      ]}
     # A dependency built as a dynamic library links as well, and the
     # application then fails to start on the device.
     if otool -L "$app/${executableName}" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib|/System)/'; then

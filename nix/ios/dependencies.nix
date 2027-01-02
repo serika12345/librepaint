@@ -67,7 +67,13 @@ let
       quazip.patches = [ ./patches/quazip-relocatable-pkgconfig.patch ];
       kseexpr = {
         patches = [ ./patches/kseexpr-static-libraries.patch ];
-        dependencies = [ frameworks.ki18n ];
+        # The static KF6I18n makes its users find Qt Qml, which requires the
+        # QML tools of the build host.
+        dependencies = [
+          frameworks.ki18n
+          qtdeclarative
+        ];
+        cmakeFlags = [ "-DQt6QmlTools_DIR=${pkgs.qt6.qtdeclarative}/lib/cmake/Qt6QmlTools" ];
       };
       ffmpeg = {
         platformFlags = [
@@ -113,7 +119,7 @@ let
     inherit cross pkgs;
     dependencies = shared;
   };
-  inherit (qt) qtbase;
+  inherit (qt) qtbase qtdeclarative;
 
   frameworks = import ../cross/kf6.nix {
     inherit
@@ -121,6 +127,8 @@ let
       libintl
       pkgs
       qtbase
+      qtdeclarative
+      zlib
       ;
     hostTooling = kf6HostTooling;
     platformFlags = [

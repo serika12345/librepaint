@@ -348,6 +348,8 @@ CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 ./scripts/verify
 
 パッケージにない項目は、プラットフォームごとの許可リストに理由とともに載っている場合に限って許される。許可リストは`packaging/linux`、`packaging/windows`、`packaging/macos`、`packaging/android`、`packaging/ios`の`package-exclusions.json`である。どの欠落にも当たらない項目が許可リストに残ると、検査は失敗する。同じファイルの`unavailable`にはREADMEの「プラットフォームごとに利用できない機能」の表の行を英語と日本語で記録し、`verify-policy`でREADME.mdとREADME.ja.mdの表と照合する。
 
+AndroidとiPadOSの構築は、同じ機械で構築するデスクトップ版とも比べられる。`features`のコマンドでは`nix/build-configuration`のCMakeの機能の要約がAndroidはLinux、iPadOSはmacOSと比べられ、`verify-policy`で実行される。`qt-plugins`のコマンドでは、モバイルのQtのプラグインがデスクトップ版のQtのプラグインとカテゴリーと名前の単位で比べられ、APKとIPAの派生物で実行される。それぞれの意図した差は、`package-exclusions.json`の`features`と`qtPlugins`に理由とともに書く。
+
 ### 性能計測
 
 描画性能の主指標は実機におけるペン入力から画面表示までの遅延時間の中央値およびP95であり、[`docs/perf/CHARTER.md`](../perf/CHARTER.md)の定めに従ってホバー中のブラシ輪郭と接触描画中のインクを分けて計測する。性能改善の合否はすべて以下の自動計測から得た数値で判定し、ハイスピードカメラ撮影は最終的な体感確認にのみ用いる。
@@ -735,7 +737,9 @@ systemd-run --user --unit=librepaint-win-build --collect --wait \
   bash -lc 'CMAKE_BUILD_PARALLEL_LEVEL=5 ./scripts/build-incremental windows build'
 ```
 
-配布用ツリーの作成時には`scripts/platform/audit-windows-package.py`が自動実行され、全PEバイナリーのDLLのインポート解決、コーデックの許可リストの外のライブラリーの混入が検査される。続いて`check-package-contents.py`でパッケージの内容がKritaの構築と照合される。
+配布用ツリーの作成時には`scripts/platform/audit-windows-package.py`が自動実行され、全PEバイナリーのDLLのインポート解決、コーデックの許可リストの外のライブラリーの混入が検査される。続いて`check-package-contents.py`でパッケージの内容がKritaの構築と照合される。この検査では、実行時に名前で読み込まれるDLLを見られない。例は、sdl2-compatの`SDL2.dll`が読み込む`SDL3.dll`である。
+
+実行時の読み込みは、Linuxの構築ホストでWineを使って確かめる。Wineとxvfb-runは`flake.lock`で固定したnixpkgsから取得し、xvfb-runの仮想のディスプレイの上で`wine`を起動する。ディスプレイがない環境では、接頭辞の初期化が終わらないためである。処理が止まった場合は、`WINEDEBUG=+relay`で最後に呼ばれたAPIを調べる。そのとき、`HKCU\Software\Wine\Debug`の`RelayFromInclude`で記録の対象を調べるDLLに絞る。エラーのダイアログの表示で待っていることがある。
 
 Windowsビルドでは標準のQt 6パッケージをMinGWクロスビルドして使用し、デスクトップOpenGL経路を用いる。なおMinGW向け`libjxl`では[Issue #68](https://github.com/serika12345/librepaint/issues/68)の暫定回避としてAVX2・AVX-512経路を無効化しSSE経路を使用している。実機でJPEG XLの往復変換をコマンドライン検証する際はコンソール入口の`bin\LibrePaint.com`を使用する。
 

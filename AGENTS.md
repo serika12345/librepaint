@@ -54,6 +54,12 @@ threading, check how established raster and image editors handle the problem.
 Avoid building guarantees beyond common practice unless measurements show they
 are needed.
 
+Implement behavior in the application when the application can provide it,
+instead of patching Qt or another dependency. A dependency patch rebuilds that
+dependency and every derivation that uses it outside the binary cache; patch a
+dependency only when no application-side implementation exists, and state that
+reason next to the patch.
+
 Annotate temporary compatibility code with its removal condition. When a change
 relies on a performance or design compromise, such as a fixed constant standing
 in for an OS-reported or measured value, a workaround, or a deferred structural

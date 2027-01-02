@@ -4,6 +4,7 @@
   versionsFile,
   kritaSource,
   desktopKrita,
+  desktopKImageFormats,
 }:
 
 let
@@ -94,10 +95,12 @@ let
   );
 
   krita-ios-ipa = pkgs.callPackage ./ipa.nix {
-    inherit desktopKrita krita-ios-app;
+    inherit desktopKImageFormats desktopKrita krita-ios-app;
     inherit (dependencies)
       qtbase-ios
       qtdeclarative-ios
+      kimageformats-ios
+      qtimageformats-ios
       qtsvg-ios
       ;
   };

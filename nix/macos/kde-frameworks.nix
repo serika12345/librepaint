@@ -86,11 +86,40 @@ let
       ki18n = mkDarwinFramework final {
         pname = "ki18n";
         extraNativeBuildInputs = [ pkgs.python3 ];
+        extraBuildInputs = [ final.qtdeclarative ];
         propagatedNativeBuildInputs = [ pkgs.gettext ];
+        # BUILD_WITH_QML builds ktranscript, through which the catalogs of
+        # some languages choose word forms with scripts, as in upstream Krita.
         extraCmakeFlags = [
-          "-DBUILD_WITH_QML=OFF"
           "-DFALLBACK_KI18N_PYTHON_EXECUTABLE=python3"
           "-DKI18N_EMBEDDED_ISO_CODES_CACHE=OFF"
+        ];
+      };
+
+      # The .kra and .ora readers of KImageFormats open ZIP archives, which
+      # need zlib only.
+      karchive = mkDarwinFramework final {
+        pname = "karchive";
+        extraNativeBuildInputs = [
+          final.qttools
+          pkgs.pkg-config
+        ];
+        extraCmakeFlags = [
+          "-DWITH_BZIP2=OFF"
+          "-DWITH_LIBLZMA=OFF"
+          "-DWITH_LIBZSTD=OFF"
+          "-DWITH_OPENSSL=OFF"
+        ];
+      };
+
+      # The image format plugins that upstream Krita's bundle carries. The
+      # formats that LibrePaint reads with its own import plugins, AVIF, HEIF,
+      # JPEG XL, RAW and OpenEXR, stay out, as in nix/kimageformats.nix.
+      kimageformats = mkDarwinFramework final {
+        pname = "kimageformats";
+        extraCmakeFlags = [
+          "-DKIMAGEFORMATS_HEIF=OFF"
+          "-DKIMAGEFORMATS_JXL=OFF"
         ];
       };
 
@@ -119,7 +148,9 @@ in
     kconfig
     kcoreaddons
     kguiaddons
+    karchive
     ki18n
+    kimageformats
     kitemviews
     kwidgetsaddons
     libkdcraw

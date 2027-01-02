@@ -10,6 +10,11 @@ in
 qtbase.overrideAttrs (old: {
   pname = "qt-android-platform-plugin-${android.abi}";
 
+  # The application cannot provide these fixes: the stylus position is mapped
+  # and delivered inside the platform plugin, the Surface of a child window is
+  # created and destroyed there, and QtWindow.java reports the focus window
+  # before any event reaches the application.  Correcting them from the
+  # application would repeat Qt's delivery of tablet, expose and focus events.
   patches = (old.patches or [ ]) ++ [
     ./patches/qtbase-tablet-global-position.patch
     ./patches/qtbase-child-window-expose.patch

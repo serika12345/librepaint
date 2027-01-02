@@ -350,6 +350,22 @@ let
         # library to CMake separately.
         buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.gettext ];
       });
+      # KImageFormats reads Krita and OpenRaster images through KArchive.
+      # Its .kra and .ora readers open ZIP archives, which need zlib only, as
+      # in Krita's dependency build; the mingw package set has no BZip2 that
+      # CMake finds.
+      karchive = (tuneFramework { package = previous.karchive; }).overrideAttrs (old: {
+        cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+          "-DWITH_BZIP2=OFF"
+          "-DWITH_LIBLZMA=OFF"
+          "-DWITH_LIBZSTD=OFF"
+          "-DWITH_OPENSSL=OFF"
+        ];
+      });
+      kimageformats = import ../kimageformats.nix {
+        inherit lib;
+        kdePackages.kimageformats = tuneFramework { package = previous.kimageformats; };
+      };
       kitemviews = tuneFramework { package = previous.kitemviews; };
       kwidgetsaddons = tuneFramework {
         package = previous.kwidgetsaddons;
@@ -370,6 +386,8 @@ let
           (old: {
             buildInputs = [
               pkgs.ffmpeg
+              # The dance and fft filters of the plus module, as in upstream Krita.
+              pkgs.fftw
               pkgs.SDL2
               pkgs.windows.dlfcn
               pkgs.windows.pthreads
@@ -404,7 +422,7 @@ let
               "-DMOD_OLDFILM=OFF"
               "-DMOD_OPENCV=OFF"
               "-DMOD_OPENFX=OFF"
-              "-DMOD_PLUS=OFF"
+              "-DMOD_PLUS=ON"
               "-DMOD_PLUSGPL=OFF"
               "-DMOD_QT6=OFF"
               "-DMOD_RESAMPLE=OFF"
@@ -686,6 +704,10 @@ let
     pkgs.poppler_data
     pkgs.stdenv.cc.cc
     qt.qtimageformats
+    # The image formats of KImageFormats, which upstream Krita's package
+    # carries; PE imports hold no store paths, so KArchive is named too.
+    kde.kimageformats
+    kde.karchive
     qtTranslationsData
   ];
   buildPreparer = buildPkgs.writeText "librepaint-windows-prepare-build" ''

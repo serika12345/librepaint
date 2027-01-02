@@ -6,7 +6,7 @@
     "android": {"attrs": ["packages.x86_64-linux.librepaint-android", "packages.x86_64-linux.librepaint-android-x86_64"], "target_patterns": ["^.+-android-(arm64-v8a|x86_64)(-|$)"]},
     "ios": {"attrs": ["packages.aarch64-darwin.librepaint-ios-ipa"], "target_patterns": ["^.+-ios(-|$)"]}
   },
-  "own_patterns": ["^librepaint", "^krita-plugin-gmic", "^krita-ios", "^closure-info$"],
+  "own_patterns": ["^librepaint", "^krita-plugin-gmic", "^gmic-qt-source-", "^krita-ios", "^closure-info$"],
   "small_patterns": ["^qttranslations-data$", "-hook$", "\\.sh$", "\\.bash$", "\\.patch$", "\\.pc$", "\\.conf$", "\\.cmake$", "-mkspec$", "^xcrun$", "-generated-[0-9]+$", "^git$", "^validate-pkg-config$"],
   "host_local_allow": {
     "linux": [
@@ -14,10 +14,11 @@
       {"match": "^python3(\\.1[0-9]+)?-[0-9.]+-env$", "reason": "Python environment that contains the PyQt6 above"},
       {"match": "^(ffmpeg|mlt)-[0-9]", "reason": "FFmpeg limited to nix/ffmpeg/codec-allowlist.json with OpenH264 and the MLT that links it (Issue #141)"},
       {"match": "^(sdl3|sdl2-compat)-[0-9]", "reason": "SDL without the PipeWire backend and zenity, which carry a second FFmpeg with x264 (Issue #141)"},
-      {"match": "^zenity$", "reason": "failing zenity stub that SDL3 runs for message boxes (Issue #141)"}
+      {"match": "^zenity$", "reason": "failing zenity stub that SDL3 runs for message boxes (Issue #141)"},
+      {"match": "^kimageformats-[0-9]", "reason": "KImageFormats with the format set of upstream Krita's build, see nix/kimageformats.nix"}
     ],
     "macos": [
-      {"match": "^(kcodecs|kcolorscheme|kcompletion|kconfig|kcoreaddons|kguiaddons|ki18n|kitemviews|kseexpr|kwidgetsaddons|libkdcraw)-[0-9]", "reason": "KDE Frameworks for darwin are not in the binary cache"},
+      {"match": "^(karchive|kcodecs|kcolorscheme|kcompletion|kconfig|kcoreaddons|kguiaddons|ki18n|kimageformats|kitemviews|kseexpr|kwidgetsaddons|libkdcraw)-[0-9]", "reason": "KDE Frameworks for darwin are not in the binary cache"},
       {"match": "^(python3(\\.1[0-9]+)?-)?(pyqt6|pyqt6-sip|sip|pyqt-builder)-[0-9]", "reason": "PyQt6 6.12.0 is not in nixpkgs yet; the darwin PyQt6 of nixpkgs is not cached either"},
       {"match": "^python3(\\.1[0-9]+)?-[0-9.]+-env$", "reason": "Python environment that contains the PyQt6 above"},
       {"match": "^(ffmpeg|mlt)-[0-9]", "reason": "FFmpeg limited to nix/ffmpeg/codec-allowlist.json with OpenH264 and the MLT that links it (Issue #141)"}
@@ -36,10 +37,17 @@
       {"match": "^(android-sdk-|androidsdk|androidenv-android-sdk-license$)", "reason": "Android SDK needs a license acceptance and is not in the binary cache"},
       {"match": "^ncurses-abi5-compat-", "reason": "i686 ncurses compatibility package in the closure of the Android SDK build-tools, which need a license acceptance and are not in the binary cache"},
       {"match": "^sqlite-amalgamation-[0-9]", "reason": "sqlite3.c and sqlite3.h generated from the nixpkgs SQLite source, which nixpkgs does not publish; the .clip import compiles them with the NDK"},
-      {"match": "^qt-android-platform-plugin-", "reason": "Qt platform plugin for Android with the patches in nix/android/patches, built apart from qtbase so a fix rebuilds only the plugin"}
+      {"match": "^qt-android-platform-plugin-", "reason": "Qt platform plugin for Android with the patches in nix/android/patches, built apart from qtbase so a fix rebuilds only the plugin"},
+      {"match": "^kimageformats-[0-9]", "reason": "KImageFormats of the Linux build that the Qt plugin check of the APK compares with, see nix/kimageformats.nix"},
+      {"match": "^(python3(\\.1[0-9]+)?-)?(pyqt6|pyqt6-sip|sip|pyqt-builder)-[0-9]", "reason": "Host tools of the Android Python bindings from PyQt6 6.12.0, which is not in nixpkgs yet"},
+      {"match": "^python3(\\.1[0-9]+)?-[0-9.]+-env$", "reason": "Python environment that contains the PyQt6 above"}
     ],
     "ios": [
-      {"match": "^krita-(kconfig-compiler-host|kf6-host-tooling)-", "reason": "KDE host tools built for the pinned KDE Frameworks"}
+      {"match": "^krita-(kconfig-compiler-host|kf6-host-tooling)-", "reason": "KDE host tools built for the pinned KDE Frameworks"},
+      {"match": "^(karchive|kcodecs|kcolorscheme|kcompletion|kconfig|kcoreaddons|kguiaddons|ki18n|kimageformats|kitemviews|kseexpr|kwidgetsaddons|libkdcraw)-[0-9]", "reason": "The package check of the IPA compares it with the macOS build of Krita, whose KDE Frameworks for darwin are not in the binary cache"},
+      {"match": "^(python3(\\.1[0-9]+)?-)?(pyqt6|pyqt6-sip|sip|pyqt-builder)-[0-9]", "reason": "PyQt6 6.12.0 of the macOS build of Krita and of the host tools of the iPadOS Python bindings; not in nixpkgs yet"},
+      {"match": "^python3(\\.1[0-9]+)?-[0-9.]+-env$", "reason": "Python environment that contains the PyQt6 above"},
+      {"match": "^(ffmpeg|mlt)-[0-9]", "reason": "FFmpeg and MLT of the macOS build of Krita that the package check of the IPA compares with (Issue #141)"}
     ]
   }
 }

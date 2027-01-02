@@ -1,5 +1,6 @@
 # MLT for the Linux and macOS packages.  LibrePaint's animation playback uses
-# MLT's core, its FFmpeg producer and the SDL2 audio module only (see
+# MLT's core, its FFmpeg producer, the count producer of the plus module, which
+# times playback without audio, and the SDL2 audio module only (see
 # docs/architecture/DEPENDENCIES.md), so the other modules and their OpenCV,
 # frei0r and Qt dependencies stay out.  It links the desktop FFmpeg so that
 # the package carries one FFmpeg limited to the codec allowlist.
@@ -8,6 +9,7 @@
   stdenv,
   mlt,
   ffmpeg,
+  fftw,
   SDL2,
   cmake,
   pkg-config,
@@ -23,6 +25,8 @@ mlt.overrideAttrs (old: {
   ];
   buildInputs = [
     ffmpeg
+    # The dance and fft filters of the plus module, as in upstream Krita.
+    fftw
     SDL2
   ]
   # MLT's SDL2 module calls XInitThreads on X11 systems.
@@ -42,7 +46,7 @@ mlt.overrideAttrs (old: {
     "-DMOD_OLDFILM=OFF"
     "-DMOD_OPENCV=OFF"
     "-DMOD_OPENFX=OFF"
-    "-DMOD_PLUS=OFF"
+    "-DMOD_PLUS=ON"
     "-DMOD_PLUSGPL=OFF"
     "-DMOD_QT6=OFF"
     "-DMOD_RESAMPLE=OFF"

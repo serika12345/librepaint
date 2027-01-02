@@ -38,5 +38,141 @@
       "match": "install:qml-scan/*",
       "reason": "The QML sources and the QML install directory in qml-scan feed the import scan of androiddeployqt; the libraries carry the QML compiled into their resources."
     }
+  ],
+  "features": [
+    {
+      "match": "feature:Cups",
+      "reason": "Qt Print Support of Linux prints through CUPS, which Android does not have."
+    },
+    {
+      "match": "feature:Enable per-surface color management API",
+      "reason": "KRITA_USE_SURFACE_COLOR_MANAGEMENT_API follows Wayland support, which only Linux has."
+    },
+    {
+      "match": "feature:Enable updaters",
+      "reason": "ENABLE_UPDATERS is off on Android and iPadOS, which update through their own installation channels."
+    },
+    {
+      "match": "feature:KF6Crash",
+      "reason": "KCrash reports crashes through DrKonqi on Linux only."
+    },
+    {
+      "match": "feature:OpenGL",
+      "reason": "The desktop Qt GUI looks for the desktop OpenGL library; the mobile Qt builds use OpenGL ES through Qt GUI."
+    },
+    {
+      "match": "feature:Python3",
+      "reason": "ECM and the frameworks look for a Python interpreter on the desktop build machine; the mobile builds run Python from the host tools and link the Python library that the Python feature names."
+    },
+    {
+      "match": "feature:Qt6DBus",
+      "reason": "Qt D-Bus provides the D-Bus interface of the Linux application."
+    },
+    {
+      "match": "feature:Qt6DBusTools",
+      "reason": "Qt D-Bus loads its host tools on the desktop build only."
+    },
+    {
+      "match": "feature:Qt6QuickTools",
+      "reason": "The desktop Qt Quick package loads its host tools as a dependency; the mobile builds pass the host tools of Qt Declarative explicitly, which the summary lists as Qt6QmlTools."
+    },
+    {
+      "match": "feature:Qt6Svg",
+      "reason": "Qt SVG is a required Qt component (KRITA_REQUIRED_QT_COMPONENTS), so the Android configuration fails without it; the Android feature summary does not list it by this name."
+    },
+    {
+      "match": "feature:Qt6WaylandClient",
+      "reason": "Android has no Wayland display server."
+    },
+    {
+      "match": "feature:Qt6WaylandClientPrivate",
+      "reason": "Android has no Wayland display server."
+    },
+    {
+      "match": "feature:Qt6WaylandScannerTools",
+      "reason": "Android has no Wayland display server."
+    },
+    {
+      "match": "feature:WrapVulkanHeaders",
+      "reason": "The desktop Qt GUI looks for the Vulkan headers; the mobile Qt builds have no Vulkan support."
+    },
+    {
+      "match": "feature:X11",
+      "reason": "Android has no X11 display server."
+    },
+    {
+      "match": "feature:boost_headers",
+      "reason": "The desktop Boost installs a CMake package for its headers; the mobile builds find the same Boost headers, which the Boost feature names."
+    }
+  ],
+  "qtPlugins": [
+    {
+      "match": "qt-plugin:egldeviceintegrations/*",
+      "reason": "The EGLFS device integrations drive displays of embedded Linux without a window system."
+    },
+    {
+      "match": "qt-plugin:generic/qevdev*",
+      "reason": "The evdev plugins read the input devices of Linux; Android delivers input through its platform plugin."
+    },
+    {
+      "match": "qt-plugin:generic/qtuiotouchplugin",
+      "reason": "TUIO touch receives touch events over the network from desktop touch tables; Android delivers touch through its platform plugin."
+    },
+    {
+      "match": "qt-plugin:networkinformation/qconnman",
+      "reason": "Connman is a Linux network manager; Android reports the network through qandroidnetworkinformation."
+    },
+    {
+      "match": "qt-plugin:networkinformation/qglib",
+      "reason": "The GLib network monitor serves Linux desktops; Android reports the network through qandroidnetworkinformation."
+    },
+    {
+      "match": "qt-plugin:networkinformation/qnetworkmanager",
+      "reason": "NetworkManager is a Linux network manager; Android reports the network through qandroidnetworkinformation."
+    },
+    {
+      "match": "qt-plugin:platforminputcontexts/*",
+      "reason": "The input method plugins connect to the input methods of Linux; Android input methods work through its platform plugin."
+    },
+    {
+      "match": "qt-plugin:platforms/*",
+      "reason": "The platform plugins of the desktop serve Linux display servers and framebuffers; Android uses qtforandroid."
+    },
+    {
+      "match": "qt-plugin:platformthemes/*",
+      "reason": "The platform themes follow GTK and the XDG desktop portal of Linux desktops."
+    },
+    {
+      "match": "qt-plugin:printsupport/cupsprintersupport",
+      "reason": "Qt Print Support of Linux prints through CUPS, which Android does not have."
+    },
+    {
+      "match": "qt-plugin:qmllint/*",
+      "reason": "The qmllint plugins serve the QML development tools."
+    },
+    {
+      "match": "qt-plugin:qmlls/*",
+      "reason": "The qmlls plugins serve the QML language server of development tools."
+    },
+    {
+      "match": "qt-plugin:sqldrivers/qsqlmysql",
+      "reason": "LibrePaint stores its resources in SQLite; the drivers of database servers serve no part of the application."
+    },
+    {
+      "match": "qt-plugin:sqldrivers/qsqlodbc",
+      "reason": "LibrePaint stores its resources in SQLite; the drivers of database servers serve no part of the application."
+    },
+    {
+      "match": "qt-plugin:sqldrivers/qsqlpsql",
+      "reason": "LibrePaint stores its resources in SQLite; the drivers of database servers serve no part of the application."
+    },
+    {
+      "match": "qt-plugin:wayland-*",
+      "reason": "The Wayland plugins serve Linux Wayland compositors, which Android does not have."
+    },
+    {
+      "match": "qt-plugin:xcbglintegrations/*",
+      "reason": "The XCB OpenGL integrations serve the X11 platform plugin of Linux."
+    }
   ]
 }

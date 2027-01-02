@@ -78,5 +78,89 @@
       "match": "install:share/locale/*/LC_MESSAGES/exiv2.mo",
       "reason": "The messages of Exiv2 go only to the debug log of the metadata plugins, and the iPadOS Exiv2 is built without gettext."
     }
+  ],
+  "features": [
+    {
+      "match": "feature:Enable updaters",
+      "reason": "ENABLE_UPDATERS is off on Android and iPadOS, which update through their own installation channels."
+    },
+    {
+      "match": "feature:OpenGL",
+      "reason": "The desktop Qt GUI looks for the desktop OpenGL library; the mobile Qt builds use OpenGL ES through Qt GUI."
+    },
+    {
+      "match": "feature:Python3",
+      "reason": "ECM and the frameworks look for a Python interpreter on the desktop build machine; the mobile builds run Python from the host tools and link the Python library that the Python feature names."
+    },
+    {
+      "match": "feature:Qt6DBusTools",
+      "reason": "Qt D-Bus loads its host tools on the desktop build only."
+    },
+    {
+      "match": "feature:Qt6Network",
+      "reason": "Qt Network is a required Qt component (KRITA_REQUIRED_QT_COMPONENTS), so the iPadOS configuration fails without it; the summary of the static Qt does not list it by this name."
+    },
+    {
+      "match": "feature:Qt6OpenGL",
+      "reason": "Qt OpenGL is a required Qt component of the Qt 6 build, so the iPadOS configuration fails without it; the iPadOS feature summary does not list it by this name."
+    },
+    {
+      "match": "feature:Qt6PrintSupport",
+      "reason": "iPadOS has no printing support in Qt, so CMakeLists.txt requires Qt Print Support on the other platforms only."
+    },
+    {
+      "match": "feature:Qt6QuickTools",
+      "reason": "The desktop Qt Quick package loads its host tools as a dependency; the mobile builds pass the host tools of Qt Declarative explicitly, which the summary lists as Qt6QmlTools."
+    },
+    {
+      "match": "feature:WrapVulkanHeaders",
+      "reason": "The desktop Qt GUI looks for the Vulkan headers; the mobile Qt builds have no Vulkan support."
+    },
+    {
+      "match": "feature:boost_headers",
+      "reason": "The desktop Boost installs a CMake package for its headers; the mobile builds find the same Boost headers, which the Boost feature names."
+    }
+  ],
+  "qtPlugins": [
+    {
+      "match": "qt-plugin:imageformats/kimg_eps",
+      "reason": "The EPS plugin converts through the Ghostscript executable and Qt Print Support; an iPadOS application cannot start other executables, and Qt for iOS has no Print Support."
+    },
+    {
+      "match": "qt-plugin:networkinformation/qglib",
+      "reason": "The GLib network monitor serves Linux desktops; iPadOS reports the network through qapplenetworkinformation."
+    },
+    {
+      "match": "qt-plugin:platforms/qcocoa",
+      "reason": "The Cocoa platform plugin drives macOS windows through AppKit; iPadOS uses qios."
+    },
+    {
+      "match": "qt-plugin:qmllint/*",
+      "reason": "The qmllint plugins serve the QML development tools."
+    },
+    {
+      "match": "qt-plugin:qmlls/*",
+      "reason": "The qmlls plugins serve the QML language server of development tools."
+    },
+    {
+      "match": "qt-plugin:qmltooling/*",
+      "reason": "The QML debugging services connect a running application to Qt Creator; the statically linked iPadOS application imports only the plugins it uses at run time."
+    },
+    {
+      "match": "qt-plugin:sqldrivers/qsqlodbc",
+      "reason": "LibrePaint stores its resources in SQLite; the drivers of database servers serve no part of the application."
+    },
+    {
+      "match": "qt-plugin:sqldrivers/qsqlpsql",
+      "reason": "LibrePaint stores its resources in SQLite; the drivers of database servers serve no part of the application."
+    },
+    {
+      "match": "qt-plugin:styles/qmacstyle",
+      "reason": "The macOS style draws widgets with AppKit, which iPadOS does not have."
+    },
+    {
+      "match": "qt-plugin:tls/qopensslbackend",
+      "reason": "Qt for iOS provides TLS through the Secure Transport backend of the system; the macOS package carries the OpenSSL backend in addition."
+    }
   ]
 }

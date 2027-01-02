@@ -6,11 +6,18 @@
 let
   inherit (pkgs) lib;
   frameworks = import ./kde-frameworks.nix { inherit pkgs; };
-  kseexpr = pkgs.kseexpr.override {
-    kdePackages = pkgs.kdePackages // {
-      inherit (frameworks) ki18n;
-    };
-  };
+  kseexpr =
+    (pkgs.kseexpr.override {
+      kdePackages = pkgs.kdePackages // {
+        inherit (frameworks) ki18n;
+      };
+    }).overrideAttrs
+      (old: {
+        # Apple silicon renders cellnoise, voronoi, hash and pick differently
+        # from x86_64 without this fix inside KSeExpr, see
+        # nix/cross/dependencies.nix.  Remove it with the mobile copy.
+        patches = (old.patches or [ ]) ++ [ ../patches/kseexpr-negative-integer-conversion.patch ];
+      });
   python = import ../pyqt6.nix {
     inherit lib;
     python = pkgs.python3;
@@ -156,6 +163,7 @@ in
   inherit
     bundleTools
     devShell
+    frameworks
     librepaint
     librepaintStandalone
     librepaintUnwrapped

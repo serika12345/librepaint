@@ -233,7 +233,11 @@ if(IOS AND QT_MAJOR_VERSION STREQUAL "6")
         Qt6::QSvgIconPlugin_init
         Qt6::QSvgPlugin
         Qt6::QSvgPlugin_init
+        ${KRITA_IOS_QT_IMAGE_FORMAT_PLUGINS}
+        ${KRITA_IOS_KIMAGEFORMATS_ARCHIVES}
+        KF6::Archive
     )
+    target_sources(krita PRIVATE "${CMAKE_BINARY_DIR}/krita_ios_kimageformats.cpp")
 endif()
 if(WIN32 OR ANDROID OR IOS)
     # main.cc installs the canvas native filter of Windows and chooses the

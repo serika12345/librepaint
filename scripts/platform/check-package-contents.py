@@ -19,6 +19,14 @@ package lacks fails the check unless packaging/<platform>/package-exclusions.jso
 (packaging/ios for iPadOS) names it with a reason, and an exclusion that matches no missing entry fails
 as stale. The same file lists the features that README.md and README.ja.md
 name as unavailable on the platform; the readme command compares them.
+
+The features command compares the CMake feature summary of each mobile build,
+as nix/build-configuration records it, with the desktop build of the machine
+that builds it. A feature that the desktop build enables and the mobile build
+does not fails unless the "features" list of the mobile exclusions names it.
+The qt-plugins command compares the Qt plugin trees of a mobile build with the
+Qt plugin trees of the desktop build in the same way, with the "qtPlugins"
+list.
 """
 
 from __future__ import annotations
@@ -84,6 +92,10 @@ def map_entry(platform: str, kind: str, root: Path, rel: str, extra: dict, abi: 
             if kind == "install" and path.parent.name == "mlt-7":
                 # package-product stages the MLT modules under this prefix.
                 return f"lib/{abi}/lib_mltplugin_{name.removeprefix('libmlt')}"
+            if kind == "plugin" and not name.startswith("lib"):
+                # QPluginLoader on Android looks up <category>/<name> as
+                # lib<category>_<name>_<abi>.so in the native library directory.
+                return f"lib/{abi}/lib{rel.removesuffix('.so').replace('/', '_')}_{abi}.so"
             return f"lib/{abi}/{name if name.startswith('lib') else 'lib_' + name}"
         for source, target in (("share/locale/", "assets/locale/"),
                                ("translations/", "assets/locale/"),
@@ -192,6 +204,10 @@ def check_package(options) -> int:
     contents = package_contents(options.package, options.executable, options.nm)
     missing = sorted(key for key, target in expected_entries(options).items()
                      if target != NOT_SHIPPED and (target is None or target not in contents))
+    return report(options.platform, "the Krita build", missing, exclusions, options.package)
+
+
+def report(platform: str, label: str, missing, exclusions, package) -> int:
     used: set[int] = set()
     unexplained = []
     for key in missing:
@@ -201,13 +217,66 @@ def check_package(options) -> int:
             unexplained.append(key)
     stale = [entry["match"] for i, entry in enumerate(exclusions) if i not in used]
     for key in unexplained:
-        print(f"check-package-contents: {options.platform}: missing {key}", file=sys.stderr)
+        print(f"check-package-contents: {platform}: missing {key}", file=sys.stderr)
     for match in stale:
-        print(f"check-package-contents: {options.platform}: stale exclusion {match}", file=sys.stderr)
+        print(f"check-package-contents: {platform}: stale exclusion {match}", file=sys.stderr)
     if unexplained or stale:
         return 1
-    print(f"check-package-contents: {options.platform}: {options.package} matches the Krita build")
+    print(f"check-package-contents: {platform}: {package} matches {label}")
     return 0
+
+
+# The desktop build that each mobile build is compared with: the one that the
+# same machine builds.
+DESKTOP_REFERENCE = {"android": "linux", "ipados": "macos"}
+
+
+def exclusions_of(root: Path, platform: str, section: str) -> list:
+    directory = "ios" if platform == "ipados" else platform
+    path = root / "packaging" / directory / "package-exclusions.json"
+    return json.loads(path.read_text("utf-8"))[section]
+
+
+def check_features(options) -> int:
+    def record(platform):
+        name = "ios" if platform == "ipados" else platform
+        path = options.root / "nix" / "build-configuration" / f"{name}.json"
+        return json.loads(path.read_text("utf-8"))["feature"]
+
+    status = 0
+    for platform, desktop in DESKTOP_REFERENCE.items():
+        mobile, reference = record(platform), record(desktop)
+        missing = sorted(f"feature:{name}" for name, state in reference.items()
+                         if state == "on" and mobile.get(name) != "on")
+        status |= report(platform, f"the features of the {desktop} build", missing,
+                         exclusions_of(options.root, platform, "features"),
+                         "the feature summary")
+    return status
+
+
+def qt_plugin_keys(trees, abi: str = "") -> set[str]:
+    """category/name of each Qt plugin of the trees, as a desktop build names it."""
+    keys = set()
+    for tree in trees:
+        root = tree.resolve()
+        for path in root.rglob("*"):
+            if not path.is_file() or path.suffix not in (".so", ".dll", ".dylib", ".a"):
+                continue
+            category = path.parent.relative_to(root).as_posix()
+            name = path.stem.removeprefix("lib")
+            # Android names a plugin plugins_<category>_<name>_<abi>.
+            name = name.removeprefix(f"plugins_{category.replace('/', '_')}_").removesuffix(f"_{abi}")
+            keys.add(f"qt-plugin:{category}/{name.removeprefix('lib')}")
+    return keys
+
+
+def check_qt_plugins(options) -> int:
+    missing = sorted(qt_plugin_keys(options.desktop_qt_plugins)
+                     - qt_plugin_keys(options.qt_plugins, options.abi))
+    desktop = DESKTOP_REFERENCE[options.platform]
+    return report(options.platform, f"the Qt plugins of the {desktop} build", missing,
+                  json.loads(options.exclusions.read_text("utf-8"))["qtPlugins"],
+                  "the Qt build")
 
 
 def check_readme(options) -> int:
@@ -242,12 +311,22 @@ def main() -> int:
     package.add_argument("--abi", default="")
     package.add_argument("--executable", help="iPadOS executable inside the application")
     package.add_argument("--nm", default="nm")
+    features = commands.add_parser("features")
+    features.add_argument("--root", type=Path, default=Path("."))
+    qt_plugins = commands.add_parser("qt-plugins")
+    qt_plugins.add_argument("--platform", choices=tuple(DESKTOP_REFERENCE), required=True)
+    qt_plugins.add_argument("--qt-plugins", type=Path, action="append", default=[])
+    qt_plugins.add_argument("--desktop-qt-plugins", type=Path, action="append", default=[])
+    qt_plugins.add_argument("--abi", default="")
+    qt_plugins.add_argument("--exclusions", type=Path, required=True)
     readme = commands.add_parser("readme")
     readme.add_argument("--root", type=Path, default=Path("."))
     readme.add_argument("--readme", type=Path, default=Path("README.md"))
     readme.add_argument("--readme-ja", type=Path, default=Path("README.ja.md"))
     options = parser.parse_args()
-    return check_package(options) if options.command == "package" else check_readme(options)
+    return {"package": check_package,
+            "features": check_features, "qt-plugins": check_qt_plugins,
+            "readme": check_readme}[options.command](options)
 
 
 if __name__ == "__main__":

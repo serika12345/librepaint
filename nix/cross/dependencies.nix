@@ -455,7 +455,12 @@ rec {
   };
 
   kseexpr = cmake "kseexpr" pkgs.kseexpr {
-    patches = pkgs.kseexpr.patches or [ ];
+    # KSeExpr converts negative coordinates to unsigned integers, which arm64
+    # clamps to zero where x86_64 wraps them, so cellnoise, voronoi, hash and
+    # pick render differently.  The fix lies inside the library's built-in
+    # functions, so no application-side change can provide it.  Remove the
+    # patch when a KSeExpr release includes it.
+    patches = (pkgs.kseexpr.patches or [ ]) ++ [ ../patches/kseexpr-negative-integer-conversion.patch ];
     dependencies = [ qtbase ];
     nativeBuildInputs = [
       pkgs.bison

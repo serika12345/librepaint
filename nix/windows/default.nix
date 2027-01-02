@@ -107,6 +107,9 @@ let
     # in the dev output, so name both as roots.
     pkgs.windows.dlfcn
     (lib.getDev pkgs.SDL2)
+    # SDL2.dll is sdl2-compat, which loads SDL3.dll at run time.  SDL3
+    # installs the DLL in its out output, and lib is its default output.
+    pkgs.sdl3.out
   ];
 
   # Windows PE import tables retain DLL names rather than Nix store paths.
@@ -183,18 +186,20 @@ let
           fi
           # The frameworks and KSeExpr carry translation catalogs that the
           # application looks up next to its own, as upstream Krita's package
-          # collects them from the dependency prefix. The closure also holds
-          # the compiler, whose catalogs stay out.
+          # collects them from the dependency prefix, and KI18n the scripts in
+          # LC_SCRIPTS that ktranscript runs for some languages. The closure
+          # also holds the compiler, whose catalogs stay out.
           if test -d "$storePath/share/locale"; then
             while IFS= read -r -d "" catalog; do
               relativeCatalog="''${catalog#"$storePath/share/locale"/}"
               mkdir -p "$out/share/locale/$(dirname "$relativeCatalog")"
               cp -fL "$catalog" "$out/share/locale/$relativeCatalog"
             done < <(find -L "$storePath/share/locale" -type f \
-              \( -name '*6.mo' -o -name '*6_qt.qm' -o -name 'seexpr2_qt.qm' \) -print0)
+              \( -name '*6.mo' -o -name '*6_qt.qm' -o -name 'seexpr2_qt.qm' \
+              -o -path '*/LC_SCRIPTS/ki18n6/*' \) -print0)
           fi
-          copy_tree "$storePath/lib/mlt-7" "$out/lib/mlt-7"
-          copy_tree "$storePath/share/mlt-7" "$out/share/mlt-7"
+          copy_tree "$storePath/lib/mlt" "$out/lib/mlt"
+          copy_tree "$storePath/share/mlt" "$out/share/mlt"
           copy_tree "$storePath/share/poppler" "$out/share/poppler"
 
           packageSite="$storePath/${pythonSitePackages}"
@@ -231,6 +236,7 @@ let
               ! -path '*/qt-6/plugins/*' \
               ! -path '*/qt-6/qml/*' \
               ! -path '*/kritaplugins/*' \
+              ! -path '*/lib/mlt/*' \
               -print0
           )
         done < ${runtimeClosure}/store-paths
@@ -325,6 +331,9 @@ let
         Translations=bin/translations
         EOF
 
+        # sdl2-compat loads SDL3.dll by name, which no import table names; without
+        # it MLT's initialization stops at an error dialog of SDL2.dll.
+        test -f "$out/bin/SDL3.dll"
         ${buildPkgs.python3}/bin/python3 ${auditWindowsPackage} "$out" \
           --objdump ${pkgs.stdenv.cc.bintools.bintools}/bin/${pkgs.stdenv.cc.targetPrefix}objdump
         ${buildPkgs.python3}/bin/python3 ${packageContentsCheck}/scripts/platform/check-package-contents.py package \

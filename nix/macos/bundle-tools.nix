@@ -7,6 +7,7 @@
 {
   pkgs,
   buildInputs,
+  frameworks,
   ffmpeg,
   gmicPlugin,
   mlt,
@@ -18,6 +19,10 @@ let
   inherit (pkgs) lib;
   qt = pkgs.qt6Packages;
   qtTranslations = import ../qt-translations.nix { buildPkgs = pkgs; };
+  runtimeQtPlugins = [
+    qt.qtimageformats
+    frameworks.kimageformats
+  ];
 
   # Enter the standard build environment with the given inputs.  A Nix build and
   # a user's shell both start from an empty environment.
@@ -97,9 +102,9 @@ let
   # Arguments: <application prefix> <G'MIC prefix> <new output prefix>
   assembleApp = stdenvProgram "librepaint-macos-assemble-app" {
     nativeBuildInputs = [ qt.wrapQtAppsHook ];
-    # The image format plugins of Qt beyond qtbase, which upstream Krita builds
-    # with its Qt; QImageReader reads TIFF patterns through them.
-    buildInputs = buildInputs ++ [ qt.qtimageformats ];
+    # The image format plugins beyond qtbase that upstream Krita's bundle
+    # carries, through which QImageReader reads patterns and reference images.
+    buildInputs = buildInputs ++ runtimeQtPlugins;
     variables = ''
       export qtWrapperArgs="--set FONTCONFIG_FILE ${pkgs.fontconfig.out}/etc/fonts/fonts.conf --prefix PYTHONPATH : ${pythonSearchPath}"
     '';
@@ -117,7 +122,11 @@ let
       # keeps its catalogs in a package of their own. buildInputs holds the dev
       # outputs of the libraries, and the catalogs are in their out outputs.
       mkdir -p "$out/share/locale"
-      for input in ${toString (map (input: input.out or input) buildInputs)}; do
+      for input in ${
+        toString (
+          map (input: input.out or input) (buildInputs ++ runtimeQtPlugins ++ [ frameworks.karchive ])
+        )
+      }; do
           if [[ -d "$input/share/locale" ]]; then
               cp -RLn "$input/share/locale/." "$out/share/locale/"
               # The copied directories keep the read-only mode of the store,

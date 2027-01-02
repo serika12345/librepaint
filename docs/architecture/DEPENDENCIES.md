@@ -16,6 +16,8 @@ Linuxの構築ホスト上で動作するビルドツール群はこの文書の
 | --- | --- | --- |
 | QtのCore、Gui、Widgets、Xml、Network、Svg、Test、Concurrent、Sql、Core5Compat、OpenGL、OpenGLWidgets、SvgWidgets、Quick、QuickWidgets | 画面描画とアプリケーション基盤 | `CMakeLists.txt`の556〜575行にある`KRITA_REQUIRED_QT_COMPONENTS`、723行のQt Quick検出、732行の`QuickWidget`検出に基づく。`nixpkgs`の`qtdeclarative`定義において`qtshadertools`と`qtlanguageserver`がビルド入力に指定されている。iPadOSではテキストツールとテキストプロパティドッカーで`qtdeclarative`を使うが、シェーダー変換は構築ホスト側の`qsb`で実行できるため対象側の`qtshadertools`構築を省いている |
 | Qt Image Formats | TIFFのパターンの読み込み | `libs/application/ui/orchestration/KisApplication.cpp`の489行で、パターンのローダーに`image/tiff`を登録している。`KoPattern::loadFromDevice`ではQImageReaderで画像を読み、TIFFのプラグインはqtimageformatsに含まれる |
+| KImageFormatsとKArchive | QImageReaderで読めるTGA、PSD、XCF、KRA、ORAなどの画像形式の追加 | 上流のKritaの公式の配布物に同梱されている。`nix/kimageformats.nix`では、LibrePaintが独自の読み込み機能で扱うAVIF、HEIF、JPEG XL、RAW、OpenEXRの依存を外して構築する。KRAとORAのプラグインはZIPの展開にKArchiveを使う。iPadOSではプラグインを静的にリンクし、ルートの`CMakeLists.txt`で`Q_IMPORT_PLUGIN`の登録を生成する |
+| Fcitx5のQtのプラグイン | LinuxでのFcitx5の入力メソッドによる文字入力 | 上流のKritaのAppImageに`platforminputcontexts`のプラグインとして同梱されている。AppImageでは同梱したQtのプラグインだけが読まれるため、Fcitx5で日本語などを入力するにはこのプラグインの同梱が必要である |
 | Qt Translations | Qtの標準のダイアログとボタンの翻訳 | `krita/main.cc`の`installQtTranslations`で`qt_`、`qtbase_`、`qtdeclarative_`のカタログを読む。カタログは全プラットフォームで共通のデータのため、各配布物に構築ホストの`qttranslations`を`nix/qt-translations.nix`から同梱する |
 | AndroidのOpenSSL | Qt NetworkのHTTPSの通信と、Pythonの`ssl`と`hashlib` | Android版のQt NetworkでTLSを実装しているのはOpenSSLだけである。`libs/application/ui/update/KisManualUpdater.cpp`の更新の確認でHTTPSの要求を送る。`nix/android/openssl.nix`の静的ライブラリーをQt NetworkとPythonにリンクする |
 | KDE FrameworksのConfig、WidgetsAddons、Completion、CoreAddons、GuiAddons、I18n、ItemViews | 設定管理、入力補完、多言語翻訳、一覧表示 | `CMakeLists.txt`の544行における`KF6`検出に基づく。`kcodecs`は`kcompletion`の依存入力として含まれる |
@@ -49,7 +51,7 @@ Linuxの構築ホスト上で動作するビルドツール群はこの文書の
 | 直接依存ライブラリー | 有効にする機能 | 無効にする機能 | 構築を省ける間接依存 |
 | --- | --- | --- | --- |
 | FFmpeg | 3章のコーデックの許可リストの範囲で`VideoExportOptionsDialog.cpp`とMLTの`avformat`が使う符号化器のOpenH264、libtheora、libwebp、apng、gif、ならびに復号器のlibaom、dav1d、libopus、libvorbis、libogg、zlib、bzip2、lzma、iconv | 許可リストにないlibx264とlibx265、ネットワーク通信のgnutlsとlibssh、字幕描画のlibass系、OpenCL、Vulkan、Blu-ray、OpenMPT、rist、srt、zimg、soxr、speex、vidstab、xvid、lame、xml2、ffplay | gnutls、nettle、libssh、libbluray、libopenmpt、librist、srt、ocl-icd、opencl-headers、zimg、soxr、speex、vid.stab、xvidcore、lame、libxml2ほか |
-| MLT | `KisMLTProducerKrita.cpp`の`avformat`と`count`、`KisPlaybackEngineMLT.cpp`の`sdl2_audio`・`volume`・`blank`・`null`を提供する`core`、`avformat`、`sdl2`モジュール | frei0r、jack、ladspa、lv2、rtaudio、rubberband、vid.stab、qt、sox、xml、kdenliveなどの他モジュール | libebur128、libsamplerate、rnnoise、rtaudio、rubberband、libdv、libexif、jack、serd、sord、lilv、lv2、gdk-pixbuf、Qtの追加モジュールほか |
+| MLT | `KisMLTProducerKrita.cpp`の`avformat`、`KisPlaybackEngineMLT.cpp`の`sdl2_audio`・`volume`・`blank`・`null`を提供する`core`、`avformat`、`sdl2`モジュールと、音声のないアニメーションの再生で`KisPlaybackEngineMLT::setupProducer`が使う`count`の生成器を提供する`plus`モジュール | frei0r、jack、ladspa、lv2、rtaudio、rubberband、vid.stab、qt、sox、xml、kdenliveなどの他モジュール | libebur128、libsamplerate、rnnoise、rtaudio、rubberband、libdv、libexif、jack、serd、sord、lilv、lv2、gdk-pixbuf、Qtの追加モジュールほか |
 | Poppler | PDFページの画像へのラスタライズ | NSSによる署名検証、curlによるURL取得、GPGME連携 | nss、nspr、curl、nghttp2、libssh2ほか |
 | libheif | libaomとdav1dによるAVIFの符号化と復号 | rav1e、gdk-pixbufローダー、サンプルプログラム | Rustツールチェーンを要するrav1eとauditable-cargo |
 | libjxl | JPEG XL画像の読み書き | プラグイン、コマンドラインツール、ベンチマーク、サンプル、テスト | gperftools、gtest、gdk-pixbuf |
@@ -104,3 +106,16 @@ S3互換バケットなどの外部バイナリキャッシュへ登録する対
 プラットフォームごとの依存を束ねる集約用の疑似派生物は設けない。過去にmacOSとiOSの依存を集約出力からたどった際にmacOS向けKDE FrameworksやiOSの生成ソースなど手元構築112件のうち41件が漏れたためである。
 
 Nixのバイナリキャッシュ形式では、登録したパスが参照する推移的閉包も同じバケット上に存在する必要がある。`nix copy`を実行すると参照先を含む閉包全体が転送されるため、`cache.nixos.org`上に存在する下位パスも合わせて格納される。2026-11-15時点の測定では、5プラットフォーム分のzstd圧縮後の合計容量は約4.1GiBである。バケットへの書き込み認証情報を持つ端末から別の構築ホスト上の出力を転送する場合は、`nix copy --from ssh-ng://<構築ホスト>`を使って中継する。
+
+## 7. Kritaの依存の構築定義との差
+
+KritaのQt 6の構築では、依存ライブラリーを`krita-deps-management`の`transition.now/qt6`の枝の定義で構築している。この指定はKritaの`build-tools/ci-scripts/`にある各プラットフォームの構築定義にある。2026-12-23のコミットc0fbb5b00cの定義とLibrePaintのNixの定義を依存ごとに比べ、機能に影響する差を次の表に記録する。構築の手順だけに関わるパッチは表から外す。例は、インストール先の調整、Androidのgradleの設定、mesonへの移植である。
+
+| 依存ライブラリー | Kritaの構築定義 | LibrePaintの扱い |
+| --- | --- | --- |
+| KSeExpr | 負の座標を符号なし整数へ変換する箇所を直すパッチを当てている。arm64では負の値が0に丸められ、x86_64では折り返されるため、`cellnoise`、`voronoi`、`hash`、`pick`の結果がアーキテクチャーで異なる | 同じパッチを`nix/patches/`に置き、macOS、Android、iPadOSの構築で当てる。LinuxとWindowsはx86_64だけを配布しており、修正後と同じ結果になるため、バイナリキャッシュのnixpkgsの構築を使う |
+| MLT | `plus`と`vorbis`のモジュールを有効にしている。プラグインが見つからない場合のクラッシュを防ぐパッチを当てている | `plus`は2章のとおり有効にする。Vorbisの音声は`avformat`のモジュールでFFmpegの復号器を使って読むため、`vorbis`のモジュールは構築しない。クラッシュを防ぐパッチはAndroidとiPadOSで当てる。デスクトップのパッケージではMLTのプラグインを同梱している |
+| KI18n | WindowsでUTF-8のパスをgettextへ渡すパッチ、環境変数`LANGUAGE`の文字列を終端するパッチ、カタログの探索先を変えるパッチを当てている | Windowsの実行ファイルのマニフェストでは符号ページをUTF-8に指定しているので、`QFile::encodeName`の結果がUTF-8になる。KI18n 6.31の`copyToLangArr`では`snprintf`で文字列を終端している。カタログの探索先は`krita/main.cc`の`KLocalizedString::addDomainLocaleDir`で登録する |
+| Little CMS | 高速化プラグイン`fast_float`の8ビットの最適化を戻すパッチを当てている | Kritaの6.0.5の配布物とLibrePaintのどちらでも高速化プラグインを使っておらず、`KoConfig.h`の`HAVE_LCMS_FAST_FLOAT_PLUGIN`は未定義である |
+| KConfig、KGuiAddons | D-BusとWaylandの連携を無効にしている | Linuxではバイナリキャッシュのnixpkgsの構築を使い、D-BusとWaylandの連携を有効のまま同梱する |
+| Qt | 組み込みのMIMEの定義を外している。AndroidではAndroidのウィジェットスタイルを構築していない | Qtの組み込みの定義が使われるのは、`freedesktop.org.xml`が見つからない場合に限られる。LibrePaintでは`krita/data/mime-database`の定義をリソースの`:/qt-project.org/qmime/packages`に置くので、その定義が使われる。Androidのスタイルのプラグインは同梱されるが、Qt 6.12のAndroidの既定のスタイルはFusionで、Android版ではスタイルのメニューを作らない |

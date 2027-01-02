@@ -1120,11 +1120,13 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     const auto portablePath = [&appdir](const QString &relativePath) {
         return QFile::encodeName(QDir::toNativeSeparators(appdir.absoluteFilePath(relativePath)));
     };
+    // MLT for Windows installs its modules and data below lib/mlt and
+    // share/mlt, as upstream Krita's package carries them.
     qputenv("MLT_ROOT_DIR", portablePath(QStringLiteral(".")));
-    qputenv("MLT_REPOSITORY", portablePath(QStringLiteral("lib/mlt-7")));
-    qputenv("MLT_DATA", portablePath(QStringLiteral("share/mlt-7")));
-    qputenv("MLT_PROFILES_PATH", portablePath(QStringLiteral("share/mlt-7/profiles")));
-    qputenv("MLT_PRESETS_PATH", portablePath(QStringLiteral("share/mlt-7/presets")));
+    qputenv("MLT_REPOSITORY", portablePath(QStringLiteral("lib/mlt")));
+    qputenv("MLT_DATA", portablePath(QStringLiteral("share/mlt")));
+    qputenv("MLT_PROFILES_PATH", portablePath(QStringLiteral("share/mlt/profiles")));
+    qputenv("MLT_PRESETS_PATH", portablePath(QStringLiteral("share/mlt/presets")));
 
     dbgKrita << "PATH" << qgetenv("PATH");
 #endif

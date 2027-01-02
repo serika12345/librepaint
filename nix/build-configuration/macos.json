@@ -68,7 +68,7 @@
  },
  "feature": {
   "ASAN address sanitizer": "off",
-  "Additional bundled themes": "off",
+  "Additional bundled themes": "on",
   "Boost": "on",
   "Build Qt Designer plugins": "off",
   "ECM": "on",
@@ -165,7 +165,7 @@
   "CMAKE_BUILD_TYPE": "RelWithDebInfo",
   "CMAKE_OSX_DEPLOYMENT_TARGET": "14.0",
   "ENABLE_UPDATERS": "ON",
-  "FOUNDATION_BUILD": "OFF",
+  "FOUNDATION_BUILD": "ON",
   "HAVE_BACKTRACE_SUPPORT": "OFF",
   "HAVE_MEMORY_LEAK_TRACKER": "OFF",
   "HIDE_SAFE_ASSERTS": "ON",

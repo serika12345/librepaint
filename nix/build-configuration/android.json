@@ -69,7 +69,7 @@
  },
  "feature": {
   "ASAN address sanitizer": "off",
-  "Additional bundled themes": "off",
+  "Additional bundled themes": "on",
   "Boost": "on",
   "Build Qt Designer plugins": "off",
   "ECM": "on",
@@ -167,7 +167,7 @@
   "BUILD_WITH_QT6": "ON",
   "CMAKE_BUILD_TYPE": "Release",
   "ENABLE_UPDATERS": "OFF",
-  "FOUNDATION_BUILD": "OFF",
+  "FOUNDATION_BUILD": "ON",
   "HAVE_BACKTRACE_SUPPORT": "OFF",
   "HAVE_MEMORY_LEAK_TRACKER": "OFF",
   "HIDE_SAFE_ASSERTS": "ON",

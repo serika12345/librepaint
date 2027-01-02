@@ -640,6 +640,50 @@ if (QT_MAJOR_VERSION STREQUAL "6")
             PATHS "${Qt6Svg_DIR}/../Qt6Gui"
             NO_DEFAULT_PATH
         )
+        # Qt Image Formats installs its plugins as members of QtGui in its own
+        # prefix as well. The desktop packages carry them, and QImageReader
+        # reads TIFF and WebP patterns through them.
+        file(GLOB KRITA_IOS_QT_IMAGE_FORMAT_CONFIGS
+            "${KRITA_IOS_QT_IMAGE_FORMATS_DIR}/lib/cmake/Qt6Gui/Qt6Q*PluginConfig.cmake")
+        if(NOT KRITA_IOS_QT_IMAGE_FORMAT_CONFIGS)
+            message(FATAL_ERROR "KRITA_IOS_QT_IMAGE_FORMATS_DIR names no Qt Image Formats prefix")
+        endif()
+        # The WebP plugin finds libwebp through the find module that Qt Image
+        # Formats installs next to its packages.
+        list(APPEND CMAKE_MODULE_PATH "${KRITA_IOS_QT_IMAGE_FORMATS_DIR}/lib/cmake/Qt6")
+        set(KRITA_IOS_QT_IMAGE_FORMAT_PLUGINS)
+        foreach(config IN LISTS KRITA_IOS_QT_IMAGE_FORMAT_CONFIGS)
+            string(REGEX REPLACE ".*/Qt6(Q[A-Za-z0-9]+Plugin)Config\\.cmake$" "\\1" plugin "${config}")
+            find_package(Qt6${plugin} ${MIN_QT_VERSION} REQUIRED CONFIG
+                PATHS "${KRITA_IOS_QT_IMAGE_FORMATS_DIR}/lib/cmake/Qt6Gui"
+                NO_DEFAULT_PATH
+            )
+            list(APPEND KRITA_IOS_QT_IMAGE_FORMAT_PLUGINS Qt6::${plugin} Qt6::${plugin}_init)
+        endforeach()
+
+        # KImageFormats builds its plugins with qt_add_plugin, which installs
+        # no CMake package and no initializer for a static plugin. Import each
+        # archive by the plugin class that its qt_static_plugin_ symbol names.
+        find_package(KF6Archive ${MIN_FRAMEWORKS_VERSION} REQUIRED CONFIG)
+        file(GLOB KRITA_IOS_KIMAGEFORMATS_ARCHIVES
+            "${KRITA_IOS_KIMAGEFORMATS_DIR}/lib/plugins/imageformats/libkimg_*.a")
+        if(NOT KRITA_IOS_KIMAGEFORMATS_ARCHIVES)
+            message(FATAL_ERROR "KRITA_IOS_KIMAGEFORMATS_DIR names no KImageFormats prefix")
+        endif()
+        set(KRITA_IOS_KIMAGEFORMATS_IMPORTS "#include <QtPlugin>\n")
+        foreach(archive IN LISTS KRITA_IOS_KIMAGEFORMATS_ARCHIVES)
+            execute_process(COMMAND "${CMAKE_NM}" -gU "${archive}"
+                OUTPUT_VARIABLE symbols COMMAND_ERROR_IS_FATAL ANY)
+            string(REGEX MATCH "qt_static_plugin_[A-Za-z0-9_]+" symbol "${symbols}")
+            if(NOT symbol)
+                message(FATAL_ERROR "${archive} defines no static Qt plugin")
+            endif()
+            # The symbol is mangled: qt_static_plugin_<class>v.
+            string(REGEX REPLACE "^qt_static_plugin_(.*)v$" "\\1" class "${symbol}")
+            string(APPEND KRITA_IOS_KIMAGEFORMATS_IMPORTS "Q_IMPORT_PLUGIN(${class})\n")
+        endforeach()
+        file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/krita_ios_kimageformats.cpp"
+            CONTENT "${KRITA_IOS_KIMAGEFORMATS_IMPORTS}")
     endif()
 
     find_package(Qt${QT_MAJOR_VERSION} ${MIN_QT_VERSION}
@@ -1757,6 +1801,7 @@ if(IOS)
     # the application looks them up in its share/locale, as upstream Krita's
     # packages carry them from the shared dependency prefix.
     foreach(catalog_package
+            KF${KF_MAJOR}Archive
             KF${KF_MAJOR}Codecs KF${KF_MAJOR}ColorScheme KF${KF_MAJOR}Completion
             KF${KF_MAJOR}Config KF${KF_MAJOR}CoreAddons KF${KF_MAJOR}GuiAddons
             KF${KF_MAJOR}I18n KF${KF_MAJOR}ItemViews KF${KF_MAJOR}WidgetsAddons

@@ -22,6 +22,9 @@
   qt6Packages,
   qtdeclarative-ios,
   qtsvg-ios,
+  qtimageformats-ios,
+  kimageformats-ios,
+  karchive-ios,
   quazip-ios,
   zlib-ios,
   expat-ios,
@@ -110,6 +113,9 @@ let
     mlt-ios
     qtbase-ios
     qtsvg-ios
+    qtimageformats-ios
+    kimageformats-ios
+    karchive-ios
     qt5compat-ios
     qtdeclarative-ios
     quazip-ios
@@ -166,6 +172,8 @@ cross.mkCMakePackage {
     "-DKRITA_ENABLE_PCH:BOOL=OFF"
     "-DKRITA_IOS_PLATFORM:STRING=DEVICE"
     "-DKRITA_REQUIRE_DISTRIBUTION_FEATURES:BOOL=ON"
+    # The desktop packages bundle the Breeze color schemes.
+    "-DFOUNDATION_BUILD:BOOL=ON"
     "-DLIBREPAINT_GMIC_SOURCE_DIR:PATH=${gmicQtSource}"
     # FindPyQt6 and the generator of the krita module run the interpreter of
     # the build machine; the application links the static interpreter.
@@ -185,6 +193,8 @@ cross.mkCMakePackage {
     "-DQt6QuickTools_DIR:PATH=${qt6Packages.qtdeclarative}/lib/cmake/Qt6QuickTools"
     "-DQt6Svg_DIR:PATH=${qtsvg-ios}/lib/cmake/Qt6Svg"
     "-DQt6SvgWidgets_DIR:PATH=${qtsvg-ios}/lib/cmake/Qt6SvgWidgets"
+    "-DKRITA_IOS_QT_IMAGE_FORMATS_DIR:PATH=${qtimageformats-ios}"
+    "-DKRITA_IOS_KIMAGEFORMATS_DIR:PATH=${kimageformats-ios}"
   ];
 
   passthru = {

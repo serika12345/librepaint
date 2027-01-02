@@ -537,6 +537,7 @@
         kritaSource = iosBuildSource;
         # The IPA check compares the application with the desktop build.
         desktopKrita = macosPackages.librepaint;
+        desktopKImageFormats = macosPackages.frameworks.kimageformats;
       };
       macosPackages = import ./nix/macos {
         inherit pkgs;
