@@ -292,6 +292,17 @@ kis_add_test(
         Qt${QT_MAJOR_VERSION}::Test
 )
 
+# MLT built for Windows and macOS finds its plugins next to the executable and
+# ignores MLT_REPOSITORY, which this test points at an empty directory.
+if (Mlt7_FOUND AND NOT WIN32 AND NOT APPLE)
+    kis_add_test(
+        KisPlaybackEngineMLTContractTest.cpp
+        LINK_LIBRARIES
+            kritaapplicationui
+            Qt${QT_MAJOR_VERSION}::Test
+    )
+endif()
+
 
 
 

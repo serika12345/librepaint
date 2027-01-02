@@ -391,6 +391,13 @@ KisPlaybackEngineMLT::~KisPlaybackEngineMLT()
 {
 }
 
+bool KisPlaybackEngineMLT::isValid() const
+{
+    return m_d->pushConsumer->is_valid()
+        && m_d->pullConsumer->is_valid()
+        && Mlt::Producer(*m_d->profile, "krita_play_chunk", "count").is_valid();
+}
+
 void KisPlaybackEngineMLT::seek(int frameIndex, SeekOptionFlags flags)
 {
     KIS_ASSERT(activeCanvas() && activeCanvas()->animationState());

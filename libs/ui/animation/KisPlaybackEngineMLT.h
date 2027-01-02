@@ -48,6 +48,13 @@ public Q_SLOTS:
     bool isMute() override;
 
     bool supportsAudio() override { return true; }
+
+    /**
+     * @brief Whether MLT loaded the audio consumers and the producer that
+     * this engine drives. They are missing when MLT finds no plugins, and
+     * MLT dereferences the missing consumers on the first scrub or playback.
+     */
+    bool isValid() const;
     bool supportsVariablePlaybackSpeed() override { return true; }
 
     void setDropFramesMode(bool value) override;

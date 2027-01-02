@@ -114,7 +114,7 @@ KritaのQt 6の構築では、依存ライブラリーを`krita-deps-management`
 | 依存ライブラリー | Kritaの構築定義 | LibrePaintの扱い |
 | --- | --- | --- |
 | KSeExpr | 負の座標を符号なし整数へ変換する箇所を直すパッチを当てている。arm64では負の値が0に丸められ、x86_64では折り返されるため、`cellnoise`、`voronoi`、`hash`、`pick`の結果がアーキテクチャーで異なる | 同じパッチを`nix/patches/`に置き、macOS、Android、iPadOSの構築で当てる。LinuxとWindowsはx86_64だけを配布しており、修正後と同じ結果になるため、バイナリキャッシュのnixpkgsの構築を使う |
-| MLT | `plus`と`vorbis`のモジュールを有効にしている。プラグインが見つからない場合のクラッシュを防ぐパッチを当てている | `plus`は2章のとおり有効にする。Vorbisの音声は`avformat`のモジュールでFFmpegの復号器を使って読むため、`vorbis`のモジュールは構築しない。クラッシュを防ぐパッチはAndroidとiPadOSで当てる。デスクトップのパッケージではMLTのプラグインを同梱している |
+| MLT | `plus`と`vorbis`のモジュールを有効にしている。プラグインが見つからない場合のクラッシュを防ぐパッチを当てている | `plus`は2章のとおり有効にする。Vorbisの音声は`avformat`のモジュールでFFmpegの復号器を使って読むため、`vorbis`のモジュールは構築しない。クラッシュを防ぐパッチはAndroidとiPadOSで当てる。デスクトップでは、`KisPart::upgradeToPlaybackEngineMLT`で`KisPlaybackEngineMLT::isValid`を確かめる。MLTの`sdl2_audio`のconsumerか`count`の生成器を作れない場合は、QTimerで再生するエンジンに留まり、音声なしで再生する |
 | KI18n | WindowsでUTF-8のパスをgettextへ渡すパッチ、環境変数`LANGUAGE`の文字列を終端するパッチ、カタログの探索先を変えるパッチを当てている | Windowsの実行ファイルのマニフェストでは符号ページをUTF-8に指定しているので、`QFile::encodeName`の結果がUTF-8になる。KI18n 6.31の`copyToLangArr`では`snprintf`で文字列を終端している。カタログの探索先は`krita/main.cc`の`KLocalizedString::addDomainLocaleDir`で登録する |
 | Little CMS | 高速化プラグイン`fast_float`の8ビットの最適化を戻すパッチを当てている | Kritaの6.0.5の配布物とLibrePaintのどちらでも高速化プラグインを使っておらず、`KoConfig.h`の`HAVE_LCMS_FAST_FLOAT_PLUGIN`は未定義である |
 | KConfig、KGuiAddons | D-BusとWaylandの連携を無効にしている | Linuxではバイナリキャッシュのnixpkgsの構築を使い、D-BusとWaylandの連携を有効のまま同梱する |

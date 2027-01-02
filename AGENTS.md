@@ -60,6 +60,13 @@ dependency and every derivation that uses it outside the binary cache; patch a
 dependency only when no application-side implementation exists, and state that
 reason next to the patch.
 
+Differences from upstream Krita in dependencies, their versions and patches,
+build options, and packaged files must not remove a feature that upstream
+provides or let a defect occur that upstream's patches or options prevent.
+A difference that only adds features LibrePaint does not use is acceptable
+when its license is compatible. Features that upstream's master branch has
+removed do not count as removed.
+
 Annotate temporary compatibility code with its removal condition. When a change
 relies on a performance or design compromise, such as a fixed constant standing
 in for an OS-reported or measured value, a workaround, or a deferred structural

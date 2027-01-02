@@ -11,6 +11,7 @@
     "patterns",
     "preset_icons",
     "seexpr_scripts",
+    "storyboard_templates",
     "symbols",
     "templates",
     "workspaces"
@@ -143,6 +144,7 @@
         "paintoppresets/*.tag",
         "palettes/animation-color-set.gpl",
         "preset_icons/*.png",
+        "storyboard_templates/*.svg",
         "templates/*.kra",
         "templates/*.desktop",
         "templates/*/.directory",

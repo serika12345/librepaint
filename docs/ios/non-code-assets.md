@@ -14,7 +14,8 @@ and notices remain applicable.
 - action descriptions;
 - the bundles described below;
 - brushes, patterns, gradients, palettes, symbols, brush presets and their
-  tags, preset icons, gamut masks, and templates;
+  tags, preset icons, gamut masks, image templates, and the storyboard
+  export layout template;
 - SeExpr scripts when the SeExpr generator is built;
 - ICC color profiles;
 - workspaces, themes, predefined image sizes, input profiles, and shortcuts;

@@ -98,6 +98,7 @@ public:
     QList<QPointer<KisDocument> > documents;
     KisAnimationCachePopulator animationCachePopulator;
     std::unique_ptr<KisPlaybackEngine> playbackEngine;
+    bool mltPlaybackUnavailable {false};
 
     KisSessionResourceSP currentSession;
     bool closingSession{false};
@@ -640,11 +641,22 @@ void KisPart::upgradeToPlaybackEngineMLT(KoCanvasBase* canvas)
 
     // TODO: This is a slightly hacky workaround to loading the MLT engine over itself,
     // as the QT-based engine no longer supports audio. Is there a better way?
-    if (d->playbackEngine->supportsAudio()) {
+    if (d->playbackEngine->supportsAudio() || d->mltPlaybackUnavailable) {
         return;
     }
 
-    setPlaybackEngine(new KisPlaybackEngineMLT(this));
+    std::unique_ptr<KisPlaybackEngineMLT> engine(new KisPlaybackEngineMLT(this));
+    if (!engine->isValid()) {
+        // Without its plugins MLT creates no consumers, and MLT dereferences
+        // them on the first scrub. Upstream Krita patches MLT to check those
+        // pointers; keeping the QTimer-based engine plays without audio.
+        d->mltPlaybackUnavailable = true;
+        KisUsageLogger::log("Audio Playback Engine: MLT plugins are unavailable, keeping "
+                            + QString(d->playbackEngine->metaObject()->className()));
+        return;
+    }
+
+    setPlaybackEngine(engine.release());
 
     if (canvas) {
         d->playbackEngine->setObservedCanvas(canvas);
